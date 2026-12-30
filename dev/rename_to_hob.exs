@@ -1,16 +1,25 @@
-#!/usr/bin/env elixir
-# Re-runnable rename tool: renames the GPUI Elixir fork to hob while keeping
-# upstream GPUI toolkit references, history, copyrights, and vendored code.
+# Renames the GPUI fork's code to hob. Rerunnable: it works from the files it finds, so it can
+# run again after other branches land, and a second run changes nothing.
 #
-# Usage:
-#   elixir dev/rename_to_hob.exs --dry-run [--root DIR] [--verbose]
-#   elixir dev/rename_to_hob.exs --apply [--root DIR] [--no-generators]
-#   elixir dev/rename_to_hob.exs --audit [--root DIR]
+#     elixir dev/rename_to_hob.exs                 # dry run: what would change
+#     elixir dev/rename_to_hob.exs --apply         # rename, then regenerate and format
+#     elixir dev/rename_to_hob.exs --apply --no-generators   # rename the text and files only
+#     elixir dev/rename_to_hob.exs --audit         # every "gpui" left, with the rule that keeps it
+#     ... --root DIR                               # work on another checkout
+#
+# Every "gpui", in any case, is claimed by a rule in rename_to_hob/rules.exs that says whether it
+# means this library (renamed) or the Rust toolkit or the past (kept). There is no default: one
+# that no rule claims is listed, and `--apply` then changes nothing. Where only the sentence
+# tells, the decision is in rename_to_hob/reviewed.exs. Sentences the rename makes untrue are
+# rewritten in rename_to_hob/edits.exs.
+#
+# Tests: elixir dev/rename_to_hob/test.exs
 
 defmodule RenameToHob do
-  @rules_path Path.join(__DIR__, "rename_to_hob/rules.exs")
-  @sentinel_prefix "\x1eHOB_KEEP_"
-  @sentinel_suffix "\x1e"
+  @moduledoc false
+
+  @rules_dir Path.join(__DIR__, "rename_to_hob")
+  @word ~r/gpui/i
 
   def main(args) do
     {opts, rest, invalid} =
@@ -20,587 +29,548 @@ defmodule RenameToHob do
           apply: :boolean,
           audit: :boolean,
           root: :string,
-          verbose: :boolean,
-          no_generators: :boolean
+          generators: :boolean
         ]
       )
 
-    if rest != [] or invalid != [] do
-      IO.puts(:stderr, "Invalid arguments: #{inspect(rest ++ invalid)}")
+    modes = for mode <- [:dry_run, :apply, :audit], opts[mode], do: mode
+
+    if rest != [] or invalid != [] or match?([_, _ | _], modes) do
+      IO.puts(:stderr, "usage: rename_to_hob.exs [--dry-run | --apply | --audit] [--root DIR]")
       System.halt(2)
     end
 
-    mode = choose_mode(opts)
     root = Path.expand(opts[:root] || File.cwd!())
-    {rules, _binding} = Code.eval_file(@rules_path)
-
-    case mode do
-      :audit -> run_audit(root, rules)
-      :dry_run -> run_rename(root, rules, apply?: false, verbose?: opts[:verbose] == true, generators?: false)
-      :apply -> run_rename(root, rules, apply?: true, verbose?: opts[:verbose] == true, generators?: opts[:no_generators] != true)
-    end
-  end
-
-  defp choose_mode(opts) do
-    modes =
-      [
-        if(opts[:apply], do: :apply),
-        if(opts[:audit], do: :audit),
-        if(opts[:dry_run], do: :dry_run)
-      ]
-      |> Enum.reject(&is_nil/1)
+    rules = load_rules()
 
     case modes do
-      [] -> :dry_run
-      [mode] -> mode
-      _multiple ->
-        IO.puts(:stderr, "Specify only one of --dry-run, --apply, or --audit")
-        System.halt(2)
+      [:audit] -> audit(root, rules)
+      [:apply] -> apply_rename(root, rules, Keyword.get(opts, :generators, true))
+      _dry_run -> root |> plan(rules) |> report("Would change")
+    end
+    |> System.halt()
+  end
+
+  def load_rules do
+    {rules, _binding} = Code.eval_file(Path.join(@rules_dir, "rules.exs"))
+    {reviewed, _binding} = Code.eval_file(Path.join(@rules_dir, "reviewed.exs"))
+    {edits, _binding} = Code.eval_file(Path.join(@rules_dir, "edits.exs"))
+    Map.merge(rules, %{reviewed: Enum.map(reviewed, &compile_reviewed/1), edits: edits})
+  end
+
+  ## Modes: each returns the exit status
+
+  defp apply_rename(root, rules, generators?) do
+    plan = plan(root, rules)
+
+    if blocked?(plan) do
+      report(plan, "Would change")
+      IO.puts("\nNothing was changed.")
+      1
+    else
+      write(root, plan)
+      report(plan, "Changed")
+      if generators?, do: run_generators(root, rules)
+      0
     end
   end
 
-  ## Rename pipeline
+  defp report(plan, verb) do
+    renamed = Enum.count(plan.edits, fn {path, target, _text} -> path != target end)
 
-  defp run_rename(root, rules, opts) do
-    apply? = opts[:apply?]
-    verbose? = opts[:verbose?]
+    IO.puts(
+      "#{verb}: #{length(plan.edits)} files edited, #{renamed + length(plan.moves)} renamed, " <>
+        "#{length(plan.deletes)} deleted"
+    )
+
+    for path <- plan.deletes, do: IO.puts("  delete #{path}")
+    for {path, target, _} <- plan.edits, path != target, do: IO.puts("  #{path} -> #{target}")
+    for {path, target} <- plan.moves, do: IO.puts("  #{path} -> #{target}")
+    for {path, path, _text} <- plan.edits, do: IO.puts("  edit #{path}")
+    print_problems(plan)
+    if blocked?(plan), do: 1, else: 0
+  end
+
+  defp audit(root, rules) do
+    plan = plan(root, rules)
+    kept = Enum.sort(plan.kept)
+
+    for {rule, path, line, text} <- kept, do: IO.puts("#{rule}\t#{path}:#{line}\t#{text}")
+
+    IO.puts("\nKept, by rule:")
+
+    for {rule, count} <- kept |> Enum.frequencies_by(&elem(&1, 0)) |> Enum.sort(),
+        do: IO.puts("  #{String.pad_leading("#{count}", 6)}  #{rule}")
+
+    print_problems(plan)
+
+    # A rename the tool would still make is a "gpui" that shouldn't be there any more.
+    pending = length(plan.edits) + length(plan.moves) + length(plan.deletes)
+    if pending > 0, do: IO.puts("\n#{pending} files still to rename (see --dry-run)")
+
+    if blocked?(plan) or pending > 0, do: 1, else: 0
+  end
+
+  defp blocked?(plan),
+    do: plan.unexplained != [] or plan.stale_edits != [] or plan.collisions != []
+
+  defp print_problems(plan) do
+    if plan.unexplained != [] do
+      IO.puts("\nUnexplained (#{length(plan.unexplained)}); decide in rules.exs or reviewed.exs:")
+      for {path, line, text} <- plan.unexplained, do: IO.puts("  #{path}:#{line}\t#{text}")
+    end
+
+    if plan.stale_edits != [] do
+      IO.puts("\nWritten edits whose text is gone; update or drop them in edits.exs:")
+      for {path, from} <- plan.stale_edits, do: IO.puts("  #{path}\t#{inspect(from)}")
+    end
+
+    if plan.collisions != [] do
+      IO.puts("\nBoth the old and the new name exist:")
+      for {path, target} <- plan.collisions, do: IO.puts("  #{path} -> #{target}")
+    end
+  end
+
+  ## Planning
+
+  def plan(root, rules) do
     files = list_files(root)
+    existing = MapSet.new(files)
+    empty = %{edits: [], moves: [], deletes: [], kept: [], unexplained: [], collisions: []}
+    plan = Enum.reduce(files, empty, &plan_file(&1, &2, root, existing, rules))
 
-    stale_deletes = find_stale_release_files(root, files, rules)
-    file_renames = plan_file_renames(files, stale_deletes, rules)
-    content_changes = plan_content_changes(root, files, stale_deletes, rules)
-    skipped_generated = Enum.filter(files, &generated?(&1, rules))
+    stale =
+      for {target, edits} <- rules.edits,
+          text = planned_text(plan, root, target),
+          {from, to} <- edits,
+          not String.contains?(text || "", to),
+          do: {target, from}
 
-    verb = if apply?, do: "Applied", else: "Dry-run"
-    IO.puts("#{verb} summary for #{root}:")
-    IO.puts("  Files to delete (stale release metadata): #{length(stale_deletes)}")
-    IO.puts("  Files to rename: #{length(file_renames)}")
-    IO.puts("  Files with content changes: #{length(content_changes)}")
-    IO.puts("  Generated files left to generators: #{length(skipped_generated)}")
-
-    if verbose? or not apply? do
-      Enum.each(stale_deletes, &IO.puts("  DELETE #{&1}"))
-      Enum.each(file_renames, fn {from, to} -> IO.puts("  RENAME #{from} -> #{to}") end)
-      Enum.each(content_changes, fn {rel, _new, stats} -> IO.puts("  EDIT   #{rel} (#{stats})") end)
-    end
-
-    if apply? do
-      Enum.each(content_changes, fn {rel, new_content, _stats} ->
-        File.write!(Path.join(root, rel), new_content)
-      end)
-
-      Enum.each(stale_deletes, fn rel ->
-        File.rm!(Path.join(root, rel))
-      end)
-
-      apply_file_renames(root, file_renames)
-      remove_empty_old_dirs(root, files, rules)
-
-      if opts[:generators?] do
-        run_generators(root)
-      else
-        IO.puts("  Skipped generators (--no-generators). Run mix rustq.gen and mix hob.tailwind.palette.")
-      end
-    else
-      IO.puts("  No files modified. Re-run with --apply to write changes.")
-    end
+    plan
+    |> Map.update!(:edits, &Enum.reverse/1)
+    |> Map.update!(:unexplained, &Enum.reverse/1)
+    |> Map.put(:stale_edits, stale)
   end
 
-  defp list_files(root) do
-    if File.exists?(Path.join(root, ".git")) do
-      case System.cmd("git", ["ls-files", "-z"], cd: root) do
-        {out, 0} ->
-          out
-          |> String.split(<<0>>, trim: true)
-          |> Enum.filter(&File.regular?(Path.join(root, &1)))
-          |> Enum.sort()
+  defp plan_file(path, plan, root, existing, rules) do
+    target = target_path(path, rules)
+    content = File.read!(Path.join(root, path))
 
-        _other ->
-          walk_files(root, root)
-      end
-    else
-      walk_files(root, root)
-    end
-  end
-
-  defp walk_files(root, dir) do
-    dir
-    |> File.ls!()
-    |> Enum.sort()
-    |> Enum.flat_map(fn entry ->
-      if entry in [".git", "_build", "deps", "target", "node_modules"] do
-        []
-      else
-        full = Path.join(dir, entry)
-        if File.dir?(full), do: walk_files(root, full), else: [Path.relative_to(full, root)]
-      end
-    end)
-  end
-
-  defp find_stale_release_files(root, files, rules) do
-    Enum.filter(files, fn rel ->
-      base = Path.basename(rel)
-
-      case Enum.find(rules.stale_release_files, fn {name, _marker} -> name == base end) do
-        nil ->
-          false
-
-        {_name, marker} ->
-          String.contains?(rel, "/native/") == false and
-            String.starts_with?(rel, "apps/") and
-            match?({:ok, content} when is_binary(content), File.read(Path.join(root, rel))) and
-            String.contains?(File.read!(Path.join(root, rel)), marker)
-      end
-    end)
-  end
-
-  defp plan_file_renames(files, stale_deletes, rules) do
-    stale_set = MapSet.new(stale_deletes)
-
-    files
-    |> Enum.reject(&MapSet.member?(stale_set, &1))
-    |> Enum.map(fn rel -> {rel, rename_path(rel, rules)} end)
-    |> Enum.reject(fn {from, to} -> from == to end)
-  end
-
-  def rename_path(rel, rules) do
     cond do
-      skip_path?(rel, rules) -> rel
-      String.contains?(rel, "/native/compat/") -> rename_compat_prefix(rel, rules)
-      true -> rename_segments(Path.split(rel), rules.path_segment_renames)
-    end
-  end
+      fork_release_file?(path, content, rules) ->
+        Map.update!(plan, :deletes, &[path | &1])
 
-  defp rename_compat_prefix(rel, rules) do
-    [prefix, rest] = String.split(rel, "/native/compat/", parts: 2)
-    renamed_prefix = rename_segments(Path.split(prefix), rules.path_segment_renames)
-    renamed_prefix <> "/native/compat/" <> rest
-  end
+      path != target and MapSet.member?(existing, target) ->
+        Map.update!(plan, :collisions, &[{path, target} | &1])
 
-  defp rename_segments(segments, map) do
-    segments
-    |> Enum.map(&Map.get(map, &1, &1))
-    |> Path.join()
-  end
-
-  defp apply_file_renames(root, renames) do
-    Enum.each(renames, fn {from, to} ->
-      src = Path.join(root, from)
-      dst = Path.join(root, to)
-      File.mkdir_p!(Path.dirname(dst))
-      File.rename!(src, dst)
-    end)
-  end
-
-  defp remove_empty_old_dirs(root, orig_files, rules) do
-    old_dirs =
-      orig_files
-      |> Enum.map(&Path.dirname/1)
-      |> Enum.flat_map(&ancestors/1)
-      |> Enum.uniq()
-      |> Enum.reject(&(&1 == "." or String.contains?(&1, "/native/compat")))
-      |> Enum.filter(fn dir -> rename_path(dir, rules) != dir end)
-      |> Enum.sort_by(&(-length(Path.split(&1))))
-
-    Enum.each(old_dirs, fn dir ->
-      full = Path.join(root, dir)
-      if File.dir?(full) and File.ls!(full) == [], do: File.rmdir!(full)
-    end)
-  end
-
-  defp ancestors("."), do: []
-
-  defp ancestors(dir) do
-    parent = Path.dirname(dir)
-    if parent == dir, do: [dir], else: [dir | ancestors(parent)]
-  end
-
-  defp plan_content_changes(root, files, stale_deletes, rules) do
-    stale_set = MapSet.new(stale_deletes)
-
-    files
-    |> Enum.reject(&MapSet.member?(stale_set, &1))
-    |> Enum.flat_map(fn rel ->
-      cond do
-        skip_path?(rel, rules) ->
-          []
-
-        rel in rules.skip_exact_files ->
-          []
-
-        generated?(rel, rules) ->
-          []
-
-        binary_path?(rel, rules) ->
-          []
-
-        true ->
-          full = Path.join(root, rel)
-          content = File.read!(full)
-
-          if String.contains?(content, <<0>>) do
-            []
-          else
-            norm_rel = rename_path(rel, rules)
-            updated = transform_file(rel, norm_rel, content, rules)
-
-            if updated != content do
-              lines_changed = count_changed_lines(content, updated)
-              [{rel, updated, "#{lines_changed} line(s)"}]
-            else
-              []
-            end
-          end
-      end
-    end)
-  end
-
-  defp transform_file(rel, norm_rel, content, rules) do
-    cond do
-      String.contains?(rel, "/native/compat/") ->
-        apply_pairs(content, rules.compat_markers)
-
-      changelog?(rel) ->
-        transform_changelog(norm_rel, content, rules)
+      String.contains?(content, <<0>>) ->
+        plan |> keep_path(target, rules) |> add_move(path, target)
 
       true ->
-        transform_text(norm_rel, content, rules)
+        result = rename_text(target, content, rules)
+
+        plan =
+          plan
+          |> keep_path(target, rules)
+          |> Map.update!(:kept, &(Enum.map(result.kept, fn hit -> locate(hit, target) end) ++ &1))
+          |> Map.update!(
+            :unexplained,
+            &(Enum.map(result.unexplained, fn {line, text} -> {path, line, text} end) ++ &1)
+          )
+
+        if result.text == content,
+          do: add_move(plan, path, target),
+          else: Map.update!(plan, :edits, &[{path, target, result.text} | &1])
     end
   end
 
-  defp changelog?(rel) do
-    rel == "CHANGELOG.md" or Regex.match?(~r{^apps/[^/]+/CHANGELOG\.md$}, rel)
+  defp locate({rule, line, text}, target), do: {rule, target, line, text}
+
+  defp add_move(plan, path, path), do: plan
+  defp add_move(plan, path, target), do: Map.update!(plan, :moves, &[{path, target} | &1])
+
+  # A "gpui" left in a file name is explained like one in a file.
+  defp keep_path(plan, target, rules) do
+    case target =~ @word && kept_path_rule(target, rules) do
+      false -> plan
+      nil -> Map.update!(plan, :unexplained, &[{target, 0, "(file name)"} | &1])
+      rule -> Map.update!(plan, :kept, &[{rule, target, 0, "(file name)"} | &1])
+    end
   end
 
-  defp transform_changelog(norm_rel, content, rules) do
-    case Regex.run(~r/^## \d+\.\d+\.\d+/m, content, return: :index) do
+  defp kept_path_rule(path, rules),
+    do: Enum.find_value(rules.kept_paths, fn {rule, regex} -> path =~ regex && rule end)
+
+  defp planned_text(plan, root, target) do
+    case List.keyfind(plan.edits, target, 1) do
+      {_path, _target, text} ->
+        text
+
       nil ->
-        transform_text(norm_rel, content, rules)
-
-      [{idx, _len}] ->
-        head = binary_part(content, 0, idx)
-        tail = binary_part(content, idx, byte_size(content) - idx)
-        transform_text(norm_rel, head, rules) <> tail
+        case File.read(Path.join(root, target)) do
+          {:ok, text} -> text
+          {:error, _reason} -> nil
+        end
     end
   end
 
-  defp transform_text(norm_rel, content, rules) do
-    if String.contains?(content, @sentinel_prefix) do
-      raise "Input already contains sentinel #{@sentinel_prefix} in #{norm_rel}"
-    end
+  # New files count too, committed or not; ignored ones don't.
+  defp list_files(root) do
+    {out, 0} =
+      System.cmd("git", ~w(ls-files -z --cached --others --exclude-standard), cd: root)
 
-    # File-specific edits run first on exact pre-rename phrases (like versions and URLs)
-    # where the general rules must not change the surrounding context differently.
-    content =
-      norm_rel
-      |> file_rules(rules)
-      |> then(&apply_pairs(content, &1))
+    out
+    |> String.split(<<0>>, trim: true)
+    |> Enum.uniq()
+    |> Enum.filter(&File.regular?(Path.join(root, &1)))
+    |> Enum.sort()
+  end
 
-    # Rename path prefixes and our crate/app names before protecting compat/gpui* and
-    # gpui-component so compound names like gpui_nif_gpui-component-inspect become
-    # hob_nif_gpui-component-inspect cleanly.
-    content = apply_pairs(content, rules.pre_protect_replacements)
+  # The checksums of the fork's releases and the digest of the sources they were built from say
+  # nothing about hob's files. Once hob has a release of its own, its files stay.
+  defp fork_release_file?(path, content, rules),
+    do:
+      Enum.any?(rules.fork_release_files, fn {name, text} ->
+        fork_file?(path, content, name, text)
+      end)
 
-    {protected, tokens} = protect(content, rules)
+  defp fork_file?(path, content, name, text),
+    do: Path.basename(path) == name and String.contains?(content, text)
 
-    replaced =
-      protected
-      |> apply_pairs(rules.rename_env_vars)
-      |> apply_pairs(rules.code_replacements)
-      |> apply_regexes(rules.code_regex_replacements)
-      |> apply_pairs(rules.prose_replacements)
+  ## File names
 
-    restored = restore(replaced, tokens)
+  def target_path(path, rules) do
+    if kept_path_rule(path, rules) in [nil, :compat_folder] do
+      {ours, vendored} = split_vendored(path)
 
-    # Second pass of file-specific rules whose target text matches post-code_replacements.
-    restored =
-      norm_rel
-      |> file_rules(rules)
-      |> then(&apply_pairs(restored, &1))
-
-    if String.ends_with?(norm_rel, [".ex", ".exs"]) do
-      sort_alias_blocks(restored)
+      rules.toolkit_file_names
+      |> Regex.split(ours, include_captures: true)
+      |> Enum.map_join(&rename_file_name(&1, rules))
+      |> Kernel.<>(vendored)
     else
-      restored
+      path
     end
   end
 
-  defp file_rules(norm_rel, rules) do
-    rules.file_specific_replacements
-    |> Enum.filter(fn {pattern, _pairs} -> pattern == norm_rel end)
-    |> Enum.flat_map(fn {_pattern, pairs} -> pairs end)
+  defp rename_file_name(name, rules) do
+    if name =~ rules.toolkit_file_names,
+      do: name,
+      else: String.replace(name, @word, &rename_word(&1, "", ""))
   end
 
-  defp protect(content, rules) do
-    exact_tokens =
-      (rules.keep_env_vars ++ rules.toolkit_tokens)
-      |> Enum.uniq()
-      |> Enum.sort_by(&(-byte_size(&1)))
-
-    {content, tokens} =
-      Enum.reduce(exact_tokens, {content, %{}}, fn token, {acc, map} ->
-        if String.contains?(acc, token) do
-          key = "#{@sentinel_prefix}#{map_size(map)}#{@sentinel_suffix}"
-          {String.replace(acc, token, key), Map.put(map, key, token)}
-        else
-          {acc, map}
-        end
-      end)
-
-    Enum.reduce(rules.protected_regexes, {content, tokens}, fn regex, {acc, map} ->
-      matches =
-        regex
-        |> Regex.scan(acc)
-        |> List.flatten()
-        |> Enum.uniq()
-        |> Enum.sort_by(&(-byte_size(&1)))
-
-      Enum.reduce(matches, {acc, map}, fn match, {inner, inner_map} ->
-        key = "#{@sentinel_prefix}#{map_size(inner_map)}#{@sentinel_suffix}"
-        {String.replace(inner, match, key), Map.put(inner_map, key, match)}
-      end)
-    end)
-  end
-
-  defp restore(content, tokens) do
-    # Restore in reverse insertion order so nested matches unwind cleanly.
-    tokens
-    |> Enum.sort_by(fn {key, _val} ->
-      key
-      |> String.trim_leading(@sentinel_prefix)
-      |> String.trim_trailing(@sentinel_suffix)
-      |> String.to_integer()
-    end, :desc)
-    |> Enum.reduce(content, fn {key, val}, acc -> String.replace(acc, key, val) end)
-  end
-
-  defp apply_pairs(content, pairs) do
-    Enum.reduce(pairs, content, fn {from, to}, acc -> String.replace(acc, from, to) end)
-  end
-
-  defp apply_regexes(content, pairs) do
-    Enum.reduce(pairs, content, fn {regex, replacement}, acc ->
-      Regex.replace(regex, acc, replacement)
-    end)
-  end
-
-  # Sort contiguous single-line `alias` blocks with identical indentation so Credo's
-  # Readability.AliasOrder stays happy after GPUI -> Hob moves modules from G to H.
-  defp sort_alias_blocks(content) do
-    ends_with_newline? = String.ends_with?(content, "\n")
-    lines = String.split(content, "\n", trim: false)
-    lines = if ends_with_newline?, do: List.delete_at(lines, -1), else: lines
-
-    result = sort_lines(lines, [])
-    joined = Enum.join(result, "\n")
-    if ends_with_newline?, do: joined <> "\n", else: joined
-  end
-
-  defp sort_lines([], acc), do: Enum.reverse(acc)
-
-  defp sort_lines([line | rest], acc) do
-    case alias_entry(line) do
-      nil ->
-        sort_lines(rest, [line | acc])
-
-      {indent, key} ->
-        {block, remaining} = take_alias_block(rest, indent, [{line, key}])
-        sorted = block |> Enum.sort_by(&elem(&1, 1)) |> Enum.map(&elem(&1, 0))
-        sort_lines(remaining, Enum.reverse(sorted) ++ acc)
+  defp split_vendored(path) do
+    case String.split(path, "/native/compat/", parts: 2) do
+      [ours, vendored] -> {ours, "/native/compat/" <> vendored}
+      [ours] -> {ours, ""}
     end
   end
 
-  defp take_alias_block([line | rest], indent, acc) do
-    case alias_entry(line) do
-      {^indent, key} -> take_alias_block(rest, indent, [{line, key} | acc])
-      _other -> {Enum.reverse(acc), [line | rest]}
-    end
-  end
+  ## Text
 
-  defp take_alias_block([], _indent, acc), do: {Enum.reverse(acc), []}
+  @doc """
+  Renames `text`, the file that is at `path` after the rename. Returns the new text, the "gpui"s
+  it keeps as `{rule, line, text}` and those no rule claims as `{line, text}`.
+  """
+  def rename_text(path, text, rules) do
+    {live, untouched, whose} = split_untouched(path, text, rules)
 
-  defp alias_entry(line) do
-    case Regex.run(~r/^([ \t]*)alias ([A-Za-z0-9_.\{\}, ]+)$/, line) do
-      [_, indent, expr] ->
-        if String.contains?(expr, "{") and not String.contains?(expr, "}") do
-          nil
-        else
-          mod = expr |> String.split(~r/[\s,{]/, parts: 2) |> hd()
-          {indent, String.downcase(mod)}
-        end
+    live =
+      live
+      |> write_edits(Map.get(rules.edits, path, []))
+      |> replace_all(for {scope, from, to} <- rules.rewrites, path =~ scope, do: {from, to})
 
-      nil ->
-        nil
-    end
-  end
+    hits = classify(path, live, rules)
+    renamed = rename_hits(live, hits)
 
-  defp count_changed_lines(old, new) do
-    old_lines = String.split(old, "\n")
-    new_lines = String.split(new, "\n")
-    max_len = max(length(old_lines), length(new_lines))
-
-    Enum.zip(
-      old_lines ++ List.duplicate(nil, max_len - length(old_lines)),
-      new_lines ++ List.duplicate(nil, max_len - length(new_lines))
-    )
-    |> Enum.count(fn {a, b} -> a != b end)
-  end
-
-  defp run_generators(root) do
-    IO.puts("  Running generators (mix rustq.gen, mix hob.tailwind.palette)...")
-    env = [{"ELIXIR_ERL_OPTIONS", "+S 4"}, {"HOB_SKIP_NATIVE", "1"}, {"MIX_ENV", "test"}]
-
-    for args <- [["rustq.gen"], ["hob.tailwind.palette"]] do
-      case System.cmd("mix", args, cd: root, env: env, into: IO.stream(), stderr_to_stdout: true) do
-        {_out, 0} -> :ok
-        {_out, status} -> raise "mix #{Enum.join(args, " ")} failed with status #{status}"
+    renamed =
+      cond do
+        Path.extname(path) in [".ex", ".exs"] -> sort_aliases(live, renamed)
+        Path.basename(path) == "Cargo.lock" -> sort_lockfile(renamed)
+        true -> renamed
       end
+
+    # The changes above can move lines, so lines are counted in the text that is written.
+    result = renamed <> untouched
+
+    %{
+      text: result,
+      kept: kept_hits(path, renamed, {untouched, whose}, rules),
+      unexplained:
+        for({offset, _length, nil} <- hits, do: {line_at(live, offset), line_text(live, offset)})
+    }
+  end
+
+  defp kept_hits(path, renamed, {untouched, whose}, rules) do
+    live =
+      for {offset, _length, {:keep, rule}} <- classify(path, renamed, rules),
+          do: {rule, line_at(renamed, offset), line_text(renamed, offset)}
+
+    before = renamed |> String.split("\n") |> length()
+
+    rest =
+      for [{offset, _length}] <- Regex.scan(@word, untouched, return: :index),
+          do: {whose, before + line_at(untouched, offset) - 1, line_text(untouched, offset)}
+
+    live ++ rest
+  end
+
+  # `{text to rename, text to leave alone, the rule that says so}`. A changelog is history from
+  # its first released version on.
+  defp split_untouched(path, text, rules) do
+    whole = Enum.find_value(rules.untouched_files, fn {rule, regex} -> path =~ regex && rule end)
+
+    released =
+      if path =~ rules.our_changelogs, do: Regex.run(~r/^## \d/m, text, return: :index)
+
+    case {whole, released} do
+      {nil, nil} -> {text, "", nil}
+      {nil, [{offset, _length}]} -> split_at(text, offset, :history)
+      {rule, _released} -> {"", text, rule}
     end
   end
 
-  ## Audit mode
-
-  defp run_audit(root, rules) do
-    files = list_files(root)
-
-    path_hits =
-      files
-      |> Enum.filter(&Regex.match?(~r/gpui/i, &1))
-      |> Enum.map(fn rel ->
-        case classify_path(rel) do
-          {:keep, rule_id} -> {:keep, rule_id, rel}
-          :unexplained -> {:unexplained, rel}
-        end
-      end)
-
-    content_hits =
-      Enum.flat_map(files, fn rel ->
-        if binary_path?(rel, rules) do
-          []
-        else
-          content = File.read!(Path.join(root, rel))
-
-          if String.contains?(content, <<0>>) do
-            []
-          else
-            audit_file_content(rel, content, rules)
-          end
-        end
-      end)
-
-    all_path_unexplained = Enum.filter(path_hits, &match?({:unexplained, _}, &1))
-    all_content_unexplained = Enum.filter(content_hits, &match?({:unexplained, _, _, _}, &1))
-
-    IO.puts("Audit summary for #{root}:")
-    IO.puts("  Paths containing gpui: #{length(path_hits)} (#{length(all_path_unexplained)} unexplained)")
-
-    path_hits
-    |> Enum.filter(&match?({:keep, _, _}, &1))
-    |> Enum.frequencies_by(&elem(&1, 1))
-    |> Enum.sort()
-    |> Enum.each(fn {rule, count} -> IO.puts("    path [#{rule}]: #{count}") end)
-
-    IO.puts("  Lines containing gpui: #{length(content_hits)} (#{length(all_content_unexplained)} unexplained)")
-
-    content_hits
-    |> Enum.filter(&match?({:keep, _, _, _}, &1))
-    |> Enum.frequencies_by(&elem(&1, 1))
-    |> Enum.sort()
-    |> Enum.each(fn {rule, count} -> IO.puts("    line [#{rule}]: #{count}") end)
-
-    if all_path_unexplained != [] do
-      IO.puts("\nUNEXPLAINED PATHS:")
-      Enum.each(all_path_unexplained, fn {:unexplained, rel} -> IO.puts("  #{rel}") end)
-    end
-
-    if all_content_unexplained != [] do
-      IO.puts("\nUNEXPLAINED LINES (#{length(all_content_unexplained)}):")
-
-      all_content_unexplained
-      |> Enum.each(fn {:unexplained, rel, line_no, line} ->
-        IO.puts("  #{rel}:#{line_no}: #{String.trim(line)}")
-      end)
-    end
-
-    if all_path_unexplained == [] and all_content_unexplained == [] do
-      IO.puts("\nAudit clean: every remaining gpui match is explained by a keep rule.")
-    else
-      System.halt(1)
-    end
+  defp split_at(text, offset, rule) do
+    <<live::binary-size(^offset), untouched::binary>> = text
+    {live, untouched, rule}
   end
 
-  defp classify_path(rel) do
+  # An edit that adds to its text still finds it there on the next run.
+  defp write_edits(text, edits) do
+    done? = fn {from, to} -> String.contains?(to, from) and String.contains?(text, to) end
+    replace_all(text, Enum.reject(edits, done?))
+  end
+
+  defp replace_all(text, replacements) do
+    Enum.reduce(replacements, text, fn {from, to}, text -> String.replace(text, from, to) end)
+  end
+
+  # Each hit goes to the first rule with a match around it, then to the reviewed list.
+  defp classify(path, text, rules) do
+    hits = for [{offset, length}] <- Regex.scan(@word, text, return: :index), do: {offset, length}
+
+    {claimed, open} =
+      for {name, scope, regex, action} <- rules.rules, path =~ scope, reduce: {[], hits} do
+        {claimed, open} ->
+          decision = if action == :keep, do: {:keep, name}, else: :rename
+          {inside, outside} = split_inside(open, spans(regex, text, open), [], [])
+          {Enum.map(inside, &with_decision(&1, decision)) ++ claimed, outside}
+      end
+
+    reviewed = Enum.map(open, &with_decision(&1, reviewed(path, text, &1, rules)))
+    Enum.sort(claimed ++ reviewed)
+  end
+
+  defp spans(_regex, _text, []), do: []
+
+  defp spans(regex, text, _open),
+    do: regex |> Regex.scan(text, return: :index, capture: :first) |> List.flatten()
+
+  defp with_decision({offset, length}, decision), do: {offset, length, decision}
+
+  # Hits and spans both come in the order of the text.
+  defp split_inside([], _spans, inside, outside),
+    do: {Enum.reverse(inside), Enum.reverse(outside)}
+
+  defp split_inside(hits, [], inside, outside),
+    do: {Enum.reverse(inside), Enum.reverse(outside, hits)}
+
+  defp split_inside(
+         [{offset, length} = hit | hits],
+         [{start, size} | rest] = spans,
+         inside,
+         outside
+       ) do
     cond do
-      String.contains?(rel, "/native/compat/") -> {:keep, :compat_vendored}
-      String.starts_with?(rel, "decisions/") -> {:keep, :decision_history}
-      rel == "dev/rename_to_hob.exs" or String.starts_with?(rel, "dev/rename_to_hob/") -> {:keep, :script_self}
-      true -> :unexplained
+      start + size < offset + length -> split_inside([hit | hits], rest, inside, outside)
+      start > offset -> split_inside(hits, spans, inside, [hit | outside])
+      true -> split_inside(hits, spans, [hit | inside], outside)
     end
   end
 
-  defp audit_file_content(rel, content, rules) do
-    released_start =
-      if changelog?(rel) do
-        case Regex.run(~r/^## \d+\.\d+\.\d+/m, content, return: :index) do
-          [{idx, _}] -> content |> binary_part(0, idx) |> String.split("\n") |> length()
-          nil -> nil
-        end
-      else
-        nil
-      end
+  defp rename_hits(text, hits) do
+    {parts, last} =
+      Enum.reduce(hits, {[], 0}, fn
+        {offset, length, :rename}, {parts, from} ->
+          word = binary_part(text, offset, length)
+          before = binary_part(text, from, offset - from)
+          near = max(offset - 6, 0)
+          preceding = binary_part(text, near, offset - near)
 
-    content
-    |> String.split("\n")
-    |> Enum.with_index(1)
-    |> Enum.flat_map(fn {line, line_no} ->
-      if Regex.match?(~r/gpui/i, line) do
-        cond do
-          changelog?(rel) and released_start != nil and line_no >= released_start ->
-            [{:keep, :changelog_released, rel, line_no}]
+          following =
+            binary_part(text, offset + length, min(2, byte_size(text) - offset - length))
 
-          changelog?(rel) ->
-            case match_keep_rule(rules.audit_keep_rules, rel, line, "gpui", skip_changelog: true) do
-              {:ok, rule_id} -> [{:keep, rule_id, rel, line_no}]
-              :none -> [{:unexplained, rel, line_no, line}]
-            end
+          {[rename_word(word, preceding, following), before | parts], offset + length}
 
-          true ->
-            case match_keep_rule(rules.audit_keep_rules, rel, line, "gpui", skip_changelog: false) do
-              {:ok, rule_id} -> [{:keep, rule_id, rel, line_no}]
-              :none -> [{:unexplained, rel, line_no, line}]
-            end
-        end
-      else
-        []
-      end
+        _kept, acc ->
+          acc
+      end)
+
+    rest = binary_part(text, last, byte_size(text) - last)
+    IO.iodata_to_binary(Enum.reverse(parts, [rest]))
+  end
+
+  # GPUI is HOB in environment variables and the sigil, Hob everywhere else.
+  defp rename_word("GPUI", preceding, following) do
+    if following =~ ~r/^_[A-Z]/ or String.ends_with?(preceding, ["~", "sigil_"]),
+      do: "HOB",
+      else: "Hob"
+  end
+
+  defp rename_word("Gpui", _preceding, _following), do: "Hob"
+  defp rename_word("gpui", _preceding, _following), do: "hob"
+
+  ## The reviewed list: `{path, "text with {GPUI} marked", :hob | :keep}`
+
+  @doc false
+  def compile_reviewed({path, marked, decision}) when decision in [:hob, :keep] do
+    [before, following] = String.split(marked, ~r/\{gpui\}/i, parts: 2)
+    # With less around it, the entry would decide about other sentences too.
+    if String.length(before <> following) < 6, do: raise("too short in reviewed.exs: #{marked}")
+    {path, normalize(before), normalize(following), decision}
+  end
+
+  defp reviewed(path, text, {offset, length}, rules) do
+    from = max(offset - 200, 0)
+    before = normalize(binary_part(text, from, offset - from))
+    rest = offset + length
+    following = normalize(binary_part(text, rest, min(200, byte_size(text) - rest)))
+
+    entry =
+      Enum.find(rules.reviewed, fn {entry_path, entry_before, entry_following, _decision} ->
+        entry_path == path and String.ends_with?(before, entry_before) and
+          String.starts_with?(following, entry_following)
+      end)
+
+    case entry do
+      {_path, _before, _following, :keep} -> {:keep, :reviewed}
+      {_path, _before, _following, :hob} -> :rename
+      nil -> nil
+    end
+  end
+
+  # The same before and after the rename, and however the lines are wrapped.
+  defp normalize(text) do
+    text
+    |> String.replace_invalid("?")
+    |> String.downcase()
+    |> String.replace("gpui", "hob")
+    |> String.replace(~r/\s+/, " ")
+  end
+
+  ## Aliases
+
+  # Credo wants aliases in alphabetical order. Only a block that was in order and isn't any
+  # more because of the rename is sorted.
+  defp sort_aliases(before, renamed) do
+    before = String.split(before, "\n")
+    renamed = String.split(renamed, "\n")
+
+    Enum.zip(before, renamed)
+    |> Enum.chunk_by(fn {line, _renamed} -> alias_indent(line) end)
+    |> Enum.flat_map(fn [{line, _renamed} | _rest] = chunk ->
+      {old, new} = Enum.unzip(chunk)
+      sorted = Enum.sort_by(new, &alias_key/1)
+      if alias_indent(line) && Enum.sort_by(old, &alias_key/1) == old, do: sorted, else: new
+    end)
+    |> Enum.join("\n")
+  end
+
+  defp alias_indent(line) do
+    case Regex.run(~r/^(\s*)alias [A-Z][^\s,]*(\{[^}]*\})?(, as: \w+)?$/, line) do
+      [_line, indent | _rest] -> indent
+      nil -> nil
+    end
+  end
+
+  defp alias_key(line), do: line |> String.trim() |> String.downcase()
+
+  ## Cargo.lock
+
+  # Cargo must find the lockfile as it would write it. It takes a renamed crate that isn't in it
+  # for a new one and resolves its dependencies again, and Zed's are pinned nowhere else.
+  defp sort_lockfile(text) do
+    [header | packages] = String.split(text, "[[package]]\n")
+
+    packages =
+      packages
+      |> Enum.map(&(&1 |> String.trim_trailing() |> sort_dependencies()))
+      |> Enum.sort_by(&crate_name/1)
+
+    Enum.map_join(packages, "\n", &"[[package]]\n#{&1}\n") |> then(&(header <> &1))
+  end
+
+  # By name only: versions of one crate are already in Cargo's order.
+  defp crate_name(package) do
+    [_line, name] = Regex.run(~r/^name = "(.*)"$/m, package)
+    name
+  end
+
+  defp sort_dependencies(package) do
+    Regex.replace(~r/(?<=^dependencies = \[\n)(?: .*\n)+/m, package, fn lines ->
+      lines |> String.split("\n", trim: true) |> Enum.sort() |> Enum.map_join(&(&1 <> "\n"))
     end)
   end
 
-  defp match_keep_rule(keep_rules, rel, line, match, opts) do
-    skip_changelog? = opts[:skip_changelog]
+  ## Files
 
-    Enum.find_value(keep_rules, :none, fn {rule_id, _desc, matcher} ->
-      if rule_id == :changelog_released and skip_changelog? do
-        nil
-      else
-        if matcher.(rel, line, match), do: {:ok, rule_id}, else: nil
-      end
-    end)
+  defp move(root, path, target) do
+    destination = Path.join(root, target)
+    File.mkdir_p!(Path.dirname(destination))
+    File.rename!(Path.join(root, path), destination)
   end
 
-  ## Shared helpers
+  defp write(root, plan) do
+    Enum.each(plan.deletes, &File.rm!(Path.join(root, &1)))
+    for {path, _target, text} <- plan.edits, do: File.write!(Path.join(root, path), text)
 
-  defp skip_path?(rel, rules) do
-    Enum.any?(rules.skip_paths, fn p -> rel == p or String.starts_with?(rel, p <> "/") end)
+    moves =
+      plan.moves ++ for {path, target, _text} <- plan.edits, path != target, do: {path, target}
+
+    Enum.each(moves, fn {path, target} -> move(root, path, target) end)
+    remove_empty_directories(root, moves)
   end
 
-  defp binary_path?(rel, rules) do
-    Path.extname(rel) in rules.binary_extensions
+  # Ignored files (build results) can keep an old folder there, which Mix warns about.
+  defp remove_empty_directories(root, moves) do
+    old =
+      moves
+      |> Enum.flat_map(fn {path, _target} -> parents(Path.dirname(path)) end)
+      |> Enum.uniq()
+      |> Enum.sort_by(&byte_size/1, :desc)
+
+    Enum.each(old, &File.rmdir(Path.join(root, &1)))
+
+    for "apps/" <> app = path <- old,
+        app =~ ~r/^gpui\w*$/,
+        File.dir?(Path.join(root, path)),
+        do: IO.puts("#{path} still holds ignored files; delete it")
   end
 
-  defp generated?(rel, rules) do
-    Enum.any?(rules.generated_patterns, &Regex.match?(&1, rel))
+  defp parents("."), do: []
+  defp parents(directory), do: [directory | parents(Path.dirname(directory))]
+
+  defp run_generators(root, rules) do
+    for [command | args] <- rules.generators do
+      IO.puts("\n$ #{Enum.join([command | args], " ")}")
+
+      {_output, status} =
+        System.cmd(command, args,
+          cd: root,
+          env: [{"HOB_SKIP_NATIVE", "1"}, {"MIX_ENV", "test"}],
+          into: IO.stream(),
+          stderr_to_stdout: true
+        )
+
+      if status != 0, do: raise("#{command} #{Enum.join(args, " ")} failed")
+    end
   end
+
+  defp line_at(text, offset) do
+    text |> binary_part(0, offset) |> :binary.matches("\n") |> length() |> Kernel.+(1)
+  end
+
+  defp line_text(text, offset),
+    do: text |> String.split("\n") |> Enum.at(line_at(text, offset) - 1) |> String.trim()
 end
 
-RenameToHob.main(System.argv())
+if System.get_env("RENAME_TO_HOB_TEST") != "1", do: RenameToHob.main(System.argv())
