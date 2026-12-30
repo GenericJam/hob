@@ -1,3 +1,5 @@
+# HOB PATCH: vendored copy of gpui-component's `crates/ui`; workspace inheritance replaced
+# with explicit values, dev-dependencies and `readme` dropped, `publish = false`. See README.md.
 [package]
 description = "UI components for building fantastic desktop application by using GPUI."
 keywords = ["desktop", "gpui", "shadcn", "ui", "uikit"]

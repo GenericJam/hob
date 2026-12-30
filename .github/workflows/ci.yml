@@ -3,15 +3,18 @@ name: CI
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - "**/*.md"
-      - "LICENSE"
-      - ".gitignore"
+    # Not for documents alone, except the notices, which `mix ci.checks` checks.
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!.gitignore"
+      - "apps/hob_native/priv/THIRD_PARTY_NOTICES.md"
   pull_request:
-    paths-ignore:
-      - "**/*.md"
-      - "LICENSE"
-      - ".gitignore"
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!.gitignore"
+      - "apps/hob_native/priv/THIRD_PARTY_NOTICES.md"
   workflow_dispatch:
 
 permissions:

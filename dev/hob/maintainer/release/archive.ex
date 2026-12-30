@@ -1,7 +1,7 @@
 defmodule Hob.Maintainer.Release.Archive do
   @moduledoc "Validates one RustlerPrecompiled variant archive and its native library."
 
-  alias Hob.Maintainer.Command
+  alias Hob.Maintainer.{Command, Paths}
   alias Hob.Maintainer.Release.Unpacked
 
   @glibc_maximum {2, 35}
@@ -30,6 +30,7 @@ defmodule Hob.Maintainer.Release.Archive do
 
     Unpacked.with_directory!(archive, fn directory ->
       library = single_library!(directory, target)
+      check_notices!(directory)
       check_platform!(archive, library, target, tools)
     end)
   end
@@ -46,6 +47,14 @@ defmodule Hob.Maintainer.Release.Archive do
       do: Mix.raise("unsupported native variant: #{variant}")
 
     Hob.Native.Precompiled.artifact(version, target, variant)
+  end
+
+  defp check_notices!(directory) do
+    name = "THIRD_PARTY_NOTICES.md"
+    ours = :hob_native |> Paths.app() |> Path.join("priv/#{name}") |> File.read!()
+
+    if File.read(Path.join(directory, name)) != {:ok, ours},
+      do: Mix.raise("native archive must contain hob_native's #{name}")
   end
 
   defp check_platform!(archive, library, "x86_64-unknown-linux-gnu", tools) do
