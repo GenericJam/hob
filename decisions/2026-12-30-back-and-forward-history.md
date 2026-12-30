@@ -1,7 +1,7 @@
 # Back and forward history
 
 - Date: 2026-12-30
-- Status: accepted; not built yet
+- Status: accepted; built (`Hob.History`), not yet used by a window
 - Source: GenericJam/gpui#150, "Decided" 11
 
 ## Context

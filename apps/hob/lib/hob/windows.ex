@@ -1,0 +1,883 @@
+defmodule Hob.Windows do
+  @moduledoc """
+  The coordinator: opens windows by name, closes them, and restarts one whose process dies.
+
+  It is for `Hob.Window` modules only; the windows of a `Hob.Application` belong to `Hob.Runtime`.
+
+  Adapted from `Mob.Router`. Windows are linked to this process and it traps exits, so they
+  come down with it while a crash in one is only a message here. It isn't a `Supervisor`
+  because a restarted window has to keep its name and ID.
+
+  It hears of what opens, closes and focuses windows, and of nothing else. Clicks, edits, async
+  results and renders stay between the window's process and `Hob.Native`.
+
+  It never waits for a window either, so one that is stuck, or slow in `mount/3`, holds up no
+  other. Two things follow:
+
+    * A window that is closing still has its name. Opening that name waits until it is gone,
+      and then opens a new window with a new ID. So a `terminate/2` that saves something has
+      finished before the next `mount/3` loads it.
+    * A window whose process dies while it is asked to close, by its close button, `close/3`
+      or another window, is not restarted. Its state is gone either way.
+
+  Inside a window's callback, use `Hob.Socket.open_window/5` and `Hob.Socket.close_window/2`,
+  which don't wait. `open/5` and `close/3` do, and two windows that wait for each other wait
+  for ever. Where the window would wait for itself they return `{:error, :own_window}`.
+  """
+
+  use GenServer
+
+  require Logger
+
+  alias Hob.Socket
+  alias Hob.Window.CrashReport
+  alias Hob.Window.Options
+  alias Hob.Window.Server
+
+  @default_max_restarts 5
+  @default_restart_window_ms 10_000
+  @default_close_timeout_ms 5_000
+
+  @options [
+    :native,
+    :name,
+    :session,
+    :max_restarts,
+    :restart_window_ms,
+    :close_timeout,
+    :app_name,
+    :read_menus,
+    :dev_warnings
+  ]
+
+  # The longest `Process.send_after/3` takes.
+  @max_timeout_ms 4_294_967_295
+
+  defstruct [
+    :native,
+    :session,
+    :max_restarts,
+    :restart_window_ms,
+    :close_timeout,
+    :read_menus,
+    :dev_warnings,
+    windows: %{},
+    # The windows that are to get the focus once they are open, by ID, the last one asked for
+    # first. Once one gets it, those asked for before it have lost their turn.
+    wanted: [],
+    # The window that has the focus, as the native side says. `nil` while another app has it.
+    focused: nil
+  ]
+
+  @typedoc """
+  Something wrong with a window's menus: the positions that lead to it, from 0, and what kind
+  of problem it is. The kind is logged, so it mustn't hold a label or anything else from the
+  assigns.
+  """
+  @type menu_problem :: {path :: [non_neg_integer()], kind :: atom()}
+
+  @type target :: Socket.window_name() | Hob.Native.window_id()
+  @type window_info :: %{
+          id: Hob.Native.window_id(),
+          name: Socket.window_name(),
+          module: module(),
+          pid: pid(),
+          focused: boolean(),
+          status: :ok | :busy | :opening,
+          assigns: map() | nil,
+          tree: term(),
+          menus: term(),
+          async_count: non_neg_integer() | nil
+        }
+
+  @doc """
+  Starts the coordinator.
+
+    * `:native` - the module implementing `Hob.Native`. Required.
+    * `:name` - the name to register the process under.
+    * `:session` - a map given to every window's `mount/3`.
+    * `:max_restarts` and `:restart_window_ms` - how many times a window is restarted within
+      that time before it is given up on. 5 in 10,000 ms by default.
+    * `:close_timeout` - how long a window's process gets to end, its `terminate/2` included,
+      before it is killed, in milliseconds or `:infinity`. 5,000 by default.
+    * `:app_name` - the app's name in the menu items hob adds, such as About. `"App"` by default.
+    * `:read_menus` - a function that turns what `menus/1` returned into the menus for the
+      native side, and says what was wrong with it: `term -> {[map], [menu_problem]}`. By
+      default `Hob.Menu.normalize/2` with the `:app_name`. It is called again only when what
+      `menus/1` returned has changed, so its answer must depend on nothing else.
+    * `:dev_warnings` - whether to log what only the developer can act on: a UI event no clause
+      matches, and each problem with the menus, once until the window is opened again. By
+      default only where Mix is running, and not in its `:prod` environment.
+  """
+  @spec start_link(keyword()) :: GenServer.on_start()
+  def start_link(opts) do
+    _valid = close_timeout!(opts)
+    unless opts[:native], do: raise(ArgumentError, "the option :native is required")
+    {server_opts, init_opts} = Keyword.split(opts, [:name])
+    GenServer.start_link(__MODULE__, init_opts, server_opts)
+  end
+
+  @doc "A child specification that gives every window its `:close_timeout` when the app stops."
+  @spec child_spec(keyword()) :: Supervisor.child_spec()
+  def child_spec(opts) do
+    shutdown =
+      case close_timeout!(opts) do
+        :infinity -> :infinity
+        timeout -> min(timeout + 5_000, @max_timeout_ms)
+      end
+
+    %{id: __MODULE__, start: {__MODULE__, :start_link, [opts]}, shutdown: shutdown}
+  end
+
+  defp close_timeout!(opts) do
+    :ok = Options.check_names!(opts, @options)
+    timeout!(:close_timeout, Keyword.get(opts, :close_timeout, @default_close_timeout_ms))
+  end
+
+  defp timeout!(_option, :infinity), do: :infinity
+
+  defp timeout!(_option, timeout) when is_integer(timeout) and timeout in 0..@max_timeout_ms,
+    do: timeout
+
+  defp timeout!(option, _other) do
+    raise ArgumentError, "the option #{inspect(option)} must be milliseconds or :infinity"
+  end
+
+  @doc """
+  Opens a window named `name`, showing `module` mounted with `args`, and returns once it is
+  open. `opts` are those of `Hob.Window.Options`; a wrong one raises `ArgumentError`.
+
+  If a window with that name is open already it is focused instead, and `module`, `args` and
+  `opts` are ignored. `{:error, :closed}` means that it was closed before it was open, by
+  itself in `mount/3` or by someone else.
+  """
+  @spec open(GenServer.server(), Socket.window_name(), module(), map() | keyword(), keyword()) ::
+          {:ok, Hob.Native.window_id(), pid()} | {:error, term()}
+  def open(server, name, module, args \\ %{}, opts \\ []) do
+    options = Options.new!(opts)
+
+    cond do
+      not Socket.valid_name?(name) ->
+        {:error, :invalid_name}
+
+      not is_atom(module) ->
+        {:error, :invalid_module}
+
+      not (is_map(args) or Keyword.keyword?(args)) ->
+        {:error, :invalid_args}
+
+      true ->
+        args = if is_map(args), do: args, else: Map.new(args)
+        GenServer.call(server, {:open, spec(name, module, args, options)}, :infinity)
+    end
+  end
+
+  @doc """
+  Brings a window to the front, by name or ID, and asks the system to give it the focus.
+
+  The system may refuse. A window that is still opening gets it once it is open, unless another
+  was opened or focused since.
+  """
+  @spec focus(GenServer.server(), target()) :: :ok | {:error, :not_found}
+  def focus(server, target), do: GenServer.call(server, {:focus, target})
+
+  @doc """
+  Closes a window by name or ID, and returns once its process has ended.
+
+  The window's `handle_close/1` is asked first and can refuse, unless `force: true` is given.
+  `:timeout` is the coordinator's `:close_timeout` by default. For a window that is asked, it
+  is how long to wait: after `{:error, :timeout}` the window has still been asked, and may
+  close later. For a forced close, it is how long the window's process gets before it is
+  killed; one that is closing already may have less time left.
+
+  An open of the same name that is still waiting for the window to go gives
+  `{:error, :closed}` once it is gone.
+  """
+  @spec close(GenServer.server(), target(), keyword()) ::
+          :ok | {:error, :refused | :not_found | :timeout | :own_window}
+  def close(server, target, opts \\ []) do
+    :ok = Options.check_names!(opts, [:force, :timeout])
+    force? = Keyword.get(opts, :force, false)
+
+    timeout =
+      case Keyword.fetch(opts, :timeout) do
+        {:ok, timeout} -> timeout!(:timeout, timeout)
+        :error -> :default
+      end
+
+    unless is_boolean(force?) do
+      raise ArgumentError, "the option :force must be a boolean"
+    end
+
+    GenServer.call(server, {:close, target, force?, timeout}, :infinity)
+  end
+
+  @doc "Returns the process of an open window by name or ID, or `nil`."
+  @spec whereis(GenServer.server(), target()) :: pid() | nil
+  def whereis(server, target), do: GenServer.call(server, {:whereis, target})
+
+  @doc """
+  Lists the windows and their state, for tools and tests.
+
+  The windows are asked from the calling process, all at once. One that doesn't answer
+  within `:timeout` (5,000 ms by default, or `:infinity`) has the status `:busy` and no state, and so has the
+  window this is called in. One that is not open yet, or not again after a crash, has the
+  status `:opening`. `:focused` is whether it has the focus: none has while the user is in another
+  app.
+  """
+  @spec list(GenServer.server(), keyword()) :: [window_info()]
+  def list(server, opts \\ []) do
+    :ok = Options.check_names!(opts, [:timeout])
+    timeout = timeout!(:timeout, Keyword.get(opts, :timeout, 5_000))
+    windows = GenServer.call(server, :list)
+
+    deadline =
+      if timeout == :infinity,
+        do: :infinity,
+        else: {:abs, System.monotonic_time(:millisecond) + timeout}
+
+    windows
+    |> Enum.map(fn window -> {window, ask_state(window)} end)
+    |> Enum.flat_map(fn {window, request} -> with_state(window, request, deadline) end)
+  end
+
+  defp ask_state(%{status: :opening}), do: nil
+  defp ask_state(%{pid: pid}) when pid == self(), do: :own_window
+  defp ask_state(%{pid: pid}), do: Server.request_info(pid)
+
+  @no_state %{assigns: nil, tree: nil, menus: nil, async_count: nil}
+
+  defp with_state(window, nil, _deadline), do: [Map.merge(window, @no_state)]
+
+  defp with_state(window, :own_window, _deadline), do: [busy(window)]
+
+  defp with_state(window, request, deadline) do
+    case :gen_server.receive_response(request, deadline) do
+      {:reply, state} -> [Map.merge(window, state)]
+      :timeout -> [busy(window)]
+      # It ended since.
+      {:error, _reason} -> []
+    end
+  end
+
+  defp busy(window), do: window |> Map.merge(@no_state) |> Map.put(:status, :busy)
+
+  @doc false
+  @spec record_restart([integer()], non_neg_integer(), pos_integer(), integer()) ::
+          {boolean(), [integer()]}
+  def record_restart(restarts, max_restarts, window_ms, now_ms) do
+    recent = Enum.filter(restarts, &(now_ms - &1 < window_ms))
+    {length(recent) < max_restarts, [now_ms | recent]}
+  end
+
+  # ── GenServer callbacks ───────────────────────────────────────────────────
+
+  # An entry in `windows`, by window ID:
+  #
+  #   * `spec`: what to open it with, again after a crash.
+  #   * `status`: `:opening` until its process says it is open, also after a restart;
+  #     `:closing` once it is certain to go, `:crashing` once it is to be restarted, while
+  #     its terminate/2 runs.
+  #   * `opener`: who asked for it, until it is open: `{:call, from}` or `:request`.
+  #   * `asks`: the closes waiting for it to answer or go, as `ref => {from | nil, timer}`.
+  #   * `waiting`: opens of the same name that came while it was not settled, newest first,
+  #     as `{id, spec, opener, closes}`. The ID is for the window it will be if this one
+  #     goes. `closes` are the asks that came after it and are about it too: if one of them
+  #     is what makes this window go, it won't be one.
+  #   * `restarts`: when it was restarted, newest first.
+  #   * `kill_timer`: set while its process is ending, unless it may take for ever.
+  #   * `crash`: why it is `:crashing`. It may have to be killed, and `:killed` says little.
+
+  @impl GenServer
+  def init(opts) do
+    Process.flag(:trap_exit, true)
+    native = Keyword.fetch!(opts, :native)
+    :ok = native.follow_focus(self())
+
+    {:ok,
+     %__MODULE__{
+       native: native,
+       session: Keyword.get(opts, :session, %{}),
+       max_restarts: Keyword.get(opts, :max_restarts, @default_max_restarts),
+       restart_window_ms: Keyword.get(opts, :restart_window_ms, @default_restart_window_ms),
+       close_timeout: Keyword.get(opts, :close_timeout, @default_close_timeout_ms),
+       read_menus: Keyword.get(opts, :read_menus, menu_reader(opts)),
+       dev_warnings: Keyword.get_lazy(opts, :dev_warnings, &dev_warnings?/0)
+     }}
+  end
+
+  defp menu_reader(opts) do
+    menu_opts = Keyword.take(opts, [:app_name])
+    &Hob.Menu.normalize(&1, menu_opts)
+  end
+
+  # As in the window's process: a failure here is redacted before OTP logs it, because its
+  # stacktrace can hold this process's state.
+  @impl GenServer
+  def handle_call(request, from, state) do
+    answer_call(request, from, state)
+  catch
+    kind, reason -> CrashReport.reraise(kind, reason, __STACKTRACE__)
+  end
+
+  @impl GenServer
+  def handle_info(message, state) do
+    {:noreply, handle_message(message, state)}
+  catch
+    kind, reason -> CrashReport.reraise(kind, reason, __STACKTRACE__)
+  end
+
+  @impl GenServer
+  def handle_cast(request, state) do
+    log_unknown("cast", request)
+    {:noreply, state}
+  end
+
+  # Unlike mob's router, which leaves its screens to the exit signal: whatever stops this
+  # process stops the native side next, and then the VM. A window's terminate/2 has to be
+  # done by then.
+  @impl GenServer
+  def terminate(_reason, state) do
+    monitors =
+      Map.new(state.windows, fn {_id, entry} ->
+        monitor = Process.monitor(entry.pid)
+        Process.exit(entry.pid, :shutdown)
+        {monitor, entry}
+      end)
+
+    timer = start_timer(:stop_windows_timeout, state.close_timeout)
+    await_windows(monitors, state.native)
+    cancel_timer(timer)
+  catch
+    kind, reason -> CrashReport.reraise(kind, reason, __STACKTRACE__)
+  end
+
+  @impl GenServer
+  def format_status(status), do: CrashReport.format_status(status, summary(status[:state]))
+
+  # Arguments, options and the session are the app's.
+  defp summary(%__MODULE__{} = state) do
+    windows =
+      Map.new(state.windows, fn {id, entry} ->
+        {id, %{name: entry.spec.name, module: entry.spec.module, status: entry.status}}
+      end)
+
+    %{windows: windows}
+  end
+
+  defp summary(_state), do: %{}
+
+  # ── Calls ─────────────────────────────────────────────────────────────────
+
+  defp answer_call({:open, spec}, {pid, _tag} = from, state) do
+    entry = named(state, spec.name)
+
+    if entry != nil and entry.pid == pid and not settled?(entry),
+      do: {:reply, {:error, :own_window}, state},
+      else: {:noreply, request_open(state, spec, {:call, from})}
+  end
+
+  defp answer_call({:focus, target}, _from, state) do
+    case move_focus(state, target) do
+      nil -> {:reply, {:error, :not_found}, state}
+      state -> {:reply, :ok, state}
+    end
+  end
+
+  defp answer_call({:close, target, force?, timeout}, {pid, _tag} = from, state) do
+    timeout = if timeout == :default, do: state.close_timeout, else: timeout
+
+    case find(state, target) do
+      nil -> {:reply, {:error, :not_found}, state}
+      %{pid: ^pid} -> {:reply, {:error, :own_window}, state}
+      entry -> {:noreply, close_window(state, entry, target, {force?, timeout}, from)}
+    end
+  end
+
+  defp answer_call({:whereis, target}, _from, state) do
+    entry = find(state, target)
+    {:reply, if(entry != nil and entry.status != :closing, do: entry.pid), state}
+  end
+
+  defp answer_call(:list, _from, state) do
+    windows =
+      for {id, entry} <- Enum.sort(state.windows), entry.status != :closing do
+        %{
+          id: id,
+          name: entry.spec.name,
+          module: entry.spec.module,
+          pid: entry.pid,
+          focused: state.focused == id,
+          status: if(entry.status == :open, do: :ok, else: :opening)
+        }
+      end
+
+    {:reply, windows, state}
+  end
+
+  # Crashing on it would take every window down.
+  defp answer_call(request, _from, state) do
+    log_unknown("call", request)
+    {:noreply, state}
+  end
+
+  defp log_unknown(kind, request) do
+    Logger.error(
+      "[hob] Hob.Windows was sent a #{kind} it doesn't know: " <>
+        inspect(CrashReport.message(request))
+    )
+  end
+
+  # ── Messages ──────────────────────────────────────────────────────────────
+
+  defp handle_message({:hob_window_request, {:open_window, name, module, args, options}}, state) do
+    request_open(state, spec(name, module, args, options), :request)
+  end
+
+  defp handle_message({:hob_window_request, {:focus_window, target}}, state) do
+    move_focus(state, target) || state
+  end
+
+  defp handle_message({:hob_window_request, {:close_window, target}}, state) do
+    entry = find(state, target)
+    if entry, do: close_window(state, entry, target, {false, :infinity}, nil), else: state
+  end
+
+  defp handle_message({:hob_window_opened, id, pid}, state) do
+    with_entry(state, id, pid, &opened(state, &1))
+  end
+
+  defp handle_message({:hob_window_failed, id, pid, reason}, state) do
+    with_entry(state, id, pid, &open_failed(state, &1, reason))
+  end
+
+  defp handle_message({:hob_window_closed, id, pid}, state) do
+    with_entry(state, id, pid, &ends_itself(state, &1, :closing))
+  end
+
+  defp handle_message({:hob_window_crashed, id, pid, reason}, state) do
+    with_entry(state, id, pid, fn entry ->
+      # Before the native side says who gets the focus instead.
+      state = keep_focus(state, id)
+      ends_itself(state, %{entry | crash: reason}, :crashing)
+    end)
+  end
+
+  defp handle_message({:hob_focus, id}, state) do
+    with %{^id => entry} <- state.windows, do: send(entry.pid, {:window, :focus})
+    %{state | focused: id}
+  end
+
+  defp handle_message({:hob_close_asked, id, pid, ref}, state) do
+    with_entry(state, id, pid, &put(state, add_ask(&1, ref, nil, nil)))
+  end
+
+  defp handle_message({:hob_close_refused, id, pid, ref}, state) do
+    with_entry(state, id, pid, &refused(state, &1, ref))
+  end
+
+  defp handle_message({:close_timeout, id, pid, ref}, state) do
+    with_entry(state, id, pid, &close_timeout(state, &1, ref))
+  end
+
+  defp handle_message({:kill, id, pid}, state), do: with_entry(state, id, pid, &kill(state, &1))
+
+  defp handle_message({:EXIT, pid, reason}, state) do
+    case Enum.find(state.windows, fn {_id, entry} -> entry.pid == pid end) do
+      nil -> state
+      {_id, entry} -> ended(state, entry, reason)
+    end
+  end
+
+  defp handle_message(_message, state), do: state
+
+  # ── Opening ───────────────────────────────────────────────────────────────
+
+  defp spec(name, module, args, options) do
+    %{name: name, module: module, args: args, options: options}
+  end
+
+  defp request_open(state, spec, opener) do
+    # Unique across restarts of this process too: a window that outlived the last one must
+    # not close a new window with the same ID.
+    id = System.unique_integer([:positive, :monotonic])
+    open_window(%{state | wanted: [id | state.wanted]}, {id, spec, opener, []})
+  end
+
+  # `id` is the window's if there is none of that name yet.
+  defp open_window(state, {id, spec, opener, _closes} = request) do
+    entry = named(state, spec.name)
+
+    cond do
+      is_nil(entry) ->
+        put(state, %{
+          id: id,
+          spec: spec,
+          pid: start_window(state, id, spec),
+          status: :opening,
+          opener: opener,
+          asks: %{},
+          waiting: [],
+          restarts: [],
+          kill_timer: nil,
+          crash: nil
+        })
+
+      # Dead, with its exit still in the mailbox: it is about to be restarted.
+      settled?(entry) and Process.alive?(entry.pid) ->
+        state = give_wanted(state, id, entry.id)
+        answer(opener, entry.spec, {:ok, entry.id, entry.pid})
+        state
+
+      true ->
+        put(state, %{entry | waiting: [request | entry.waiting]})
+    end
+  end
+
+  defp settled?(entry), do: entry.status == :open and entry.asks == %{}
+
+  defp start_window(state, id, spec) do
+    {:ok, pid} =
+      Server.start_link(
+        window_id: id,
+        name: spec.name,
+        module: spec.module,
+        args: spec.args,
+        options: spec.options,
+        session: state.session,
+        native: state.native,
+        coordinator: self(),
+        read_menus: state.read_menus,
+        dev_warnings: state.dev_warnings
+      )
+
+    pid
+  end
+
+  defp opened(state, entry) do
+    status = if entry.status == :opening, do: :open, else: entry.status
+    # One that was closed meanwhile takes no other window's turn.
+    state = if status == :open, do: give_wanted(state, entry.id, entry.id), else: state
+    answer(entry.opener, entry.spec, {:ok, entry.id, entry.pid})
+    run_waiting(state, %{entry | status: status, opener: nil})
+  end
+
+  # As in mob, a window that crashed and can't be mounted again is given up on.
+  defp open_failed(state, entry, reason) do
+    # `Hob.Native.open/4` may have been cut short with the window already there.
+    call_native(state.native, :close, entry.id)
+
+    if is_nil(entry.opener) do
+      Logger.error(
+        "[hob] window #{describe(entry)} could not be restarted: " <> CrashReport.format(reason)
+      )
+    end
+
+    answer(entry.opener, entry.spec, {:error, reason})
+    gone(state, %{entry | opener: nil})
+  end
+
+  defp answer(nil, _spec, _result), do: :ok
+  defp answer({:call, from}, _spec, result), do: GenServer.reply(from, result)
+  defp answer(:request, _spec, {:ok, _id, _pid}), do: :ok
+  # That was someone's decision, not a failure.
+  defp answer(:request, _spec, {:error, :closed}), do: :ok
+
+  defp answer(:request, spec, {:error, reason}) do
+    Logger.error(
+      "[hob] window #{inspect(spec.name)} (#{inspect(spec.module)}) did not open: " <>
+        CrashReport.format(reason)
+    )
+  end
+
+  # Opens that waited for the window to settle: they focus it now, or, once it is gone, the
+  # first of them opens a new one.
+  defp run_waiting(state, entry) do
+    if settled?(entry) do
+      open_all(put(state, %{entry | waiting: []}), entry.waiting)
+    else
+      put(state, entry)
+    end
+  end
+
+  defp open_all(state, waiting) do
+    waiting |> Enum.reverse() |> Enum.reduce(state, &open_window(&2, &1))
+  end
+
+  # ── Focus ─────────────────────────────────────────────────────────────────
+
+  # Returns nil if there is no such window.
+  defp move_focus(state, target) do
+    case find(state, target) do
+      nil ->
+        nil
+
+      # The name goes to the window that is waiting to be opened.
+      %{waiting: [{id, _spec, _opener, _closes} | _older]} when not is_integer(target) ->
+        want(state, id)
+
+      %{status: :closing} ->
+        nil
+
+      %{status: :open, id: id} ->
+        call_native(state.native, :focus, id)
+        %{state | wanted: []}
+
+      entry ->
+        want(state, entry.id)
+    end
+  end
+
+  defp want(state, id), do: %{state | wanted: [id | List.delete(state.wanted, id)]}
+
+  # Gives window `id` the focus if `wanted_id`, which stood for it, still has its turn.
+  defp give_wanted(state, wanted_id, id) do
+    case Enum.split_while(state.wanted, &(&1 != wanted_id)) do
+      {_wanted, []} ->
+        state
+
+      {newer, _it_and_older} ->
+        call_native(state.native, :focus, id)
+        %{state | wanted: newer}
+    end
+  end
+
+  # A window that crashes gets the focus back if it had it and nothing newer is asked for until
+  # then. One in the background comes back behind the others. Two things look the same from here
+  # and go wrong: one that crashes before the news of its focus came counts as in the background,
+  # as if the system had refused it. And if the user goes elsewhere while it is being opened
+  # again, that looks like the system passing the focus on, and it takes the focus back.
+  defp keep_focus(%{focused: id} = state, id),
+    do: %{state | focused: nil, wanted: List.delete(state.wanted, id) ++ [id]}
+
+  defp keep_focus(state, _id), do: state
+
+  # ── Closing ───────────────────────────────────────────────────────────────
+
+  defp close_window(state, entry, target, how, from) do
+    ref = make_ref()
+
+    # By name it is also about the windows of that name asked for before, by ID it isn't.
+    waiting =
+      if is_integer(target),
+        do: entry.waiting,
+        else:
+          for({id, spec, opener, closes} <- entry.waiting, do: {id, spec, opener, [ref | closes]})
+
+    close_entry(state, %{entry | waiting: waiting}, how, ref, from)
+  end
+
+  defp close_entry(state, entry, {true, timeout}, ref, from) do
+    unless entry.status == :closing, do: Process.exit(entry.pid, :shutdown)
+    ending(state, add_ask(entry, ref, from, nil), :closing, timeout)
+  end
+
+  defp close_entry(state, entry, {false, timeout}, ref, from) do
+    unless entry.status == :closing, do: Server.ask_to_close(entry.pid, ref)
+    timer = start_timer({:close_timeout, entry.id, entry.pid, ref}, timeout)
+    put(state, add_ask(entry, ref, from, timer))
+  end
+
+  defp add_ask(entry, ref, from, timer), do: put_in(entry.asks[ref], {from, timer})
+
+  # Its own news of ending doesn't change what a close/3 before it allowed.
+  defp ends_itself(state, entry, status) do
+    if entry.status == :closing,
+      do: state,
+      else: ending(state, entry, status, state.close_timeout)
+  end
+
+  # Its process gets `timeout` from now to end, or less if it was given less before.
+  defp ending(state, entry, status, timeout) do
+    if sooner?(timeout, entry.kill_timer) do
+      cancel_timer(entry.kill_timer)
+      timer = start_timer({:kill, entry.id, entry.pid}, timeout)
+      put(state, %{entry | status: status, kill_timer: timer})
+    else
+      put(state, %{entry | status: status})
+    end
+  end
+
+  defp sooner?(:infinity, _timer), do: false
+  defp sooner?(_timeout, nil), do: true
+  defp sooner?(timeout, timer), do: timeout < (Process.read_timer(timer) || 0)
+
+  defp refused(state, entry, ref) do
+    {{from, timer}, asks} = Map.pop!(entry.asks, ref)
+    cancel_timer(timer)
+    if from, do: GenServer.reply(from, {:error, :refused})
+
+    waiting =
+      for {id, spec, opener, closes} <- entry.waiting, do: {id, spec, opener, closes -- [ref]}
+
+    run_waiting(state, %{entry | asks: asks, waiting: waiting})
+  end
+
+  # The caller stops waiting. The window has still been asked, so what depends on its answer
+  # goes on waiting for it.
+  defp close_timeout(state, entry, ref) do
+    case entry.asks do
+      %{^ref => {from, _timer}} ->
+        GenServer.reply(from, {:error, :timeout})
+        put(state, add_ask(entry, ref, nil, nil))
+
+      _answered ->
+        put(state, entry)
+    end
+  end
+
+  defp kill(state, entry) do
+    Logger.warning("[hob] window #{describe(entry)} did not end in time; killing its process")
+    Process.exit(entry.pid, :kill)
+    put(state, entry)
+  end
+
+  # For a window whose process has ended, or never opened a native window.
+  defp gone(state, entry) do
+    cancel_timer(entry.kill_timer)
+    answer(entry.opener, entry.spec, {:error, :closed})
+
+    for {_ref, {from, timer}} <- entry.asks do
+      cancel_timer(timer)
+      if from, do: GenServer.reply(from, :ok)
+    end
+
+    {given_up, waiting} = Enum.split_with(entry.waiting, fn {_, _, _, closes} -> closes != [] end)
+    for {_id, spec, opener, _} <- given_up, do: answer(opener, spec, {:error, :closed})
+    ids = [entry.id | Enum.map(given_up, &elem(&1, 0))]
+
+    open_all(
+      %{state | windows: Map.delete(state.windows, entry.id), wanted: state.wanted -- ids},
+      waiting
+    )
+  end
+
+  # ── Ending and restarting ─────────────────────────────────────────────────
+
+  defp ended(state, entry, reason) do
+    # Before the native window closes and another gets the focus.
+    state = keep_focus(state, entry.id)
+    # A process that stopped on purpose has closed its native window in terminate/2.
+    unless CrashReport.stopped?(reason), do: call_native(state.native, :close, entry.id)
+
+    cond do
+      entry.status == :closing or CrashReport.stopped?(reason) ->
+        gone(state, entry)
+
+      entry.asks != %{} ->
+        Logger.error(
+          "[hob] window #{describe(entry)} crashed while it was asked to close, and stays " <>
+            "closed. Reason: " <> CrashReport.format(entry.crash || reason)
+        )
+
+        gone(state, entry)
+
+      # It never opened.
+      entry.opener ->
+        open_failed(state, entry, CrashReport.reason(reason))
+
+      true ->
+        restart(state, entry, reason)
+    end
+  end
+
+  # A window that is unknown was closed already: a process that crashed did so in terminate/2,
+  # one that was killed did not. Raising here would end every other window too.
+  defp call_native(native, function, id) do
+    with {:error, reason} when reason != :unknown_window <- apply(native, function, [id]),
+         do: log_native_failure(function, id, CrashReport.format(reason))
+  catch
+    kind, reason ->
+      failure = CrashReport.format_caught(kind, reason, __STACKTRACE__)
+      log_native_failure(function, id, failure)
+  end
+
+  defp log_native_failure(function, id, failure) do
+    Logger.error("[hob] Hob.Native.#{function}/1 failed for window #{id}: " <> failure)
+  end
+
+  defp restart(state, entry, reason) do
+    cancel_timer(entry.kill_timer)
+    reason = entry.crash || reason
+    now = System.monotonic_time(:millisecond)
+
+    {allowed?, restarts} =
+      record_restart(entry.restarts, state.max_restarts, state.restart_window_ms, now)
+
+    if allowed? do
+      Logger.error(
+        "[hob] window #{describe(entry)} crashed and is being restarted; its assigns are lost. " <>
+          "Reason: " <> CrashReport.format(reason)
+      )
+
+      put(state, %{
+        entry
+        | pid: start_window(state, entry.id, entry.spec),
+          status: :opening,
+          restarts: restarts,
+          kill_timer: nil,
+          crash: nil
+      })
+    else
+      Logger.error(
+        "[hob] window #{describe(entry)} crashed after #{state.max_restarts} restarts in " <>
+          "#{state.restart_window_ms} ms and is being given up on. Reason: " <>
+          CrashReport.format(reason)
+      )
+
+      gone(state, entry)
+    end
+  end
+
+  defp await_windows(monitors, _native) when monitors == %{}, do: :ok
+
+  defp await_windows(monitors, native) do
+    receive do
+      {:DOWN, monitor, :process, _pid, reason} when is_map_key(monitors, monitor) ->
+        {entry, monitors} = Map.pop!(monitors, monitor)
+        unless CrashReport.stopped?(reason), do: call_native(native, :close, entry.id)
+        await_windows(monitors, native)
+
+      :stop_windows_timeout ->
+        for {_monitor, entry} <- monitors, do: Process.exit(entry.pid, :kill)
+        await_windows(monitors, native)
+    end
+  end
+
+  # ── Bookkeeping ───────────────────────────────────────────────────────────
+
+  defp put(state, entry), do: %{state | windows: Map.put(state.windows, entry.id, entry)}
+
+  # Messages about a process the window no longer has are out of date.
+  defp with_entry(state, id, pid, fun) do
+    case state.windows do
+      %{^id => %{pid: ^pid} = entry} -> fun.(entry)
+      _other -> state
+    end
+  end
+
+  defp find(state, id) when is_integer(id), do: state.windows[id]
+  defp find(state, name), do: named(state, name)
+
+  defp named(state, name) do
+    Enum.find_value(state.windows, fn {_id, entry} -> entry.spec.name === name && entry end)
+  end
+
+  defp describe(entry),
+    do: "#{inspect(entry.spec.name)} (#{entry.id}, #{inspect(entry.spec.module)})"
+
+  defp start_timer(_message, :infinity), do: nil
+  defp start_timer(message, timeout), do: Process.send_after(self(), message, timeout)
+
+  defp cancel_timer(nil), do: :ok
+  defp cancel_timer(timer), do: Process.cancel_timer(timer)
+
+  # Mix is only there in development and tests, never in a release.
+  defp dev_warnings? do
+    Application.get_env(
+      :hob,
+      :dev_warnings,
+      Code.ensure_loaded?(Mix) and Mix.env() != :prod
+    )
+  end
+end

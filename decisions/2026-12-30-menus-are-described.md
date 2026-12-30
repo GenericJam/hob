@@ -1,7 +1,7 @@
 # Menus are described, not set
 
 - Date: 2026-12-30
-- Status: accepted; not built yet
+- Status: accepted; the Elixir half is built (`Hob.Menu`), nothing draws these menus yet
 - Source: GenericJam/gpui#150, "Decided" 7
 
 ## Context
@@ -16,8 +16,8 @@ again whenever they change.
 - A window describes its menus in **`menus/1`, from the assigns**, as `render/1` does the
   contents. This replaces `set_menus/2`.
 - Items can be disabled, ticked or nested.
-- Choosing an item sends `{:click, tag}`, like a button
-  (`2026-12-30-native-input-arrives-in-handle-info.md`).
+- Choosing an item sends `{:click, tag, info}`, like a button
+  (`2026-12-30-a-click-brings-the-keys-held.md`; this record first said `{:click, tag}`).
 - hob adds the Mac app menu (About, Settings, Quit) and fills in the standard Edit and
   Window menus.
 - The bar is **native on macOS** and **drawn by GPUI on Windows and Linux**, where it should

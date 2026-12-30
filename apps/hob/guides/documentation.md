@@ -28,6 +28,20 @@ are trying to do.
 - [Test coverage ownership](coverage-ownership.html) identifies which test tier
   owns each kind of behavior.
 
+## The new window core
+
+Written and tested in Elixir, but nothing native shows such a window or its menus yet, so an app
+can't be built on these today:
+
+- [Windows and their processes](processes.html): `Hob.Window`, one process for each window.
+- [Menus](menus.html), described from the window's state.
+
+These don't need the window core:
+
+- [Back and forward history](history.html), for a window or each pane. It is plain data.
+- [Surfaces](surfaces.html): pictures from another program, for `Hob.Stream`.
+- [Plugins](plugins.html): packages that add a service or a surface.
+
 ## Contribute to Hob
 
 These documents describe implementation boundaries rather than the normal
