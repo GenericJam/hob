@@ -276,6 +276,12 @@ path = "examples/window_positioning.rs"
 name = "window_shadow"
 path = "examples/window_shadow.rs"
 
+# HOB PATCH: the animation clock's tests need a process of their own.
+[[test]]
+name = "animation_clock"
+path = "tests/animation_clock.rs"
+required-features = ["test-support"]
+
 [[test]]
 name = "action_macros"
 path = "tests/action_macros.rs"
