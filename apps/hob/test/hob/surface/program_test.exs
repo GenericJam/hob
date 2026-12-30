@@ -16,6 +16,9 @@ defmodule Hob.Surface.ProgramTest do
   @python System.get_env("HOB_TEST_PYTHON", "python3")
   @red <<255, 0, 0, 255>>
 
+  # Never run on Windows: they look at and signal the program from outside.
+  @moduletag :unix
+  @moduletag :python
   @moduletag :capture_log
 
   defp start(opts) do

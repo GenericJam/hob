@@ -32,6 +32,15 @@ defmodule Hob.Native do
     * `{:window, :close_request}` - the user asked to close the window: its close button, or
       the system's own way. The window stays until `c:close/1`.
 
+  ## Menu items with an `os_action`
+
+  The native side does what a menu item's `os_action` says (`t:Hob.Menu.os_action/0`). An editing
+  action goes to the text field that has the focus, and `{:click, tag, info}` is queued only if no
+  field took it. Items without one, such as About and Settings, are only clicks.
+
+  Not decided yet: whether `:close_window` arrives as `{:window, :close_request}`, whether `:quit`
+  asks every window first, and whether the window hears of the others at all.
+
   ## The notice
 
   When a queue goes from empty to not empty, `notify` is sent `{:hob_events, window_id}`, once.

@@ -47,6 +47,19 @@ The Mac app menu also has Services and the Hide items. File and Help are made on
 when you have none. Add to a standard menu with `{:edit, [item("Find…", :find, key: "primary-f")]}`,
 and the same for `:window` and `:help`.
 
+About, Settings and the first item of `:help` only send a click, with the tags `:about`,
+`:settings` and `:help`. The window has to handle them; until it does, choosing one does nothing but
+warn in development:
+
+```elixir
+def handle_info({:click, :about, _info}, socket) do
+  {:noreply, Hob.Socket.open_window(socket, :about, MyApp.AboutWindow)}
+end
+```
+
+Quit, Close and the items of Edit and Window are for the native side to carry out, which isn't written
+yet.
+
 To name one of these in another language, or put it elsewhere, write an item with the tag `:about`,
 `:settings`, `:quit` or `:close_window`. Yours is used instead, with the usual shortcut unless you
 give `key:`. `key: [other: nil]` means none; `key: nil` keeps the usual one. On a Mac the first three
@@ -110,7 +123,8 @@ once, in development. Give it the app's name, which About and a Mac's app menu s
 {Hob.Windows, native: MyApp.Native, app_name: "Notes"}
 ```
 
-For the Settings item, or another option, give it the function to read menus with:
+For the Settings item, or another option, give it the function to read menus with. It is called only
+when the description changes, so its answer must depend on nothing else:
 
 ```elixir
 read_menus: &Hob.Menu.normalize(&1, app_name: "Notes", settings: true)

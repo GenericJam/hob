@@ -5,6 +5,10 @@ defmodule Hob.Surface.ReaderTest do
 
   alias Hob.Surface.Reader
 
+  # Never run on Windows: they run `sh` and signal processes.
+  @moduletag :unix
+  @moduletag :python
+
   @limits %{max_frame_bytes: 1_000_000, max_message_bytes: 1_000}
 
   defp start(shell_script) do

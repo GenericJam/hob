@@ -234,6 +234,8 @@ defmodule Hob.Plugin.ManifestTest do
   end
 
   @tag :tmp_dir
+  # Windows lets only some users make links.
+  @tag :unix
   test "a path is judged by its text, wherever the VM runs", %{tmp_dir: dir} do
     # Not a link to `/`: the folder stays after the test, and Credo's globs follow links.
     [plugin, elsewhere] = Enum.map(["plugin", "elsewhere"], &Path.join(dir, &1))

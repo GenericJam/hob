@@ -1,7 +1,7 @@
 # A surface's program never outlives it, and sends one picture at a time
 
 - Date: 2026-12-30
-- Status: accepted; tested on Linux only
+- Status: accepted; tested on Linux only. **Untested on Windows:** the tests are left out there
 - Extends: 2026-12-30-plugins-and-surfaces.md
 
 ## Context
@@ -27,4 +27,6 @@ Turned down: trusting the program to end when its input does. One that hangs nev
 
 - A slow display slows the program down, and nothing queues.
 - Between a program's start and the guard hearing of it is a gap of well under a millisecond.
-- On Windows the guard uses `cmd` and `taskkill`. That is written and not yet run.
+- On Windows the guard uses `cmd` and `taskkill`. That is written and has never run: the tests of a
+  surface's program need signals, `ps` and process groups, so they are left out there.
+- On a Mac the same code as on Linux is meant to work. It hasn't been tried.

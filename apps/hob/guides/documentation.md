@@ -30,13 +30,16 @@ are trying to do.
 
 ## The new window core
 
-These modules are written and tested in Elixir. Nothing native shows such a window yet, so an
-app can't be built on them today.
+Written and tested in Elixir, but nothing native shows such a window or its menus yet, so an app
+can't be built on these today:
 
 - [Windows and their processes](processes.html): `Hob.Window`, one process for each window.
 - [Menus](menus.html), described from the window's state.
-- [Back and forward history](history.html), for a window or each pane.
-- [Surfaces](surfaces.html): a region that another program draws.
+
+These don't need the window core:
+
+- [Back and forward history](history.html), for a window or each pane. It is plain data.
+- [Surfaces](surfaces.html): pictures from another program, for `Hob.Stream`.
 - [Plugins](plugins.html): packages that add a service or a surface.
 
 ## Contribute to Hob
