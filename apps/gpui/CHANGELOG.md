@@ -24,6 +24,8 @@
 - `GPUI.Tailwind`: a length too large for the display (`w-1e308`, `w-[1e300px]`) is an
   unknown class; the largest raised. `bg-[#-12345]` is no colour; an unknown `-top-foo` is
   reported as written (it was `top--foo`).
+- `GPUI.Dev.Reload` ignores a file whose name isn't valid UTF-8 in a folder it watches. A
+  change to one stopped the watcher. (#146)
 - A view callback that takes more than 5 seconds holds up the UI until it returns. It
   stopped the runtime, closing every window and losing their state. `GPUI.Session`'s
   functions wait without a time limit; `snapshot/2` and `dispatch_event/3` take one, and
