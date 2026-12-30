@@ -1071,6 +1071,30 @@ impl VisualTestContext {
         self.background_executor.run_until_parked();
     }
 
+    // HOB PATCH: the window's accessibility tree, as a screen reader gets it.
+    /// [`Self::simulate_accessibility_activation`], after which [`Self::a11y_tree`] has the
+    /// window's accessibility tree. Returns whether the window has accessibility at all.
+    pub fn simulate_a11y_activation(&mut self) -> bool {
+        self.simulate_accessibility_activation();
+        self.test_window(self.window).has_a11y()
+    }
+
+    // HOB PATCH: see `simulate_a11y_activation`.
+    /// The accessibility tree the window last sent to the platform adapter: each frame's is
+    /// the whole tree.
+    pub fn a11y_tree(&self) -> Option<accesskit::TreeUpdate> {
+        self.test_window(self.window).a11y_tree()
+    }
+
+    // HOB PATCH: see `simulate_a11y_activation`.
+    /// Dispatches an accessibility action request to the window and runs queued work;
+    /// false when the window has no accessibility.
+    pub fn simulate_a11y_action(&mut self, request: accesskit::ActionRequest) -> bool {
+        let dispatched = self.test_window(self.window).simulate_a11y_action(request);
+        self.background_executor.run_until_parked();
+        dispatched
+    }
+
     /// Draw an element to the window. Useful for simulating events or actions
     pub fn draw<E>(
         &mut self,

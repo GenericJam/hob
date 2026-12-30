@@ -67,6 +67,8 @@ pub(crate) struct TestWindowState {
     decorations: Decorations,
     external_drag_files: Vec<(PathBuf, bool)>,
     start_external_drag_result: bool,
+    // HOB PATCH: the last tree update the window sent its accessibility adapter.
+    a11y_tree: Option<accesskit::TreeUpdate>,
 }
 
 #[derive(Clone)]
@@ -108,6 +110,28 @@ impl TestWindow {
         }
     }
 
+    // HOB PATCH: whether the window gave its accessibility callbacks (not for
+    // `new_inaccessible` apps).
+    pub(crate) fn has_a11y(&self) -> bool {
+        self.0.lock().a11y_callbacks.is_some()
+    }
+
+    // HOB PATCH: see `VisualTestContext::a11y_tree`.
+    pub(crate) fn a11y_tree(&self) -> Option<accesskit::TreeUpdate> {
+        self.0.lock().a11y_tree.clone()
+    }
+
+    // HOB PATCH: see `VisualTestContext::simulate_a11y_action`.
+    pub(crate) fn simulate_a11y_action(&self, request: accesskit::ActionRequest) -> bool {
+        let callbacks = self.0.lock().a11y_callbacks.take();
+        let Some(callbacks) = callbacks else {
+            return false;
+        };
+        (callbacks.action)(request);
+        self.0.lock().a11y_callbacks = Some(callbacks);
+        true
+    }
+
     pub(crate) fn new(
         handle: AnyWindowHandle,
         params: WindowParams,
@@ -121,6 +145,7 @@ impl TestWindow {
         };
         Self(Rc::new(Mutex::new(TestWindowState {
             a11y_callbacks: None,
+            a11y_tree: None, // HOB PATCH
             bounds: params.bounds,
             display,
             platform,
@@ -702,6 +727,11 @@ impl PlatformWindow for TestWindow {
 
     fn on_native_view_focused(&self, callback: Box<dyn FnMut(NativeViewId)>) {
         self.0.lock().native_view_focused_callback = Some(callback);
+    }
+
+    // HOB PATCH: kept for `VisualTestContext::a11y_tree`.
+    fn a11y_tree_update(&self, tree_update: accesskit::TreeUpdate) {
+        self.0.lock().a11y_tree = Some(tree_update);
     }
 
     fn on_appearance_changed(&self, callback: Box<dyn FnMut()>) {
