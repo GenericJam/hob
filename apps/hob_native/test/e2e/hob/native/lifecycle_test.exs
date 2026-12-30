@@ -40,10 +40,15 @@ defmodule Hob.Native.LifecycleE2ETest do
                snapshot([window(1, "Runtime B", expanded_style_tree())])
              )
 
+    # Reopened under another title: the window that is closing can still be on screen, and under
+    # the same title the driver may find that one.
+    reopened_title = "Runtime A reopened"
     assert :ok = Hob.Display.Native.sync(display_a, snapshot([]))
-    assert :ok = Hob.Display.Native.sync(display_a, snapshot([window_a]))
 
-    resource_window = window(1, "Runtime A", resource_tree("pixel"))
+    assert :ok =
+             Hob.Display.Native.sync(display_a, snapshot([window(1, reopened_title, tree_a)]))
+
+    resource_window = window(1, reopened_title, resource_tree("pixel"))
     red = Hob.Raster.new(1, 1, <<255, 0, 0, 255>>) |> Hob.Raster.to_payload()
     blue = Hob.Raster.new(1, 1, <<0, 0, 255, 255>>) |> Hob.Raster.to_payload()
 
@@ -66,7 +71,7 @@ defmodule Hob.Native.LifecycleE2ETest do
         Task.async(fn -> Hob.Display.Native.await_frame(display_a, 1) end)
       end
 
-    display_a_window = Desktop.window!(desktop, "Runtime A")
+    display_a_window = Desktop.window!(desktop, reopened_title)
     Desktop.request_frame!(desktop, display_a_window)
     assert [:ok, :ok, :ok] = Enum.map(frame_waiters, &Task.await(&1, 7_000))
 
@@ -116,17 +121,21 @@ defmodule Hob.Native.LifecycleE2ETest do
   end
 
   test "repeated window and resource reconciliation remains responsive", %{desktop: desktop} do
-    title = "Lifecycle stress"
+    # The window is reopened every fifth time, under a new title, as above.
+    title = &"Lifecycle stress #{div(&1, 5)}"
     display = Desktop.start_native_display!()
 
-    assert :ok = Hob.Display.Native.sync(display, snapshot([window(1, title, tree("initial"))]))
-    native_window_id = Desktop.window!(desktop, title)
+    assert :ok =
+             Hob.Display.Native.sync(display, snapshot([window(1, title.(0), tree("initial"))]))
+
+    native_window_id = Desktop.window!(desktop, title.(0))
     Desktop.await_frame!(desktop, display, 1, native_window_id)
 
     final_window_id =
       Enum.reduce(1..20, native_window_id, fn iteration, _current_window_id ->
         pixel = stress_pixel(iteration)
-        resource_window = window(1, title, resource_tree("pixel"))
+        current_title = title.(iteration - 1)
+        resource_window = window(1, current_title, resource_tree("pixel"))
         assert {:ok, generation} = Hob.Display.Native.frame_token(display, 1)
 
         assert :ok =
@@ -135,7 +144,7 @@ defmodule Hob.Native.LifecycleE2ETest do
                    snapshot([resource_window], %{"pixel" => pixel})
                  )
 
-        current_window_id = Desktop.window!(desktop, title)
+        current_window_id = Desktop.window!(desktop, current_title)
         Desktop.move!(desktop, current_window_id, at: {rem(iteration, 4) + 1, 2})
         assert :ok = Hob.Display.Native.await_frame_after(display, 1, generation)
 
@@ -145,13 +154,16 @@ defmodule Hob.Native.LifecycleE2ETest do
           assert {:ok, events} = Hob.Display.Native.drain_events(display)
           assert %{type: :window_closed, window_id: 1} in events
 
+          reopened_title = title.(iteration)
+          reopened_window = window(1, reopened_title, resource_tree("pixel"))
+
           assert :ok =
                    Hob.Display.Native.sync(
                      display,
-                     snapshot([resource_window], %{"pixel" => pixel})
+                     snapshot([reopened_window], %{"pixel" => pixel})
                    )
 
-          reopened_window_id = Desktop.window!(desktop, title)
+          reopened_window_id = Desktop.window!(desktop, reopened_title)
           Desktop.await_frame!(desktop, display, 1, reopened_window_id)
           reopened_window_id
         else
