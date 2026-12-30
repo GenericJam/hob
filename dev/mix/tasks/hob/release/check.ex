@@ -1,8 +1,8 @@
 defmodule Mix.Tasks.Hob.Release.Check do
   @moduledoc """
   Builds the public packages and their documentation, and audits dependencies: retired Hex
-  packages, Rust advisories, GPL-3 Rust crates, which the MIT native library can't carry, and
-  the third-party notices, made again from the sources.
+  packages, Rust advisories, and the licences of what an app ships (`mix hob.notices`, which
+  refuses those the MIT native library can't carry, made again from the sources).
   """
 
   use Mix.Task
@@ -33,24 +33,7 @@ defmodule Mix.Tasks.Hob.Release.Check do
 
     Hob.Maintainer.NativeWorkspace.audit!()
 
-    reject_gpl3_rust_dependencies!()
     Mix.Task.run("hob.notices", ["--check", "--full"])
-  end
-
-  defp reject_gpl3_rust_dependencies! do
-    packages = Hob.Maintainer.NativeWorkspace.metadata!().packages
-
-    forbidden =
-      Enum.filter(packages, fn package ->
-        Regex.match?(~r/(?:A?GPL)-3(?:\.0)?(?:-or-later)?/, package.license || "")
-      end)
-
-    if forbidden != [] do
-      details =
-        Enum.map_join(forbidden, ", ", &"#{&1.name} #{&1.version} (#{&1.license})")
-
-      Mix.raise("GPL-3 Rust dependencies are not allowed in the MIT native artifact: #{details}")
-    end
   end
 
   defp fontconfig_env,

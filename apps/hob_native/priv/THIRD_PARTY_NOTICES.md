@@ -82,7 +82,7 @@ Copies of these crates are in `apps/hob_native/native/compat` of hob's repositor
 | gpui-component | 0.5.2 | Apache-2.0 | Apache-2.0 | https://github.com/longbridge/gpui-component at 5c5eb1db04dc | [tf22584e526](#tf22584e526) |
 | gpui_linux | 0.1.0 | Apache-2.0 | Apache-2.0 | https://github.com/zed-industries/zed at 1662f5f3f649 | [ta467000b54](#ta467000b54) [t91a61eea82](#t91a61eea82) |
 | gpui_wgpu | 0.1.0 | Apache-2.0 | Apache-2.0 | https://github.com/zed-industries/zed at 1662f5f3f649 | [ta467000b54](#ta467000b54) [t535d75ee11](#t535d75ee11) |
-| taffy | 0.13.0 | MIT | MIT | https://crates.io/crates/taffy | [t1bf1ea76c9](#t1bf1ea76c9) |
+| taffy | 0.13.0 | MIT | MIT | https://crates.io/crates/taffy/0.13.0 | [t1bf1ea76c9](#t1bf1ea76c9) |
 
 ## Crates
 
@@ -14281,4 +14281,4 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ~~~~~~~~
 
-<!-- contents c432856b74b416c78062c5b9efab14c591dd1f122a3901749ddb589e35661af6 made from 1c6c3ad348cf8f7392cebced9fd97c3b24dbf2fa4680bb9e2f73abc82fb8f469 -->
+<!-- contents 898192937d14c15f518277a6ef916a27c768c2fd3b6d0baadb66e341e23eaaba made from d0dfb957fe90d52012895a299c0025521e971b2f7766c78df1bb3eeb99fe5ab9 -->

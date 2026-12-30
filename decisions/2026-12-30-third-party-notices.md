@@ -22,6 +22,10 @@ There was no such file (GenericJam/hob#3).
 - **Licences are accepted by name.** Anything else stops the tool, and so does a missing text or the
   text of a GNU licence in a package that doesn't mention it. A text counts only if it has the words
   of the licence declared, so a file with the right name and the wrong text is noticed.
+- **A choice is judged by the licence taken.** `MIT OR GPL-3.0-only` is fine, used under MIT.
+  `mix hob.release.check` had a rule of its own that refused any crate naming GPL-3 or AGPL-3, also
+  as a choice, and also in the lockfile only for tests or another system. It is gone: the release
+  check uses these notices, which cover what is shipped. What isn't shipped has no rule now.
 - **Of several licences, MIT first**, because hob is MIT and it asks the least. A package that offers
   Apache-2.0 and has no text is used under that, since its text is the same for everyone and names
   nobody.

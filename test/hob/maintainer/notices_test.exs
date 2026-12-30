@@ -8,7 +8,10 @@ defmodule Hob.Maintainer.NoticesTest do
   @mit "Copyright (c) Ann\n\nPermission is hereby granted, free of charge, to any person obtaining\n" <>
          "a copy of this software and associated documentation files"
   @apache "Apache License\n   Version 2.0, January 2004"
-  @bsd "Copyright (c) Ben\nRedistribution and use in source and binary forms, with or without"
+  @bsd2 "Copyright (c) Ben\nRedistribution and use in source and binary forms, with or without"
+  @bsd @bsd2 <>
+         " modification\nmay be used to endorse or promote products derived from this software " <>
+         "without specific prior written permission"
   @unicode "UNICODE LICENSE V3\nPermission is hereby granted, free of charge, to any person " <>
              "obtaining a copy of data files"
   @lgpl "GNU LESSER GENERAL PUBLIC LICENSE\nVersion 2.1, February 1999"
@@ -46,6 +49,41 @@ defmodule Hob.Maintainer.NoticesTest do
       end
     end
 
+    test "isn't settled by the text of a similar one" do
+      zlib =
+        "The origin of this software must not be misrepresented\nfreely, subject to the " <>
+          "following restrictions\nas being the original software.\n3. This notice"
+
+      isc =
+        "for any purpose with or without fee is hereby granted, provided that the above " <>
+          "copyright notice and this permission notice appear in all copies."
+
+      for {declared, text} <- [
+            {"BSD-3-Clause", @bsd2},
+            {"BSD-2-Clause", @bsd},
+            {"MIT", @unicode},
+            {"Unicode-3.0", @mit},
+            {"bzip2-1.0.6", zlib},
+            {"0BSD", isc}
+          ] do
+        assert License.choose(declared, [text], "") == {:error, "no text for #{declared}"}
+      end
+
+      for {declared, text} <- [
+            {"BSD-3-Clause", @bsd},
+            {"BSD-2-Clause", @bsd2},
+            {"Zlib", zlib},
+            {"ISC", isc}
+          ] do
+        assert License.choose(declared, [text], "") == {:ok, [declared], [text]}
+      end
+    end
+
+    test "is found in a long expression without trying every combination" do
+      expression = Enum.map_join(1..2000, " AND ", fn _n -> "(MIT OR Apache-2.0)" end)
+      assert {:ok, ["MIT"], [@mit]} = License.choose(expression, [@apache, @mit], "")
+    end
+
     property "doesn't depend on the order the licences are offered in" do
       texts = [@mit, @apache, @bsd, @unicode]
       ids = ["MIT", "Apache-2.0", "BSD-3-Clause", "Unicode-3.0", "GPL-3.0-only"]
@@ -59,14 +97,14 @@ defmodule Hob.Maintainer.NoticesTest do
       end
     end
 
-    property "reading an expression gives alternatives or an error, whatever the text" do
-      words = member_of(["MIT", "(", ")", "/", "OR", "AND", "WITH", "x"])
+    property "is among those named and has its text there, or there is an error" do
+      words = member_of(["MIT", "BSD-3-Clause", "(", ")", "/", "OR", "AND", "WITH", "x"])
       expression = one_of([string(:printable), map(list_of(words), &Enum.join(&1, " "))])
 
       check all(text <- expression) do
-        case License.parse(text) do
-          {:ok, alternatives} -> assert [[_id | _ids] | _more] = alternatives
-          {:error, reason} -> assert reason =~ "not a licence expression"
+        case License.choose(text, [@mit], "") do
+          {:ok, used_under, texts} -> assert {used_under, texts} == {["MIT"], [@mit]}
+          {:error, reason} -> assert is_binary(reason)
         end
       end
     end
@@ -88,6 +126,9 @@ defmodule Hob.Maintainer.NoticesTest do
 
       assert {:ok, %{texts: [@apache]}} =
                resolve("Apache-2.0 OR LGPL-2.1-or-later", [@lgpl, @apache])
+
+      assert {:ok, %{used_under: ["MIT"], texts: [@mit]}} =
+               resolve("MIT OR AGPL-3.0-only", ["GNU AFFERO GENERAL PUBLIC LICENSE", @mit])
     end
 
     test "with the text of a GNU licence it doesn't mention is an error until it is decided" do
@@ -133,7 +174,7 @@ defmodule Hob.Maintainer.NoticesTest do
   describe "the check" do
     property "notices any line that is gone, and a change of what the file was made from" do
       check all(
-              lines <- list_of(string(:printable, min_length: 1), min_length: 1),
+              lines <- list_of(string(:printable, length: 1..40), length: 1..20),
               gone <- integer(0..(length(lines) - 1)),
               inputs = digest("inputs")
             ) do
@@ -145,6 +186,39 @@ defmodule Hob.Maintainer.NoticesTest do
         without = all_lines |> List.delete_at(gone) |> Enum.join("\n")
         assert Notices.problem(without, inputs)
       end
+    end
+
+    @tag :tmp_dir
+    test "sees a change of any file it was made from, but not of hob's own version", %{
+      tmp_dir: root
+    } do
+      compat = "apps/hob_native/native/compat"
+      crates = &~s([[package]]\nname = "hob_nif"\nversion = "#{&1}"\n\n#{&2}")
+
+      write = fn name, contents ->
+        path = Path.join(root, name)
+        File.mkdir_p!(Path.dirname(path))
+        File.write!(path, contents)
+        Notices.inputs(root)
+      end
+
+      plugin = &~s([[package]]\nname = "hob_plugin"\nversion = "#{&1}"\n)
+      before = write.("Cargo.lock", crates.("0.1.0-dev", plugin.("1.0.0")))
+      assert write.("Cargo.lock", crates.("0.1.0", plugin.("1.0.0"))) == before
+      others = write.("Cargo.lock", crates.("0.1.0", plugin.("1.0.1")))
+
+      changes =
+        for name <- [
+              "rust-toolchain.toml",
+              "apps/hob/native/Cargo.toml",
+              "#{compat}/gpui/Cargo.toml",
+              "#{compat}/gpui/NOTICE",
+              "#{compat}/gpui_linux/src/linux/x11/clipboard.rs"
+            ],
+            do: write.(name, "new")
+
+      assert length(Enum.uniq([before, others | changes])) == 7
+      assert write.("#{compat}/gpui/src/app.rs", "new") == List.last(changes)
     end
 
     test "every text the file refers to is in it" do

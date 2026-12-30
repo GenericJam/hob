@@ -42,7 +42,9 @@ defmodule Hob.Maintainer.Notices do
     "Cargo.toml",
     "rust-toolchain.toml",
     "apps/*/native/Cargo.toml",
-    "apps/hob_native/native/compat/*/{Cargo.toml,LICENSE*}",
+    "apps/hob_native/native/compat/*/Cargo.toml",
+    # Read for `by_hand.ex`; the other files it reads have the version of their crate.
+    "apps/hob_native/native/compat/gpui_linux/src/linux/x11/clipboard.rs",
     "dev/hob/maintainer/notices.ex",
     "dev/hob/maintainer/notices/*.ex",
     "dev/hob/maintainer/notices/texts/*"
@@ -107,18 +109,21 @@ defmodule Hob.Maintainer.Notices do
   @spec seal(String.t(), String.t()) :: String.t()
   def seal(body, inputs), do: "#{body}<!-- contents #{digest(body)} made from #{inputs} -->\n"
 
-  @doc "A digest of everything the file is made from. Needs only the repository and `deps/`."
-  @spec inputs() :: String.t()
-  def inputs do
-    files =
-      for pattern <- @inputs,
-          file <- Paths.root() |> Path.join(pattern) |> Path.wildcard(),
-          do: [Path.relative_to(file, Paths.root()), 0, without_own_version(File.read!(file)), 0]
+  @doc "A digest of everything the file is made from: files in `root` and versions of packages."
+  @spec inputs(Path.t()) :: String.t()
+  def inputs(root \\ Paths.root()) do
+    files = Enum.flat_map(@inputs, &(root |> Path.join(&1) |> Path.wildcard()))
+    copies = root |> Path.join("apps/hob_native/native/compat/*") |> Path.wildcard()
 
-    digest([
-      files,
-      for(%{name: name, version: version} <- elixir_packages(), do: [name, version])
-    ])
+    files =
+      for file <- files ++ Enum.flat_map(copies, &licence_files/1),
+          do: [Path.relative_to(file, root), 0, without_own_version(File.read!(file)), 0]
+
+    packages =
+      for %{name: name, version: version} <- [tailwind() | elixir_packages()],
+          do: [name, 0, version, 0]
+
+    digest([files, packages])
   end
 
   @doc """
@@ -146,10 +151,12 @@ defmodule Hob.Maintainer.Notices do
 
   @doc "The licence texts and notices in a package's folder, without those of its tests."
   @spec texts_in(Path.t()) :: [String.t()]
-  def texts_in(dir) do
+  def texts_in(dir), do: dir |> licence_files() |> Enum.map(&read_text/1)
+
+  defp licence_files(dir) do
     for file <- files(dir),
         Path.basename(file) =~ @licence_name and Path.extname(file) not in @source_files,
-        do: read_text(file)
+        do: file
   end
 
   # `cargo metadata` lists what any feature of the workspace turns on, tests' included: some 60
@@ -208,10 +215,10 @@ defmodule Hob.Maintainer.Notices do
   end
 
   # Our copies come from the commit the other crates of the same repository are at.
-  defp source(%{source: nil, name: name}, packages) do
+  defp source(%{source: nil, name: name, version: version}, packages) do
     repository = Map.fetch!(@changed, name)
     sibling = Enum.find(packages, &String.starts_with?(&1.source || "", "git+" <> repository))
-    if sibling, do: source(sibling, packages), else: repository
+    if sibling, do: source(sibling, packages), else: "#{repository}/#{version}"
   end
 
   # A decision about a version that is no longer built needs another look.
@@ -301,7 +308,8 @@ defmodule Hob.Maintainer.Notices do
 
   defp tailwind do
     source = "https://github.com/tailwindlabs/tailwindcss"
-    package({"Tailwind CSS", "3.4.17"}, "MIT", source, [our_text("tailwindcss.txt")])
+    version = Hob.Tailwind.Palette.tailwind_version()
+    package({"Tailwind CSS", version}, "MIT", source, [our_text("tailwindcss.txt")])
   end
 
   defp package({name, version}, license, source, texts, dir \\ nil),
@@ -333,7 +341,7 @@ defmodule Hob.Maintainer.Notices do
 
   # A release changes hob's own version and nothing in the notices.
   defp without_own_version(text),
-    do: String.replace(text, ~r/(name = "hob_\w+"\nversion = )".*"/, "\\1")
+    do: String.replace(text, ~r/(name = "hob_(?:nif|core|components)"\nversion = )".*"/, "\\1")
 
   defp files(dir) do
     for file <- Path.wildcard(Path.join(dir, "**/*")),
