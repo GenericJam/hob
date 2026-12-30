@@ -4,6 +4,9 @@ defmodule Hob.WindowPlacement do
 
   It is kept in `Hob.Settings`, so without a repo it is forgotten when the app stops.
 
+  hob can't yet tell an app which displays there are, or open a window at a place. Until it can,
+  only the size is of use.
+
   Displays come and go between two starts, so what was saved is not where the window should
   open. `restore/2` works that out from the displays there are now. What may surprise:
 

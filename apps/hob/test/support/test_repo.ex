@@ -1,4 +1,15 @@
 # hob is also compiled as a dependency, for the tests of the other apps, where Ecto may be missing.
+defmodule Hob.TestSupport.EctoThere do
+  @moduledoc false
+
+  # The apps share one build. Mix asks this, and compiles the file again when the answer is another.
+  @there Code.ensure_loaded?(Ecto.Repo)
+
+  @doc false
+  @spec __mix_recompile__?() :: boolean()
+  def __mix_recompile__?, do: Code.ensure_loaded?(Ecto.Repo) != @there
+end
+
 if Code.ensure_loaded?(Ecto.Repo) do
   defmodule Hob.TestSupport.TestRepo do
     @moduledoc false

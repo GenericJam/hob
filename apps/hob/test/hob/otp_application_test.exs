@@ -17,4 +17,12 @@ defmodule Hob.OTPApplicationTest do
 
     assert log == ""
   end
+
+  test "a :repo that is no module is named when hob starts" do
+    on_exit(fn -> Application.delete_env(:hob, :repo) end)
+    Application.put_env(:hob, :repo, "Notes.Repo")
+
+    assert Hob.OTPApplication.start(:normal, []) ==
+             {:error, ~s(config :hob, :repo must be a module, got "Notes.Repo")}
+  end
 end

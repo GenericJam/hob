@@ -4,6 +4,14 @@ A hob app keeps its data in one SQLite database, through Ecto. hob keeps setting
 positions there too. This has been tried on Linux only: the tests of updating and replacing a
 database are left out on Windows, and it hasn't been run on a Mac.
 
+hob doesn't bring SQLite with it, so add it to the app's `deps` in `mix.exs`:
+
+```elixir
+{:ecto_sqlite3, "~> 0.27"}
+```
+
+Then:
+
 ```elixir
 defmodule MyApp.Repo do
   use Ecto.Repo, otp_app: :my_app, adapter: Ecto.Adapters.SQLite3
@@ -102,6 +110,9 @@ After `Hob.Settings.subscribe(:theme)` a process gets `{:hob_settings, :changed,
 setting changes, and reads it again.
 
 ## Where a window was
+
+hob can't yet tell an app which displays there are, or open a window at a place. So today only the
+size is of use, for a window's `size`; the rest is ready for when it can.
 
 ```elixir
 placement = %Hob.WindowPlacement{x: 100, y: 80, width: 1024, height: 768, display: display}
