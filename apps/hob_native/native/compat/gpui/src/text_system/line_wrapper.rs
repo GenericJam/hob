@@ -515,7 +515,8 @@ impl LineWrapper {
     pub(crate) fn break_indices(text: &str) -> impl Iterator<Item = usize> {
         // HOB PATCH: a line starts neither with a separator between items or clauses (the
         // segmenter breaks before one that follows a space, as UAX #14 has it: `one` /
-        // `· two`), nor with no-break glue (it breaks between a dash and U+00A0).
+        // `· two`), nor with no-break glue (it breaks between a dash and U+00A0). U+2060 and
+        // U+FEFF aren't listed: it never breaks beside them (UAX #14, LB11).
         const NEVER_FIRST: [char; 11] = [
             '·', '•', '‧', '∙', '⋅', '–', '—', '\u{00A0}', '\u{2007}', '\u{202F}', '\u{2011}',
         ];
@@ -1089,6 +1090,26 @@ mod tests {
         assert_eq!(parts("aa–bb—cc"), ["aa–", "bb—", "cc"]);
         assert_eq!(parts("aa\u{a0}–\u{a0}bb"), ["aa\u{a0}–\u{a0}bb"]);
         assert_eq!(parts("你·好—啊"), ["你·", "好—", "啊"]);
+    }
+
+    // HOB PATCH: see `LineWrapper::break_indices`, which leaves these two to the segmenter.
+    #[test]
+    fn test_word_joiners_hold_after_a_separator() {
+        for separator in ['·', '•', '‧', '∙', '⋅', '–', '—'] {
+            for joiner in ['\u{2060}', '\u{FEFF}'] {
+                for text in [
+                    format!("aa{separator}{joiner}bb"),
+                    format!("你{separator}{joiner}好"),
+                    format!("aa{separator} {joiner}bb"),
+                ] {
+                    assert_eq!(
+                        LineWrapper::break_indices(&text).collect::<Vec<_>>(),
+                        [0, text.len()],
+                        "{text:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
