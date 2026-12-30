@@ -129,7 +129,8 @@ defmodule GPUI.Umbrella.MixProject do
   end
 
   # The formatter, Credo, ExDNA and Reach all pass when a pattern in their configuration
-  # matches nothing, so a moved directory would drop out of the gate without a word.
+  # matches nothing, so a moved directory would drop out of the gate without a word. A
+  # pattern for `apps/*` has to match in every app: the others would hide the one that moved.
   defp check_gate_sources(_args) do
     %{configs: [%{files: %{included: credo}}]} = config!(".credo.exs")
 
@@ -140,11 +141,18 @@ defmodule GPUI.Umbrella.MixProject do
       {".reach.exs", config!(".reach.exs")[:checks][:source_paths]}
     ]
 
-    for {file, globs} <- patterns, glob <- globs do
+    for {file, globs} <- patterns, pattern <- globs, glob <- [pattern | per_app(pattern)] do
       unless glob |> Path.wildcard(match_dot: true) |> Enum.any?(&File.regular?/1),
         do: Mix.raise("#{file}: #{glob} matches no file, so that check would skip it silently")
     end
   end
+
+  defp per_app("apps/*/" <> rest) do
+    for mix_file <- Path.wildcard("apps/*/mix.exs"),
+        do: Path.join(Path.dirname(mix_file), rest)
+  end
+
+  defp per_app(_pattern), do: []
 
   defp config!(file), do: file |> Code.eval_file() |> elem(0)
 

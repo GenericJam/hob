@@ -17,7 +17,7 @@ deeply nested or many-assertion functions and tests that work and are covered. T
 ## Decision
 
 - Every gate names its files as globs that match files, and `mix ci.sources`, the first step of
-  `mix ci`, fails when one of them matches none.
+  `mix ci`, fails when one of them matches none. A glob for `apps/*` has to match in each app.
 - **Long functions keep their shape for now.** The files with a function over Credo's limit for
   complexity or nesting, or a test with 20 or more assertions, are listed by name at the top of
   `.credo.exs`. The limits stay at their defaults, so every other file, and every new one, is
@@ -27,7 +27,7 @@ deeply nested or many-assertion functions and tests that work and are covered. T
   bent to please it.
 - ExDNA's budget is 0 clones. Generated files and alias lines don't count.
 - Reach's rule against `String.to_atom/1` is turned off, file by file, in the code generator,
-  which makes Rust names from our own schema at build time. Its other rules apply there.
+  which makes names from our own schema and Rust sources at build time. Its other rules apply there.
 
 Turned down: raising the limits for everyone, which would let new code grow to the size of the
 worst function here (complexity 32); and refactoring them all first, which would make the rename
