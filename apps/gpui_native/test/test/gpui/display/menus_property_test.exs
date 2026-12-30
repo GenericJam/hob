@@ -8,12 +8,17 @@ defmodule GPUI.Display.Native.MenusPropertyTest do
   alias GPUI.Inspector.NativeUI
   alias GPUI.TestSupport.Generators
 
-  property "menus are refused, or read back from their lines as they were given" do
+  property "menus are refused for a text that breaks lines, or read back from them as given" do
     check all menus <- list_of({text(), list_of(item(), max_length: 4)}, max_length: 3) do
-      with {:ok, lines} <- Native.menu_lines(menus) do
-        assert Enum.all?(lines, &String.valid?/1)
-        assert Enum.count(lines, &(&1 == "separator")) == length(separators(menus))
-        assert NativeUI.put_menus(NativeUI.new(), lines).menus == described(menus)
+      case Native.menu_lines(menus) do
+        {:ok, lines} ->
+          assert Enum.all?(lines, &String.valid?/1)
+          assert Enum.count(lines, &(&1 == "separator")) == length(separators(menus))
+          assert NativeUI.put_menus(NativeUI.new(), lines).menus == described(menus)
+
+        {:error, {:invalid_menu_text, text}} ->
+          assert text in texts(menus)
+          assert not String.valid?(text) or text =~ ~r/[\t\n\r]/
       end
     end
   end
@@ -45,6 +50,15 @@ defmodule GPUI.Display.Native.MenusPropertyTest do
   end
 
   defp separators(menus), do: for({_name, items} <- menus, :separator <- items, do: :separator)
+
+  defp texts(menus) do
+    Enum.flat_map(menus, fn {name, items} ->
+      [
+        name
+        | for({label, command, shortcut} <- items, text <- [label, command, shortcut], do: text)
+      ]
+    end)
+  end
 
   # As the inspector lists menus: without the separators.
   defp described(menus) do
