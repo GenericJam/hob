@@ -28,12 +28,8 @@ impl CommandBinding {
         }
 
         let plain_key = hob_core::window_codec::plain_key_shortcut(&shortcut);
-        let shortcut = shortcut
-            .split('-')
-            .map(|part| if part == "primary" { "secondary" } else { part })
-            .collect::<Vec<_>>()
-            .join("-");
-        let shortcut = gpui::Keystroke::parse(&shortcut).map_err(|_error| "invalid_command")?;
+        let shortcut = crate::input::keystroke(&gpui_keystrokes(&shortcut))
+            .map_err(|_error| "invalid_command")?;
 
         Ok(Self {
             id,
@@ -191,8 +187,8 @@ mod command_tests {
     fn primary_shortcuts_use_gpui_platform_matching() {
         let command = CommandBinding::new("refresh".to_string(), "primary-r".to_string())
             .expect("valid command");
-        let matching = zed_gpui::Keystroke::parse("secondary-r").expect("valid keystroke");
-        let unmodified = zed_gpui::Keystroke::parse("r").expect("valid keystroke");
+        let matching = crate::input::keystroke("secondary-r").expect("valid keystroke");
+        let unmodified = gpui::Keystroke::parse("r").expect("valid keystroke");
 
         assert!(command.matches(&matching));
         assert!(!command.matches(&unmodified));
@@ -207,16 +203,16 @@ mod command_tests {
             .expect("valid command");
 
         assert!(rotate.plain_key);
-        assert!(rotate.matches(&zed_gpui::Keystroke::parse("r").unwrap()));
-        assert!(!rotate.matches(&zed_gpui::Keystroke::parse("secondary-r").unwrap()));
-        assert!(extend.matches(&zed_gpui::Keystroke::parse("shift-down").unwrap()));
-        assert!(!extend.matches(&zed_gpui::Keystroke::parse("down").unwrap()));
+        assert!(rotate.matches(&gpui::Keystroke::parse("r").unwrap()));
+        assert!(!rotate.matches(&crate::input::keystroke("secondary-r").unwrap()));
+        assert!(extend.matches(&gpui::Keystroke::parse("shift-down").unwrap()));
+        assert!(!extend.matches(&gpui::Keystroke::parse("down").unwrap()));
     }
 
     #[test]
     fn native_editing_shortcuts_are_reserved_while_an_input_is_focused() {
-        let select_all = zed_gpui::Keystroke::parse("ctrl-a").expect("valid keystroke");
-        let refresh = zed_gpui::Keystroke::parse("ctrl-r").expect("valid keystroke");
+        let select_all = gpui::Keystroke::parse("ctrl-a").expect("valid keystroke");
+        let refresh = gpui::Keystroke::parse("ctrl-r").expect("valid keystroke");
 
         assert!(native_editing_shortcut(&select_all));
         assert!(!native_editing_shortcut(&refresh));
@@ -385,8 +381,6 @@ pub(crate) struct ElixirRoot {
     reported_state: Option<crate::window_state::WindowState>,
     observe_commands: bool,
     #[cfg(feature = "components")]
-    render_dialog_layer: bool,
-    #[cfg(feature = "components")]
     dialog_focus: Option<gpui::FocusHandle>,
     #[cfg(feature = "components")]
     dialog_key_handler: Option<DialogKeyHandler>,
@@ -427,8 +421,6 @@ impl ElixirRoot {
             state_window: false,
             reported_state: None,
             observe_commands: true,
-            #[cfg(feature = "components")]
-            render_dialog_layer: true,
             #[cfg(feature = "components")]
             dialog_focus: None,
             #[cfg(feature = "components")]
@@ -498,7 +490,6 @@ impl ElixirRoot {
         let mut root = Self::new(window_state, runtime, window_id, false, false, false);
         root.inspect_layer = inspect_layer;
         root.id_namespace = id_namespace;
-        root.render_dialog_layer = false;
         root.observe_commands = false;
         root.dialog_focus = Some(focus);
         root.dialog_key_handler = Some(key_handler);
@@ -853,12 +844,8 @@ impl gpui::Render for ElixirRoot {
         scale_rem_size(self.runtime.ui_scale(), _window, cx);
 
         let (tree, acknowledged_events, generation, tree_base) = self.window_state.tree();
-        // Dialog-layer roots paint inside the main root's frame.
-        #[cfg(feature = "components")]
-        let owns_bounds_frame = self.render_dialog_layer;
-        #[cfg(not(feature = "components"))]
-        let owns_bounds_frame = true;
-        if owns_bounds_frame {
+        // A dialog's root paints inside the main root's frame.
+        if !self.is_dialog() {
             if let Ok(mut bounds) = self.runtime.element_bounds.lock() {
                 bounds.begin_frame(self.window_id);
             }
@@ -910,19 +897,6 @@ impl gpui::Render for ElixirRoot {
             }
             None => element,
         };
-
-        #[cfg(feature = "components")]
-        if self.render_dialog_layer {
-            use gpui::{IntoElement, ParentElement, Styled};
-
-            let element = gpui::div()
-                .relative()
-                .size_full()
-                .child(element)
-                .children(gpui_component::Root::render_dialog_layer(_window, cx))
-                .into_any_element();
-            return acknowledge_frame(element, self, _window, frame_started, generation);
-        }
 
         #[cfg(feature = "components")]
         if let (Some(focus), Some(key_handler)) =
@@ -1545,6 +1519,19 @@ fn set_application_fonts(
     })
 }
 
+/// The operating system's platform. On Linux, one that opens windows wherever a display
+/// server is named: `gpui_platform::current_platform` opens none as soon as GPUI_HEADLESS
+/// is set, whatever it says. It connects when the application runs, and calls itself
+/// headless until then.
+#[cfg(feature = "real-gpui")]
+fn native_platform() -> std::rc::Rc<dyn gpui::Platform> {
+    #[cfg(target_os = "linux")]
+    let platform = gpui_platform_linux::linux_platform(gpui::WindowingModes::all());
+    #[cfg(not(target_os = "linux"))]
+    let platform = gpui_platform::current_platform(false);
+    platform
+}
+
 #[cfg(feature = "real-gpui")]
 pub(crate) fn run_gpui(
     mut commands: mpsc::UnboundedReceiver<WindowCommand>,
@@ -1553,8 +1540,7 @@ pub(crate) fn run_gpui(
 ) {
     use gpui::App;
 
-    let platform = gpui_platform::current_platform(false);
-    crate::inspect::platform_started(platform.compositor_name());
+    let platform = native_platform();
     let platform = if crate::headless::enabled() {
         crate::headless::platform(platform)
     } else {
@@ -1564,9 +1550,10 @@ pub(crate) fn run_gpui(
         gpui::Application::with_platform(platform).with_quit_mode(gpui::QuitMode::Explicit);
 
     #[cfg(feature = "components")]
-    let application = application.with_assets(gpui_component_assets::Assets);
+    let application = application.with_assets(gpui_kit_assets::Assets);
 
     application.run(move |cx: &mut App| {
+        crate::inspect::platform_started(cx.compositor_name());
         #[cfg(feature = "components")]
         gpui_component::init(cx);
         // The inspector sees drawn context menus; headless windows only ever get those
@@ -1599,9 +1586,15 @@ pub(crate) fn run_gpui(
 
             while let Some(command) = commands.next().await {
                 let quit = matches!(command, WindowCommand::Quit);
-                cx.update(|cx| {
+                let opening = cx.update(|cx| {
                     handle_window_command(command, &mut windows, &mut identity, &app_icon, cx)
                 });
+                // GPUI opens a window on a later turn of the main loop; the commands after
+                // this one may be for it, and wait.
+                if let Some((task, opening)) = opening {
+                    let opened = task.await;
+                    cx.update(|cx| opening.finish(opened, &mut windows, &app_icon, cx));
+                }
                 if quit {
                     // Dropping the receiver closes the channel: later commands are refused.
                     break;
@@ -1616,13 +1609,62 @@ pub(crate) fn run_gpui(
 }
 
 #[cfg(feature = "real-gpui")]
+type OpenTask = gpui::Task<gpui::Result<gpui::WindowHandle<NativeWindowRoot>>>;
+
+/// A window GPUI is opening: what is kept of it once it is open, and who waits for it.
+#[cfg(feature = "real-gpui")]
+struct OpeningWindow {
+    key: WindowKey,
+    title: String,
+    view: gpui::Entity<ElixirRoot>,
+    state: SharedWindow,
+    runtime: SharedRuntime,
+    min_size: Option<(f32, f32)>,
+    allowance: Allowance,
+    reply: WindowCommandReply,
+}
+
+#[cfg(feature = "real-gpui")]
+impl OpeningWindow {
+    fn finish(
+        self,
+        opened: gpui::Result<gpui::WindowHandle<NativeWindowRoot>>,
+        windows: &mut HashMap<WindowKey, ManagedWindow>,
+        app_icon: &crate::app_icon::SharedIcon,
+        cx: &mut gpui::App,
+    ) {
+        let result = opened.map_err(|error| error.to_string()).map(|handle| {
+            attach_menu_bar(&self.view, cx);
+            crate::app_icon::attach(&handle, app_icon, cx);
+            windows.insert(
+                self.key,
+                ManagedWindow {
+                    handle,
+                    view: self.view,
+                    state: self.state,
+                    runtime: self.runtime,
+                    min_size: self.min_size,
+                    allowance: self.allowance,
+                    scaling: Default::default(),
+                    #[cfg(not(target_os = "macos"))]
+                    title: self.title,
+                },
+            );
+        });
+        send_reply(self.reply, result);
+    }
+}
+
+/// Carries out `command`. A window to open is only asked for here: the caller waits for the
+/// task and then has the window finished.
+#[cfg(feature = "real-gpui")]
 fn handle_window_command(
     command: WindowCommand,
     windows: &mut HashMap<WindowKey, ManagedWindow>,
     identity: &mut Option<(String, String)>,
     app_icon: &crate::app_icon::SharedIcon,
     cx: &mut gpui::App,
-) {
+) -> Option<(OpenTask, OpeningWindow)> {
     match command {
         WindowCommand::Open {
             runtime_id,
@@ -1654,7 +1696,7 @@ fn handle_window_command(
                 .borrow()
                 .as_ref()
                 .and_then(|icon| icon.window_options_icon());
-            let result = open_gpui_window(
+            let (task, view) = open_gpui_window(
                 WindowOpenConfig {
                     title: title.clone(),
                     window_id,
@@ -1674,25 +1716,20 @@ fn handle_window_command(
                 window_state.clone(),
                 runtime.clone(),
                 cx,
-            )
-            .map(|(handle, view)| {
-                crate::app_icon::attach(&handle, app_icon, cx);
-                windows.insert(
+            );
+            return Some((
+                task,
+                OpeningWindow {
                     key,
-                    ManagedWindow {
-                        handle,
-                        view,
-                        state: window_state,
-                        runtime,
-                        min_size,
-                        allowance: Allowance::new(content_chrome),
-                        scaling: Default::default(),
-                        #[cfg(not(target_os = "macos"))]
-                        title,
-                    },
-                );
-            });
-            send_reply(reply, result);
+                    title,
+                    view,
+                    state: window_state,
+                    runtime,
+                    min_size,
+                    allowance: Allowance::new(content_chrome),
+                    reply,
+                },
+            ));
         }
         WindowCommand::Update {
             runtime_id,
@@ -2082,6 +2119,7 @@ fn handle_window_command(
         WindowCommand::Environment(work) => work(cx),
         WindowCommand::StreamRedraw(redraw) => redraw_stream(windows, redraw, cx),
     }
+    None
 }
 
 /// Draws a streamed image's windows again for its new frame and, after a window's next
@@ -2158,9 +2196,12 @@ fn set_application_menus(
     // root context, so a focused text field's own binding for the same chord (select
     // all, undo) wins inside it; unscoped bindings would tie with it and, bound later, win.
     #[cfg(feature = "components")]
-    let menu_context = Some("Root");
+    let menu_context = Some(std::rc::Rc::new(
+        gpui::KeyBindingContextPredicate::Identifier("Root".into()),
+    ));
     #[cfg(not(feature = "components"))]
     let menu_context = None;
+    let mut shortcuts = Vec::new();
     let installed = cx.default_global::<InstalledMenus>();
     installed.owner = Some(runtime_id);
     installed.commands = specs
@@ -2171,7 +2212,6 @@ fn set_application_menus(
             MenuItemSpec::Separator => None,
         })
         .collect();
-    let mut bindings = Vec::new();
     for item in specs.iter().flat_map(|spec| spec.items.iter()) {
         if let MenuItemSpec::Command {
             id,
@@ -2182,16 +2222,20 @@ fn set_application_menus(
             if !hob_core::window_codec::plain_key_shortcut(shortcut)
                 && installed.bound.insert((id.clone(), shortcut.clone()))
             {
-                bindings.push(gpui::KeyBinding::new(
-                    &gpui_keystrokes(shortcut),
-                    MenuCommand { id: id.clone() },
-                    menu_context,
-                ));
+                shortcuts.push((gpui_keystrokes(shortcut), id.clone()));
             }
         }
     }
     let menus = build(&specs);
 
+    let bindings = shortcuts
+        .into_iter()
+        .filter_map(|(shortcut, id)| {
+            // `parse_menu_lines` accepted only shortcuts that are keystrokes.
+            let action = Box::new(MenuCommand { id });
+            gpui::KeyBinding::load(&shortcut, action, menu_context.clone(), false, None, cx).ok()
+        })
+        .collect::<Vec<_>>();
     cx.bind_keys(bindings);
 
     #[cfg(feature = "components")]
@@ -2868,13 +2912,7 @@ fn open_gpui_window(
     window_state: SharedWindow,
     runtime: SharedRuntime,
     cx: &mut gpui::App,
-) -> Result<
-    (
-        gpui::WindowHandle<NativeWindowRoot>,
-        gpui::Entity<ElixirRoot>,
-    ),
-    String,
-> {
+) -> (OpenTask, gpui::Entity<ElixirRoot>) {
     use gpui::{
         px, size, AppContext, Bounds, TitlebarOptions, WindowBounds, WindowDecorations,
         WindowOptions,
@@ -2944,41 +2982,37 @@ fn open_gpui_window(
     });
     let view_for_root = view.clone();
 
-    let handle = cx
-        .open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                is_resizable: resizable,
-                window_min_size,
-                titlebar,
-                app_owns_titlebar_drag: content_chrome,
-                window_decorations,
-                app_id,
-                icon,
-                ..Default::default()
-            },
-            |native_window, cx| {
-                native_window.set_window_title(&title);
-                crate::window_state::opened(native_window, cx);
-                crate::record::register(
-                    native_window.window_handle().window_id(),
-                    &runtime,
-                    window_id,
-                );
-                if close_request {
-                    let runtime = runtime.clone();
-                    native_window.on_window_should_close(cx, move |_window, _cx| {
-                        let _ = push_event(&runtime, NativeEvent::WindowCloseRequest { window_id });
-                        false
-                    });
-                }
-                native_window_root(view_for_root.clone(), native_window, cx)
-            },
-        )
-        .map_err(|error| error.to_string())?;
-
-    attach_menu_bar(&view, cx);
-    Ok((handle, view))
+    let task = cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            is_resizable: resizable,
+            window_min_size,
+            titlebar,
+            app_owns_titlebar_drag: content_chrome,
+            window_decorations,
+            app_id,
+            icon,
+            ..Default::default()
+        },
+        move |native_window, cx| {
+            native_window.set_window_title(&title);
+            crate::window_state::opened(native_window, cx);
+            crate::record::register(
+                native_window.window_handle().window_id(),
+                &runtime,
+                window_id,
+            );
+            if close_request {
+                let runtime = runtime.clone();
+                native_window.on_window_should_close(cx, move |_window, _cx| {
+                    let _ = push_event(&runtime, NativeEvent::WindowCloseRequest { window_id });
+                    false
+                });
+            }
+            native_window_root(view_for_root.clone(), native_window, cx)
+        },
+    );
+    (task, view)
 }
 
 #[cfg(feature = "components")]

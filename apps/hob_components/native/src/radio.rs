@@ -3,7 +3,6 @@ use crate::host::ComponentHost;
 use crate::rendered_control::{Accessibility, KeyDownHandler, RenderedControl};
 use crate::RadioGroupNode;
 use hob_core::keyboard::radio_key_target;
-use zed_gpui as gpui;
 
 /// Prepaint callback receiving the laid-out bounds of each rendered radio option.
 pub type OptionBoundsRecorder =

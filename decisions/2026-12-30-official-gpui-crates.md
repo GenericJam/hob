@@ -1,0 +1,41 @@
+# The official gpui crates, with patched copies of five
+
+- Date: 2026-12-30
+- Status: accepted
+- Source: hob#6
+
+## Context
+
+hob built against a git revision of Zed and one of gpui-component, with patched copies of six
+crates. Zed's main branch no longer contains gpui: it is published on crates.io from its own
+repository, and gpui-component 1.2.0 is built on it. The lock file was the only thing naming
+the Zed revision, so every change to a patch entry meant repairing the cargo cache by hand.
+
+## Decision
+
+- gpui 0.3.0 and its family, and gpui-component and gpui-base 1.2.0, from crates.io, each
+  pinned exactly (`=`): two gpui versions in one build are two sets of types.
+- The crates we change are copies in `apps/hob_native/native/compat`, first committed byte for
+  byte as published (`4b992e9e`), so `git diff 4b992e9e -- <crate>` is our patch. Every change
+  carries `HOB PATCH`.
+- Rust 1.100.0, the version gpui pins. gpui-macros 0.3.0 doesn't compile with 1.95.
+- **The accessible text field is gpui-base's.** Our own wrapper, with the text runs, selection
+  and value actions written for #108, is gone: gpui-base now has them on the editor itself. Keeping
+  ours would have meant patching its private text code to reach the same result. What we still
+  add is one word, that a disabled field says so.
+- On Linux hob makes the platform with `linux_platform(WindowingModes::all())`.
+  `current_platform` opens no windows when `GPUI_HEADLESS` is set to anything, "0" included.
+  `HOB_HEADLESS` is ours and means something else: real windows that are never shown.
+- Windows are opened with gpui's public, asynchronous `App::open_window`; commands after an
+  open wait for it. Making the private synchronous one public would have been one more patch.
+
+Turned down: `gpui-fast`, gpui-component's own fork of gpui, which is an optional feature that
+stays off; and Zed's async-process fork, which only adds adopting a macOS child by its pid.
+
+## Consequences
+
+- Updating is copying a published crate in and applying our diff (`compat/README.md`).
+- Two versions of some crates are built: `ashpd` (gpui_platform_linux 0.13, gpui-base 0.14)
+  with `zbus`, `jiff`, and gpui's macros (gpui-component takes them from `gpui-pre-macros`).
+  They are theirs, and nothing we name decides it.
+- Precompiled libraries must be built with Rust 1.100 or later.

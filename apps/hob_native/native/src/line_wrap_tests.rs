@@ -5,7 +5,8 @@
 //! every character is 6 px wide at a 10 px font size.
 
 use crate::gpui::{
-    font, px, LineFragment, NoopTextSystem, SharedString, TextRun, TextSystem, WindowTextSystem,
+    font, px, IndentAdjustment, LineFragment, NoopTextSystem, SharedString, TextRun, TextSystem,
+    WindowTextSystem,
 };
 use std::sync::Arc;
 
@@ -24,7 +25,11 @@ fn text_system() -> Arc<TextSystem> {
 fn wrap_line(text: &str, chars: usize) -> Vec<String> {
     let mut wrapper = text_system().line_wrapper(font("Test"), px(FONT_SIZE));
     let boundaries: Vec<usize> = wrapper
-        .wrap_line(&[LineFragment::text(text)], px(CHAR_WIDTH * chars as f32))
+        .wrap_line(
+            &[LineFragment::text(text)],
+            px(CHAR_WIDTH * chars as f32),
+            IndentAdjustment::default(),
+        )
         .map(|boundary| boundary.ix)
         .collect();
     lines(text, &boundaries)

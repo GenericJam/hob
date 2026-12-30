@@ -19,8 +19,11 @@ include!("generated/event_contract.rs");
 /// Command on macOS and Control elsewhere; `ctrl` is reported only where it is
 /// not the primary modifier.
 #[cfg(feature = "real-gpui")]
-pub(crate) fn click_modifiers(modifiers: &crate::gpui::Modifiers) -> Vec<String> {
-    let primary = modifiers.secondary();
+pub(crate) fn click_modifiers(
+    modifiers: &crate::gpui::Modifiers,
+    cx: &crate::gpui::App,
+) -> Vec<String> {
+    let primary = modifiers.secondary(cx);
     let ctrl = modifiers.control && cfg!(target_os = "macos");
     [
         (primary, "primary"),

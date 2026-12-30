@@ -7,7 +7,7 @@ publish = false
 
 [features]
 default = []
-native-render = ["dep:zed_gpui"]
+native-render = ["dep:gpui"]
 
 [lib]
 name = "hob_core"
@@ -16,4 +16,4 @@ crate-type = ["rlib"]
 [dependencies]
 image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "tiff", "webp"] }
 ropey = { version = "=2.0.0-beta.1", features = ["metric_lines_lf", "metric_utf16"] }
-zed_gpui = { version = "=0.3.0", package = "gpui", optional = true }
+gpui = { version = "=0.3.0", optional = true }

@@ -20,8 +20,8 @@ pub(crate) fn render_dialog(
     };
     use crate::element::controlled::ControlledBinding;
     use gpui::{
-        AppContext, InteractiveElement, IntoElement, MouseButton, ParentElement, Role,
-        StatefulInteractiveElement,
+        prelude::FluentBuilder, AppContext, InteractiveElement, IntoElement, MouseButton,
+        ParentElement, Role, StatefulInteractiveElement,
     };
     use gpui_component::WindowExt;
 
@@ -290,7 +290,7 @@ pub(crate) fn render_dialog(
                     .overlay_closable(config.closable)
                     .keyboard(config.keyboard && config.closable)
                     .close_button(config.close_button)
-                    .centered(config.centered)
+                    .when(config.centered, |dialog| dialog.centered())
                     .close_button_identity(close_button_id(&config.id), close_focus.clone())
                     .observers(panel_observer, close_observer)
                     // A click on the title or the padding, or on a button that lets go of

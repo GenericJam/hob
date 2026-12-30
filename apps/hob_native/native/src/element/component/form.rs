@@ -9,6 +9,7 @@ use super::{
 use crate::element::component_registry::{
     filter_options, ComponentCombobox, ComponentInput, ComponentSelect, InputLines,
     NativeComboboxDelegate, NativeSelectOption, OptionRecorder, SharedEvent, SharedQuery,
+    TextInput,
 };
 #[cfg(feature = "components")]
 use crate::element::controlled::{ControlledBinding, SharedBinding};
@@ -25,34 +26,176 @@ use std::sync::{
     Arc, Mutex,
 };
 
+/// Runs `$body` with `$state` bound to the editor of either kind of input.
 #[cfg(feature = "components")]
-#[derive(Debug, PartialEq)]
-struct InputAccessibility {
-    label: String,
-    role: gpui::Role,
-    value: Option<String>,
-    placeholder: Option<String>,
+macro_rules! with_input {
+    ($input:expr, |$state:ident| $body:expr) => {
+        match $input {
+            TextInput::Line($state) => $body,
+            TextInput::Lines($state) => $body,
+        }
+    };
 }
 
 #[cfg(feature = "components")]
-fn input_accessibility(
-    label: String,
-    value: String,
-    placeholder: Option<String>,
-    masked: bool,
-    multiline: bool,
-) -> InputAccessibility {
-    InputAccessibility {
-        label,
-        role: if masked {
-            gpui::Role::PasswordInput
-        } else if multiline {
-            gpui::Role::MultilineTextInput
-        } else {
-            gpui::Role::TextInput
-        },
-        value: (!masked).then_some(value),
-        placeholder,
+impl TextInput {
+    /// The editor for `node`: of one line without `lines`.
+    fn new(
+        node: &InputComponentNode,
+        lines: Option<InputLines>,
+        window: &mut gpui::Window,
+        cx: &mut gpui::App,
+    ) -> Self {
+        use gpui::AppContext;
+        use gpui_component::input::{InputState, TextareaState};
+
+        let placeholder = node.placeholder.clone().unwrap_or_default();
+        match lines {
+            None => Self::Line(cx.new(|cx| {
+                InputState::new(window, cx)
+                    .default_value(node.value.clone())
+                    .placeholder(placeholder)
+                    .masked(node.masked)
+            })),
+            Some(lines) => Self::Lines(cx.new(|cx| {
+                TextareaState::new(window, cx)
+                    .auto_grow(lines.min, lines.max)
+                    .submit_on_enter(lines.submit_on_enter)
+                    .default_value(node.value.clone())
+                    .placeholder(placeholder)
+            })),
+        }
+    }
+
+    pub(crate) fn focus_handle(&self, cx: &gpui::App) -> gpui::FocusHandle {
+        use gpui::Focusable;
+
+        with_input!(self, |state| state.focus_handle(cx))
+    }
+
+    fn value(&self, cx: &gpui::App) -> gpui::SharedString {
+        with_input!(self, |state| state.read(cx).value())
+    }
+
+    fn is_composing(&self, cx: &gpui::App) -> bool {
+        with_input!(self, |state| state.read(cx).is_composing())
+    }
+
+    /// Shows the value the view gave. Focused, only what differs is replaced: the caret and
+    /// the undo history stay. Otherwise the value is set anew, scrolled to its start.
+    fn show(&self, value: &str, window: &mut gpui::Window, cx: &mut gpui::App) {
+        let focused = self.focus_handle(cx).is_focused(window);
+        with_input!(self, |state| state.update(cx, |state, cx| {
+            if focused {
+                replace_input_value(state, value, window, cx)
+            } else {
+                state.set_value(value.to_string(), window, cx)
+            }
+        }))
+    }
+
+    fn set_placeholder(&self, placeholder: String, window: &mut gpui::Window, cx: &mut gpui::App) {
+        with_input!(self, |state| state.update(cx, |state, cx| {
+            state.set_placeholder(placeholder, window, cx)
+        }))
+    }
+}
+
+/// How an input's edits and Enter reach the view.
+#[cfg(feature = "components")]
+struct InputEvents {
+    runtime: crate::SharedRuntime,
+    window_id: u64,
+    field_id: String,
+    lines: Option<InputLines>,
+    binding: SharedBinding<String>,
+    submit: SharedEvent,
+    masked: Arc<AtomicBool>,
+}
+
+#[cfg(feature = "components")]
+impl InputEvents {
+    fn subscribe(
+        self,
+        input: &TextInput,
+        window: &mut gpui::Window,
+        cx: &mut gpui::Context<crate::window::ElixirRoot>,
+    ) -> gpui::Subscription {
+        with_input!(input, |state| cx.subscribe_in(
+            state,
+            window,
+            move |_root, state, event, window, cx| self.report(state, event, window, cx)
+        ))
+    }
+
+    fn report<M: gpui_component::input::InputModeKind>(
+        &self,
+        state: &gpui::Entity<gpui_base::input::InputBaseState<M>>,
+        event: &gpui_component::input::InputEvent,
+        window: &mut gpui::Window,
+        cx: &mut gpui::App,
+    ) {
+        use crate::{push_event, push_event_sequenced, EventValue, InputKind, NativeEvent};
+        use gpui_component::input::InputEvent;
+
+        let value = state.read(cx).value().to_string();
+        let masked = self.masked.load(Ordering::Acquire);
+
+        match event {
+            InputEvent::Change => {
+                if !masked {
+                    publish_input_value(&self.runtime, self.window_id, &self.field_id, &value);
+                }
+                // The view's own value, set by a render, is no edit to report.
+                let event = self
+                    .binding
+                    .lock()
+                    .ok()
+                    .filter(|binding| !binding.is_confirmed(&value))
+                    .and_then(|binding| binding.event.clone());
+                let Some(event) = event else {
+                    return;
+                };
+                // Pasted or dropped line breaks in a field that takes none: the edit with
+                // spaces instead follows as its own change.
+                if let Some(flat) = InputLines::flattened(self.lines, &value) {
+                    state.update(cx, |state, cx| {
+                        replace_input_value(state, &flat, window, cx)
+                    });
+                    return;
+                }
+                let sequence = push_event_sequenced(
+                    &self.runtime,
+                    NativeEvent::Input {
+                        kind: InputKind::Change,
+                        window_id: self.window_id,
+                        event,
+                        value: Some(EventValue::String(value.clone())),
+                        masked,
+                    },
+                );
+                if let (Ok(sequence), Ok(mut binding)) = (sequence, self.binding.lock()) {
+                    binding.push_pending(value, sequence);
+                }
+            }
+            // A multi-line input's Enter that inserted a newline submits nothing.
+            InputEvent::PressEnter { shift, .. } if InputLines::submits(self.lines, *shift) => {
+                let event = self.submit.lock().ok().and_then(|event| event.clone());
+                if let Some(event) = event {
+                    let _ = push_event(
+                        &self.runtime,
+                        NativeEvent::Input {
+                            kind: InputKind::Submit,
+                            window_id: self.window_id,
+                            event,
+                            value: Some(EventValue::String(value)),
+                            masked,
+                        },
+                    );
+                }
+            }
+            InputEvent::PressEnter { .. } | InputEvent::Focus | InputEvent::Blur => {}
+        }
     }
 }
 
@@ -94,14 +237,11 @@ pub(crate) fn render_input_component(
     node: InputComponentNode,
     context: &mut ElementRenderContext<'_, '_>,
 ) -> gpui::AnyElement {
-    use crate::{push_event, push_event_sequenced, EventValue, InputKind, NativeEvent};
-    use gpui::{
-        AppContext, Focusable, InteractiveElement, IntoElement, ParentElement,
-        StatefulInteractiveElement, Styled,
-    };
+    use gpui::{InteractiveElement, IntoElement, ParentElement, Styled};
     use gpui_component::{
-        input::{Enter, Input, InputEvent, InputState},
-        Sizable,
+        input::{Enter, Input, InputEvent, Textarea},
+        spinner::Spinner,
+        ActiveTheme, Sizable,
     };
 
     let component_height = component_input_height(node.size.as_deref(), node.style.height);
@@ -112,14 +252,6 @@ pub(crate) fn render_input_component(
         submit_on_enter: !node.newlines || node.submit_policy.as_deref() != Some("newline"),
         newlines: node.newlines,
     });
-    let accessibility = input_accessibility(
-        node.label.clone(),
-        node.value.clone(),
-        node.placeholder.clone(),
-        node.masked,
-        lines.is_some(),
-    );
-
     // An input's line mode is fixed when its state is made: a change makes it anew (and
     // its focus observers with it), keeping its focus without telling the view.
     let previous = context
@@ -141,21 +273,7 @@ pub(crate) fn render_input_component(
     }
     let created = context.components.input_mut(&node.id).is_none();
     if remade || created {
-        let state = context.cx.new(|cx| {
-            let mut state = InputState::new(context.window, cx);
-            if let Some(lines) = lines {
-                state = state
-                    .auto_grow(lines.min, lines.max)
-                    .submit_on_enter(lines.submit_on_enter);
-            }
-            state = state
-                .default_value(node.value.clone())
-                .placeholder(node.placeholder.clone().unwrap_or_default());
-            if node.masked {
-                state = state.masked(true);
-            }
-            state
-        });
+        let state = TextInput::new(&node, lines, context.window, context.cx);
         let binding: SharedBinding<String> = Arc::new(Mutex::new(ControlledBinding::new(
             node.change.clone(),
             node.value.clone(),
@@ -163,80 +281,17 @@ pub(crate) fn render_input_component(
         let submit_event: SharedEvent = Arc::new(Mutex::new(node.submit.clone()));
         let masked = Arc::new(AtomicBool::new(node.masked));
         let runtime = context.runtime.clone();
-        let runtime_for_subscription = runtime.clone();
         let window_id = context.window_id;
-        let event_binding = binding.clone();
-        let event_submit = submit_event.clone();
-        let event_masked = masked.clone();
-        let field_id = node.id.clone();
-        let subscription = context.cx.subscribe_in(
-            &state,
-            context.window,
-            move |_root, state, event: &InputEvent, window, cx| {
-                let value = state.read(cx).value().to_string();
-                let is_masked = event_masked.load(Ordering::Acquire);
-
-                match event {
-                    InputEvent::Change => {
-                        if !is_masked {
-                            publish_input_value(
-                                &runtime_for_subscription,
-                                window_id,
-                                &field_id,
-                                &value,
-                            );
-                        }
-                        // The view's own value, set by a render, is no edit to report.
-                        let event = event_binding
-                            .lock()
-                            .ok()
-                            .filter(|binding| !binding.is_confirmed(&value))
-                            .and_then(|binding| binding.event.clone());
-                        let Some(event) = event else {
-                            return;
-                        };
-                        // Pasted or dropped line breaks in a field that takes none: the
-                        // edit with spaces instead follows as its own change.
-                        if let Some(flat) = InputLines::flattened(lines, &value) {
-                            state.update(cx, |state, cx| {
-                                replace_input_value(state, &flat, window, cx)
-                            });
-                            return;
-                        }
-                        let sequence = push_event_sequenced(
-                            &runtime_for_subscription,
-                            NativeEvent::Input {
-                                kind: InputKind::Change,
-                                window_id,
-                                event,
-                                value: Some(EventValue::String(value.clone())),
-                                masked: is_masked,
-                            },
-                        );
-                        if let (Ok(sequence), Ok(mut binding)) = (sequence, event_binding.lock()) {
-                            binding.push_pending(value, sequence);
-                        }
-                    }
-                    // A multi-line input's Enter that inserted a newline submits nothing.
-                    InputEvent::PressEnter { shift, .. } if InputLines::submits(lines, *shift) => {
-                        let event = event_submit.lock().ok().and_then(|event| event.clone());
-                        if let Some(event) = event {
-                            let _ = push_event(
-                                &runtime_for_subscription,
-                                NativeEvent::Input {
-                                    kind: InputKind::Submit,
-                                    window_id,
-                                    event,
-                                    value: Some(EventValue::String(value)),
-                                    masked: is_masked,
-                                },
-                            );
-                        }
-                    }
-                    InputEvent::PressEnter { .. } | InputEvent::Focus | InputEvent::Blur => {}
-                }
-            },
-        );
+        let subscription = InputEvents {
+            runtime: runtime.clone(),
+            window_id,
+            field_id: node.id.clone(),
+            lines,
+            binding: binding.clone(),
+            submit: submit_event.clone(),
+            masked: masked.clone(),
+        }
+        .subscribe(&state, context.window, context.cx);
 
         let input_id = node.id.clone();
         let focus_event = node.focus.clone();
@@ -329,10 +384,8 @@ pub(crate) fn render_input_component(
             (value_key, node.masked),
         );
     }
-    let current_value = input.state.read(context.cx).value();
-    let composing = input.state.update(context.cx, |state, cx| {
-        gpui::EntityInputHandler::marked_text_range(state, context.window, cx).is_some()
-    });
+    let current_value = input.state.value(context.cx);
+    let composing = input.state.is_composing(context.cx);
     // Marked text changes no value the view hears of: what the field shows while (and
     // right after) composing is noted here.
     if !node.masked && (remade || created || composing || input.composing) {
@@ -345,22 +398,10 @@ pub(crate) fn render_input_component(
     }
     input.composing = composing;
     if apply_value && !(composing && told) && current_value.as_ref() != node.value {
-        // While typing, only what the view changed is replaced: the caret and the undo
-        // history stay. Otherwise the value is set anew, scrolled to its start.
-        let focused = input
-            .state
-            .focus_handle(context.cx)
-            .is_focused(context.window);
-        input.state.update(context.cx, |state, cx| {
-            if focused {
-                replace_input_value(state, &node.value, context.window, cx)
-            } else {
-                state.set_value(node.value.clone(), context.window, cx)
-            }
-        });
+        input.state.show(&node.value, context.window, context.cx);
         // `set_value` reports no change: note what the field shows now.
         if !node.masked {
-            let shown = input.state.read(context.cx).value();
+            let shown = input.state.value(context.cx);
             publish_input_value(&context.runtime, context.window_id, &node.id, &shown);
         }
     }
@@ -368,31 +409,31 @@ pub(crate) fn render_input_component(
     let placeholder = node.placeholder.unwrap_or_default();
     if input.placeholder != placeholder {
         input.placeholder = placeholder.clone();
-        input.state.update(context.cx, |state, cx| {
-            state.set_placeholder(placeholder, context.window, cx)
-        });
+        input
+            .state
+            .set_placeholder(placeholder, context.window, context.cx);
     }
     if input.masked.load(Ordering::Acquire) != node.masked {
         input.masked.store(node.masked, Ordering::Release);
-        input.state.update(context.cx, |state, cx| {
-            state.set_masked(node.masked, context.window, cx)
-        });
+        if let TextInput::Line(state) = &input.state {
+            state.update(context.cx, |state, cx| {
+                state.set_masked(node.masked, context.window, cx)
+            });
+        }
         if !node.masked {
-            let shown = input.state.read(context.cx).value();
+            let shown = input.state.value(context.cx);
             publish_input_value(&context.runtime, context.window_id, &node.id, &shown);
         }
     }
     if input.loading != node.loading {
         input.loading = node.loading;
-        input.state.update(context.cx, |state, cx| {
-            state.set_loading(node.loading, context.window, cx)
-        });
+        if let TextInput::Line(state) = &input.state {
+            state.update(context.cx, |state, cx| {
+                state.set_loading(node.loading, context.window, cx)
+            });
+        }
     }
 
-    let accessibility_value = accessibility
-        .value
-        .as_ref()
-        .map(|_value| input.state.read(context.cx).value().to_string());
     let focus_handle = input.state.focus_handle(context.cx);
     // Registered under its id, so the inspector can focus it and report whether it is.
     if let Ok(mut handles) = context.runtime.focus_handles.lock() {
@@ -401,28 +442,10 @@ pub(crate) fn render_input_component(
     if request_focus && node.focus_request > 0 {
         crate::element::focus_after_frame(focus_handle.clone(), context.window, context.cx);
     }
-    let mut element = Input::new(&input.state)
-        .role(gpui::Role::GenericContainer)
-        .disabled(node.disabled)
-        .cleanable(node.cleanable);
-    element = match node.size.as_deref() {
-        Some("xs") => element.xsmall(),
-        Some("sm") => element.small(),
-        Some("lg") => element.large(),
-        _ => element,
-    };
-    if node.masked {
-        element = element.mask_toggle();
-    }
 
     let selector = node.id.clone();
-    let mut accessible_element = gpui::div()
-        .id(format!("input-accessibility-{}", node.id))
-        .accessibility_id(node.id.clone())
+    let mut field = gpui::div()
         .debug_selector(move || selector)
-        .role(accessibility.role)
-        .aria_label(accessibility.label)
-        .track_focus(&focus_handle.tab_stop(!node.disabled))
         .on_key_down(|event, _window, cx| {
             if event.keystroke.key == "enter" {
                 cx.stop_propagation();
@@ -434,85 +457,69 @@ pub(crate) fn render_input_component(
     // would insert one.
     if InputLines::shift_enter_submits(lines) {
         let state = input.state.clone();
-        accessible_element =
-            accessible_element.capture_action(move |action: &Enter, _window, cx| {
-                if action.shift {
-                    cx.stop_propagation();
-                    state.update(cx, |_state, cx| {
-                        cx.emit(InputEvent::PressEnter {
-                            secondary: action.secondary,
-                            shift: true,
-                        })
-                    });
-                }
-            });
+        field = field.capture_action(move |action: &Enter, _window, cx| {
+            if action.shift {
+                cx.stop_propagation();
+                let event = InputEvent::PressEnter {
+                    secondary: action.secondary,
+                    shift: true,
+                };
+                with_input!(&state, |state| state
+                    .update(cx, |_state, cx| cx.emit(event)));
+            }
+        });
     }
     // A multi-line input is as tall as its lines; a single-line one as its size.
     if lines.is_none() {
-        accessible_element = accessible_element.h(gpui::px(component_height));
-    }
-    if let Some(value) = accessibility_value {
-        accessible_element = accessible_element.aria_value(value);
-    }
-    let text_runs = if context.window.is_a11y_active()
-        && !node.masked
-        && gpui_component::input::is_exposed_text_input_role(accessibility.role)
-    {
-        input.state.read(context.cx).a11y_text_runs()
-    } else {
-        None
-    };
-    if let Some(text_runs) = text_runs {
-        let run_ids = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-        let run_ids_for_children = run_ids.clone();
-        let state_for_selection = input.state.clone();
-        let disabled = node.disabled;
-        accessible_element = accessible_element
-            .a11y_synthetic_children(move |builder| {
-                if disabled {
-                    builder.parent_node().set_disabled();
-                }
-                *run_ids_for_children.borrow_mut() = text_runs.write_to(builder);
-            })
-            .on_a11y_action(
-                gpui::accesskit::Action::SetTextSelection,
-                move |data, _window, cx| {
-                    if let Some(gpui::accesskit::ActionData::SetTextSelection(selection)) = data {
-                        let run_ids = run_ids.borrow();
-                        state_for_selection.update(cx, |state, cx| {
-                            state.set_a11y_text_selection(selection, &run_ids, cx);
-                        });
-                    }
-                },
-            );
-        if !node.disabled {
-            let state_for_value = input.state.clone();
-            accessible_element = accessible_element.on_a11y_action(
-                gpui::accesskit::Action::SetValue,
-                move |data, window, cx| {
-                    if let Some(gpui::accesskit::ActionData::Value(value)) = data {
-                        state_for_value.update(cx, |state, cx| {
-                            state.set_a11y_value(value.to_string(), window, cx);
-                        });
-                    }
-                },
-            );
-        }
-    } else if node.disabled {
-        // Masked or not-yet-shaped text has no TextRun writer to mark the outer node.
-        accessible_element = accessible_element.a11y_synthetic_children(|builder| {
-            builder.parent_node().set_disabled();
-        });
-    }
-    if let Some(placeholder) = accessibility.placeholder {
-        accessible_element = accessible_element.aria_placeholder(placeholder);
+        field = field.h(gpui::px(component_height));
     }
     let mut style = node.style;
-    let accessible_element = forward_component_width(accessible_element, &mut style);
+    let field = forward_component_width(field, &mut style);
 
-    accessible_element
-        .child(apply_component_styles(element, style))
-        .into_any_element()
+    // The editor is the text box assistive technology reads, and gives its own role, value,
+    // text and actions.
+    let (id, label, disabled) = (node.id, node.label, node.disabled);
+    macro_rules! control {
+        ($element:expr) => {{
+            let element = $element
+                .accessibility_id(id)
+                .aria_label(label)
+                .disabled(disabled);
+            match node.size.as_deref() {
+                Some("xs") => element.xsmall(),
+                Some("sm") => element.small(),
+                Some("lg") => element.large(),
+                _ => element,
+            }
+        }};
+    }
+    match &input.state {
+        TextInput::Line(state) => {
+            let mut element = control!(Input::new(state)).cleanable(node.cleanable);
+            if node.masked {
+                element = element.mask_toggle();
+            }
+            field.child(apply_component_styles(element, style))
+        }
+        // gpui-component draws a busy single-line input's spinner itself.
+        TextInput::Lines(state) => field
+            .relative()
+            .child(apply_component_styles(
+                control!(Textarea::new(state)),
+                style,
+            ))
+            .children(node.loading.then(|| {
+                gpui::div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .right_2()
+                    .flex()
+                    .items_center()
+                    .child(Spinner::new().color(context.cx.theme().muted_foreground))
+            })),
+    }
+    .into_any_element()
 }
 
 /// The `input_values` key of a `UI.input`'s text, rendered in `namespace`.
@@ -541,11 +548,11 @@ fn publish_input_value(runtime: &crate::SharedRuntime, window_id: u64, id: &str,
 /// Turns the input's text into `value` by replacing only what differs, so the caret
 /// (moved with the text around it) and the undo history stay.
 #[cfg(feature = "components")]
-fn replace_input_value(
-    state: &mut gpui_component::input::InputState,
+fn replace_input_value<M: gpui_component::input::InputModeKind>(
+    state: &mut gpui_base::input::InputBaseState<M>,
     value: &str,
     window: &mut gpui::Window,
-    cx: &mut gpui::Context<gpui_component::input::InputState>,
+    cx: &mut gpui::Context<gpui_base::input::InputBaseState<M>>,
 ) {
     use gpui::EntityInputHandler;
 
@@ -1018,10 +1025,7 @@ pub(crate) fn render_input_component(
 
 #[cfg(all(test, feature = "components"))]
 mod tests {
-    use super::{
-        choice_accessibility, input_accessibility, native_select_options, ChoiceAccessibility,
-        InputAccessibility,
-    };
+    use super::{choice_accessibility, native_select_options, ChoiceAccessibility};
     use crate::{gpui, SelectOptionNode};
 
     #[gpui::test]
@@ -1148,543 +1152,265 @@ mod tests {
         });
     }
 
-    #[test]
-    fn input_accessibility_hides_masked_values() {
-        assert_eq!(
-            input_accessibility(
-                "Display name".to_string(),
-                "Ada".to_string(),
-                Some("Name".to_string()),
-                false,
-                false,
-            ),
-            InputAccessibility {
-                label: "Display name".to_string(),
-                role: crate::gpui::Role::TextInput,
-                value: Some("Ada".to_string()),
-                placeholder: Some("Name".to_string()),
-            }
-        );
+    /// A window showing the element a closure draws, as `render_input_component` draws a
+    /// field: named, with the field's id.
+    struct Field(Box<dyn Fn() -> gpui::AnyElement>);
 
-        assert_eq!(
-            input_accessibility("Notes".to_string(), "a\nb".to_string(), None, false, true),
-            InputAccessibility {
-                label: "Notes".to_string(),
-                role: crate::gpui::Role::MultilineTextInput,
-                value: Some("a\nb".to_string()),
-                placeholder: None,
-            }
-        );
-
-        assert_eq!(
-            input_accessibility(
-                "Password".to_string(),
-                "secret".to_string(),
-                None,
-                true,
-                false
-            ),
-            InputAccessibility {
-                label: "Password".to_string(),
-                role: crate::gpui::Role::PasswordInput,
-                value: None,
-                placeholder: None,
-            }
-        );
+    impl gpui::Render for Field {
+        fn render(
+            &mut self,
+            _window: &mut gpui::Window,
+            _cx: &mut gpui::Context<Self>,
+        ) -> impl gpui::IntoElement {
+            (self.0)()
+        }
     }
 
-    #[test]
-    fn input_a11y_text_runs_handle_multibyte_lines_and_selection() {
-        use gpui_component::input::{build_text_runs, is_exposed_text_input_role, A11yTextRun};
-
-        let empty = build_text_runs("", Some((0, 0)));
-        assert_eq!(
-            empty.runs,
-            vec![A11yTextRun {
-                value: String::new(),
-                character_lengths: vec![],
-            }]
-        );
-        assert_eq!(empty.selection, Some(((0, 0), (0, 0))));
-
-        // Multi-byte UTF-8: h(1) é(2) l(1) l(1) o(1) ' '(1) 😀(4) = 11 bytes.
-        let multibyte = "héllo 😀";
-        let built = build_text_runs(multibyte, Some((3, multibyte.len())));
-        assert_eq!(built.runs.len(), 1);
-        assert_eq!(built.runs[0].value, multibyte);
-        assert_eq!(built.runs[0].character_lengths, vec![1, 2, 1, 1, 1, 1, 4]);
-        assert_eq!(built.selection, Some(((0, 2), (0, 7))));
-
-        // Multi-line LF with trailing newline and reversed selection.
-        let multiline = "a\né\n";
-        let built = build_text_runs(multiline, Some((multiline.len(), 1)));
-        assert_eq!(
-            built.runs,
-            vec![
-                A11yTextRun {
-                    value: "a\n".to_string(),
-                    character_lengths: vec![1, 1],
-                },
-                A11yTextRun {
-                    value: "é\n".to_string(),
-                    character_lengths: vec![2, 1],
-                },
-                A11yTextRun {
-                    value: String::new(),
-                    character_lengths: vec![],
-                },
-            ]
-        );
-        assert_eq!(built.selection, Some(((2, 0), (0, 1))));
-
-        // CRLF counts as a single 2-byte character; mid-CRLF clamps to that index.
-        let crlf = "ab\r\nc";
-        let built = build_text_runs(crlf, Some((2, 4)));
-        assert_eq!(built.runs[0].character_lengths, vec![1, 1, 2]);
-        assert_eq!(built.runs[1].character_lengths, vec![1]);
-        assert_eq!(built.selection, Some(((0, 2), (1, 0))));
-        assert_eq!(
-            build_text_runs(crlf, Some((3, 3))).selection,
-            Some(((0, 2), (0, 2)))
-        );
-
-        assert!(is_exposed_text_input_role(crate::gpui::Role::TextInput));
-        assert!(is_exposed_text_input_role(
-            crate::gpui::Role::MultilineTextInput
-        ));
-        assert!(!is_exposed_text_input_role(
-            crate::gpui::Role::PasswordInput
-        ));
-        assert!(!is_exposed_text_input_role(
-            crate::gpui::Role::GenericContainer
-        ));
-    }
-
-    #[test]
-    fn input_a11y_position_to_byte_offset_handles_multibyte_multiline_crlf_reversed_and_clamped() {
-        use gpui::accesskit::{NodeId, TextPosition, TextSelection};
-        use gpui_component::input::{
-            build_text_runs, position_to_byte_offset, text_selection_to_byte_offsets,
-        };
-
-        // Empty text: any out-of-range position clamps to 0.
-        assert_eq!(position_to_byte_offset("", 0, 0), 0);
-        assert_eq!(position_to_byte_offset("", 0, 5), 0);
-        assert_eq!(position_to_byte_offset("", 3, 2), 0);
-
-        // Multi-byte UTF-8: h(1) é(2) l(1) l(1) o(1) ' '(1) 😀(4) = 11 bytes.
-        let multibyte = "héllo 😀";
-        assert_eq!(position_to_byte_offset(multibyte, 0, 0), 0);
-        assert_eq!(position_to_byte_offset(multibyte, 0, 1), 1);
-        assert_eq!(position_to_byte_offset(multibyte, 0, 2), 3);
-        assert_eq!(position_to_byte_offset(multibyte, 0, 6), 7);
-        assert_eq!(position_to_byte_offset(multibyte, 0, 7), 11);
-        assert_eq!(position_to_byte_offset(multibyte, 0, 99), 11);
-
-        // Round-trip every character boundary.
-        let expected_offsets = [0, 1, 3, 4, 5, 6, 7, 11];
-        for &offset in &expected_offsets {
-            let built = build_text_runs(multibyte, Some((offset, offset)));
-            let ((r, c), _) = built.selection.unwrap();
-            assert_eq!(position_to_byte_offset(multibyte, r, c), offset);
-        }
-
-        // Multi-line LF with trailing newline.
-        let multiline = "a\né\n";
-        assert_eq!(position_to_byte_offset(multiline, 0, 0), 0);
-        assert_eq!(position_to_byte_offset(multiline, 0, 1), 1);
-        assert_eq!(position_to_byte_offset(multiline, 0, 2), 2);
-        assert_eq!(position_to_byte_offset(multiline, 0, 50), 2);
-        assert_eq!(position_to_byte_offset(multiline, 1, 0), 2);
-        assert_eq!(position_to_byte_offset(multiline, 1, 1), 4);
-        assert_eq!(position_to_byte_offset(multiline, 1, 2), 5);
-        assert_eq!(position_to_byte_offset(multiline, 2, 0), 5);
-        assert_eq!(position_to_byte_offset(multiline, 2, 10), 5);
-        assert_eq!(position_to_byte_offset(multiline, 9, 0), 5);
-
-        // CRLF counts as a single 2-byte character; never splits '\r' and '\n'.
-        let crlf = "ab\r\nc";
-        assert_eq!(position_to_byte_offset(crlf, 0, 0), 0);
-        assert_eq!(position_to_byte_offset(crlf, 0, 1), 1);
-        assert_eq!(position_to_byte_offset(crlf, 0, 2), 2);
-        assert_eq!(position_to_byte_offset(crlf, 0, 3), 4);
-        assert_eq!(position_to_byte_offset(crlf, 0, 99), 4);
-        assert_eq!(position_to_byte_offset(crlf, 1, 0), 4);
-        assert_eq!(position_to_byte_offset(crlf, 1, 1), 5);
-        assert_eq!(position_to_byte_offset(crlf, 1, 9), 5);
-
-        // Reversed selection and unknown node id handling.
-        let ids = [NodeId(10), NodeId(20)];
-        let reversed = TextSelection {
-            anchor: TextPosition {
-                node: NodeId(20),
-                character_index: 1,
-            },
-            focus: TextPosition {
-                node: NodeId(10),
-                character_index: 1,
-            },
-        };
-        assert_eq!(
-            text_selection_to_byte_offsets(crlf, &ids, &reversed),
-            Some((5, 1))
-        );
-
-        let clamped = TextSelection {
-            anchor: TextPosition {
-                node: NodeId(20),
-                character_index: 99,
-            },
-            focus: TextPosition {
-                node: NodeId(10),
-                character_index: 99,
-            },
-        };
-        assert_eq!(
-            text_selection_to_byte_offsets(crlf, &ids, &clamped),
-            Some((5, 4))
-        );
-
-        let unknown = TextSelection {
-            anchor: TextPosition {
-                node: NodeId(999),
-                character_index: 0,
-            },
-            focus: TextPosition {
-                node: NodeId(10),
-                character_index: 0,
-            },
-        };
-        assert_eq!(text_selection_to_byte_offsets(crlf, &ids, &unknown), None);
-    }
-
-    #[gpui::test]
-    fn standalone_input_handles_a11y_set_selection_and_set_value(cx: &mut gpui::TestAppContext) {
-        use gpui::{
-            accesskit::{Action, ActionData, ActionRequest, Role, TextPosition, TextSelection},
-            AppContext as _, Entity, Focusable as _, IntoElement, Render, Window,
-        };
-        use gpui_component::input::{Input, InputEvent, InputState};
-        use std::cell::RefCell;
-        use std::rc::Rc;
-
-        struct StandaloneInputView {
-            state: Entity<InputState>,
-            disabled: bool,
-        }
-
-        impl Render for StandaloneInputView {
-            fn render(
-                &mut self,
-                _window: &mut Window,
-                _cx: &mut gpui::Context<Self>,
-            ) -> impl IntoElement {
-                Input::new(&self.state).disabled(self.disabled)
-            }
-        }
+    fn show_field(
+        cx: &mut gpui::TestAppContext,
+        draw: impl FnOnce(&mut gpui::Window, &mut gpui::App) -> Box<dyn Fn() -> gpui::AnyElement>,
+    ) -> &mut gpui::VisualTestContext {
+        use gpui::AppContext;
 
         cx.update(gpui_component::init);
-        let changes = Rc::new(RefCell::new(Vec::<String>::new()));
-        let (view, cx) = cx.add_window_view(|window, cx| {
-            let state = cx.new(|cx| {
-                let mut state = InputState::new(window, cx).multi_line(true);
-                state.set_value("a\né\n", window, cx);
-                state
-            });
-            let changes_cb = changes.clone();
-            cx.subscribe(&state, move |_, state, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    changes_cb
-                        .borrow_mut()
-                        .push(state.read(cx).value().to_string());
-                }
-            })
-            .detach();
-            let inner = cx.new(|_| StandaloneInputView {
-                state,
-                disabled: false,
-            });
-            gpui_component::Root::new(inner, window, cx)
+        let (_root, cx) = cx.add_window_view(|window, cx| {
+            let draw = draw(window, cx);
+            let field = cx.new(|_cx| Field(draw));
+            gpui_component::Root::new(field, window, cx)
         });
-
         assert!(cx.simulate_a11y_activation());
         cx.run_until_parked();
+        cx
+    }
 
-        let inner = view.read_with(cx, |root, cx| {
-            root.view()
-                .clone()
-                .downcast::<StandaloneInputView>()
-                .unwrap()
-                .read_with(cx, |v, _| v.state.clone())
-        });
-        let inner_view = view.read_with(cx, |root, _| {
-            root.view()
-                .clone()
-                .downcast::<StandaloneInputView>()
-                .unwrap()
-        });
-        let state = inner;
-        cx.update(|window, cx| {
-            window.focus(&state.focus_handle(cx), cx);
-        });
-        cx.run_until_parked();
-
-        let update = cx.a11y_tree().expect("a11y tree update");
-        let focused_node = update
-            .nodes
-            .iter()
-            .find(|(id, _)| *id == update.focus)
-            .map(|(_, node)| node)
-            .expect("focused node in tree");
-        assert_eq!(focused_node.role(), Role::MultilineTextInput);
-        let run_ids = focused_node.children().to_vec();
-        assert_eq!(run_ids.len(), 3);
-        assert!(focused_node.supports_action(Action::SetTextSelection));
-        assert!(focused_node.supports_action(Action::SetValue));
-
-        // Reversed selection from end of line 2 (run 2 char 0 = byte 5) to '\n' on line 0 (run 0 char 1 = byte 1).
-        assert!(cx.simulate_a11y_action(ActionRequest {
-            action: Action::SetTextSelection,
-            target_tree: update.tree_id,
-            target_node: update.focus,
-            data: Some(ActionData::SetTextSelection(TextSelection {
-                anchor: TextPosition {
-                    node: run_ids[2],
-                    character_index: 0,
-                },
-                focus: TextPosition {
-                    node: run_ids[0],
-                    character_index: 1,
-                },
-            })),
-        }));
-        let (range, cursor, sel) = state.read_with(cx, |state, _| {
-            (
-                state.selected_range(),
-                state.cursor(),
-                state.a11y_text_runs().unwrap().selection,
+    /// The tree's only text box, with its id.
+    fn text_box(
+        cx: &mut gpui::VisualTestContext,
+    ) -> (gpui::accesskit::NodeId, gpui::accesskit::Node) {
+        let tree = cx.a11y_tree().expect("an accessibility tree");
+        let mut boxes = tree.nodes.into_iter().filter(|(_id, node)| {
+            matches!(
+                node.role(),
+                gpui::Role::TextInput | gpui::Role::MultilineTextInput | gpui::Role::PasswordInput
             )
         });
-        assert_eq!(range, 1..5);
-        assert_eq!(cursor, 1);
-        assert_eq!(sel, Some(((2, 0), (0, 1))));
+        let found = boxes.next().expect("a text box");
+        assert!(boxes.next().is_none(), "the field is one text box");
+        found
+    }
 
-        // Tree update reflects the updated reversed selection.
-        let after_sel = cx.a11y_tree().expect("updated tree");
-        let node = after_sel
-            .nodes
+    /// The text box's runs: their ids, text and the bytes of each character.
+    fn text_runs(
+        cx: &mut gpui::VisualTestContext,
+    ) -> Vec<(gpui::accesskit::NodeId, String, Vec<u8>)> {
+        let (_id, field) = text_box(cx);
+        let tree = cx.a11y_tree().expect("an accessibility tree");
+        field
+            .children()
             .iter()
-            .find(|(id, _)| *id == update.focus)
-            .map(|(_, node)| node)
-            .unwrap();
-        let tree_sel = node.text_selection().expect("text_selection on textbox");
-        assert_eq!(tree_sel.anchor.node, run_ids[2]);
-        assert_eq!(tree_sel.anchor.character_index, 0);
-        assert_eq!(tree_sel.focus.node, run_ids[0]);
-        assert_eq!(tree_sel.focus.character_index, 1);
+            .filter_map(|child| tree.nodes.iter().find(|(id, _node)| id == child))
+            .filter(|(_id, node)| node.role() == gpui::Role::TextRun)
+            .map(|(id, node)| {
+                (
+                    *id,
+                    node.value().unwrap_or_default().to_string(),
+                    node.character_lengths().to_vec(),
+                )
+            })
+            .collect()
+    }
 
-        // Unknown run node id is ignored safely without changing selection.
-        assert!(cx.simulate_a11y_action(ActionRequest {
-            action: Action::SetTextSelection,
-            target_tree: update.tree_id,
-            target_node: update.focus,
-            data: Some(ActionData::SetTextSelection(TextSelection {
-                anchor: TextPosition {
-                    node: gpui::accesskit::NodeId(999_999),
-                    character_index: 0,
-                },
-                focus: TextPosition {
-                    node: run_ids[0],
-                    character_index: 0,
-                },
-            })),
+    fn act(
+        cx: &mut gpui::VisualTestContext,
+        action: gpui::accesskit::Action,
+        data: gpui::accesskit::ActionData,
+    ) {
+        let (target_node, _node) = text_box(cx);
+        let target_tree = cx.a11y_tree().expect("an accessibility tree").tree_id;
+        assert!(cx.simulate_a11y_action(gpui::accesskit::ActionRequest {
+            action,
+            target_tree,
+            target_node,
+            data: Some(data),
         }));
-        assert_eq!(state.read_with(cx, |s, _| s.selected_range()), 1..5);
-
-        // SetValue updates the text and emits InputEvent::Change.
-        assert!(cx.simulate_a11y_action(ActionRequest {
-            action: Action::SetValue,
-            target_tree: update.tree_id,
-            target_node: update.focus,
-            data: Some(ActionData::Value("updated".into())),
-        }));
-        assert_eq!(state.read_with(cx, |s, _| s.value().to_string()), "updated");
-        assert_eq!(changes.borrow().as_slice(), &["updated".to_string()]);
-
-        // Disabled input does not advertise or apply SetValue.
-        inner_view.update(cx, |view, cx| {
-            view.disabled = true;
-            cx.notify();
-        });
         cx.run_until_parked();
-        let disabled_tree = cx.a11y_tree().expect("disabled tree");
-        let disabled_node = disabled_tree
-            .nodes
-            .iter()
-            .find(|(id, _)| *id == update.focus)
-            .map(|(_, node)| node)
-            .unwrap();
-        assert!(!disabled_node.supports_action(Action::SetValue));
-        assert!(cx.simulate_a11y_action(ActionRequest {
-            action: Action::SetValue,
-            target_tree: disabled_tree.tree_id,
-            target_node: update.focus,
-            data: Some(ActionData::Value("blocked".into())),
-        }));
-        assert_eq!(state.read_with(cx, |s, _| s.value().to_string()), "updated");
-        assert_eq!(changes.borrow().as_slice(), &["updated".to_string()]);
+    }
+
+    fn selection(
+        anchor: (gpui::accesskit::NodeId, usize),
+        focus: (gpui::accesskit::NodeId, usize),
+    ) -> gpui::accesskit::ActionData {
+        let position = |(node, character_index)| gpui::accesskit::TextPosition {
+            node,
+            character_index,
+        };
+        gpui::accesskit::ActionData::SetTextSelection(gpui::accesskit::TextSelection {
+            anchor: position(anchor),
+            focus: position(focus),
+        })
     }
 
     #[gpui::test]
-    fn wrapped_input_keeps_focus_on_outer_textbox_and_handles_a11y_actions(
+    fn a_line_input_is_one_text_box_assistive_technology_reads_and_edits(
         cx: &mut gpui::TestAppContext,
     ) {
-        use gpui::{
-            accesskit::{Action, ActionData, ActionRequest, Role, TextPosition, TextSelection},
-            div, AppContext as _, Entity, Focusable as _, InteractiveElement as _, IntoElement,
-            ParentElement as _, Render, StatefulInteractiveElement as _, Window,
-        };
+        use gpui::accesskit::{Action, ActionData};
+        use gpui::{AppContext, Focusable, IntoElement};
         use gpui_component::input::{Input, InputEvent, InputState};
-        use std::cell::RefCell;
-        use std::rc::Rc;
 
-        struct WrappedInputView {
-            state: Entity<InputState>,
-        }
-
-        impl Render for WrappedInputView {
-            fn render(
-                &mut self,
-                window: &mut Window,
-                cx: &mut gpui::Context<Self>,
-            ) -> impl IntoElement {
-                let focus_handle = self.state.focus_handle(cx);
-                let mut wrapper = div()
-                    .id("input-accessibility-field")
-                    .role(Role::TextInput)
-                    .aria_label("Display name")
-                    .track_focus(&focus_handle.tab_stop(true));
-                if window.is_a11y_active() {
-                    if let Some(text_runs) = self.state.read(cx).a11y_text_runs() {
-                        let run_ids = Rc::new(RefCell::new(Vec::new()));
-                        let run_ids_for_children = run_ids.clone();
-                        let state_for_selection = self.state.clone();
-                        let state_for_value = self.state.clone();
-                        wrapper = wrapper
-                            .a11y_synthetic_children(move |builder| {
-                                *run_ids_for_children.borrow_mut() = text_runs.write_to(builder);
-                            })
-                            .on_a11y_action(Action::SetTextSelection, move |data, _window, cx| {
-                                if let Some(ActionData::SetTextSelection(selection)) = data {
-                                    let run_ids = run_ids.borrow();
-                                    state_for_selection.update(cx, |state, cx| {
-                                        state.set_a11y_text_selection(selection, &run_ids, cx);
-                                    });
-                                }
-                            })
-                            .on_a11y_action(Action::SetValue, move |data, window, cx| {
-                                if let Some(ActionData::Value(value)) = data {
-                                    state_for_value.update(cx, |state, cx| {
-                                        state.set_a11y_value(value.to_string(), window, cx);
-                                    });
-                                }
-                            });
-                    }
-                }
-                wrapper.child(Input::new(&self.state).role(Role::GenericContainer))
-            }
-        }
-
-        cx.update(gpui_component::init);
-        let changes = Rc::new(RefCell::new(Vec::<String>::new()));
-        let (view, cx) = cx.add_window_view(|window, cx| {
+        let changes = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let mut created = None;
+        let heard = changes.clone();
+        let cx = show_field(cx, |window, cx| {
             let state = cx.new(|cx| {
-                let mut state = InputState::new(window, cx);
-                state.set_value("héllo", window, cx);
-                state
+                InputState::new(window, cx)
+                    .default_value("héllo 😀")
+                    .placeholder("Name")
             });
-            let changes_cb = changes.clone();
-            cx.subscribe(&state, move |_, state, event: &InputEvent, cx| {
+            cx.subscribe(&state, move |state, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
-                    changes_cb
-                        .borrow_mut()
-                        .push(state.read(cx).value().to_string());
+                    heard.borrow_mut().push(state.read(cx).value().to_string());
                 }
             })
             .detach();
-            let inner = cx.new(|_| WrappedInputView { state });
-            gpui_component::Root::new(inner, window, cx)
-        });
-
-        assert!(cx.simulate_a11y_activation());
-        cx.run_until_parked();
-
-        let state = view.read_with(cx, |root, cx| {
-            root.view()
-                .clone()
-                .downcast::<WrappedInputView>()
-                .unwrap()
-                .read_with(cx, |v, _| v.state.clone())
-        });
-        cx.update(|window, cx| {
-            window.focus(&state.focus_handle(cx), cx);
-        });
-        cx.run_until_parked();
-
-        // Focus MUST remain on the outer textbox node carrying the TextRun children,
-        // NOT move to the inner GenericContainer Input.
-        let update = cx.a11y_tree().expect("a11y tree update");
-        let focused_node = update
-            .nodes
-            .iter()
-            .find(|(id, _)| *id == update.focus)
-            .map(|(_, node)| node)
-            .expect("focused node in tree");
-        assert_eq!(focused_node.role(), Role::TextInput);
-        assert_eq!(focused_node.label(), Some("Display name"));
-        let run_ids: Vec<_> = focused_node
-            .children()
-            .iter()
-            .copied()
-            .filter(|id| {
-                update
-                    .nodes
-                    .iter()
-                    .find(|(nid, _)| nid == id)
-                    .is_some_and(|(_, n)| n.role() == Role::TextRun)
+            created = Some(state.clone());
+            Box::new(move || {
+                Input::new(&state)
+                    .accessibility_id("display-name")
+                    .aria_label("Display name")
+                    .into_any_element()
             })
-            .collect();
-        assert_eq!(run_ids.len(), 1);
-        assert!(focused_node.text_selection().is_some());
+        });
+        let state = created.expect("the window was built");
+        cx.update(|window, cx| window.focus(&state.focus_handle(cx), cx));
+        cx.run_until_parked();
 
-        // Forward selection: char 1 ('é', byte 1) to char 4 ('l', byte 5).
-        assert!(cx.simulate_a11y_action(ActionRequest {
-            action: Action::SetTextSelection,
-            target_tree: update.tree_id,
-            target_node: update.focus,
-            data: Some(ActionData::SetTextSelection(TextSelection {
-                anchor: TextPosition {
-                    node: run_ids[0],
-                    character_index: 1,
-                },
-                focus: TextPosition {
-                    node: run_ids[0],
-                    character_index: 4,
-                },
-            })),
-        }));
-        assert_eq!(state.read_with(cx, |s, _| s.selected_range()), 1..5);
-        assert_eq!(state.read_with(cx, |s, _| s.cursor()), 5);
+        let (id, field) = text_box(cx);
+        assert_eq!(cx.a11y_tree().unwrap().focus, id);
+        assert_eq!(field.role(), gpui::Role::TextInput);
+        assert_eq!(field.label(), Some("Display name"));
+        assert_eq!(field.author_id(), Some("display-name"));
+        assert_eq!(field.value(), Some("héllo 😀"));
+        assert_eq!(field.placeholder(), Some("Name"));
+        assert!(field.text_selection().is_some());
+        let runs = text_runs(cx);
+        let [(run, text, lengths)] = &runs[..] else {
+            panic!("a line is one run: {runs:?}");
+        };
+        assert_eq!(text, "héllo 😀");
+        assert_eq!(lengths, &[1, 2, 1, 1, 1, 1, 4]);
 
-        // SetValue propagates through InputEvent::Change.
-        assert!(cx.simulate_a11y_action(ActionRequest {
-            action: Action::SetValue,
-            target_tree: update.tree_id,
-            target_node: update.focus,
-            data: Some(ActionData::Value("Grace".into())),
-        }));
-        assert_eq!(state.read_with(cx, |s, _| s.value().to_string()), "Grace");
+        // From before "é" (byte 1) to after the second "l" (byte 5).
+        act(
+            cx,
+            Action::SetTextSelection,
+            selection((*run, 1), (*run, 4)),
+        );
+        assert_eq!(state.read_with(cx, |state, _| state.selected_range()), 1..5);
+        assert_eq!(state.read_with(cx, |state, _| state.cursor()), 5);
+
+        act(cx, Action::SetValue, ActionData::Value("Grace".into()));
+        assert_eq!(state.read_with(cx, |state, _| state.value()), "Grace");
         assert_eq!(changes.borrow().as_slice(), &["Grace".to_string()]);
+    }
+
+    #[gpui::test]
+    fn a_multi_line_input_gives_its_lines_and_takes_a_selection_across_them(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use gpui::accesskit::{Action, ActionData, NodeId};
+        use gpui::{AppContext, IntoElement};
+        use gpui_component::input::{Textarea, TextareaState};
+
+        let mut created = None;
+        let disabled = std::rc::Rc::new(std::cell::Cell::new(false));
+        let is_disabled = disabled.clone();
+        let cx = show_field(cx, |window, cx| {
+            let state = cx.new(|cx| {
+                TextareaState::new(window, cx)
+                    .auto_grow(2, 6)
+                    .default_value("a\né\n")
+            });
+            created = Some(state.clone());
+            Box::new(move || {
+                Textarea::new(&state)
+                    .disabled(is_disabled.get())
+                    .aria_label("Notes")
+                    .into_any_element()
+            })
+        });
+        let state = created.expect("the window was built");
+
+        let (_id, field) = text_box(cx);
+        assert_eq!(field.role(), gpui::Role::MultilineTextInput);
+        assert_eq!(field.value(), Some("a\né\n"));
+        assert!(!field.is_disabled());
+        assert!(field.supports_action(Action::SetTextSelection));
+        assert!(field.supports_action(Action::SetValue));
+        let runs = text_runs(cx);
+        assert_eq!(
+            runs.iter()
+                .map(|(_id, text, lengths)| (text.as_str(), lengths.as_slice()))
+                .collect::<Vec<_>>(),
+            [("a\n", &[1, 1][..]), ("é\n", &[2, 1]), ("", &[])]
+        );
+
+        // Backwards, from the last, empty line to the first line's end.
+        let (first, last) = (runs[0].0, runs[2].0);
+        act(
+            cx,
+            Action::SetTextSelection,
+            selection((last, 0), (first, 1)),
+        );
+        let (range, cursor) =
+            state.read_with(cx, |state, _| (state.selected_range(), state.cursor()));
+        assert_eq!((range, cursor), (1..5, 1));
+        let given = *text_box(cx).1.text_selection().expect("a selection");
+        assert_eq!((given.anchor.node, given.anchor.character_index), (last, 0));
+        assert_eq!((given.focus.node, given.focus.character_index), (first, 1));
+
+        // A run that isn't the field's changes nothing.
+        act(
+            cx,
+            Action::SetTextSelection,
+            selection((NodeId(999_999), 0), (first, 0)),
+        );
+        assert_eq!(state.read_with(cx, |state, _| state.selected_range()), 1..5);
+
+        // Disabled, it says so and takes no value.
+        disabled.set(true);
+        cx.update(|window, _cx| window.refresh());
+        cx.run_until_parked();
+        let (_id, field) = text_box(cx);
+        assert!(field.is_disabled());
+        assert!(!field.supports_action(Action::SetValue));
+        act(cx, Action::SetValue, ActionData::Value("blocked".into()));
+        assert_eq!(state.read_with(cx, |state, _| state.value()), "a\né\n");
+    }
+
+    #[gpui::test]
+    fn a_masked_input_is_a_password_field_that_gives_no_text(cx: &mut gpui::TestAppContext) {
+        use gpui::{AppContext, IntoElement};
+        use gpui_component::input::{Input, InputState};
+
+        let cx = show_field(cx, |window, cx| {
+            let state = cx.new(|cx| {
+                InputState::new(window, cx)
+                    .masked(true)
+                    .default_value("secret")
+            });
+            Box::new(move || {
+                Input::new(&state)
+                    .aria_label("Password")
+                    .mask_toggle()
+                    .into_any_element()
+            })
+        });
+        let (_id, field) = text_box(cx);
+        assert_eq!(field.role(), gpui::Role::PasswordInput);
+        assert_eq!(field.label(), Some("Password"));
+        assert_eq!(field.value(), None);
+        assert!(text_runs(cx).is_empty());
     }
 
     #[test]

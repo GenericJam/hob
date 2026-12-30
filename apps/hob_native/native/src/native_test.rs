@@ -521,7 +521,7 @@ fn handle_non_stop_command(session: &mut TestSession, command: TestCommand) {
             reply,
         } => {
             let result = target_bounds(&mut session.context, element_id).map(|bounds| {
-                session.context.simulate_event(gpui::ScrollWheelEvent {
+                session.context.simulate_event(gpui::ScrollEvent {
                     position: bounds.center(),
                     delta: gpui::ScrollDelta::Pixels(gpui::point(
                         gpui::px(delta_x),
@@ -529,6 +529,7 @@ fn handle_non_stop_command(session: &mut TestSession, command: TestCommand) {
                     )),
                     modifiers: gpui::Modifiers::default(),
                     touch_phase: gpui::TouchPhase::Moved,
+                    source: gpui::ScrollSource::Pointer,
                 });
                 session.context.run_until_parked();
             });
@@ -586,7 +587,7 @@ fn handle_non_stop_command(session: &mut TestSession, command: TestCommand) {
             // its key down (`is_held`) until the release, as the OS's auto-repeat does.
             for stroke in key.split(' ') {
                 session.context.simulate_keystrokes(stroke);
-                if let Ok(keystroke) = gpui::Keystroke::parse(stroke) {
+                if let Ok(keystroke) = crate::input::keystroke(stroke) {
                     for _ in 0..repeats {
                         let held = keystroke.clone();
                         session.context.update(|window, cx| {

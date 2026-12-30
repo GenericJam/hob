@@ -44,7 +44,7 @@ pub(crate) fn render_button_component(
         .unwrap_or_else(|| context.cx.focus_handle());
     // The id names the button for the native test harness too (`Hob.Test` targets).
     let mut button = Button::new(node.id.clone())
-        .focus_handle(focus_handle)
+        .track_focus(&focus_handle)
         .accessibility_id(node.id.clone())
         .key_context(crate::element::ACTIVATABLE_CONTEXT)
         .debug_selector(|| node.id);
@@ -136,7 +136,7 @@ pub(crate) fn render_button_component(
                     NativeEvent::Click {
                         window_id,
                         event: event.clone(),
-                        modifiers: crate::event::click_modifiers(&click.modifiers()),
+                        modifiers: crate::event::click_modifiers(&click.modifiers(), cx),
                     },
                 );
             }

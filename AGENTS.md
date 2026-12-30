@@ -401,6 +401,6 @@ mix ci
 - Publish coordinated Hex packages in dependency order: `hob`, then
   `hob_components`, then `hob_native`, then `hob_dev`.
 - `mix hex.build`/`mix hex.publish` in `apps/hob_native` copy the workspace
-  `Cargo.lock` into `native/` first (it is git-ignored there). It pins Zed for source
-  builds: the manifests and gpui-component name Zed without a revision, and Cargo
-  can't patch a git source to the same repository, so the lockfile is the pin.
+  `Cargo.lock` into `native/` first (it is git-ignored there), so a source build uses
+  the versions hob is tested with. The gpui crates are also pinned exactly in the
+  manifests; `apps/hob_native/native/compat/README.md` says how to move them.

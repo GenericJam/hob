@@ -1,5 +1,3 @@
-use zed_gpui as gpui;
-
 /// Keys a control handles while it or anything inside it has the focus.
 pub type KeyDownHandler = Box<dyn Fn(&gpui::KeyDownEvent, &mut gpui::Window, &mut gpui::App)>;
 

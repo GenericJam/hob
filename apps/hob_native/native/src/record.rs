@@ -392,7 +392,7 @@ pub(crate) fn observed(
             modifiers: modifier_names(&event.modifiers),
             ..input("up", at(event.position))
         }),
-        PlatformInput::ScrollWheel(event) => {
+        PlatformInput::Scroll(event) => {
             let delta = event.delta.pixel_delta(line_height);
             Some(ObservedInput {
                 dx: f32::from(delta.x) as f64,
@@ -669,11 +669,12 @@ mod tests {
 
     #[test]
     fn line_scrolls_become_points_and_moves_are_left_out() {
-        let scroll = gpui::PlatformInput::ScrollWheel(gpui::ScrollWheelEvent {
+        let scroll = gpui::PlatformInput::Scroll(gpui::ScrollEvent {
             position: point(px(5.0), px(30.0)),
             delta: gpui::ScrollDelta::Lines(point(0.0, -3.0)),
             modifiers: Default::default(),
             touch_phase: gpui::TouchPhase::Moved,
+            source: gpui::ScrollSource::Pointer,
         });
         let observed = observed(&scroll, origin(), px(20.0)).unwrap();
         assert_eq!(

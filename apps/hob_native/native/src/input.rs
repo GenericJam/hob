@@ -30,19 +30,34 @@ actions!(
     ]
 );
 
+/// The keystroke `source` names; `secondary-` is Cmd on macOS and Ctrl elsewhere.
+pub(crate) fn keystroke(source: &str) -> Result<gpui::Keystroke, gpui::InvalidKeystrokeError> {
+    let os = if cfg!(target_os = "macos") {
+        gpui::OperatingSystem::Mac
+    } else if cfg!(target_os = "windows") {
+        gpui::OperatingSystem::Windows
+    } else {
+        gpui::OperatingSystem::Linux
+    };
+    gpui::Keystroke::parse_with_os(source, os)
+}
+
 pub(crate) fn bind_input_keys(cx: &mut App) {
-    cx.bind_keys([
+    // `KeyBinding::new` panics on `secondary-`: Cmd on macOS, Ctrl elsewhere.
+    let primary = |keystrokes, action| {
+        KeyBinding::load(keystrokes, action, None, false, None, cx).expect("a valid keystroke")
+    };
+    let bindings = [
+        primary("secondary-a", Box::new(SelectAll)),
+        primary("secondary-v", Box::new(Paste)),
+        primary("secondary-c", Box::new(Copy)),
+        primary("secondary-x", Box::new(Cut)),
         KeyBinding::new("backspace", Backspace, None),
         KeyBinding::new("delete", Delete, None),
         KeyBinding::new("left", Left, None),
         KeyBinding::new("right", Right, None),
         KeyBinding::new("shift-left", SelectLeft, None),
         KeyBinding::new("shift-right", SelectRight, None),
-        // Cmd on macOS, Ctrl elsewhere.
-        KeyBinding::new("secondary-a", SelectAll, None),
-        KeyBinding::new("secondary-v", Paste, None),
-        KeyBinding::new("secondary-c", Copy, None),
-        KeyBinding::new("secondary-x", Cut, None),
         KeyBinding::new("home", Home, None),
         KeyBinding::new("end", End, None),
         KeyBinding::new("shift-home", SelectHome, None),
@@ -52,7 +67,8 @@ pub(crate) fn bind_input_keys(cx: &mut App) {
         KeyBinding::new("cmd-right", End, None),
         KeyBinding::new("cmd-shift-left", SelectHome, None),
         KeyBinding::new("cmd-shift-right", SelectEnd, None),
-    ]);
+    ];
+    cx.bind_keys(bindings);
 }
 
 fn set_input_value(runtime: &SharedRuntime, input_id: &str, value: String) {
@@ -582,14 +598,6 @@ struct NativeTextInputPrepaintState {
     line: Option<ShapedLine>,
     cursor: Option<PaintQuad>,
     selection: Option<PaintQuad>,
-}
-
-impl IntoElement for NativeTextInputElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
 }
 
 impl Element for NativeTextInputElement {

@@ -91,8 +91,7 @@ stubs/facade are committed before release.
 
 A build for any `MIX_ENV` except `prod` and `release` adds the `inspect` cargo
 feature: window capture for `Hob.Inspector.screenshot/3`, which needs gpui's
-test-support features (they make gpui draw every change as it happens and track entity
-leaks). A source build writes it to its own `priv/native/hob_nif_<host>-inspect`
+test-support features (they make gpui draw every change as it happens). A source build writes it to its own `priv/native/hob_nif_<host>-inspect`
 library, so development and production builds don't overwrite each other; releases
 publish it as its own archive (variant `<host>-inspect`), which development builds
 download. Production builds and releases leave the feature out. See the
@@ -323,10 +322,8 @@ documentation, dependency audits, RustQ freshness, source-build fallback,
 native host artifacts, and a no-Rust precompiled consumer. Linux GNU artifacts
 retain the `GLIBC_2.35` ceiling.
 
-Zed's Apache-licensed `sum_tree` uses only the `ztracing::instrument` surface,
-but Zed declares its tracing facade as GPL-3. Hob patches that facade with
-`apps/hob_native/native/compat/ztracing`, which re-exports the upstream
-MIT/Apache `tracing` API. `gpui-component` is Apache-2.0.
+gpui and its family, `gpui-component`, `gpui-base` and the icons (`gpui-kit-assets`) are
+Apache-2.0. No crate in the build is under the GPL.
 
 Native E2E remains a separate evidence layer. Release claims cover only
 platforms validated with real windows and interaction.

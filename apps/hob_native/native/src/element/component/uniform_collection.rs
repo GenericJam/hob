@@ -87,14 +87,6 @@ struct ItemControl {
     clicks: ItemClicks,
 }
 
-impl gpui::IntoElement for ItemControl {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl gpui::Element for ItemControl {
     type RequestLayoutState = ();
     type PrepaintState = gpui::Hitbox;

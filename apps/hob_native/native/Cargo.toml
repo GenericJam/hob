@@ -17,14 +17,14 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("cargo-cli
 [features]
 default = ["gpui-component-host"]
 nif_version_2_15 = ["rustler/nif_version_2_15"]
-real-gpui = ["dep:zed_gpui", "hob_core/native-render", "dep:gpui_platform", "dep:futures", "dep:unicode-segmentation", "dep:anyhow", "dep:ashpd", "dep:x11rb", "dep:zune-jpeg", "dep:atspi-proxies", "dep:zbus"]
-desktop = ["real-gpui", "gpui_platform/font-kit", "gpui_platform/wayland", "gpui_platform/x11", "dep:gpui_platform_linux"]
+real-gpui = ["dep:gpui", "hob_core/native-render", "dep:gpui_platform", "dep:gpui_platform_linux", "dep:futures", "dep:unicode-segmentation", "dep:anyhow", "dep:ashpd", "dep:x11rb", "dep:zune-jpeg", "dep:atspi-proxies", "dep:zbus"]
+desktop = ["real-gpui", "gpui_platform/font-kit", "gpui_platform_linux?/wayland", "gpui_platform_linux?/x11"]
 # Window capture for Hob.Inspector screenshots (`Window::render_to_image`), which gpui
 # keeps behind its test-support features; on Linux it comes from our patches to
 # gpui_platform_linux and gpui_renderer_wgpu. Those features change how gpui draws, so only
 # development builds turn this on (Hob.Native.NIF adds it outside MIX_ENV=prod/release).
-inspect = ["real-gpui", "zed_gpui/test-support", "gpui_platform/test-support", "dep:gpui_platform_linux", "gpui_platform_linux?/test-support"]
-components = ["desktop", "dep:gpui-component", "dep:gpui-kit-assets", "dep:hob_components", "hob_components/native-render"]
+inspect = ["real-gpui", "gpui/test-support", "gpui_platform/test-support", "gpui_platform_linux?/test-support"]
+components = ["desktop", "dep:gpui-component", "dep:gpui-base", "dep:gpui-kit-assets", "dep:hob_components", "hob_components/native-render"]
 vanilla-host = ["desktop"]
 gpui-component-host = ["components"]
 native-test = ["gpui-component-host", "inspect", "dep:accesskit_consumer"]
@@ -35,9 +35,10 @@ hob_components = { path = "../../hob_components/native", optional = true }
 rustler = "0.38.0"
 # gpui-component asks for exactly this gpui; another version would be a second set of GPUI
 # types. The crates we patch come from compat/ (the workspace's [patch.crates-io]).
-zed_gpui = { version = "=0.3.0", package = "gpui", optional = true }
-gpui_platform = { version = "=0.3.0", optional = true, features = ["runtime_shaders"] }
+gpui = { version = "=0.3.0", optional = true }
 gpui-component = { version = "=1.2.0", optional = true }
+# The engine under gpui-component's inputs, which our code is generic over.
+gpui-base = { version = "=1.2.0", optional = true }
 # `bundled`: the icon data itself, for `with_assets`.
 gpui-kit-assets = { version = "=1.2.0", default-features = false, features = ["bundled", "gpui-pre"], optional = true }
 image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "tiff", "webp"] }
@@ -53,12 +54,13 @@ accesskit_consumer = { version = "0.38", optional = true }
 anyhow = { version = "1", optional = true }
 
 [dev-dependencies]
-zed_gpui = { version = "=0.3.0", package = "gpui", features = ["test-support"] }
+gpui = { version = "=0.3.0", features = ["test-support"] }
 smallvec = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# gpui_platform brings it in; named for its test-support feature (`inspect`) and to draw
-# fully obscured X11 windows a frame is waited for (`src/covered.rs`).
+# Named itself, not through gpui_platform, to say which display servers it may use
+# (`src/window.rs`) and to draw fully obscured X11 windows a frame is waited for
+# (`src/covered.rs`).
 gpui_platform_linux = { version = "=0.3.0", default-features = false, optional = true }
 # The desktop's text size and its changes, through the XDG desktop portal's Settings
 # (`src/system_text_scale.rs`). gpui_platform_linux's version and executor.
@@ -70,6 +72,9 @@ x11rb = { version = "0.13.1", features = ["resource_manager"], optional = true }
 # accesskit_unix's versions (gpui_platform_linux's accessibility adapter), already in Cargo.lock.
 atspi-proxies = { version = "0.13", default-features = false, optional = true }
 zbus = { version = "5.5", default-features = false, features = ["async-io"], optional = true }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+gpui_platform = { version = "=0.3.0", optional = true, features = ["runtime_shaders"] }
 
 [target.'cfg(unix)'.dependencies]
 # Finds the BEAM's main-thread bridge (macOS) and `enif_set_option` (`runtime.rs`).

@@ -1,6 +1,5 @@
 use crate::host::ComponentHost;
 use crate::host_contract::{ComponentEvent, ComponentValue, ComponentValueEvent};
-use zed_gpui as gpui;
 
 use crate::SwitchNode;
 

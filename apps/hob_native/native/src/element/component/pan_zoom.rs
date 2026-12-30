@@ -253,7 +253,7 @@ impl Controller {
         cx.notify(self.root);
     }
 
-    fn wheel(&self, event: &gpui::ScrollWheelEvent, window: &gpui::Window, cx: &mut gpui::App) {
+    fn wheel(&self, event: &gpui::ScrollEvent, window: &gpui::Window, cx: &mut gpui::App) {
         let mut state = self.state.borrow_mut();
         let before = state.view;
         let delta = event.delta.pixel_delta(window.line_height());
@@ -505,7 +505,7 @@ pub(crate) fn render(
         .on_mouse_down(MouseButton::Left, move |event, _window, cx| {
             down.down(event, cx)
         })
-        .on_scroll_wheel(move |event, window, cx| wheel.wheel(event, window, cx))
+        .on_scroll(move |event, window, cx| wheel.wheel(event, window, cx))
         .on_pinch(move |event, _window, cx| pinch.pinch(event, cx))
         .children(inspected)
         .child(watched)

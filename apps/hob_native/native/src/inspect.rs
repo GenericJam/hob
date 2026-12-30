@@ -1283,8 +1283,8 @@ pub(crate) fn platform_inputs(input: &InjectedInput) -> Result<Vec<InjectedActio
         ))]),
         // A wheel's turn, or with a phase a step of a two-finger scroll gesture on a
         // trackpad (a swipe), as the platforms report one.
-        "scroll" => Ok(vec![Platform(gpui::PlatformInput::ScrollWheel(
-            gpui::ScrollWheelEvent {
+        "scroll" => Ok(vec![Platform(gpui::PlatformInput::Scroll(
+            gpui::ScrollEvent {
                 position,
                 delta: gpui::ScrollDelta::Pixels(gpui::point(
                     gpui::px(input.delta_x as f32),
@@ -1295,6 +1295,7 @@ pub(crate) fn platform_inputs(input: &InjectedInput) -> Result<Vec<InjectedActio
                     "" => gpui::TouchPhase::Moved,
                     phase => touch_phase(phase)?,
                 },
+                source: gpui::ScrollSource::Pointer,
             },
         ))]),
         "pinch" => Ok(vec![Platform(gpui::PlatformInput::Pinch(
@@ -1311,6 +1312,7 @@ pub(crate) fn platform_inputs(input: &InjectedInput) -> Result<Vec<InjectedActio
                 id: gpui::TouchId(input.clicks as u64),
                 phase: touch_phase(&input.key)?,
                 position,
+                predicted_position: None,
                 force: None,
             },
         ))]),
@@ -1318,7 +1320,7 @@ pub(crate) fn platform_inputs(input: &InjectedInput) -> Result<Vec<InjectedActio
             Err("a key needs a keystroke".to_string())
         }
         "key" | "key_down" | "key_repeat" | "key_up" => {
-            let keystroke = gpui::Keystroke::parse(&input.key)
+            let keystroke = crate::input::keystroke(&input.key)
                 .map_err(|_| format!("invalid_keystroke: {}", input.key))?;
             Ok(vec![match input.kind.as_str() {
                 "key" => InjectedAction::Keystroke(keystroke),
@@ -1409,7 +1411,7 @@ pub(crate) fn to_window_position(
         gpui::PlatformInput::MouseDown(event) => event.position += content,
         gpui::PlatformInput::MouseUp(event) => event.position += content,
         gpui::PlatformInput::MouseMove(event) => event.position += content,
-        gpui::PlatformInput::ScrollWheel(event) => event.position += content,
+        gpui::PlatformInput::Scroll(event) => event.position += content,
         gpui::PlatformInput::Pinch(event) => event.position += content,
         gpui::PlatformInput::Touch(event) => event.position += content,
         gpui::PlatformInput::FileDrop(
@@ -2213,7 +2215,7 @@ mod tests {
     fn a_swipe_step_is_a_scroll_in_its_phase_and_a_wheel_turn_has_none() {
         let mut step = input("scroll", "", "start", &[]);
         step.delta_y = -12.0;
-        let [InjectedAction::Platform(gpui::PlatformInput::ScrollWheel(scroll))] =
+        let [InjectedAction::Platform(gpui::PlatformInput::Scroll(scroll))] =
             &platform_inputs(&step).unwrap()[..]
         else {
             panic!("a swipe step is a scroll");
@@ -2224,7 +2226,7 @@ mod tests {
             gpui::ScrollDelta::Pixels(delta) if delta == gpui::point(gpui::px(0.0), gpui::px(-12.0))
         ));
 
-        let [InjectedAction::Platform(gpui::PlatformInput::ScrollWheel(wheel))] =
+        let [InjectedAction::Platform(gpui::PlatformInput::Scroll(wheel))] =
             &platform_inputs(&input("scroll", "", "", &[])).unwrap()[..]
         else {
             panic!("a wheel turn is a scroll");

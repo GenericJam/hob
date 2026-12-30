@@ -7,7 +7,7 @@ publish = false
 
 [features]
 default = []
-native-render = ["dep:zed_gpui", "dep:gpui-component", "hob_core/native-render"]
+native-render = ["dep:gpui", "dep:gpui-component", "hob_core/native-render"]
 
 [lib]
 name = "hob_components"
@@ -16,4 +16,4 @@ crate-type = ["rlib"]
 [dependencies]
 hob_core = { path = "../../hob/native" }
 gpui-component = { version = "=1.2.0", optional = true }
-zed_gpui = { version = "=0.3.0", package = "gpui", optional = true }
+gpui = { version = "=0.3.0", optional = true }

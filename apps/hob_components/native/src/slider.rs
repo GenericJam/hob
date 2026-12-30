@@ -1,7 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use gpui_component::slider::{Slider, SliderEvent, SliderScale, SliderState, SliderValue};
-use zed_gpui as gpui;
+use gpui_component::slider::{Slider, SliderEvent, SliderState, SliderValue, ValueMapping};
 
 use crate::controlled::{ControlledBinding, SharedBinding};
 use crate::host::ComponentHost;
@@ -80,16 +79,16 @@ pub fn create<T: 'static>(
     use gpui::AppContext;
     let config = config(node);
     let scale = if config.logarithmic {
-        SliderScale::Logarithmic
+        ValueMapping::Logarithmic
     } else {
-        SliderScale::Linear
+        ValueMapping::Linear
     };
     let state = cx.new(|_| {
         SliderState::new()
             .min(config.min)
             .max(config.max)
             .step(config.step)
-            .scale(scale)
+            .mapping(scale)
             .default_value(node.value as f32)
     });
     let binding = Arc::new(Mutex::new(ControlledBinding::new(
