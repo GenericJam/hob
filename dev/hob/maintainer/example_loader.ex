@@ -8,6 +8,7 @@ defmodule Hob.Maintainer.ExampleLoader do
     component_gallery: "examples/component_gallery/support/component_gallery.exs",
     events: "examples/getting_started/support/events.exs",
     focus_timer: "examples/getting_started/support/focus_timer.exs",
+    hob_check: "examples/hob_check/support/hob_check.exs",
     hello_window: "examples/getting_started/support/hello_window.exs",
     image_lab: "examples/image_lab/support/image_lab.exs",
     multiple_windows: "examples/getting_started/support/multiple_windows.exs",
