@@ -137,7 +137,9 @@ pub fn render<T: 'static>(
             state.set_value(node.value as f32, window, cx)
         });
     }
-    let mut element = Slider::new(&slider.state).disabled(node.disabled);
+    let mut element = Slider::new(&slider.state)
+        .disabled(node.disabled)
+        .accessibility_label(node.label.clone());
     element = if vertical {
         element.vertical()
     } else {

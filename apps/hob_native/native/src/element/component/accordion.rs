@@ -31,10 +31,11 @@ pub(crate) fn render(
         let item_id = item.id;
         let is_open = expanded.contains(&item_id);
         let item_disabled = item.disabled || node.disabled;
+        let name = item.title.clone().unwrap_or_default();
         let title = crate::element::register_test_target(
             gpui::div()
                 .id(format!("{item_id}-test-target"))
-                .child(item.title.unwrap_or_default()),
+                .child(name.clone()),
             item_id.clone(),
             None,
             context,
@@ -46,7 +47,7 @@ pub(crate) fn render(
             .map(|child| child.render(context))
             .collect::<Vec<_>>();
         item_ids.push(item_id);
-        items.push((title, item_disabled, is_open, children));
+        items.push((name, title, item_disabled, is_open, children));
     }
 
     let runtime = context.runtime.clone();
@@ -81,9 +82,10 @@ pub(crate) fn render(
                 ),
             );
         });
-    for (title, disabled, open, children) in items {
+    for (name, title, disabled, open, children) in items {
         element = element.item(move |item| {
-            item.title(title)
+            item.accessibility_label(name)
+                .title(title)
                 .disabled(disabled)
                 .open(open)
                 .children(children)

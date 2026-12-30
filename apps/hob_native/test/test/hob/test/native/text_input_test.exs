@@ -130,8 +130,9 @@ defmodule Hob.Test.Native.TextInputTest do
     assert secret.role == "passwordinput"
     assert secret.name == "Password"
     refute Map.has_key?(secret, :value)
-    # The only child is the mask-toggle button: no TextRun or secret text is exposed.
-    assert [%{role: "button"}] = secret.children
+    # No TextRun or secret text is exposed. The mask-toggle button is beside the field.
+    refute Map.has_key?(secret, :children)
+    assert aria_snapshot(ui) =~ "- button"
   end
 
   test "disabled fields expose the state and clear it when enabled again", %{ui: ui} do

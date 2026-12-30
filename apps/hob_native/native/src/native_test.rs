@@ -575,6 +575,8 @@ fn handle_non_stop_command(session: &mut TestSession, command: TestCommand) {
                 .executor()
                 .advance_clock(std::time::Duration::from_millis(milliseconds));
             session.context.run_until_parked();
+            // What moves with time moves as frames are drawn.
+            draw_root(session);
             let _ = reply.send(Ok(()));
         }
         TestCommand::Key {

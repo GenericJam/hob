@@ -349,7 +349,7 @@ minimized window draws nothing, so reading its layout fails saying so until `res
   the display's visible area. A window moved onto a display of another scale takes it.
 - **`display_scale`** simulates the displays' scale factor (DPI / 96) without touching the
   operating system: every window hears the change as from the platform (macOS: its
-  backing scale changes; Windows: the system's `WM_DPICHANGED`; Linux: gpui_linux's
+  backing scale changes; Windows: the system's `WM_DPICHANGED`; Linux: gpui_platform_linux's
   windows take it), keeps its size in points, and lays out, rasterises and draws at it, so
   screenshots come out at that density; views hear `:state` with the new `scale`, and
   `windows` reports it with `dpi` 96 × it. It is the application's, for every window.

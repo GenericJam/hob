@@ -208,7 +208,8 @@ defmodule Hob.Test.Native.TextNodesTest do
            - button "Account" [expanded]
            - button "File"
            - button "Settings"
-           - text: Account
+           - dialog:
+             - text: Account
            """
   end
 

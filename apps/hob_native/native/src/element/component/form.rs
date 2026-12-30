@@ -573,10 +573,7 @@ pub(crate) fn render_select_component(
     context: &mut ElementRenderContext<'_, '_>,
 ) -> gpui::AnyElement {
     use crate::{push_event_sequenced, EventValue, InputKind, NativeEvent};
-    use gpui::{
-        AppContext, Focusable, InteractiveElement, IntoElement, ParentElement,
-        StatefulInteractiveElement, Styled,
-    };
+    use gpui::{AppContext, Focusable, InteractiveElement, IntoElement, ParentElement, Styled};
     use gpui_component::{
         select::{Select, SelectEvent, SelectState},
         IndexPath, Sizable,
@@ -595,12 +592,6 @@ pub(crate) fn render_select_component(
         });
     recorder.place(element_id);
     let options = native_choice_options(&node.options, &recorder);
-    let mut accessibility = choice_accessibility(
-        node.label.clone(),
-        node.value.as_deref(),
-        node.placeholder.clone(),
-        &options,
-    );
 
     if context.components.select_mut(&node.id).is_none() {
         let selected_index = node.value.as_ref().and_then(|value| {
@@ -698,19 +689,14 @@ pub(crate) fn render_select_component(
         });
     }
 
-    let current_accessibility_value = select
-        .state
-        .read(context.cx)
-        .selected_value()
-        .map(ToString::to_string);
-    accessibility.value =
-        selected_choice_label(current_accessibility_value.as_deref(), &select.options);
     let focus_handle = select.state.focus_handle(context.cx);
     // Registered under its id, so the inspector can focus it and report whether it is.
     if let Ok(mut handles) = context.runtime.focus_handles.lock() {
-        handles.insert((context.window_id, node.id.clone()), focus_handle.clone());
+        handles.insert((context.window_id, node.id.clone()), focus_handle);
     }
     let mut element = Select::new(&select.state)
+        .accessibility_id(node.id.clone())
+        .accessibility_label(node.label)
         .disabled(node.disabled)
         .cleanable(node.cleanable);
     // A list wider than its box, for options longer than the box (0: the box's width).
@@ -729,26 +715,14 @@ pub(crate) fn render_select_component(
     };
 
     let selector = node.id.clone();
-    let mut accessible_element = gpui::div()
-        .id(format!("select-accessibility-{}", node.id))
+    let field = gpui::div()
         .key_context(crate::element::ACTIVATABLE_CONTEXT)
-        .accessibility_id(node.id.clone())
         .debug_selector(move || selector)
-        .role(gpui::Role::ComboBox)
-        .aria_label(accessibility.label)
-        .track_focus(&focus_handle.tab_stop(!node.disabled))
         .flex()
         .h(gpui::px(component_height));
-    if let Some(value) = accessibility.value {
-        accessible_element = accessible_element.aria_value(value);
-    }
-    if let Some(placeholder) = accessibility.placeholder {
-        accessible_element = accessible_element.aria_placeholder(placeholder);
-    }
     let mut style = node.style;
-    let accessible_element = forward_component_width(accessible_element, &mut style);
 
-    accessible_element
+    forward_component_width(field, &mut style)
         .child(apply_component_styles(element, style))
         .into_any_element()
 }

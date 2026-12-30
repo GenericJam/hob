@@ -401,6 +401,8 @@ defmodule Hob.Test.Native.DialogEnterTest do
 
       press(ui, :tab)
       assert %{id: "page"} = accessible(ui, :focused)
+      # The dialog fades out over the page for a quarter of a second.
+      advance(ui, 300)
       click(ui, "page")
       settle(ui)
       assert_receive {:hob, ^ui, {:event, %{event: "page_pressed"}}}

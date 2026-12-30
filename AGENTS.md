@@ -246,7 +246,8 @@ mix ci
   {"target": ..., "direction": "up"}` (two fingers on a trackpad; the content follows
   them), `long_press {"target": ..., "duration": 800}` (press, hold, release) and `touch
   {"target": ...}` (a finger tap, a click; with `"by": [0, -200]` a pan). GPUI has no
-  rotate event and no touch long press; say so rather than faking one.
+  rotate event, and `long_press` is the mouse's: GPUI's touch long press isn't driven
+  yet. Say so rather than faking one.
 - Test window states with the inspector: `minimize` / `restore`, `maximize` /
   `unmaximize`, `fullscreen` (`{"exit": true}` leaves), `move_window {"x", "y"}` or
   `{"display": ID}` (ids from `displays`); each waits for the window system and returns

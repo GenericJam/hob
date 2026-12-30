@@ -2528,7 +2528,7 @@ defmodule Hob.Inspector do
   or 200 % display). Without `scale`, reads it (the window's, `:window`). A positive
   number simulates every display changing to it, as moving the windows to a display of
   that DPI does: the platform reports the new scale to each window (macOS: its backing
-  scale changes; Windows: it gets `WM_DPICHANGED`; Linux: gpui_linux's windows take it),
+  scale changes; Windows: it gets `WM_DPICHANGED`; Linux: GPUI's windows take it),
   which lays out, rasterises and draws at it while keeping its size in points, and views
   hearing their window's state (`handle_window_event(:state, ...)`) hear the new `scale`.
   Screenshots come out at it. `:system` ends the simulation. The operating system's
