@@ -378,8 +378,7 @@ defmodule GPUI.StubTest do
         GPUI.Stub.emit("fake_device", "arrived", %{"item" => "x"})
       end
 
-      dead = spawn(fn -> :ok end)
-      ref = Process.monitor(dead)
+      {dead, ref} = spawn_monitor(fn -> :ok end)
       assert_receive {:DOWN, ^ref, :process, ^dead, :normal}
       GPUI.Stub.sink(:fake_device, dead)
 
