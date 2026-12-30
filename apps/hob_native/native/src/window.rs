@@ -902,10 +902,15 @@ impl gpui::Render for ElixirRoot {
         if let (Some(focus), Some(key_handler)) =
             (self.dialog_focus.clone(), self.dialog_key_handler.clone())
         {
-            use gpui::{InteractiveElement, IntoElement, ParentElement};
+            use gpui::{
+                InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
+            };
 
             let element = gpui::div()
                 .id("hob-dialog-content")
+                // The dialog around it, with its title, is gpui-base's. The focus is here, and
+                // an element without a role isn't there for a screen reader.
+                .role(gpui::Role::Group)
                 // A Tab stop, so the dialog's focus trap holds even when it has no control
                 // to Tab to; the inspector reads it as the dialog having focus.
                 .track_focus(&focus.tab_stop(true))

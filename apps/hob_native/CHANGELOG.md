@@ -4,6 +4,19 @@
 
 ### Changed
 
+- gpui 0.3.0 and gpui-component 1.2.0, the official crates. Building from source needs
+  Rust 1.100. (#6) With them:
+  - a dialog that closes fades out for a quarter of a second, no longer taking part; the
+    focus moves at once;
+  - screen readers get a single-line `UI.input`'s text with the place of each character;
+  - in an app with colours of its own, text typed in a combobox's search field always has
+    the popover's text colour. Without a `popover_foreground` it took the colour of the text
+    around the combobox;
+  - some default colours differ slightly: the focus ring, links, the dark theme's progress
+    bar, and the text of a select's highlighted option.
+- On Linux, `GPUI_HEADLESS` in the environment means nothing to an app: `HOB_HEADLESS=1`
+  is the way to run one off the screen.
+
 - `Hob.Display.Native.set_menus/2` refuses a name, label, command or shortcut with a tab
   or line break in it, or that isn't UTF-8, with `{:error, {:invalid_menu_text, text}}`.
   Tabs and line breaks became spaces, so choosing such an item sent another command; text

@@ -484,6 +484,7 @@ mod tests {
             id: gpui::TouchId(2),
             phase: gpui::TouchPhase::Moved,
             position: point(px(40.0), px(78.0)),
+            predicted_position: None,
             force: None,
         });
         let observed = observed(&touch, origin(), px(16.0)).unwrap();

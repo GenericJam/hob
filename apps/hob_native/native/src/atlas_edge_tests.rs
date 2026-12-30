@@ -53,7 +53,11 @@ fn images_at_the_texture_limit_stay_within_it() {
             bytes.len(),
             atlas_size.width.0 as usize * atlas_size.height.0 as usize * 4
         );
-        assert!(bytes.chunks_exact(4).all(|chunk| chunk == pixel.0));
+        assert!(bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|chunk| *chunk == pixel.0));
     }
 }
 

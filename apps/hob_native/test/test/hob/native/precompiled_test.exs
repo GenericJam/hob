@@ -274,6 +274,18 @@ defmodule Hob.Native.PrecompiledTest do
       assert digest =~ ~r/^[0-9a-f]{64}$/
       assert Precompiled.sources_digest(packages!(tmp)) == digest
 
+      # A vendored crate's sources count; what only its own development needs isn't packaged.
+      crate = Path.join(repository, "native/compat/gpui")
+
+      for name <- ~w(examples/input.rs tests/a.rs Cargo.lock),
+          do: write!(Path.join(crate, name), "")
+
+      assert Precompiled.sources_digest(repository) == digest
+
+      write!(Path.join(crate, "src/examples/lib.rs"), "")
+      refute Precompiled.sources_digest(repository) == digest
+      File.rm_rf!(crate)
+
       # Build output and CRLF checkouts are the same sources.
       write!(Path.join(repository, "native/target/release/hob_nif.dll"), "binary")
       write!(Path.join(tmp, "repo/apps/hob/native/src/lib.rs"), "pub fn core() {}\r\n")

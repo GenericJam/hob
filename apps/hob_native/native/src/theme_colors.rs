@@ -169,8 +169,14 @@ fn release(colors: &mut ThemeConfigColors, name: &str) {
             colors.window_border = None;
         }
         "primary" => {
+            colors.drag_border = None;
+            colors.link = None;
+            colors.link_active = None;
+            colors.link_hover = None;
             colors.primary_active = None;
             colors.primary_hover = None;
+            colors.progress_bar = None;
+            colors.slider_bar = None;
         }
         "secondary" => {
             colors.accent = None;

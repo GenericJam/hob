@@ -9,6 +9,10 @@
   names; `docs/porting-from-gpui.md` lists what an app changes. Versions start again at
   0.1.0-dev, and with no hob release yet the native library is always built from source.
 
+- Built on the official crates: gpui 0.3.0 and gpui-component 1.2.0 from crates.io, in place
+  of pinned git revisions of Zed and gpui-component. Building from source needs Rust 1.100.
+  What an app can notice is in `hob_native`'s changelog. (#6)
+
 ### Fixed
 
 - Bugs the first property tests found: pasting on a remote display ended the session, a

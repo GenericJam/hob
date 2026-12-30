@@ -24,22 +24,25 @@ Commit `4b992e9e` has the crates byte for byte as published, so
 git diff 4b992e9e -- apps/hob_native/native/compat/gpui/src
 ```
 
-is our patch of one. Since then we removed what only their own development needs:
-`examples`, `benches`, `tests`, `docs`, `test_fonts`, `Cargo.lock` and `Cargo.toml.orig`,
-half the size of the Hex package. `.cargo_vcs_info.json` stays: it names the upstream commit.
-The copies are not workspace members, so `mix ci` neither formats nor tests them, and Cargo
-doesn't resolve their dev-dependencies. Tests of our patches are in `hob_nif`.
+is our patch of one. `.cargo_vcs_info.json` names the upstream commit. The Hex package leaves
+out what only a crate's own development needs (`examples`, `benches`, `tests`, `docs`,
+`test_fonts`, `Cargo.lock`, `Cargo.toml.orig`): half its size.
+
+The copies are not workspace members, so `mix ci` neither formats nor tests them. What our
+patches do is tested in `hob_nif` and the E2E tests; the tests kept with a crate
+(`tests/hob.rs`, `tests/animation_clock.rs`, `src/hob_patch_tests.rs`) are run by hand after
+changing it, as its `PATCHES.md` says.
 
 ## Moving to a new version
 
-1. Save the current changes: `git diff <commit as published> -- compat/<crate>/src
-   compat/<crate>/Cargo.toml > crate.patch`, for each crate.
+1. Save the current changes: `git diff <commit as published> --
+   compat/<crate> > crate.patch`, for each crate.
 2. Set the new exact versions in the three `apps/*/native/Cargo.toml`. gpui-component names
    one exact gpui: they move together. Compare `rust-toolchain.toml` with gpui's.
 3. Replace each directory with the published crate
    (`https://static.crates.io/crates/<name>/<name>-<version>.crate`), nothing changed, and
    commit that alone; put its hash in this file.
-4. Remove the files listed above, apply `crate.patch` and resolve rejects by hand: every hunk
+4. Apply `crate.patch` and resolve rejects by hand: every hunk
    is a `HOB PATCH` site. Then look for animation timing upstream added (`Instant::now`,
    `executor().now()`, `timer(`, `request_animation_frame`) and route it through
    `gpui::animation_clock` the same way.

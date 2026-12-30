@@ -149,9 +149,19 @@ defmodule Hob.Native.NIF do
             _unknown -> ""
           end
 
+        # gpui notes where elements are, which the native tests click and measure, only in
+        # builds with debug assertions.
+        test_env =
+          if System.get_env("MIX_TARGET") == "native_test",
+            do: [{"CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS", "true"}],
+            else: []
+
         rustler_opts
         |> Keyword.put(:load_from, {:hob_native, "priv/native/#{source_artifact}"})
-        |> Keyword.put(:env, [{"HOB_NIF_VARIANT", variant}, {"HOB_NIF_COMMIT", commit}])
+        |> Keyword.put(
+          :env,
+          [{"HOB_NIF_VARIANT", variant}, {"HOB_NIF_COMMIT", commit} | test_env]
+        )
       else
         rustler_opts
       end

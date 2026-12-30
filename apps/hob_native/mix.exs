@@ -117,7 +117,12 @@ defmodule Hob.Native.MixProject do
       licenses: ["MIT"],
       links: %{"GitHub" => @source_url},
       files: files,
-      exclude_patterns: [~r{^native/(?:target|hob/target)(?:/|$)}]
+      # What only the development of the vendored crates needs isn't packaged, nor is it in
+      # the sources' digest (Hob.Native.Precompiled.source_files/1): keep the two in step.
+      exclude_patterns: [
+        ~r{^native/(?:target|hob/target)(?:/|$)},
+        ~r{^native/compat/[^/]+/(?:examples|benches|tests|docs|test_fonts|Cargo\.lock|Cargo\.toml\.orig)(?:/|$)}
+      ]
     ]
   end
 
