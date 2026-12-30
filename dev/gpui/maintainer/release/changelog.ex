@@ -9,7 +9,8 @@ defmodule GPUI.Maintainer.Release.Changelog do
     path
     |> File.stream!(:line, [])
     |> Stream.drop_while(fn line ->
-      String.trim_trailing(line) != heading and not String.starts_with?(line, dated_heading)
+      trimmed = String.trim_trailing(line)
+      trimmed != heading and not String.starts_with?(trimmed, dated_heading)
     end)
     |> Enum.to_list()
     |> notes!(version, path)
@@ -18,7 +19,7 @@ defmodule GPUI.Maintainer.Release.Changelog do
   defp notes!([_heading | lines], version, path) do
     notes =
       lines
-      |> Enum.take_while(&(not String.starts_with?(&1, "## ")))
+      |> Enum.take_while(&(not String.starts_with?(String.trim_trailing(&1), "## ")))
       |> IO.iodata_to_binary()
       |> String.trim()
 
