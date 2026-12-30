@@ -41,8 +41,8 @@ const extracted: Palette = {
   transparent: colors.transparent
 }
 
-globalThis.__gpuiTailwindColors = extracted
+globalThis.__hobTailwindColors = extracted
 
 declare global {
-  var __gpuiTailwindColors: Palette
+  var __hobTailwindColors: Palette
 }

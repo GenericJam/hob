@@ -13,7 +13,7 @@ set -euo pipefail
 export ELIXIR_ERL_OPTIONS="-elixir ansi_enabled true"
 
 cheap_checks() {
-    export MIX_ENV=test GPUI_SKIP_NATIVE=1
+    export MIX_ENV=test HOB_SKIP_NATIVE=1
 
     echo "[pre-push] format..."
     mix format --check-formatted

@@ -1,7 +1,7 @@
 name: Windows agent driving
 
 # Builds the development NIF on Windows and drives a real app through the inspector
-# endpoint (`mix gpui.inspect`): the library-level input, state and capture an agent
+# endpoint (`mix hob.inspect`): the library-level input, state and capture an agent
 # uses, on the one desktop OS the maintainers can't run locally. `suites` runs the
 # repository's own test suites there.
 
@@ -59,7 +59,7 @@ jobs:
       - name: Rust tests
         run: mix do compile + rust.test
       - name: Native harness tests
-        run: mix gpui.test.native
+        run: mix hob.test.native
 
   drive:
     runs-on: windows-2022
@@ -87,13 +87,13 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts
-          GPUI_INSPECT=1 mix run --no-halt apps/gpui/examples/getting_started/04_controlled_form.exs \
+          HOB_INSPECT=1 mix run --no-halt apps/hob/examples/getting_started/04_controlled_form.exs \
             > artifacts/app.log 2>&1 &
 
-          inspect() { echo "+ gpui.inspect $*"; mix gpui.inspect "$@"; echo; }
+          inspect() { echo "+ hob.inspect $*"; mix hob.inspect "$@"; echo; }
 
           for _ in $(seq 1 180); do
-            if mix gpui.inspect windows > /dev/null 2>&1; then break; fi
+            if mix hob.inspect windows > /dev/null 2>&1; then break; fi
             sleep 2
           done
 
@@ -116,18 +116,18 @@ jobs:
           inspect screenshot "$PWD/artifacts/form-640.png"
           inspect health
           inspect close
-      - name: Drive it headless (GPUI_HEADLESS=1)
+      - name: Drive it headless (HOB_HEADLESS=1)
         run: |
           set -euo pipefail
-          GPUI_HEADLESS=1 GPUI_INSPECT=1 mix run --no-halt \
-            apps/gpui/examples/getting_started/04_controlled_form.exs \
+          HOB_HEADLESS=1 HOB_INSPECT=1 mix run --no-halt \
+            apps/hob/examples/getting_started/04_controlled_form.exs \
             > artifacts/headless-app.log 2>&1 &
 
           # The most recently started app is this one.
-          inspect() { echo "+ gpui.inspect $*"; mix gpui.inspect "$@"; echo; }
+          inspect() { echo "+ hob.inspect $*"; mix hob.inspect "$@"; echo; }
 
           for _ in $(seq 1 180); do
-            if mix gpui.inspect capabilities 2> /dev/null | grep -q '"headless": true'; then break; fi
+            if mix hob.inspect capabilities 2> /dev/null | grep -q '"headless": true'; then break; fi
             sleep 2
           done
 
@@ -143,14 +143,14 @@ jobs:
           inspect resize 640 480
           inspect screenshot "$PWD/artifacts/headless-form-640.png"
           # A process whose windows are all hidden has no main window.
-          beam=$(mix gpui.inspect eval 'System.pid()' | grep -o '[0-9][0-9]*' | head -1)
+          beam=$(mix hob.inspect eval 'System.pid()' | grep -o '[0-9][0-9]*' | head -1)
           powershell -NoProfile -Command "\$h = (Get-Process -Id $beam).MainWindowHandle; Write-Output \"main window handle: \$h\"; if (\$h -ne 0) { exit 1 }"
           inspect close
-      - name: Replay the recorded flow with mix gpui.smoke (headless)
+      - name: Replay the recorded flow with mix hob.smoke (headless)
         run: |
           set -euo pipefail
-          mix gpui.smoke artifacts/trace/flow.json --headless \
-            --command "mix run --no-halt apps/gpui/examples/getting_started/04_controlled_form.exs" \
+          mix hob.smoke artifacts/trace/flow.json --headless \
+            --command "mix run --no-halt apps/hob/examples/getting_started/04_controlled_form.exs" \
             --junit artifacts/smoke-junit.xml --artifacts-dir artifacts/smoke
       - if: always()
         uses: actions/upload-artifact@v4

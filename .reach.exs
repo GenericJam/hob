@@ -1,28 +1,28 @@
 [
   layers: [
     domain: [
-      "GPUI",
-      "GPUI.Application",
-      "GPUI.Component",
-      "GPUI.Element",
-      "GPUI.Event",
-      "GPUI.HTMLEngine",
-      "GPUI.Inspect",
-      "GPUI.Raster",
-      "GPUI.ResourceRef",
-      "GPUI.Schema",
-      "GPUI.Schema.*",
-      "GPUI.Snapshot",
-      "GPUI.Tailwind",
-      "GPUI.Template",
-      "GPUI.View",
-      "GPUI.WindowSpec"
+      "Hob",
+      "Hob.Application",
+      "Hob.Component",
+      "Hob.Element",
+      "Hob.Event",
+      "Hob.HTMLEngine",
+      "Hob.Inspect",
+      "Hob.Raster",
+      "Hob.ResourceRef",
+      "Hob.Schema",
+      "Hob.Schema.*",
+      "Hob.Snapshot",
+      "Hob.Tailwind",
+      "Hob.Template",
+      "Hob.View",
+      "Hob.WindowSpec"
     ],
-    session: ["GPUI.Session"],
-    display: ["GPUI.Display", "GPUI.Display.*"],
-    runtime: ["GPUI.Runtime"],
-    remote: ["GPUI.Remote", "GPUI.Remote.*"],
-    native: ["GPUI.Native", "GPUI.Native.*"]
+    session: ["Hob.Session"],
+    display: ["Hob.Display", "Hob.Display.*"],
+    runtime: ["Hob.Runtime"],
+    remote: ["Hob.Remote", "Hob.Remote.*"],
+    native: ["Hob.Native", "Hob.Native.*"]
   ],
   deps: [
     forbidden: [
@@ -48,7 +48,7 @@
   checks: [
     source_paths: [
       "apps/*/lib/**/*.ex",
-      "apps/gpui_dev/test/support/**/*.ex",
+      "apps/hob_dev/test/support/**/*.ex",
       "codegen/**/*.ex",
       "dev/**/*.ex"
     ]

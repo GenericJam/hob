@@ -15,6 +15,6 @@
     "apps/*/mix.exs",
     "apps/*/lib/**/*.{ex,exs}",
     "apps/*/test/**/*.{ex,exs}",
-    "apps/gpui/examples/**/*.{ex,exs}"
+    "apps/hob/examples/**/*.{ex,exs}"
   ]
 ]

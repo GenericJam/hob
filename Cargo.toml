@@ -1,21 +1,21 @@
 [workspace]
 resolver = "2"
 members = [
-  "apps/gpui/native",
-  "apps/gpui_components/native",
-  "apps/gpui_native/native",
+  "apps/hob/native",
+  "apps/hob_components/native",
+  "apps/hob_native/native",
 ]
-exclude = ["apps/gpui_native/test/support/desktop/drivers/linux"]
+exclude = ["apps/hob_native/test/support/desktop/drivers/linux"]
 
 [patch.crates-io]
 async-process = { git = "https://github.com/zed-industries/async-process.git", rev = "0b6d6713570af61806e1e5cb40e0f757cb93fd9d" }
-taffy = { path = "apps/gpui_native/native/compat/taffy" }
+taffy = { path = "apps/hob_native/native/compat/taffy" }
 
 [patch."https://github.com/zed-industries/zed"]
-ztracing = { path = "apps/gpui_native/native/compat/ztracing" }
-gpui_linux = { path = "apps/gpui_native/native/compat/gpui_linux" }
-gpui_wgpu = { path = "apps/gpui_native/native/compat/gpui_wgpu" }
-gpui = { path = "apps/gpui_native/native/compat/gpui" }
+ztracing = { path = "apps/hob_native/native/compat/ztracing" }
+gpui_linux = { path = "apps/hob_native/native/compat/gpui_linux" }
+gpui_wgpu = { path = "apps/hob_native/native/compat/gpui_wgpu" }
+gpui = { path = "apps/hob_native/native/compat/gpui" }
 
 [patch."https://github.com/longbridge/gpui-component"]
-gpui-component = { path = "apps/gpui_native/native/compat/gpui-component" }
+gpui-component = { path = "apps/hob_native/native/compat/gpui-component" }

@@ -40,7 +40,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y --no-install-recommends
           inotify-tools libxkbcommon-dev libxkbcommon-x11-dev
       - run: mix ci.checks
-      - run: mix gpui.test.codegen
+      - run: mix hob.test.codegen
 
   native-e2e:
     runs-on: ubuntu-24.04
@@ -69,13 +69,13 @@ jobs:
       - name: Verify Lavapipe under Xvfb
         run: xvfb-run -a vulkaninfo --summary
       - name: Run native E2E suite
-        run: mix gpui.test.e2e
+        run: mix hob.test.e2e
 
   macos-native:
     runs-on: macos-15
     timeout-minutes: 45
     env:
-      GPUI_BUILD_FROM_SOURCE: "1"
+      HOB_BUILD_FROM_SOURCE: "1"
       RUST_FONTCONFIG_DLOPEN: "1"
     steps:
       - uses: actions/checkout@v4
@@ -94,15 +94,20 @@ jobs:
         run: sudo xcode-select --switch /Applications/Xcode.app
       - name: Build native NIF from source
         run: mix compile --force --warnings-as-errors
+      # In the app's own directory and one file at a time: from the root, `mix test` passes
+      # when no app has a file with the path, and of several paths it needs only one.
       - name: Run native boundary tests
-        run: mix test test/gpui/native/backend_test.exs test/gpui/image_test.exs
+        working-directory: apps/hob_native
+        run: |
+          mix test test/test/hob/native/backend_test.exs
+          mix test test/test/hob/image_test.exs
 
   release-package:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       MIX_ENV: release
-      GPUI_BUILD_FROM_SOURCE: "1"
+      HOB_BUILD_FROM_SOURCE: "1"
       RUST_FONTCONFIG_DLOPEN: "1"
     steps:
       - uses: actions/checkout@v4
@@ -121,7 +126,7 @@ jobs:
         run: >-
           sudo apt-get update && sudo apt-get install -y --no-install-recommends
           libxkbcommon-dev libxkbcommon-x11-dev
-      - run: mix gpui.test.hosts
-      - run: mix gpui.release.check
+      - run: mix hob.test.hosts
+      - run: mix hob.release.check
         env:
-          GPUI_SKIP_NATIVE: "1"
+          HOB_SKIP_NATIVE: "1"

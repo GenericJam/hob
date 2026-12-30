@@ -1,0 +1,58 @@
+defmodule Hob.Components.FullSchemaTest do
+  use ExUnit.Case, async: true
+
+  alias Hob.Schema.Registry
+
+  test "composes the complete component host from provider-owned declarations" do
+    registry =
+      Hob.Schema.registry()
+      |> Registry.include(Hob.Schema.Surfaces)
+      |> Registry.include(Hob.Components.Schema.Declarations)
+
+    assert Registry.native_tags(registry) ==
+             Hob.Schema.Core.components()
+             |> Kernel.++(Hob.Schema.Surfaces.components())
+             |> Kernel.++(Hob.Components.Schema.Declarations.components())
+             |> Enum.map(& &1.tag)
+
+    assert Registry.provider!(registry, :ui_button) == Hob.Components.Schema.Declarations
+    assert Registry.provider!(registry, :ui_paint) == Hob.Schema.Surfaces
+    assert Registry.component!(registry, :ui_input).required_events == [:"phx-change"]
+    assert Registry.component!(registry, :ui_sidebar_item).kind == :sidebar_item_component
+    assert Registry.component!(registry, :ui_status_bar).children
+    assert Registry.component!(registry, :ui_separator).children == false
+    assert Registry.component!(registry, :text_surface).required_events == []
+  end
+
+  test "derives public option documentation from component contracts" do
+    slider_doc = Hob.Components.Schema.component_options_doc(:ui_slider)
+    assert slider_doc =~ "## Options"
+    assert slider_doc =~ "| `:label` | non-empty `String.t()` | yes | — |"
+    assert slider_doc =~ "| `:\"phx-change\"` | non-empty event name | yes | — |"
+
+    tooltip_doc = Hob.Components.Schema.component_options_doc(:ui_tooltip)
+    assert tooltip_doc =~ "| `:trigger` | one named slot | yes | — |"
+    assert tooltip_doc =~ "| `:content` | one named slot | yes | — |"
+    refute tooltip_doc =~ "`:text`"
+  end
+
+  test "projects component defaults for builders and native decoders" do
+    assert %{file_max_bytes: 10_485_760, disabled: false} =
+             Hob.Components.Schema.defaults(:ui_button)
+
+    assert %{item_height: 40.0, total_count: 0, disabled: false} =
+             Hob.Components.Schema.defaults(:ui_tree)
+
+    # The open list is the box's own width unless a select asks for a wider one.
+    assert %{menu_width: 0.0, cleanable: false} = Hob.Components.Schema.defaults(:ui_select)
+
+    assert %{menu_width: 320} =
+             Hob.Components.Schema.apply_defaults(%{menu_width: 320}, :ui_select)
+
+    assert %{max: 250.0, value: 10.0} =
+             Hob.Components.Schema.apply_defaults(
+               %{max: 250.0, value: 10.0},
+               :ui_progress
+             )
+  end
+end

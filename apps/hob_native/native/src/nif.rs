@@ -1,0 +1,993 @@
+use crate::*;
+
+mod generated_test_operations {
+    #[cfg(feature = "native-test")]
+    use crate::native_test::{
+        accessibility, advance, bounds, click, click_at, drag, events, focus, hover, idle, input,
+        key, render, resize, scroll, start, stop,
+    };
+    use crate::*;
+    use rustler::Error;
+    include!("generated/test_operations.rs");
+}
+pub(crate) use generated_test_operations::{
+    native_test_accessibility_impl, native_test_advance_impl, native_test_bounds_impl,
+    native_test_click_at_impl, native_test_click_impl, native_test_drag_impl,
+    native_test_events_impl, native_test_focus_impl, native_test_hover_impl, native_test_idle_impl,
+    native_test_input_impl, native_test_key_impl, native_test_render_impl, native_test_resize_impl,
+    native_test_scroll_impl, native_test_start_impl, native_test_stop_impl,
+};
+
+pub(crate) fn host_info_impl<'a>(env: Env<'a>) -> NifResult<Term<'a>> {
+    #[cfg(feature = "gpui-component-host")]
+    let host = atoms::gpui_component();
+
+    #[cfg(all(feature = "vanilla-host", not(feature = "gpui-component-host")))]
+    let host = atoms::vanilla();
+
+    #[cfg(not(any(feature = "vanilla-host", feature = "gpui-component-host")))]
+    let host = atoms::headless();
+
+    Ok((atoms::ok(), host).encode(env))
+}
+
+#[cfg(feature = "real-gpui")]
+pub(crate) fn set_app_identity_impl<'a>(
+    env: Env<'a>,
+    identifier: String,
+    name: String,
+) -> NifResult<Term<'a>> {
+    let sender = crate::runtime::gpui_command_sender()
+        .map_err(|reason| rustler::Error::Term(Box::new(reason)))?;
+    let (reply, receiver) = std::sync::mpsc::sync_channel(1);
+    sender
+        .unbounded_send(WindowCommand::SetAppIdentity {
+            identifier,
+            name,
+            reply,
+        })
+        .map_err(|_| rustler::Error::Term(Box::new("hob_runtime_stopped")))?;
+
+    encode_command_result(
+        env,
+        receiver
+            .recv()
+            .map_err(|_| "hob_runtime_stopped".to_string())
+            .and_then(|result| result),
+    )
+}
+
+#[cfg(not(feature = "real-gpui"))]
+pub(crate) fn set_app_identity_impl<'a>(
+    env: Env<'a>,
+    _identifier: String,
+    _name: String,
+) -> NifResult<Term<'a>> {
+    Ok((atoms::ok(), atoms::ok()).encode(env))
+}
+
+/// Decodes the application icon's PNG files (and optional small icon for sizes of 32 px
+/// and below) here, off the GPUI thread, and installs it there (`crate::app_icon`). A
+/// file that can't be read or decoded fails the call and leaves the platform's icon.
+#[cfg(feature = "real-gpui")]
+pub(crate) fn set_app_icon_impl<'a>(
+    env: Env<'a>,
+    paths: Vec<String>,
+    small_path: Option<String>,
+) -> NifResult<Term<'a>> {
+    let icon = match crate::app_icon::AppIcon::decode(&paths, small_path.as_deref()) {
+        Ok(icon) => icon,
+        Err(reason) => return encode_command_result(env, Err::<(), _>(reason)),
+    };
+    let sender = crate::runtime::gpui_command_sender()
+        .map_err(|reason| rustler::Error::Term(Box::new(reason)))?;
+    let (reply, receiver) = std::sync::mpsc::sync_channel(1);
+    sender
+        .unbounded_send(WindowCommand::SetAppIcon {
+            icon: Box::new(icon),
+            reply,
+        })
+        .map_err(|_| rustler::Error::Term(Box::new("hob_runtime_stopped")))?;
+
+    encode_command_result(
+        env,
+        receiver
+            .recv()
+            .map_err(|_| "hob_runtime_stopped".to_string())
+            .and_then(|result| result),
+    )
+}
+
+#[cfg(not(feature = "real-gpui"))]
+pub(crate) fn set_app_icon_impl<'a>(
+    env: Env<'a>,
+    _paths: Vec<String>,
+    _small_path: Option<String>,
+) -> NifResult<Term<'a>> {
+    Ok((atoms::ok(), atoms::ok()).encode(env))
+}
+
+/// The size of the icon PNG at `path` as the app decodes it, or the decoder's error:
+/// what `mix hob.icon` checks an image with.
+#[cfg(feature = "real-gpui")]
+pub(crate) fn check_app_icon_impl<'a>(env: Env<'a>, path: String) -> NifResult<Term<'a>> {
+    encode_command_result(env, crate::app_icon::check(&path))
+}
+
+#[cfg(not(feature = "real-gpui"))]
+pub(crate) fn check_app_icon_impl<'a>(env: Env<'a>, _path: String) -> NifResult<Term<'a>> {
+    Ok((
+        atoms::error(),
+        "this Hob native library has no renderer, so it shows no icon",
+    )
+        .encode(env))
+}
+
+/// The packaging icons `mix hob.icon --platforms` writes, made from the master icon at
+/// `path` and optional small icon at `small_path` (for sizes of 32 px and below): the
+/// Windows `.ico` and its sizes, the macOS `.icns` and its entries' types and sizes, and
+/// the Linux hicolor PNGs by size. Or the decoder's error.
+#[cfg(feature = "real-gpui")]
+pub(crate) fn package_app_icon_impl<'a>(
+    env: Env<'a>,
+    path: String,
+    small_path: Option<String>,
+) -> NifResult<Term<'a>> {
+    #[derive(rustler::NifMap)]
+    #[rustler(encode)]
+    struct PackagedIcons<'a> {
+        ico: Binary<'a>,
+        ico_sizes: Vec<u32>,
+        icns: Binary<'a>,
+        icns_entries: Vec<(&'static str, u32)>,
+        hicolor: Vec<(u32, Binary<'a>)>,
+    }
+
+    let icons = match crate::app_icon::package(&path, small_path.as_deref()) {
+        Ok(icons) => icons,
+        Err(reason) => return encode_command_result(env, Err::<(), _>(reason)),
+    };
+    let binary = |bytes: &[u8]| {
+        let mut binary = rustler::OwnedBinary::new(bytes.len())
+            .ok_or_else(|| rustler::Error::Term(Box::new("icon_allocation_failed")))?;
+        binary.as_mut_slice().copy_from_slice(bytes);
+        Ok::<_, rustler::Error>(binary.release(env))
+    };
+    let packaged = PackagedIcons {
+        ico: binary(&icons.ico)?,
+        ico_sizes: crate::app_icon::ICO_SIZES.to_vec(),
+        icns: binary(&icons.icns)?,
+        icns_entries: crate::app_icon::ICNS_ENTRIES.to_vec(),
+        hicolor: icons
+            .hicolor
+            .iter()
+            .map(|(size, png)| Ok((*size, binary(png)?)))
+            .collect::<NifResult<_>>()?,
+    };
+    Ok((atoms::ok(), packaged).encode(env))
+}
+
+#[cfg(not(feature = "real-gpui"))]
+pub(crate) fn package_app_icon_impl<'a>(
+    env: Env<'a>,
+    _path: String,
+    _small_path: Option<String>,
+) -> NifResult<Term<'a>> {
+    Ok((
+        atoms::error(),
+        "this Hob native library has no renderer, so it makes no icons",
+    )
+        .encode(env))
+}
+
+pub(crate) fn text_buffer_new_impl<'a>(
+    env: Env<'a>,
+    text: String,
+    revision: u64,
+    selections: Vec<TextSelection>,
+) -> NifResult<Term<'a>> {
+    match TextBufferResource::new(text, revision, selections) {
+        Ok(buffer) => Ok((atoms::ok(), ResourceArc::new(buffer)).encode(env)),
+        Err(error) => encode_text_buffer_error(env, error),
+    }
+}
+
+pub(crate) fn text_buffer_snapshot_impl<'a>(
+    env: Env<'a>,
+    buffer: ResourceArc<TextBufferResource>,
+) -> NifResult<Term<'a>> {
+    encode_text_buffer_result(env, buffer.snapshot())
+}
+
+pub(crate) fn text_buffer_transact_impl<'a>(
+    env: Env<'a>,
+    buffer: ResourceArc<TextBufferResource>,
+    transaction: TextTransaction,
+) -> NifResult<Term<'a>> {
+    encode_text_buffer_result(env, buffer.transact(transaction))
+}
+
+pub(crate) fn text_buffer_undo_impl<'a>(
+    env: Env<'a>,
+    buffer: ResourceArc<TextBufferResource>,
+    base_revision: u64,
+) -> NifResult<Term<'a>> {
+    encode_text_buffer_result(env, buffer.undo(base_revision))
+}
+
+pub(crate) fn text_buffer_redo_impl<'a>(
+    env: Env<'a>,
+    buffer: ResourceArc<TextBufferResource>,
+    base_revision: u64,
+) -> NifResult<Term<'a>> {
+    encode_text_buffer_result(env, buffer.redo(base_revision))
+}
+
+fn encode_text_buffer_result<'a, T: Encoder>(
+    env: Env<'a>,
+    result: Result<T, TextBufferError>,
+) -> NifResult<Term<'a>> {
+    match result {
+        Ok(value) => Ok((atoms::ok(), value).encode(env)),
+        Err(error) => encode_text_buffer_error(env, error),
+    }
+}
+
+fn encode_text_buffer_error<'a>(env: Env<'a>, error: TextBufferError) -> NifResult<Term<'a>> {
+    let reason = match error {
+        TextBufferError::InvalidPosition => atoms::invalid_position().encode(env),
+        TextBufferError::InvalidRange => atoms::invalid_range().encode(env),
+        TextBufferError::InvalidSelection => atoms::invalid_selection().encode(env),
+        TextBufferError::OverlappingEdits => atoms::overlapping_edits().encode(env),
+        TextBufferError::StaleRevision(current) => {
+            return Ok((atoms::error(), (atoms::stale_revision(), current)).encode(env));
+        }
+        TextBufferError::TransactionConflict => atoms::transaction_conflict().encode(env),
+        TextBufferError::NothingToUndo => atoms::nothing_to_undo().encode(env),
+        TextBufferError::NothingToRedo => atoms::nothing_to_redo().encode(env),
+        #[cfg(feature = "components")]
+        TextBufferError::NoChange => atoms::transaction_conflict().encode(env),
+        TextBufferError::LockFailed => atoms::text_buffer_lock_failed().encode(env),
+    };
+    Ok((atoms::error(), reason).encode(env))
+}
+
+pub(crate) fn decode_image_impl<'a>(env: Env<'a>, bytes: Binary<'a>) -> NifResult<Term<'a>> {
+    let (width, height, data) = match hob_core::image_decode::decode(bytes.as_slice()) {
+        Ok(decoded) => decoded,
+        Err(_error) => return Ok((atoms::error(), "invalid_image").encode(env)),
+    };
+    let mut binary = rustler::OwnedBinary::new(data.len())
+        .ok_or_else(|| rustler::Error::Term(Box::new("image_allocation_failed")))?;
+    binary.as_mut_slice().copy_from_slice(&data);
+
+    Ok((atoms::ok(), width, height, binary.release(env)).encode(env))
+}
+
+pub(crate) fn decode_image_thumbnail_impl<'a>(
+    env: Env<'a>,
+    bytes: Binary<'a>,
+    max_width: u32,
+    max_height: u32,
+) -> NifResult<Term<'a>> {
+    let (width, height, data) =
+        match hob_core::image_decode::decode_thumbnail(bytes.as_slice(), max_width, max_height) {
+            Ok(decoded) => decoded,
+            Err(_error) => return Ok((atoms::error(), "invalid_image").encode(env)),
+        };
+    let mut binary = rustler::OwnedBinary::new(data.len())
+        .ok_or_else(|| rustler::Error::Term(Box::new("image_allocation_failed")))?;
+    binary.as_mut_slice().copy_from_slice(&data);
+
+    Ok((atoms::ok(), width, height, binary.release(env)).encode(env))
+}
+
+pub(crate) fn start_runtime_impl<'a>(env: Env<'a>) -> NifResult<Term<'a>> {
+    #[cfg(feature = "real-gpui")]
+    let runtime = ResourceArc::new(
+        RuntimeResource::new().map_err(|reason| rustler::Error::Term(Box::new(reason)))?,
+    );
+
+    #[cfg(not(feature = "real-gpui"))]
+    let runtime = ResourceArc::new(RuntimeResource::new());
+
+    Ok((atoms::ok(), runtime).encode(env))
+}
+
+#[cfg(feature = "real-gpui")]
+pub(crate) fn open_window_impl<'a>(
+    env: Env<'a>,
+    runtime: ResourceArc<RuntimeResource>,
+    window: Term<'a>,
+) -> NifResult<Term<'a>> {
+    let decoded = window.decode::<Decoded>()?;
+    let config = normalize(decoded)?;
+    let Config {
+        id: window_id,
+        title,
+        width,
+        height,
+        min_width,
+        min_height,
+        resizable,
+        content_chrome,
+        close_request,
+        focus,
+        blur,
+        appearance,
+        state: state_changes,
+        commands,
+        release_focus,
+        tree,
+    } = config;
+    let tree = ui_scale::decoding(runtime.state.ui_scale(), || decode_tree(tree))?;
+    let min_size = min_width.zip(min_height);
+    let commands = validate_window_commands(commands)?;
+    let shared_window =
+        Arc::new(WindowState::new(tree, commands).with_release_focus(release_focus));
+    // The window opens drawing its first tree, of this generation.
+    let generation = shared_window.tree_generation();
+    let (reply, receiver) = std::sync::mpsc::sync_channel(1);
+
+    let command = WindowCommand::Open {
+        runtime_id: runtime.id,
+        title,
+        window_id,
+        width,
+        height,
+        min_size,
+        resizable,
+        content_chrome,
+        close_request,
+        focus,
+        blur,
+        appearance,
+        state_changes,
+        window_state: shared_window,
+        runtime: runtime.state.clone(),
+        reply,
+    };
+
+    // Opening a window creates its surface and lays it out, which software rendering (Mesa
+    // llvmpipe on a Linux machine without a GPU, CI's Xvfb) can take well over the 5 s other
+    // window commands get. The command isn't cancelled by a timeout, so a short one only
+    // turns a slow first window into a failed start.
+    encode_command_result(
+        env,
+        execute_window_command_with_timeout(&runtime, command, receiver, OPEN_WINDOW_TIMEOUT)
+            .map(|()| generation),
+    )
+}
+
+#[cfg(feature = "real-gpui")]
+const OPEN_WINDOW_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+#[cfg(feature = "real-gpui")]
+/// A window's `{id, shortcut, window_priority, repeat}` commands (`Hob.Command.to_payload/1`).
+pub(crate) fn validate_window_commands(
+    commands: Vec<(String, String, bool, bool)>,
+) -> NifResult<Vec<CommandBinding>> {
+    let pairs = commands
+        .iter()
+        .map(|(id, shortcut, _priority, _repeat)| (id.clone(), shortcut.clone()))
+        .collect::<Vec<_>>();
+    hob_core::window_codec::validate_commands(&pairs).map_err(|_| rustler::Error::BadArg)?;
+
+    commands
+        .into_iter()
+        .map(|(id, shortcut, window_priority, repeat)| {
+            CommandBinding::new(id, shortcut)
+                .map(|command| {
+                    command
+                        .with_window_priority(window_priority)
+                        .with_repeat(repeat)
+                })
+                .map_err(|_| rustler::Error::BadArg)
+        })
+        .collect()
+}
+
+pub(crate) fn drain_events_impl<'a>(
+    env: Env<'a>,
+    runtime: ResourceArc<RuntimeResource>,
+) -> NifResult<Term<'a>> {
+    let drained = runtime
+        .state
+        .take_events()
+        .ok_or_else(|| rustler::Error::Term(Box::new("runtime_lock_failed")))?;
+    let encoded = drained
+        .into_iter()
+        .map(|event| encode_native_event(env, event))
+        .collect::<NifResult<Vec<Term>>>()?;
+    Ok((atoms::ok(), encoded).encode(env))
+}
+
+#[cfg(feature = "real-gpui")]
+pub(crate) fn update_window_impl<'a>(
+    env: Env<'a>,
+    runtime: ResourceArc<RuntimeResource>,
+    request: UpdateRequest<'a>,
+) -> NifResult<Term<'a>> {
+    let (window_id, tree) =
+        ui_scale::decoding(runtime.state.ui_scale(), || decode_update(request))?;
+    let (reply, receiver) = std::sync::mpsc::sync_channel(1);
+    // The view rendered this tree after handling every event drained so far.
+    let command = WindowCommand::Update {
+        runtime_id: runtime.id,
+        window_id,
+        tree: Box::new(tree),
+        acknowledged_events: runtime.state.delivered_events(),
+        reply,
+    };
+
+    // The tree's generation: what layouts of the frames drawing it report.
+    encode_command_result(
+        env,
+        execute_window_command_with_timeout(
+            &runtime,
+            command,
+            receiver,
+            std::time::Duration::from_secs(5),
+        ),
+    )
+}
+
+#[cfg(feature = "real-gpui")]
+pub(crate) fn close_window_impl<'a>(
+    env: Env<'a>,
+    runtime: ResourceArc<RuntimeResource>,
+    request: CloseRequest,
+) -> NifResult<Term<'a>> {
+    let window_id = decode_close(request);
+    let (reply, receiver) = std::sync::mpsc::sync_channel(1);
+    let command = WindowCommand::Close {
+        runtime_id: runtime.id,
+        window_id,
+        reply,
+    };
+
+    encode_command_result(
+        env,
+        execute_window_command(&runtime, command, receiver).map(|()| window_id),
+    )
+}
+
+#[cfg(feature = "real-gpui")]
+pub(crate) fn await_frame_impl<'a>(
+    env: Env<'a>,
+    runtime: ResourceArc<RuntimeResource>,
+    request: FrameRequest,
+) -> NifResult<Term<'a>> {
+    let FrameRequest {
+        window_id,
+        timeout_ms,
+    } = request;
+    let (reply, receiver) = std::sync::mpsc::sync_channel(1);
+    let command = WindowCommand::AwaitFrame {
+        runtime_id: runtime.id,
+        window_id,
+        timeout: std::time::Duration::from_millis(timeout_ms),
+        reply,
+    };
+
+    encode_command_result(
+        env,
+        execute_window_command_with_timeout(
+            &runtime,
+            command,
+            receiver,
+            std::time::Duration::from_millis(timeout_ms),
+        )
+        .map(|()| window_id),
+    )
+}
+
+#[cfg(feature = "real-gpui")]
+pub(crate) fn frame_token_impl<'a>(
+    env: Env<'a>,
+    runtime: ResourceArc<RuntimeResource>,
+    request: CloseRequest,
+) -> NifResult<Term<'a>> {
+    let window_id = decode_close(request);
+    let (reply, receiver) = std::sync::mpsc::sync_channel(1);
+    let command = WindowCommand::FrameToken {
+        runtime_id: runtime.id,
+        window_id,
+        reply,
+    };
+
+    encode_command_result(
+        env,
+        execute_window_command_with_timeout(
+            &runtime,
+            command,
+            receiver,
+            std::time::Duration::from_secs(5),
+        ),
+    )
+}
+
+#[cfg(feature = "real-gpui")]
+pub(crate) fn await_frame_after_impl<'a>(
+    env: Env<'a>,
+    runtime: ResourceArc<RuntimeResource>,
+    request: FrameAfterRequest,
+) -> NifResult<Term<'a>> {
+    let FrameAfterRequest {
+        window_id,
+        generation,
+        timeout_ms,
+    } = request;
+    let (reply, receiver) = std::sync::mpsc::sync_channel(1);
+    let command = WindowCommand::AwaitFrameAfter {
+        runtime_id: runtime.id,
+        window_id,
+        generation,
+        timeout: std::time::Duration::from_millis(timeout_ms),
+        reply,
+    };
+
+    encode_command_result(
+        env,
+        execute_window_command_with_timeout(
+            &runtime,
+            command,
+            receiver,
+            std::time::Duration::from_millis(timeout_ms),
+        )
+        .map(|()| window_id),
+    )
+}
+
+#[cfg(feature = "real-gpui")]
+pub(crate) fn stop_runtime_impl<'a>(
+    env: Env<'a>,
+    runtime: ResourceArc<RuntimeResource>,
+) -> NifResult<Term<'a>> {
+    use std::sync::atomic::Ordering;
+
+    if runtime.stopped.load(Ordering::Acquire) {
+        return Ok((atoms::ok(), atoms::ok()).encode(env));
+    }
+
+    let (reply, receiver) = std::sync::mpsc::sync_channel(1);
+    let command = WindowCommand::ShutdownRuntime {
+        runtime_id: runtime.id,
+        reply: Some(reply),
+    };
+
+    match execute_window_command(&runtime, command, receiver) {
+        Ok(()) => {
+            runtime.stopped.store(true, Ordering::Release);
+            crate::stream::close_all(&runtime.state);
+            runtime
+                .state
+                .resources
+                .lock()
+                .map_err(|_| rustler::Error::Term(Box::new("runtime_lock_failed")))?
+                .clear();
+            runtime
+                .state
+                .input_values
+                .lock()
+                .map_err(|_| rustler::Error::Term(Box::new("runtime_lock_failed")))?
+                .clear();
+            Ok((atoms::ok(), atoms::ok()).encode(env))
+        }
+        Err(reason) => Ok((atoms::error(), reason).encode(env)),
+    }
+}
+
+#[cfg(not(feature = "real-gpui"))]
+pub(crate) fn stop_runtime_impl<'a>(
+    env: Env<'a>,
+    _runtime: ResourceArc<RuntimeResource>,
+) -> NifResult<Term<'a>> {
+    Ok((atoms::ok(), atoms::ok()).encode(env))
+}
+
+#[cfg(feature = "real-gpui")]
+pub(crate) fn set_theme_impl<'a>(
+    env: Env<'a>,
+    runtime: ResourceArc<RuntimeResource>,
+    mode: Theme,
+    colors: Vec<(String, u32)>,
+    overlay_opacity: Option<f64>,
+) -> NifResult<Term<'a>> {
+    let (native_mode, encoded_mode) = match mode {
+        Theme::Light => (NativeThemeMode::Light, atoms::light()),
+        Theme::Dark => (NativeThemeMode::Dark, atoms::dark()),
+    };
+    let (reply, receiver) = std::sync::mpsc::sync_channel(1);
+    let command = WindowCommand::SetTheme {
+        mode: native_mode,
+        colors,
+        overlay_opacity,
+        reply,
+    };
+
+    encode_command_result(
+        env,
+        execute_window_command(&runtime, command, receiver).map(|()| encoded_mode),
+    )
+}
+
+#[cfg(feature = "real-gpui")]
+pub(crate) fn set_fonts_impl<'a>(
+    env: Env<'a>,
+    runtime: ResourceArc<RuntimeResource>,
+    paths: Vec<String>,
+    family: String,
+) -> NifResult<Term<'a>> {
+    let fonts = paths
+        .iter()
+        .map(|path| std::fs::read(path).map_err(|error| format!("{path}: {error}")))
+        .collect::<Result<Vec<_>, _>>();
+    let fonts = match fonts {
+        Ok(fonts) => fonts,
+        Err(reason) => return Ok((atoms::error(), reason).encode(env)),
+    };
+    let family = (!family.is_empty()).then_some(family);
+    let (reply, receiver) = std::sync::mpsc::sync_channel(1);
+    let command = WindowCommand::SetFonts {
+        fonts,
+        family,
+        reply,
+    };
+
+    encode_command_result(
+        env,
+        execute_window_command(&runtime, command, receiver).map(|()| atoms::ok()),
+    )
+}
+
+/// Sets the display's UI scale for the trees it decodes from now on (the display sends its
+/// windows' trees again so they take it) and for the sizes of windows it opens, and grows
+/// open windows smaller than their minimum size at it.
+#[cfg(feature = "real-gpui")]
+pub(crate) fn set_ui_scale_impl<'a>(
+    env: Env<'a>,
+    runtime: ResourceArc<RuntimeResource>,
+    scale: f64,
+) -> NifResult<Term<'a>> {
+    if !ui_scale::valid(scale) {
+        return Ok((atoms::error(), "invalid_ui_scale").encode(env));
+    }
+    runtime.state.set_ui_scale(scale as f32);
+    let (reply, receiver) = std::sync::mpsc::sync_channel(1);
+    let command = WindowCommand::UiScale {
+        runtime_id: runtime.id,
+        reply,
+    };
+    encode_command_result(
+        env,
+        execute_window_command(&runtime, command, receiver).map(|()| scale),
+    )
+}
+
+/// A template's `px` length in window points at the display's UI scale (`ui_scale`).
+#[cfg(feature = "real-gpui")]
+pub(crate) fn template_points(value: f32) -> f32 {
+    ui_scale::points(value)
+}
+
+#[cfg(feature = "real-gpui")]
+pub(crate) fn activate_window_impl<'a>(
+    env: Env<'a>,
+    runtime: ResourceArc<RuntimeResource>,
+    window_id: u64,
+) -> NifResult<Term<'a>> {
+    let (reply, receiver) = std::sync::mpsc::sync_channel(1);
+    let command = WindowCommand::Activate {
+        runtime_id: runtime.id,
+        window_id,
+        focus: true,
+        reply,
+    };
+
+    encode_command_result(
+        env,
+        execute_window_command(&runtime, command, receiver).map(|()| atoms::ok()),
+    )
+}
+
+#[cfg(feature = "real-gpui")]
+pub(crate) fn announce_impl<'a>(
+    env: Env<'a>,
+    runtime: ResourceArc<RuntimeResource>,
+    window_id: u64,
+    text: String,
+    politeness: String,
+) -> NifResult<Term<'a>> {
+    let (reply, receiver) = std::sync::mpsc::sync_channel(1);
+    let command = WindowCommand::Announce {
+        runtime_id: runtime.id,
+        window_id,
+        text,
+        assertive: politeness == "assertive",
+        reply,
+    };
+
+    encode_command_result(
+        env,
+        execute_window_command(&runtime, command, receiver).map(|()| atoms::ok()),
+    )
+}
+
+#[cfg(feature = "real-gpui")]
+pub(crate) fn request_window_attention_impl<'a>(
+    env: Env<'a>,
+    runtime: ResourceArc<RuntimeResource>,
+    window_id: u64,
+) -> NifResult<Term<'a>> {
+    let (reply, receiver) = std::sync::mpsc::sync_channel(1);
+    let command = WindowCommand::Activate {
+        runtime_id: runtime.id,
+        window_id,
+        focus: false,
+        reply,
+    };
+
+    encode_command_result(
+        env,
+        execute_window_command(&runtime, command, receiver).map(|()| atoms::ok()),
+    )
+}
+
+#[cfg(feature = "real-gpui")]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn prompt_path_impl<'a>(
+    env: Env<'a>,
+    runtime: ResourceArc<RuntimeResource>,
+    window_id: u64,
+    event: String,
+    mode: String,
+    directory: String,
+    name: String,
+) -> NifResult<Term<'a>> {
+    let (reply, receiver) = std::sync::mpsc::sync_channel(1);
+    let command = WindowCommand::PromptPath {
+        runtime_id: runtime.id,
+        window_id,
+        request: crate::window::PathRequest {
+            event,
+            mode,
+            directory,
+            name,
+        },
+        reply,
+    };
+
+    encode_command_result(
+        env,
+        execute_window_command(&runtime, command, receiver).map(|()| atoms::ok()),
+    )
+}
+
+#[cfg(feature = "real-gpui")]
+pub(crate) fn system_open_impl<'a>(
+    env: Env<'a>,
+    runtime: ResourceArc<RuntimeResource>,
+    kind: String,
+    target: String,
+) -> NifResult<Term<'a>> {
+    let (reply, receiver) = std::sync::mpsc::sync_channel(1);
+    let command = WindowCommand::SystemOpen {
+        kind,
+        target,
+        reply,
+    };
+
+    encode_command_result(
+        env,
+        execute_window_command(&runtime, command, receiver).map(|()| atoms::ok()),
+    )
+}
+
+#[cfg(feature = "real-gpui")]
+pub(crate) fn set_menus_impl<'a>(
+    env: Env<'a>,
+    runtime: ResourceArc<RuntimeResource>,
+    lines: Vec<String>,
+) -> NifResult<Term<'a>> {
+    let (reply, receiver) = std::sync::mpsc::sync_channel(1);
+    let command = WindowCommand::SetMenus {
+        runtime_id: runtime.id,
+        lines,
+        reply,
+    };
+
+    encode_command_result(
+        env,
+        execute_window_command(&runtime, command, receiver).map(|()| atoms::ok()),
+    )
+}
+
+#[cfg(feature = "real-gpui")]
+pub(crate) fn encode_command_result<T: Encoder>(
+    env: Env,
+    result: Result<T, String>,
+) -> NifResult<Term> {
+    match result {
+        Ok(value) => Ok((atoms::ok(), value).encode(env)),
+        Err(reason) => Ok((atoms::error(), reason).encode(env)),
+    }
+}
+
+#[cfg(feature = "real-gpui")]
+pub(crate) fn execute_window_command(
+    runtime: &ResourceArc<RuntimeResource>,
+    command: WindowCommand,
+    receiver: std::sync::mpsc::Receiver<Result<(), String>>,
+) -> Result<(), String> {
+    execute_window_command_with_timeout(
+        runtime,
+        command,
+        receiver,
+        std::time::Duration::from_secs(5),
+    )
+}
+
+#[cfg(feature = "real-gpui")]
+pub(crate) fn execute_window_command_with_timeout<T>(
+    runtime: &ResourceArc<RuntimeResource>,
+    command: WindowCommand,
+    receiver: std::sync::mpsc::Receiver<Result<T, String>>,
+    timeout: std::time::Duration,
+) -> Result<T, String> {
+    use std::sync::atomic::Ordering;
+
+    if runtime.stopped.load(Ordering::Acquire) {
+        return Err("hob_runtime_stopped".to_string());
+    }
+
+    runtime
+        .command_tx
+        .unbounded_send(command)
+        .map_err(|_| "hob_runtime_stopped".to_string())?;
+
+    match receiver.recv_timeout(timeout) {
+        Ok(result) => result,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err("hob_command_timeout".to_string()),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+            Err("hob_runtime_stopped".to_string())
+        }
+    }
+}
+
+#[cfg(feature = "real-gpui")]
+pub(crate) fn put_resource_impl<'a>(
+    env: Env<'a>,
+    runtime: ResourceArc<RuntimeResource>,
+    request: PutRequest<'a>,
+) -> NifResult<Term<'a>> {
+    let PutRequest {
+        resource_id,
+        resource,
+    } = request;
+    let raster = decode_raster_resource(resource)?;
+    raster.validate()?;
+    // Converted before taking the lock, which drawing also needs.
+    let image = raster.into_render_image();
+    let replaced = runtime
+        .state
+        .resources
+        .lock()
+        .map_err(|_| rustler::Error::Term(Box::new("runtime_lock_failed")))?
+        .insert(resource_id.clone(), image);
+    release_image(&runtime, replaced);
+    Ok((atoms::ok(), resource_id).encode(env))
+}
+
+#[cfg(feature = "real-gpui")]
+pub(crate) fn drop_resource_impl<'a>(
+    env: Env<'a>,
+    runtime: ResourceArc<RuntimeResource>,
+    request: DropRequest,
+) -> NifResult<Term<'a>> {
+    let resource_id = request.resource_id;
+    let removed = runtime
+        .state
+        .resources
+        .lock()
+        .map_err(|_| rustler::Error::Term(Box::new("runtime_lock_failed")))?
+        .remove(&resource_id);
+    release_image(&runtime, removed);
+    Ok((atoms::ok(), resource_id).encode(env))
+}
+
+/// Asks every window to free the GPU texture of an image that is no longer a resource.
+/// Fire-and-forget: a stopped runtime has no textures left to free.
+#[cfg(feature = "real-gpui")]
+fn release_image(
+    runtime: &ResourceArc<RuntimeResource>,
+    image: Option<std::sync::Arc<crate::gpui::RenderImage>>,
+) {
+    if let Some(image) = image {
+        let _ = runtime
+            .command_tx
+            .unbounded_send(WindowCommand::DropImage { image });
+    }
+}
+
+pub(crate) fn inject_event_impl<'a>(
+    env: Env<'a>,
+    runtime: ResourceArc<RuntimeResource>,
+    request: InjectRequest<'a>,
+) -> NifResult<Term<'a>> {
+    let (kind, window_id, event_name, value) = decode_inject(request)?;
+
+    match kind {
+        InjectKind::WindowCloseRequest => {
+            push_event(
+                &runtime.state,
+                NativeEvent::WindowCloseRequest { window_id },
+            )?;
+        }
+        InjectKind::WindowFocus | InjectKind::WindowBlur => {
+            push_event(
+                &runtime.state,
+                NativeEvent::WindowFocus {
+                    focused: kind == InjectKind::WindowFocus,
+                    window_id,
+                },
+            )?;
+        }
+        InjectKind::WindowClosed => {
+            push_event(&runtime.state, NativeEvent::WindowClosed { window_id })?;
+        }
+        InjectKind::Click => {
+            let event_name = event_name.ok_or(rustler::Error::BadArg)?;
+            push_event(
+                &runtime.state,
+                NativeEvent::Click {
+                    window_id,
+                    event: event_name,
+                    modifiers: Vec::new(),
+                },
+            )?;
+        }
+        InjectKind::Command => {
+            let event_name = event_name.ok_or(rustler::Error::BadArg)?;
+            push_event(
+                &runtime.state,
+                NativeEvent::Command {
+                    window_id,
+                    event: event_name,
+                    repeat: false,
+                },
+            )?;
+        }
+        InjectKind::Change
+        | InjectKind::Release
+        | InjectKind::Search
+        | InjectKind::Submit
+        | InjectKind::Keydown
+        | InjectKind::Keyup => {
+            let event_name = event_name.ok_or(rustler::Error::BadArg)?;
+            let kind = match kind {
+                InjectKind::Change => InputKind::Change,
+                #[cfg(feature = "components")]
+                InjectKind::Release => InputKind::Release,
+                #[cfg(feature = "components")]
+                InjectKind::Search => InputKind::Search,
+                InjectKind::Submit => InputKind::Submit,
+                InjectKind::Keydown => InputKind::KeyDown,
+                InjectKind::Keyup => InputKind::KeyUp,
+                _other => return Err(rustler::Error::BadArg),
+            };
+
+            push_event(
+                &runtime.state,
+                NativeEvent::Input {
+                    kind,
+                    window_id,
+                    event: event_name,
+                    value,
+                    masked: false,
+                },
+            )?;
+        }
+    }
+    Ok((atoms::ok(), atoms::ok()).encode(env))
+}

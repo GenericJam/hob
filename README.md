@@ -9,9 +9,10 @@ process, and [GPUI](https://www.gpui.rs), the Rust toolkit behind the Zed editor
 **hob is not ready to use.** This README describes where it is going.
 
 What is in this repository today is the code hob starts from: a fork of
-[elixir-crab/gpui](https://github.com/elixir-crab/gpui) with its full history. It works, and
-its modules are still called `GPUI.*`. To see it run, or to use it now, start with
-[the GPUI documentation](apps/gpui/guides/documentation.md).
+[elixir-crab/gpui](https://github.com/elixir-crab/gpui) with its full history, renamed to
+`Hob.*`. It works. To see it run, or to use it now, start with
+[its documentation](apps/hob/guides/documentation.md); an app that uses the fork is moved
+with [Porting an app from the GPUI fork](docs/porting-from-gpui.md).
 
 The plan and its order are in
 [the roadmap](https://github.com/GenericJam/hob/issues/1), and the reasons behind it in
@@ -19,8 +20,8 @@ The plan and its order are in
 
 | | |
 | --- | --- |
-| **Works today**, as `GPUI.*` | Windows, layout, text, controls, tables and trees, themes, accessibility, live video, an inspector agents can drive, recorded test flows |
-| **Being built** | Everything below that says `Hob` |
+| **Works today** | Windows, layout, text, controls, tables and trees, themes, accessibility, live video, an inspector agents can drive, recorded test flows |
+| **Being built** | Everything described below, `Hob.Window` included |
 
 ## A window
 
@@ -111,7 +112,7 @@ mix setup
 mix ci
 ```
 
-`mix ci` needs Rust and the system's build tools; `mix gpui.doctor` says what is missing. Read
+`mix ci` needs Rust and the system's build tools; `mix hob.doctor` says what is missing. Read
 [AGENTS.md](AGENTS.md) before changing anything: it has the rules, for people and agents alike.
 
 ## Thanks
@@ -122,5 +123,5 @@ is built from, and of the work of the [GPUI](https://github.com/zed-industries/g
 
 ## Licence
 
-MIT. The Rust GPUI crates in `apps/gpui_native/native/compat` keep their own licences, mostly
+MIT. The Rust GPUI crates in `apps/hob_native/native/compat` keep their own licences, mostly
 Apache-2.0; each folder has its licence file.
