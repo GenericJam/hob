@@ -6,7 +6,7 @@ anything. The first half is how we work, brought over from
 that is here today.
 
 **The state of things:** this is the GPUI fork's code with its full history, and its modules are
-still called `GPUI.*`. The plan is [the roadmap](https://github.com/GenericJam/gpui/issues/150);
+still called `GPUI.*`. The plan is [the roadmap](https://github.com/GenericJam/hob/issues/1);
 the reasons are in [`decisions/`](decisions/README.md). Don't mix the rename with other changes.
 
 ## The three repositories
