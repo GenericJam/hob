@@ -3,6 +3,7 @@ defmodule Hob.Window.ServerTest do
 
   import ExUnit.CaptureLog
 
+  alias Hob.Menu
   alias Hob.Socket
   alias Hob.TestSupport.FakeNative, as: Fake
   alias Hob.TestSupport.TestWindows.Minimal
@@ -21,8 +22,7 @@ defmodule Hob.Window.ServerTest do
     test "without mount/3 the arguments become the assigns", %{windows: windows} do
       {id, _pid} = open(windows, Minimal, %{label: "ready"})
 
-      assert_received {:hob_fake, :open, ^id, %{tree: {:minimal, %{label: "ready"}}, menus: []},
-                       0}
+      assert_received {:hob_fake, :open, ^id, %{tree: {:minimal, %{label: "ready"}}}, 0}
     end
 
     test "mount/3 runs in the window's own process, with the session", %{windows: windows} do
@@ -87,12 +87,18 @@ defmodule Hob.Window.ServerTest do
       assert_receive {:hob_fake, :update, ^id, %{tree: %{text: "12"}}, 2}
     end
 
+    # On a Mac the app menu comes first.
+    defp save(menus) do
+      menus |> Enum.flat_map(& &1.items) |> Enum.find(&(&1[:tag] == :save))
+    end
+
     test "a change of the menus alone is sent", %{windows: windows} do
-      menus = fn assigns -> [save: assigns.dirty] end
+      menus = &[{"File", [Menu.item("Save", :save, disabled: not &1.dirty)]}]
       render = fn _assigns -> :same end
       {id, _pid} = open(windows, Scripted, %{menus: menus, render: render, dirty: false})
       Fake.push(id, {:change, :dirty, true})
-      assert_receive {:hob_fake, :update, ^id, %{tree: :same, menus: [save: true]}, 1}
+      assert_receive {:hob_fake, :update, ^id, %{tree: :same, menus: menus}, 1}
+      assert %{disabled: false} = save(menus)
     end
 
     test "a tree the native side refused is sent again by itself, or a newer one", %{
@@ -516,9 +522,9 @@ defmodule Hob.Window.ServerTest do
         for [_, problem] <- Regex.scan(~r/a problem in menus\/1: ([^\e\n]*)/, log), do: problem
 
       assert problems == [
-               "no_label, at 1 > 0 counted from 0",
-               "shortcut_taken, at 1 > 0 counted from 0",
-               "not_a_list"
+               "no_label, at 1 > 0 counted from 0. #{Menu.explain(:no_label)}",
+               "shortcut_taken, at 1 > 0 counted from 0. #{Menu.explain(:shortcut_taken)}",
+               "not_a_list. #{Menu.explain(:not_a_list)}"
              ]
 
       refute log =~ @reader_problem

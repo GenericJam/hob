@@ -1,7 +1,10 @@
 defmodule Hob.History.ShortcutsTest do
   use ExUnit.Case, async: true
 
+  import Hob.Menu, only: [item: 3]
+
   alias Hob.History.Shortcuts
+  alias Hob.Menu
 
   test "macOS uses Cmd+[ and Cmd+], not Cmd+Left/Right" do
     assert %{shortcut: "primary-[", label: "⌘["} = Shortcuts.keyboard(:macos, :back)
@@ -36,6 +39,23 @@ defmodule Hob.History.ShortcutsTest do
       assert k1 != k2
       assert [b1, b2] = mouse_buttons
       assert b1 != b2
+    end
+  end
+
+  test "a menu item takes every shortcut, beside the standard menus" do
+    keys = fn action ->
+      for platform <- [:macos, :windows, :linux],
+          do: {platform, Shortcuts.keyboard(platform, action).shortcut}
+    end
+
+    items = for action <- [:back, :forward], do: item("Go", action, key: keys.(action))
+    menus = [{"Go", items}, :edit, :window, :help]
+    assert Menu.validate(menus, settings: true) == :ok
+
+    for platform <- [:macos, :windows, :linux], action <- [:back, :forward] do
+      {normal, []} = Menu.normalize(menus, system: platform)
+      %{shortcut: shortcut} = Shortcuts.keyboard(platform, action)
+      assert Menu.lookup_shortcut(normal, shortcut) == {:ok, action}
     end
   end
 

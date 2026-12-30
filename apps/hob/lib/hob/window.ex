@@ -2,6 +2,9 @@ defmodule Hob.Window do
   @moduledoc """
   What an app author writes: one window, run in a process of its own.
 
+  Nothing native shows such a window yet; what can be shown today is a `Hob.View` in a
+  `Hob.WindowSpec`, run by `Hob.Runtime`.
+
   Only `render/1` is required. Three things differ from LiveView:
 
     * Native input arrives in `handle_info/2`, as `{:click, tag, info}`,
@@ -29,7 +32,10 @@ defmodule Hob.Window do
   @doc "The window's contents."
   @callback render(assigns :: map()) :: tree()
 
-  @doc "The window's menus. In development each problem with them is logged once."
+  @doc """
+  The window's menus, as `Hob.Menu` describes them. In development each problem with them is
+  logged once.
+  """
   @callback menus(assigns :: map()) :: menus()
 
   @doc """

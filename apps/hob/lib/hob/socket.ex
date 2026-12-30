@@ -1,6 +1,6 @@
 defmodule Hob.Socket do
   @moduledoc """
-  State passed through `Hob.Window` callbacks.
+  State passed through `Hob.Window` callbacks. A `Hob.View` has no socket, only its assigns.
 
   Adapted from `Mob.Socket`. What is surprising: nothing here acts at once. `start_async/3`,
   `cancel_async/3`, `open_window/5`, `focus_window/2` and `close_window/2` only note a request

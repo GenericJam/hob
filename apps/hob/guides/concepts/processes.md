@@ -1,5 +1,9 @@
 # Windows and their processes
 
+This is hob's new window core. It has only met a stand-in for the native side, in hob's own tests:
+to show a window today, use `Hob.Application` and `Hob.Runtime`
+([Your first application](first-application.md)).
+
 Every window runs in a process of its own. Inside a window's callbacks `self()` is that
 process, so a message, a timer or a subscription started there comes back to that window. A
 window that is slow, or that crashes, does so alone.
@@ -72,7 +76,7 @@ end
 Start one `Hob.Windows` under your supervisor, after the native side, and open windows by name:
 
 ```elixir
-{:ok, windows} = Hob.Windows.start_link(native: MyApp.Native)
+{:ok, windows} = Hob.Windows.start_link(native: MyApp.Native, app_name: "Notes")
 {:ok, _id, _pid} = Hob.Windows.open(windows, :note, MyApp.Note, %{path: "note.txt"}, title: "Note", size: {600, 400})
 ```
 

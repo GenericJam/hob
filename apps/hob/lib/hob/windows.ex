@@ -2,6 +2,8 @@ defmodule Hob.Windows do
   @moduledoc """
   The coordinator: opens windows by name, closes them, and restarts one whose process dies.
 
+  It is for `Hob.Window` modules only; the windows of a `Hob.Application` belong to `Hob.Runtime`.
+
   Adapted from `Mob.Router`. Windows are linked to this process and it traps exits, so they
   come down with it while a crash in one is only a message here. It isn't a `Supervisor`
   because a restarted window has to keep its name and ID.
@@ -43,6 +45,7 @@ defmodule Hob.Windows do
     :max_restarts,
     :restart_window_ms,
     :close_timeout,
+    :app_name,
     :read_menus,
     :dev_warnings
   ]
@@ -97,9 +100,10 @@ defmodule Hob.Windows do
       that time before it is given up on. 5 in 10,000 ms by default.
     * `:close_timeout` - how long a window's process gets to end, its `terminate/2` included,
       before it is killed, in milliseconds or `:infinity`. 5,000 by default.
+    * `:app_name` - the app's name in the menu items hob adds, such as About. `"App"` by default.
     * `:read_menus` - a function that turns what `menus/1` returned into the menus for the
       native side, and says what was wrong with it: `term -> {[map], [menu_problem]}`. By
-      default the menus are passed on as they are.
+      default `Hob.Menu.normalize/2` with the `:app_name`.
     * `:dev_warnings` - whether to log what only the developer can act on: a UI event no clause
       matches, and each problem with the menus, once until the window is opened again. By
       default only where Mix is running, and not in its `:prod` environment.
@@ -296,9 +300,14 @@ defmodule Hob.Windows do
        max_restarts: Keyword.get(opts, :max_restarts, @default_max_restarts),
        restart_window_ms: Keyword.get(opts, :restart_window_ms, @default_restart_window_ms),
        close_timeout: Keyword.get(opts, :close_timeout, @default_close_timeout_ms),
-       read_menus: Keyword.get(opts, :read_menus, &{&1, []}),
+       read_menus: Keyword.get(opts, :read_menus, menu_reader(opts)),
        dev_warnings: Keyword.get_lazy(opts, :dev_warnings, &dev_warnings?/0)
      }}
+  end
+
+  defp menu_reader(opts) do
+    menu_opts = Keyword.take(opts, [:app_name])
+    &Hob.Menu.normalize(&1, menu_opts)
   end
 
   # As in the window's process: a failure here is redacted before OTP logs it, because its

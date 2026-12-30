@@ -40,6 +40,9 @@ defmodule Hob.Window.Server do
     :socket,
     :read_menus,
     :dev_warnings,
+    # The last description from menus/1 and what was read from it, `{described, menus, problems}`:
+    # reading takes far longer than comparing.
+    :menus_read,
     # What the current state looks like; nil until the window is open.
     :frame,
     # The native side must be sent `frame` even if it hasn't changed.
@@ -252,10 +255,10 @@ defmodule Hob.Window.Server do
   end
 
   defp open_native(requests, options, state) do
-    {frame, problems} = frame(state.socket.assigns, state)
+    {frame, menus_read} = frame(state.socket.assigns, state)
 
     with :ok <- state.native.open(state.window_id, options, frame, self()) do
-      state = warn_of_menus(problems, state)
+      state = warn_of_menus(%{state | menus_read: menus_read})
       {:ok, requests, %{state | open?: true, frame: frame}}
     end
   end
@@ -395,8 +398,8 @@ defmodule Hob.Window.Server do
   # Only what a kept step asked for is carried out: a discarded one leaves nothing behind.
   defp show(steps, state) do
     case newest_drawable(steps, state) do
-      {{frame, problems}, [{socket, _requests} | _older] = kept} ->
-        state = warn_of_menus(problems, %{state | socket: socket})
+      {{frame, menus_read}, [{socket, _requests} | _older] = kept} ->
+        state = warn_of_menus(%{state | socket: socket, menus_read: menus_read})
         perform(requests(kept), send_frame(frame, state))
 
       {nil, []} ->
@@ -434,11 +437,18 @@ defmodule Hob.Window.Server do
 
   defp frame(assigns, %{module: module} = state) do
     described = if function_exported?(module, :menus, 1), do: module.menus(assigns), else: []
-    {menus, problems} = state.read_menus.(described)
-    {%{tree: module.render(assigns), menus: menus}, problems}
+    {_described, menus, _problems} = read = read_menus(described, state)
+    {%{tree: module.render(assigns), menus: menus}, read}
   end
 
-  defp warn_of_menus(problems, %{dev_warnings: true} = state) do
+  defp read_menus(described, %{menus_read: {described, _menus, _problems} = read}), do: read
+
+  defp read_menus(described, state) do
+    {menus, problems} = state.read_menus.(described)
+    {described, menus, problems}
+  end
+
+  defp warn_of_menus(%{dev_warnings: true, menus_read: {_described, _menus, problems}} = state) do
     problems =
       if proper_list?(problems),
         do: problems |> Enum.map(&menu_problem/1) |> Enum.uniq(),
@@ -454,14 +464,19 @@ defmodule Hob.Window.Server do
     %{state | menu_problems: MapSet.union(state.menu_problems, MapSet.new(problems))}
   end
 
-  defp warn_of_menus(_problems, state), do: state
+  defp warn_of_menus(state), do: state
 
   # Where it is and what kind, never the text: a label comes from the assigns. A problem that is
   # told wrongly must not cost the window its menus.
   defp menu_problem({path, kind}) when is_atom(kind) do
-    if path != [] and proper_list?(path) and Enum.all?(path, &is_integer/1),
-      do: "#{kind}, at #{Enum.join(path, " > ")} counted from 0",
-      else: "#{kind}"
+    place =
+      if path != [] and proper_list?(path) and Enum.all?(path, &is_integer/1),
+        do: ", at #{Enum.join(path, " > ")} counted from 0"
+
+    case Hob.Menu.explain(kind) do
+      nil -> "#{kind}#{place}"
+      sentence -> "#{kind}#{place}. #{sentence}"
+    end
   end
 
   defp menu_problem(_other), do: "one that is not told as {path, kind}"

@@ -1,8 +1,9 @@
 # Menus
 
 A window describes its menus in `menus/1` from its assigns, as `render/1` describes its contents.
-What exists today is the Elixir half: descriptions, checks and the form a native side can take.
-Nothing calls `menus/1` or draws a menu yet.
+What exists today is the Elixir half: `Hob.Windows` reads the description and hands the result to
+the native side. Nothing draws these menus yet. An app on `Hob.Runtime` still sets its menus with
+`Hob.Display.Native.set_menus/2`.
 
 ```elixir
 import Hob.Menu, only: [item: 2, item: 3, submenu: 2, separator: 0]
@@ -102,15 +103,20 @@ is shown as `開く(O)…`, and without `:letter` it has none.
 
 ## The form for the native side
 
+`Hob.Windows` calls `Hob.Menu.normalize/2` whenever the description changes, and logs each problem
+once, in development. Give it the app's name, which About and a Mac's app menu show:
+
 ```elixir
-if Hob.Menu.changed?(last_menus, menus) do
-  {normal, problems} = Hob.Menu.normalize(menus, app_name: "Notes", settings: true)
-  # send normal to the native side, keep menus as last_menus, log each problem once
-end
+{Hob.Windows, native: MyApp.Native, app_name: "Notes"}
 ```
 
-`normalize/2` always gives menus, and leaves out only what can't be shown or can't work. Compare the
-descriptions first: an unchanged one then costs nothing more. A problem is a place and a kind, such
+For the Settings item, or another option, give it the function to read menus with:
+
+```elixir
+read_menus: &Hob.Menu.normalize(&1, app_name: "Notes", settings: true)
+```
+
+`normalize/2` always gives menus, and leaves out only what can't be shown or can't work. A problem is a place and a kind, such
 as `{[0, 2], :no_label}` for the third entry of your first menu. It never quotes a label, which can
 be the name of somebody's file. `Hob.Menu.explain/1` says what a kind means.
 

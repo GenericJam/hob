@@ -2,6 +2,9 @@ defmodule Hob.Menu do
   @moduledoc """
   The menus a window describes in `menus/1`, and what becomes of them on each system.
 
+  These are the menus of a `Hob.Window`; an app on `Hob.Runtime` sets its own with
+  `Hob.Display.Native.set_menus/2`.
+
       [
         {"File", [item("Save", :save, key: "primary-s"), separator(), submenu("Export", [...])]},
         :edit,
