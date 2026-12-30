@@ -19,8 +19,9 @@ defmodule GPUI.Tailwind do
   @cache_table __MODULE__.Cache
   @cache_limit 4_096
   @spacing_unit 4.0
-  # The native code holds lengths as 32-bit floats: a larger one would be infinite there.
-  @max_length 3.4028234663852886e38
+  # The native code holds lengths as 32-bit floats: one above the largest of those (about
+  # 3.4e38) would be infinite there.
+  @max_length (2 - 2 ** -23) * 2 ** 127
   @max_spacing @max_length / @spacing_unit
 
   @text_sizes %{

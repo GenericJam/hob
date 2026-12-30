@@ -6,8 +6,8 @@ defmodule GPUI.Text.BufferPropertyTest do
 
   @moduletag :native
 
-  alias GPUI.Text.{Buffer, Edit, Position, Range, Selection, Transaction}
   alias GPUI.TestSupport.Generators
+  alias GPUI.Text.{Buffer, Edit, Position, Range, Selection, Transaction}
 
   property "undoing every edit gives back each earlier text, and redoing each later one" do
     check all text <- Generators.text(),

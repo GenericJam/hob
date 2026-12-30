@@ -96,7 +96,7 @@ defmodule GPUI.TailwindPropertyTest do
   end
 
   # The largest length the native code can hold, a 32-bit float.
-  @max_length 3.4028234663852886e38
+  @max_length (2 - 2 ** -23) * 2 ** 127
 
   # The style values out of the range their type has.
   defp undrawable(style) do
