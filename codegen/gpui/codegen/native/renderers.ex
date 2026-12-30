@@ -1,6 +1,6 @@
 defmodule GPUI.Codegen.Native.Renderers do
   @moduledoc "Discovers and validates the handwritten Rust renderer functions used by generated dispatch."
-  # reach:disable-for-this-file unsafe_atom_creation -- names from the schema, not from input
+  # reach:disable-for-this-file unsafe_atom_creation -- names from our own Rust sources
 
   alias RustQ.Syn
   alias RustQ.Syn.Type

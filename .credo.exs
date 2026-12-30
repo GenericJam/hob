@@ -2,6 +2,7 @@
 # the default limits. Take a file off a list when you bring its functions under the limit;
 # don't add one.
 complex = [
+  "apps/gpui/examples/image_lab/support/image_lab.exs",
   "apps/gpui/lib/gpui/application/identity.ex",
   "apps/gpui/lib/gpui/element.ex",
   "apps/gpui/lib/gpui/inspector.ex",
@@ -27,6 +28,7 @@ complex = [
 ]
 
 nested = [
+  "apps/gpui/examples/beam_control_room/support/ets_source.exs",
   "apps/gpui/lib/gpui/inspector.ex",
   "apps/gpui/lib/gpui/inspector/a11y.ex",
   "apps/gpui/lib/gpui/inspector/client.ex",
@@ -73,11 +75,17 @@ many_assertions = [
       files: %{
         # A pattern that matches no file passes in Credo, so `mix ci.sources` checks them.
         included: [
+          "mix.exs",
+          "rustq.exs",
           "codegen/**/*.{ex,exs}",
+          "config/**/*.{ex,exs}",
           "dev/**/*.{ex,exs}",
+          "support/**/*.{ex,exs}",
           "test/**/*.{ex,exs}",
+          "apps/*/mix.exs",
           "apps/*/lib/**/*.{ex,exs}",
-          "apps/*/test/**/*.{ex,exs}"
+          "apps/*/test/**/*.{ex,exs}",
+          "apps/gpui/examples/**/*.{ex,exs}"
         ],
         # Written by `mix rustq.gen` and `mix gpui.tailwind.palette`.
         excluded: [
