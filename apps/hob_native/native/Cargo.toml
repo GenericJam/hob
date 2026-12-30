@@ -78,6 +78,8 @@ libc = "0.2"
 # Headless mode takes the app out of the Dock (`NSApplication.activationPolicy`); the
 # application icon becomes the Dock icon (`src/app_icon.rs`).
 objc = "0.2"
+# The keyboard focus for screen readers (`src/os_accessibility_macos.rs`). gpui_macos's version.
+accesskit_macos = "0.26"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 # Headless mode resizes its hidden windows without activating them; the text size setting

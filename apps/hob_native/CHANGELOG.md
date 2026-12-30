@@ -51,6 +51,9 @@
 
 ### Fixed
 
+- Screen readers get an open dialog, by its title, with the keyboard focus in it, and its
+  close button has a name. On macOS the dialog wasn't there and the focus was on nothing.
+- macOS gives screen readers the element with the keyboard focus. It gave them the window.
 - A build made with `HOB_SKIP_NATIVE=1` stayed without the native library when the variable was
   gone, and every native call answered `:native_backend_unavailable`. `mix compile` now builds
   again when `HOB_SKIP_NATIVE`, `HOB_BUILD_FROM_SOURCE` or `HOB_NATIVE_HOST` asks for something else.

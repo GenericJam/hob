@@ -773,7 +773,9 @@ impl RenderOnce for Dialog {
                                     // HOB PATCH: `Dialog::close_button_identity`,
                                     // `Dialog::observers`.
                                     .when_some(close_button_identity, |this, (id, focus)| {
-                                        this.accessibility_id(id).focus_handle(focus)
+                                        this.accessibility_id(id)
+                                            .accessibility_label("Close")
+                                            .focus_handle(focus)
                                     })
                                     .when_some(close_button_observer, |this, observer| {
                                         this.observer(observer)
