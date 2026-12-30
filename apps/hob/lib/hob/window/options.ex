@@ -1,6 +1,6 @@
 defmodule Hob.Window.Options do
   @moduledoc """
-  The options a window is opened with, as the app gives them and as `Hob.Native.open/4` gets
+  The options a window is opened with, as the app gives them and as `c:Hob.Native.open/4` gets
   them.
 
   The one place where they are put together. The names and meanings are those of

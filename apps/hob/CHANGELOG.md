@@ -4,7 +4,7 @@
 
 ### Removed
 
-- `Hob.Native.compiled?/0`, deprecated: use `Hob.Native.available?/0`.
+- `compiled?/0` of `Hob.Native`, deprecated: use `Hob.Native.available?/0`.
 
 ### Fixed
 

@@ -16,7 +16,7 @@ defmodule Hob.Surface.Program do
 
   - Nothing queues. The program sends a frame only when it is told to, once the frame before
     has been taken by `:to`; one it wasn't told to send is refused. What the window tells a
-    busy program is merged (`Hob.Surface.Outbox`).
+    busy program is merged.
   - The app gets one `{:hob_surface, surface}` message and nothing more until it calls
     `drain/1`, as with a window's native events.
   - A program that sends what it shouldn't, or takes too long, is killed, not asked. It
@@ -27,9 +27,9 @@ defmodule Hob.Surface.Program do
   - A program that ends by itself with status 0 has finished, and so has one that says bye. It
     isn't started again.
   - The surface ends with its owner, and the program with the surface, also when the BEAM is
-    killed (`Hob.Surface.OSProcess`).
+    killed.
   - Whatever the program does, the BEAM keeps no more of it than one picture arriving, one
-    being shown, 4 MB of other packets and what `drain/1` returns (`Hob.Surface.Reader`).
+    being shown, 4 MB of other packets and what `drain/1` returns.
   """
 
   use GenServer, restart: :temporary
