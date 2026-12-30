@@ -9,7 +9,11 @@ defmodule GPUI.Codegen.Native.Projections do
   def schema_items(:gpui_component), do: GPUI.Codegen.Native.Schema.items()
 
   def schema_items(:vanilla) do
-    component_items = component_items(GPUI.Codegen.Native.Vanilla.Definitions, :vanilla)
+    component_items =
+      GPUI.Codegen.Native.Component.Definitions.items(
+        GPUI.Codegen.Native.Vanilla.Definitions,
+        :vanilla
+      )
 
     [
       type_item!(GPUI.Codegen.Native.Vanilla.SchemaTypes, :GeneratedComponentKind,
@@ -52,43 +56,6 @@ defmodule GPUI.Codegen.Native.Projections do
     do: %{item | attrs: [A.attr(:allow, [:dead_code]) | item.attrs]}
 
   defp allow_vanilla_dead_code(item), do: item
-
-  defp component_items(module, host) do
-    components =
-      host
-      |> GPUI.Codegen.Native.Host.components()
-      |> Enum.filter(&String.ends_with?(Atom.to_string(&1.kind), "_component"))
-
-    structs =
-      module
-      |> MetaAST.struct_type_items(
-        Enum.map(components, &String.to_atom("#{&1.kind}_node")),
-        derive: [:Clone, :Debug],
-        attrs: [A.attr(:cfg, feature: "real-gpui"), A.attr(:allow, [:dead_code])],
-        vis: :crate,
-        field_vis: :crate
-      )
-      |> Map.new(&{&1.name, &1})
-
-    functions =
-      module
-      |> MetaAST.functions()
-      |> Map.new(
-        &{&1.name, %{&1 | vis: :crate, attrs: [A.attr(:cfg, feature: "real-gpui") | &1.attrs]}}
-      )
-
-    Enum.flat_map(components, fn component ->
-      node =
-        component.kind
-        |> Atom.to_string()
-        |> Macro.camelize()
-        |> Kernel.<>("Node")
-        |> String.to_atom()
-
-      decoder = String.to_atom("decode_generated_#{component.kind}")
-      [Map.fetch!(structs, node), Map.fetch!(functions, decoder)]
-    end)
-  end
 
   defp type_item!(module, name, opts) do
     item = MetaAST.enum_type_item!(module, name)

@@ -62,7 +62,7 @@ defmodule GPUI.Inspector.Server do
   require Logger
 
   alias GPUI.Inspector
-  alias GPUI.Inspector.{Coverage, Diagnostics, Flow, Trace}
+  alias GPUI.Inspector.{Args, Coverage, Diagnostics, Flow, Trace}
 
   @doc "Starts an endpoint for `runtime` when inspection is turned on; otherwise nothing."
   @spec maybe_start(pid(), module()) :: :ok
@@ -569,7 +569,7 @@ defmodule GPUI.Inspector.Server do
           "(window points), features (click, drag_source, drop_target, file_drop, pointer, " <>
           "focus, scroll), role, name, label, text and state: visible, enabled, checked, " <>
           "selected, expanded, value, focused, editable. An element with state styles lists them in " <>
-          "states (Tailwind variant => paint, e.g. {\"hover\": {\"background\": \"#f1f5f9\"}}), " <>
+          ~s|states (Tailwind variant => paint, e.g. {"hover": {"background": "#f1f5f9"}}), | <>
           "and it and a group list the states holding now in interaction (hover, active, " <>
           "focus, focus-visible, focus-within, group-hover[/name], group-active[/name]); one a " <>
           "state hides is not visible. A scrollable area has scroll: offset and max " <>
@@ -1346,7 +1346,7 @@ defmodule GPUI.Inspector.Server do
       name: "expect",
       description:
         "Assert, retrying each frame until it holds or timeout (default 5000 ms). Give one of: " <>
-          "text (contains, case-insensitive: \"Saved\" passes on \"changes saved\", so prefer " <>
+          ~s|text (contains, case-insensitive: "Saved" passes on "changes saved", so prefer | <>
           "exact: true for the whole string, or a /regex/), value, visible, " <>
           "hidden (absent counts), enabled, disabled, checked, focused, selected, expanded " <>
           "(an element not saying so is false), interaction (a state " <>
@@ -1493,7 +1493,7 @@ defmodule GPUI.Inspector.Server do
       description:
         "Wait until something matching query (as find) is laid out, or with gone until " <>
           "nothing is. Returns {query, found: [elements]}, or {query, gone: true}. A string " <>
-          "query matches by case-insensitive substring (\"Saved\" finds \"changes saved\"): " <>
+          ~s|query matches by case-insensitive substring ("Saved" finds "changes saved"): | <>
           "the reply's note says when none of the matches is exactly it; use a selector " <>
           "such as {\"text\": \"Saved\", \"exact\": true} to wait for the whole text.",
       args: %{
@@ -1722,7 +1722,7 @@ defmodule GPUI.Inspector.Server do
         "secrets" => %{
           "type" => "object",
           "description" =>
-            "Values for masked input placeholder steps, as {\"element-id\": \"value\"}. " <>
+            ~s|Values for masked input placeholder steps, as {"element-id": "value"}. | <>
               "Replaying a flow with a secret step without its value raises an error naming the field."
         }
       }
@@ -1952,14 +1952,11 @@ defmodule GPUI.Inspector.Server do
       )
 
   defp command(runtime, "touch", args, opts) do
-    by =
-      case args["by"] do
-        nil -> []
-        [dx, dy] when is_number(dx) and is_number(dy) -> [by: {dx, dy}]
-        other -> raise ArgumentError, "by must be [dx, dy] points, got: #{inspect(other)}"
-      end
-
-    Inspector.touch(runtime, fetch!(args, "target"), by ++ given(args, ~w(steps hold)a) ++ opts)
+    Inspector.touch(
+      runtime,
+      fetch!(args, "target"),
+      Args.by!(args) ++ given(args, ~w(steps hold)a) ++ opts
+    )
   end
 
   defp command(runtime, "resize", args, opts),
@@ -1974,14 +1971,7 @@ defmodule GPUI.Inspector.Server do
     do: Inspector.fullscreen(runtime, args["exit"] != true, opts)
 
   defp command(runtime, "move_window", args, opts) do
-    to =
-      case {args["x"], args["y"]} do
-        {nil, nil} -> nil
-        {x, y} when is_number(x) and is_number(y) -> {x, y}
-        other -> raise ArgumentError, "move_window needs both x and y, got: #{inspect(other)}"
-      end
-
-    Inspector.move_window(runtime, to, given(args, ~w(display)a) ++ opts)
+    Inspector.move_window(runtime, Args.position!(args), given(args, ~w(display)a) ++ opts)
   end
 
   defp command(runtime, "activate", _args, opts), do: Inspector.activate(runtime, opts)

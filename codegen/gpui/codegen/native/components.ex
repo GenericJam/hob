@@ -1,5 +1,6 @@
 defmodule GPUI.Codegen.Native.Component.Definitions do
   @moduledoc "Emits generated Rust component node definitions and decoders."
+  # reach:disable-for-this-file unsafe_atom_creation -- names from the schema, not from input
 
   use RustQ.Meta
 
@@ -11,14 +12,16 @@ defmodule GPUI.Codegen.Native.Component.Definitions do
   require Macros
   Macros.define_components(:gpui_component)
 
-  @spec items() :: [AST.item()]
-  def items do
+  @doc "The node struct and decoder of each of `host`'s components, defined in `module`."
+  @spec items(module(), :vanilla | :gpui_component) :: [AST.item()]
+  def items(module \\ __MODULE__, host \\ :gpui_component) do
     components =
-      GPUI.Codegen.Native.Host.components(:gpui_component)
+      host
+      |> GPUI.Codegen.Native.Host.components()
       |> Enum.filter(&String.ends_with?(Atom.to_string(&1.kind), "_component"))
 
     structs =
-      __MODULE__
+      module
       |> MetaAST.struct_type_items(
         Enum.map(components, &String.to_atom("#{&1.kind}_node")),
         derive: [:Clone, :Debug],
@@ -29,7 +32,7 @@ defmodule GPUI.Codegen.Native.Component.Definitions do
       |> Map.new(&{&1.name, &1})
 
     functions =
-      __MODULE__
+      module
       |> MetaAST.functions()
       |> Map.new(fn function ->
         function =

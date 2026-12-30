@@ -59,7 +59,7 @@ defmodule GPUI.Inspector.Trace do
   require Logger
 
   alias GPUI.Inspector
-  alias GPUI.Inspector.{Coverage, Flow, Log, Perf, Server}
+  alias GPUI.Inspector.{Coverage, Flow, Log, Observer, Perf, Server}
   alias GPUI.Inspector.Trace.{Video, Viewer}
 
   @version 1
@@ -110,15 +110,7 @@ defmodule GPUI.Inspector.Trace do
   exits.
   """
   @spec start(GenServer.server(), keyword()) :: {:ok, t()} | {:error, String.t()}
-  def start(runtime, opts \\ []) do
-    case GenServer.whereis(runtime) do
-      pid when is_pid(pid) ->
-        GenServer.start(__MODULE__, Keyword.merge(opts, runtime: pid, owner: self()))
-
-      _ ->
-        {:error, "no such runtime: #{inspect(runtime)}"}
-    end
-  end
+  def start(runtime, opts \\ []), do: Observer.start(__MODULE__, runtime, opts)
 
   @doc """
   Runs inspector command `cmd` with `args` (string keys, as on the wire) as the endpoint

@@ -8,6 +8,8 @@ defmodule Mix.Tasks.Gpui.Test.Packages do
 
   use Mix.Task
 
+  import GPUI.Maintainer.Command, only: [run!: 4]
+
   @shortdoc "Builds and validates the public packages in isolated consumers"
 
   @packages [:gpui, :gpui_components, :gpui_native, :gpui_dev]
@@ -165,6 +167,7 @@ defmodule Mix.Tasks.Gpui.Test.Packages do
 
   defp consumer_mix_source(name, dependencies) do
     module = Module.concat([Macro.camelize(name), "MixProject"])
+    # reach:disable-next-line unsafe_atom_creation -- one of the consumer names above
     app = String.to_atom(name)
 
     quote generated: true do
@@ -305,17 +308,5 @@ defmodule Mix.Tasks.Gpui.Test.Packages do
       {"GPUI_BUILD_FROM_SOURCE", "0"},
       {"CARGO", Path.join(System.tmp_dir!(), "gpui-no-cargo")}
     ]
-  end
-
-  defp run!(command, args, env, cd) do
-    {_output, status} =
-      System.cmd(command, args,
-        cd: cd,
-        env: env,
-        into: IO.stream(),
-        stderr_to_stdout: true
-      )
-
-    if status != 0, do: Mix.raise("#{command} #{Enum.join(args, " ")} failed")
   end
 end

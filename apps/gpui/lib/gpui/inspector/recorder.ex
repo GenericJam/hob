@@ -20,7 +20,7 @@ defmodule GPUI.Inspector.Recorder do
 
   use GenServer
 
-  alias GPUI.Inspector.{Drawn, Flow, Locator, Model, Recording}
+  alias GPUI.Inspector.{Drawn, Flow, Locator, Model, Observer, Recording}
   alias GPUI.Runtime
 
   @poll_ms 25
@@ -42,15 +42,7 @@ defmodule GPUI.Inspector.Recorder do
   has no input to observe or runs headless.
   """
   @spec start(GenServer.server(), keyword()) :: {:ok, pid()} | {:error, String.t()}
-  def start(runtime, opts \\ []) do
-    case GenServer.whereis(runtime) do
-      pid when is_pid(pid) ->
-        GenServer.start(__MODULE__, Keyword.merge(opts, runtime: pid, owner: self()))
-
-      _ ->
-        {:error, "no such runtime: #{inspect(runtime)}"}
-    end
-  end
+  def start(runtime, opts \\ []), do: Observer.start(__MODULE__, runtime, opts)
 
   @doc """
   Stops recording and returns `%{name:, steps: [step], path:}`: the flow's steps (string

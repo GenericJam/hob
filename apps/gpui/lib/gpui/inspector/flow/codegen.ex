@@ -26,7 +26,7 @@ defmodule GPUI.Inspector.Flow.Codegen do
       becoming a comment the test silently skips.
   """
 
-  alias GPUI.Inspector.{Flow, Locator}
+  alias GPUI.Inspector.{Args, Flow, Locator}
 
   @option_keys ~w(button click_count modifiers exact force timeout window)
   @expect_option_keys @option_keys -- ["exact"]
@@ -317,17 +317,10 @@ defmodule GPUI.Inspector.Flow.Codegen do
       )
 
   defp call("touch", args) do
-    by =
-      case args["by"] do
-        nil -> []
-        [dx, dy] when is_number(dx) and is_number(dy) -> [by: {dx, dy}]
-        other -> raise ArgumentError, "by must be [dx, dy] points, got: #{inspect(other)}"
-      end
-
     inspector(
       :touch,
       [target(fetch(args, "target"))],
-      by ++ given(args, ~w(steps hold)) ++ opts(args)
+      Args.by!(args) ++ given(args, ~w(steps hold)) ++ opts(args)
     )
   end
 
@@ -338,14 +331,7 @@ defmodule GPUI.Inspector.Flow.Codegen do
     do: inspector(:fullscreen, [args["exit"] != true], opts(args))
 
   defp call("move_window", args) do
-    to =
-      case {args["x"], args["y"]} do
-        {nil, nil} -> nil
-        {x, y} when is_number(x) and is_number(y) -> {x, y}
-        other -> raise ArgumentError, "move_window needs both x and y, got: #{inspect(other)}"
-      end
-
-    inspector(:move_window, [to], given(args, ~w(display)) ++ opts(args))
+    inspector(:move_window, [Args.position!(args)], given(args, ~w(display)) ++ opts(args))
   end
 
   defp call("menu", args), do: inspector(:menu, [fetch(args, "path")], opts(args))

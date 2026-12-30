@@ -1,6 +1,9 @@
 defmodule GPUI.Maintainer.Release.Archive do
   @moduledoc "Validates one RustlerPrecompiled variant archive and its native library."
 
+  alias GPUI.Maintainer.Command
+  alias GPUI.Maintainer.Release.Unpacked
+
   @glibc_maximum {2, 35}
   # psapi.dll: the process's memory for `perf` (src/perf.rs, GetProcessMemoryInfo).
   @windows_system_libraries ~w(
@@ -25,8 +28,7 @@ defmodule GPUI.Maintainer.Release.Archive do
       Mix.raise("native archive name must be #{expected}, got #{Path.basename(archive)}")
     end
 
-    with_temp_dir(fn directory ->
-      extract_archive!(archive, directory)
+    Unpacked.with_directory!(archive, fn directory ->
       library = single_library!(directory, target)
       check_platform!(archive, library, target, tools)
     end)
@@ -52,7 +54,7 @@ defmodule GPUI.Maintainer.Release.Archive do
       objdump: Map.get(tools, :objdump, System.find_executable("objdump"))
     )
 
-    output = command!(tool!(tools, :file, "file"), [library])
+    output = Command.output!(tool!(tools, :file, "file"), [library])
 
     unless output =~ "ELF 64-bit" and output =~ "x86-64",
       do: Mix.raise("library is not x86-64 ELF")
@@ -61,23 +63,23 @@ defmodule GPUI.Maintainer.Release.Archive do
   end
 
   defp check_platform!(_archive, library, "aarch64-apple-darwin", tools) do
-    output = command!(tool!(tools, :file, "file"), [library])
+    output = Command.output!(tool!(tools, :file, "file"), [library])
 
     unless output =~ "Mach-O 64-bit" and output =~ "arm64",
       do: Mix.raise("library is not arm64 Mach-O")
 
-    linkage = command!(tool!(tools, :otool, "otool"), ["-L", library])
+    linkage = Command.output!(tool!(tools, :otool, "otool"), ["-L", library])
     reject_non_system_macos_libraries!(linkage)
   end
 
   defp check_platform!(_archive, library, "x86_64-pc-windows-msvc", tools) do
     dumpbin = Map.get(tools, :dumpbin) || find_dumpbin!()
-    headers = command!(dumpbin, ["/headers", library])
+    headers = Command.output!(dumpbin, ["/headers", library])
 
     unless Regex.match?(~r/8664 machine \(x64\)/i, headers),
       do: Mix.raise("library is not x86-64 PE")
 
-    dependencies = command!(dumpbin, ["/dependents", library]) |> windows_dependencies()
+    dependencies = Command.output!(dumpbin, ["/dependents", library]) |> windows_dependencies()
 
     case dependencies -- @windows_system_libraries do
       [] ->
@@ -99,9 +101,9 @@ defmodule GPUI.Maintainer.Release.Archive do
       |> Enum.map(&String.trim/1)
       |> Enum.map(&(String.split(&1, " (", parts: 2) |> hd()))
       |> Enum.reject(
-        &(String.starts_with?(&1, "/System/Library/") or String.starts_with?(&1, "/usr/lib/"))
+        &(String.starts_with?(&1, ["/System/Library/", "/usr/lib/"]) or
+            String.ends_with?(&1, "/libgpui_nif.dylib"))
       )
-      |> Enum.reject(&String.ends_with?(&1, "/libgpui_nif.dylib"))
 
     if unexpected == [],
       do: :ok,
@@ -126,7 +128,7 @@ defmodule GPUI.Maintainer.Release.Archive do
     vswhere = Path.join([program_files, "Microsoft Visual Studio", "Installer", "vswhere.exe"])
 
     installation =
-      command!(vswhere, [
+      Command.output!(vswhere, [
         "-latest",
         "-products",
         "*",
@@ -176,39 +178,8 @@ defmodule GPUI.Maintainer.Release.Archive do
     end
   end
 
-  defp extract_archive!(archive, directory) do
-    case :erl_tar.extract(String.to_charlist(Path.expand(archive)), [
-           :compressed,
-           {:cwd, String.to_charlist(directory)}
-         ]) do
-      :ok -> :ok
-      {:error, reason} -> Mix.raise("failed to extract native archive: #{inspect(reason)}")
-    end
-  end
-
   defp tool!(tools, key, executable),
     do:
       Map.get(tools, key) || System.find_executable(executable) ||
         Mix.raise("#{executable} is required")
-
-  defp command!(executable, arguments) do
-    case System.cmd(executable, arguments, stderr_to_stdout: true) do
-      {output, 0} ->
-        output
-
-      {output, status} ->
-        Mix.raise("#{Path.basename(executable)} failed with #{status}:\n#{output}")
-    end
-  end
-
-  defp with_temp_dir(callback) do
-    directory = Path.join(System.tmp_dir!(), "gpui-archive-#{System.unique_integer([:positive])}")
-    File.mkdir_p!(directory)
-
-    try do
-      callback.(directory)
-    after
-      File.rm_rf!(directory)
-    end
-  end
 end
