@@ -2,66 +2,66 @@
 # the default limits. Take a file off a list when you bring its functions under the limit;
 # don't add one.
 complex = [
-  "apps/gpui/examples/image_lab/support/image_lab.exs",
-  "apps/gpui/lib/gpui/application/identity.ex",
-  "apps/gpui/lib/gpui/element.ex",
-  "apps/gpui/lib/gpui/inspector.ex",
-  "apps/gpui/lib/gpui/inspector/flow.ex",
-  "apps/gpui/lib/gpui/inspector/model.ex",
-  "apps/gpui/lib/gpui/inspector/os_a11y.ex",
-  "apps/gpui/lib/gpui/inspector/recorder.ex",
-  "apps/gpui/lib/gpui/inspector/recording.ex",
-  "apps/gpui/lib/gpui/inspector/trace.ex",
-  "apps/gpui/lib/gpui/inspector/trace/viewer.ex",
-  "apps/gpui/lib/gpui/stub.ex",
-  "apps/gpui/lib/gpui/test.ex",
-  "apps/gpui/lib/gpui/text/transaction.ex",
-  "apps/gpui/lib/gpui/window_spec.ex",
-  "apps/gpui/lib/mix/tasks/gpui.doctor.ex",
-  "apps/gpui/lib/mix/tasks/gpui.icon.ex",
-  "apps/gpui/test/gpui/inspector/controls_test.exs",
-  "apps/gpui/test/gpui/inspector_test.exs",
-  "apps/gpui_dev/lib/gpui/dev_server/launcher/app.ex",
-  "apps/gpui_dev/test/support/fake_app.exs",
-  "apps/gpui_native/lib/gpui/native/precompiled.ex",
-  "apps/gpui_native/lib/gpui/native/target.ex"
+  "apps/hob/examples/image_lab/support/image_lab.exs",
+  "apps/hob/lib/hob/application/identity.ex",
+  "apps/hob/lib/hob/element.ex",
+  "apps/hob/lib/hob/inspector.ex",
+  "apps/hob/lib/hob/inspector/flow.ex",
+  "apps/hob/lib/hob/inspector/model.ex",
+  "apps/hob/lib/hob/inspector/os_a11y.ex",
+  "apps/hob/lib/hob/inspector/recorder.ex",
+  "apps/hob/lib/hob/inspector/recording.ex",
+  "apps/hob/lib/hob/inspector/trace.ex",
+  "apps/hob/lib/hob/inspector/trace/viewer.ex",
+  "apps/hob/lib/hob/stub.ex",
+  "apps/hob/lib/hob/test.ex",
+  "apps/hob/lib/hob/text/transaction.ex",
+  "apps/hob/lib/hob/window_spec.ex",
+  "apps/hob/lib/mix/tasks/hob.doctor.ex",
+  "apps/hob/lib/mix/tasks/hob.icon.ex",
+  "apps/hob/test/hob/inspector/controls_test.exs",
+  "apps/hob/test/hob/inspector_test.exs",
+  "apps/hob_dev/lib/hob/dev_server/launcher/app.ex",
+  "apps/hob_dev/test/support/fake_app.exs",
+  "apps/hob_native/lib/hob/native/precompiled.ex",
+  "apps/hob_native/lib/hob/native/target.ex"
 ]
 
 nested = [
-  "apps/gpui/examples/beam_control_room/support/ets_source.exs",
-  "apps/gpui/lib/gpui/inspector.ex",
-  "apps/gpui/lib/gpui/inspector/a11y.ex",
-  "apps/gpui/lib/gpui/inspector/client.ex",
-  "apps/gpui/lib/gpui/inspector/coverage.ex",
-  "apps/gpui/lib/gpui/inspector/drawn.ex",
-  "apps/gpui/lib/gpui/inspector/recorder.ex",
-  "apps/gpui/lib/gpui/inspector/recording.ex",
-  "apps/gpui/lib/gpui/inspector/trace/viewer.ex",
-  "apps/gpui/lib/gpui/runtime.ex",
-  "apps/gpui/lib/gpui/session.ex",
-  "apps/gpui/test/gpui/inspector/controls_test.exs",
-  "apps/gpui/test/gpui/inspector_test.exs",
-  "apps/gpui_dev/lib/gpui/dev_server/smoke.ex",
-  "apps/gpui_dev/lib/mix/tasks/gpui.monkey.ex",
-  "apps/gpui_native/lib/gpui/native/precompiled.ex"
+  "apps/hob/examples/beam_control_room/support/ets_source.exs",
+  "apps/hob/lib/hob/inspector.ex",
+  "apps/hob/lib/hob/inspector/a11y.ex",
+  "apps/hob/lib/hob/inspector/client.ex",
+  "apps/hob/lib/hob/inspector/coverage.ex",
+  "apps/hob/lib/hob/inspector/drawn.ex",
+  "apps/hob/lib/hob/inspector/recorder.ex",
+  "apps/hob/lib/hob/inspector/recording.ex",
+  "apps/hob/lib/hob/inspector/trace/viewer.ex",
+  "apps/hob/lib/hob/runtime.ex",
+  "apps/hob/lib/hob/session.ex",
+  "apps/hob/test/hob/inspector/controls_test.exs",
+  "apps/hob/test/hob/inspector_test.exs",
+  "apps/hob_dev/lib/hob/dev_server/smoke.ex",
+  "apps/hob_dev/lib/mix/tasks/hob.monkey.ex",
+  "apps/hob_native/lib/hob/native/precompiled.ex"
 ]
 
 many_assertions = [
-  "apps/gpui/test/gpui/inspector/controls_test.exs",
-  "apps/gpui/test/gpui/inspector/trace_test.exs",
-  "apps/gpui/test/gpui/inspector_test.exs",
-  "apps/gpui/test/gpui/template_test.exs",
-  "apps/gpui_dev/test/e2e/crash_e2e_test.exs",
-  "apps/gpui_dev/test/e2e/smoke_e2e_test.exs",
-  "apps/gpui_native/test/e2e/gpui/native/inspector_virtual_lists_test.exs",
-  "apps/gpui_native/test/e2e/gpui/native/lifecycle_test.exs",
-  "apps/gpui_native/test/e2e/gpui/native/screenshot_compare_test.exs",
-  "apps/gpui_native/test/e2e/gpui/native/state_styles_test.exs",
-  "test/gpui/codegen/native/event_boundary_test.exs",
-  "test/gpui/codegen/native/schema_test.exs",
-  "test/gpui/codegen/native/test_boundary_test.exs",
-  "test/gpui/codegen/native/text_types_test.exs",
-  "test/gpui/codegen/native/window_test.exs"
+  "apps/hob/test/hob/inspector/controls_test.exs",
+  "apps/hob/test/hob/inspector/trace_test.exs",
+  "apps/hob/test/hob/inspector_test.exs",
+  "apps/hob/test/hob/template_test.exs",
+  "apps/hob_dev/test/e2e/crash_e2e_test.exs",
+  "apps/hob_dev/test/e2e/smoke_e2e_test.exs",
+  "apps/hob_native/test/e2e/hob/native/inspector_virtual_lists_test.exs",
+  "apps/hob_native/test/e2e/hob/native/lifecycle_test.exs",
+  "apps/hob_native/test/e2e/hob/native/screenshot_compare_test.exs",
+  "apps/hob_native/test/e2e/hob/native/state_styles_test.exs",
+  "test/hob/codegen/native/event_boundary_test.exs",
+  "test/hob/codegen/native/schema_test.exs",
+  "test/hob/codegen/native/test_boundary_test.exs",
+  "test/hob/codegen/native/text_types_test.exs",
+  "test/hob/codegen/native/window_test.exs"
 ]
 
 %{
@@ -85,13 +85,13 @@ many_assertions = [
           "apps/*/mix.exs",
           "apps/*/lib/**/*.{ex,exs}",
           "apps/*/test/**/*.{ex,exs}",
-          "apps/gpui/examples/**/*.{ex,exs}"
+          "apps/hob/examples/**/*.{ex,exs}"
         ],
-        # Written by `mix rustq.gen` and `mix gpui.tailwind.palette`.
+        # Written by `mix rustq.gen` and `mix hob.tailwind.palette`.
         excluded: [
-          "apps/gpui/lib/gpui/native/facade.ex",
-          "apps/gpui/lib/gpui/native/generated.ex",
-          "apps/gpui/lib/gpui/tailwind/palette.ex"
+          "apps/hob/lib/hob/native/facade.ex",
+          "apps/hob/lib/hob/native/generated.ex",
+          "apps/hob/lib/hob/tailwind/palette.ex"
         ]
       },
       checks: [
@@ -102,11 +102,11 @@ many_assertions = [
          files: %{
            excluded: [
              # dev/release_tools compiles this file without NativeWorkspace.
-             "dev/gpui/maintainer/release/inventory.ex",
+             "dev/hob/maintainer/release/inventory.ex",
              # FileSystem is an optional dependency: a direct call warns where it is absent.
-             "apps/gpui/lib/gpui/dev/reload.ex",
+             "apps/hob/lib/hob/dev/reload.ex",
              # Raises an ArithmeticError the type checker would otherwise see coming.
-             "apps/gpui/test/gpui/stub_test.exs"
+             "apps/hob/test/hob/stub_test.exs"
            ]
          }},
         {ExSlop.Check.Readability.NarratorDoc, false},
@@ -123,18 +123,18 @@ many_assertions = [
          files: %{
            # The check sees calls to functions, not the code under test here.
            excluded: [
-             # ~GPUI templates: compiling and running one is the call.
-             "apps/gpui/test/gpui/template_test.exs",
-             "apps/gpui/test/gpui/template/components_test.exs",
-             "apps/gpui_components/test/test/gpui/ui/pan_zoom_test.exs",
+             # ~HOB templates: compiling and running one is the call.
+             "apps/hob/test/hob/template_test.exs",
+             "apps/hob/test/hob/template/components_test.exs",
+             "apps/hob_components/test/test/hob/ui/pan_zoom_test.exs",
              # The ~RGB and ~RGBA sigils.
-             "apps/gpui/test/gpui/color_test.exs",
+             "apps/hob/test/hob/color_test.exs",
              # `inspect/1` on structs with an Inspect implementation of their own.
-             "apps/gpui/test/gpui/inspect_test.exs",
+             "apps/hob/test/hob/inspect_test.exs",
              # Its own module named Application, taken for Elixir's.
-             "apps/gpui/test/gpui/application/child_spec_test.exs",
-             # Which functions GPUI.Native and its backend export.
-             "apps/gpui_native/test/test/gpui/native/backend_test.exs"
+             "apps/hob/test/hob/application/child_spec_test.exs",
+             # Which functions Hob.Native and its backend export.
+             "apps/hob_native/test/test/hob/native/backend_test.exs"
            ]
          }}
       ]

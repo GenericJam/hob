@@ -1,10 +1,9 @@
-defmodule GPUI.Umbrella.MixProject do
+defmodule Hob.Umbrella.MixProject do
   use Mix.Project
 
-  # The carascan fork's coordinated version: the upstream release it is based on, then
-  # `-carascan.N`, raised for each fork release (tag `v<version>`; see
-  # apps/gpui/guides/deployment/native-builds.md, "Fork releases").
-  @version "0.2.0-carascan.1"
+  # The coordinated version of every app here (release tag `v<version>`; see
+  # apps/hob/guides/deployment/native-builds.md, "Publishing a release").
+  @version "0.1.0-dev"
 
   def project do
     [
@@ -24,11 +23,11 @@ defmodule GPUI.Umbrella.MixProject do
         "ci.checks": :test,
         "ci.sources": :test,
         "ci.native": :test,
-        "gpui.test.codegen": :test,
-        "gpui.test.hosts": :test,
-        "gpui.test.packages": :test,
-        "gpui.test.precompiled": :release,
-        "gpui.release.check": :release,
+        "hob.test.codegen": :test,
+        "hob.test.hosts": :test,
+        "hob.test.packages": :test,
+        "hob.test.precompiled": :release,
+        "hob.release.check": :release,
         # The maintainer modules they run compile with the test NIF, which `mix ci` builds.
         "rust.fmt": :test,
         "rust.check": :test,
@@ -36,9 +35,9 @@ defmodule GPUI.Umbrella.MixProject do
         "rust.headless.clippy": :test,
         "rust.core.clippy": :test,
         "rust.test": :test,
-        "gpui.test.e2e": :e2e,
-        "gpui.test.mode_switch": :dev,
-        "gpui.visual.capture": :e2e
+        "hob.test.e2e": :e2e,
+        "hob.test.mode_switch": :dev,
+        "hob.visual.capture": :e2e
       ]
     ]
   end
@@ -71,7 +70,7 @@ defmodule GPUI.Umbrella.MixProject do
         "ci.sources",
         "compile --warnings-as-errors",
         "format --check-formatted",
-        "gpui.tailwind.palette --check",
+        "hob.tailwind.palette --check",
         "test --exclude native",
         "credo --strict",
         "ex_dna --max-clones 0",
@@ -89,15 +88,15 @@ defmodule GPUI.Umbrella.MixProject do
         "rust.e2e.clippy",
         "rust.test",
         "test --only native",
-        "gpui.test.codegen",
-        "gpui.test.native"
+        "hob.test.codegen",
+        "hob.test.native"
       ],
       ci: [
         "ci.sources",
         "compile --warnings-as-errors",
         "rustq.check",
         "format --check-formatted",
-        "gpui.tailwind.palette --check",
+        "hob.tailwind.palette --check",
         "rust.fmt --check",
         "rust.check",
         "rust.clippy",
@@ -106,16 +105,16 @@ defmodule GPUI.Umbrella.MixProject do
         "rust.e2e.fmt --check",
         "rust.e2e.clippy",
         "rust.test",
-        "gpui.test.codegen",
+        "hob.test.codegen",
         "test",
         "credo --strict",
         "ex_dna --max-clones 0",
         "reach.check --arch --smells",
-        "gpui.test.native"
+        "hob.test.native"
       ],
       "ci.sources": &check_gate_sources/1,
       "rustq.check": &rustq_check/1,
-      # These run GPUI.Maintainer modules, which gpui_native compiles from dev/; inside
+      # These run Hob.Maintainer modules, which hob_native compiles from dev/; inside
       # `mix ci` the compile has already run and isn't repeated.
       "rust.fmt": ["compile", &rust_fmt/1],
       "rust.check": ["compile", &rust_check/1],
@@ -160,8 +159,8 @@ defmodule GPUI.Umbrella.MixProject do
     Mix.Task.run("rustq.gen", ["--check"])
   end
 
-  defp rust_fmt(args), do: GPUI.Maintainer.NativeWorkspace.fmt!(args)
-  defp rust_check(_args), do: GPUI.Maintainer.NativeWorkspace.check_workspace!()
+  defp rust_fmt(args), do: Hob.Maintainer.NativeWorkspace.fmt!(args)
+  defp rust_check(_args), do: Hob.Maintainer.NativeWorkspace.check_workspace!()
   defp rust_clippy(_args), do: run_rust_clippy([])
 
   defp rust_headless_clippy(_args),
@@ -176,12 +175,12 @@ defmodule GPUI.Umbrella.MixProject do
   defp rust_e2e_clippy(_args),
     do: rust_cmd(["clippy", "--manifest-path", e2e_manifest(), "--", "-D", "warnings"])
 
-  defp rust_test(_args), do: GPUI.Maintainer.NativeWorkspace.test!(all_features: true)
+  defp rust_test(_args), do: Hob.Maintainer.NativeWorkspace.test!(all_features: true)
 
   defp run_rust_clippy(options),
-    do: GPUI.Maintainer.NativeWorkspace.clippy!([{:package, "gpui_nif"} | options])
+    do: Hob.Maintainer.NativeWorkspace.clippy!([{:package, "hob_nif"} | options])
 
-  defp e2e_manifest, do: "apps/gpui_native/test/support/desktop/drivers/linux/Cargo.toml"
+  defp e2e_manifest, do: "apps/hob_native/test/support/desktop/drivers/linux/Cargo.toml"
 
   defp rust_cmd(args) do
     env = [{"RUST_FONTCONFIG_DLOPEN", System.get_env("RUST_FONTCONFIG_DLOPEN", "1")}]

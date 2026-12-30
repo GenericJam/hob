@@ -14,7 +14,7 @@ jobs:
     timeout-minutes: 45
     env:
       MIX_ENV: release
-      GPUI_BUILD_FROM_SOURCE: "1"
+      HOB_BUILD_FROM_SOURCE: "1"
       RUST_FONTCONFIG_DLOPEN: "1"
     steps:
       - uses: actions/checkout@v4
@@ -36,13 +36,13 @@ jobs:
           sudo apt-get update && sudo apt-get install -y --no-install-recommends
           libxkbcommon-dev libxkbcommon-x11-dev
       - name: Generate dependency inventory
-        run: mix gpui.release.inventory.write --output release-inventory
-      - run: mix gpui.release.check
+        run: mix hob.release.inventory.write --output release-inventory
+      - run: mix hob.release.check
         env:
-          GPUI_SKIP_NATIVE: "1"
+          HOB_SKIP_NATIVE: "1"
       - name: Upload dependency inventory
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: gpui-dependency-inventory
+          name: hob-dependency-inventory
           path: release-inventory/

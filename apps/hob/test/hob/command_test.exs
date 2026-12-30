@@ -1,0 +1,437 @@
+defmodule Hob.CommandTest do
+  use ExUnit.Case, async: true
+
+  alias Hob.Command
+  alias Hob.Session
+  alias Hob.WindowSpec
+
+  defmodule View do
+    use Hob.View
+
+    @impl Hob.View
+    def handle_window_event(:close_request, _event, assigns), do: {:close, assigns}
+    def handle_window_event(_event, _payload, assigns), do: {:noreply, assigns}
+
+    @impl Hob.View
+    def render(_assigns), do: %Hob.Element{type: :div}
+  end
+
+  defmodule PlainView do
+    use Hob.View
+
+    @impl Hob.View
+    def render(_assigns), do: %Hob.Element{type: :div}
+  end
+
+  defmodule PlainApp do
+    use Hob.Application
+
+    @impl Hob.Application
+    def mount(_args) do
+      {:ok,
+       [
+         window "Plain" do
+           root(PlainView)
+         end
+       ]}
+    end
+  end
+
+  defmodule DuplicateKeyApp do
+    use Hob.Application
+
+    @impl Hob.Application
+    def mount(_args) do
+      {:ok,
+       [
+         window "duplicate", "First" do
+           root(PlainView)
+         end,
+         window "duplicate", "Second" do
+           root(PlainView)
+         end
+       ]}
+    end
+  end
+
+  defmodule TooManyWindowsApp do
+    use Hob.Application
+
+    @impl Hob.Application
+    def mount(_args) do
+      windows =
+        Enum.map(1..33, fn index ->
+          %Hob.WindowSpec{
+            key: "window-#{index}",
+            title: "Window #{index}",
+            root: {PlainView, %{}}
+          }
+        end)
+
+      {:ok, windows}
+    end
+  end
+
+  defmodule CloseConfirmationView do
+    use Hob.View
+
+    alias Hob.UI
+    alias Hob.UI.Overlay
+
+    @impl Hob.View
+    def render(assigns) do
+      ~HOB"""
+      <div>
+        <text>Workspace</text>
+        <Overlay.dialog
+          id="close-confirmation"
+          open={assigns.close_dialog_open}
+          title="Close workspace?"
+          phx-change="close_dialog_changed"
+        >
+          <:content>
+            <div class="flex flex-col gap-3">
+              <text>Unsaved changes will be discarded.</text>
+              <div class="flex gap-2">
+                <UI.button id="cancel-close" label="Cancel" phx-click="cancel_close" />
+                <UI.button id="confirm-close" label="Close" phx-click="confirm_close" />
+              </div>
+            </div>
+          </:content>
+        </Overlay.dialog>
+      </div>
+      """
+    end
+
+    @impl Hob.View
+    def handle_window_event(:close_request, _event, assigns),
+      do: {:noreply, %{assigns | close_dialog_open: true}}
+
+    def handle_window_event(_event, _payload, assigns), do: {:noreply, assigns}
+
+    @impl Hob.View
+    def handle_event("close_dialog_changed", %{value: false}, assigns),
+      do: {:noreply, %{assigns | close_dialog_open: false}}
+
+    def handle_event("cancel_close", _event, assigns),
+      do: {:noreply, %{assigns | close_dialog_open: false}}
+
+    def handle_event("confirm_close", _event, assigns), do: {:close, assigns}
+  end
+
+  defmodule CloseConfirmationApp do
+    use Hob.Application
+
+    @impl Hob.Application
+    def mount(_args) do
+      {:ok,
+       [
+         window "Close confirmation" do
+           root(CloseConfirmationView, close_dialog_open: false)
+         end
+       ]}
+    end
+  end
+
+  defmodule InvalidLifecycleView do
+    use Hob.View
+
+    @impl Hob.View
+    def render(_assigns), do: %Hob.Element{type: :div}
+
+    @impl Hob.View
+    def handle_window_event(:focus, _event, assigns), do: {:close, assigns}
+    def handle_window_event(_event, _payload, assigns), do: {:noreply, assigns}
+  end
+
+  defmodule InvalidLifecycleApp do
+    use Hob.Application
+
+    @impl Hob.Application
+    def mount(_args) do
+      {:ok,
+       [
+         window "Invalid lifecycle" do
+           root(InvalidLifecycleView)
+         end
+       ]}
+    end
+  end
+
+  defmodule App do
+    use Hob.Application
+
+    @impl Hob.Application
+    def mount(_args) do
+      {:ok,
+       [
+         window "Commands" do
+           size(480, 320)
+           min_size(320, 240)
+           resizable(false)
+           chrome(:content)
+           shortcut("refresh", "primary-r")
+           shortcut("focus_filter", "primary-shift-f")
+           shortcut("scan", "space", priority: :window)
+           release_focus(false)
+           root(View)
+         end
+       ]}
+    end
+  end
+
+  test "window DSL keeps bounded commands in renderer-independent snapshots" do
+    assert {:ok, [window]} = App.mount(%{})
+    window = %{WindowSpec.validate!(window) | id: 1}
+
+    assert [
+             %Command{id: "refresh", shortcut: "primary-r", priority: :control},
+             %Command{id: "focus_filter", shortcut: "primary-shift-f"},
+             %Command{id: "scan", shortcut: "space", priority: :window}
+           ] = window.commands
+
+    assert window.min_size == {320, 240}
+    refute window.resizable
+    assert window.chrome == :content
+
+    payload = Hob.Session.Support.window_payload(window)
+    assert payload.lifecycle == [:close_request, :focus, :blur, :appearance, :state]
+
+    assert %{
+             min_size: [320, 240],
+             resizable: false,
+             chrome: :content,
+             commands: [
+               {"refresh", "primary-r", false, true},
+               {"focus_filter", "primary-shift-f", false, true},
+               {"scan", "space", true, false}
+             ],
+             release_focus: false
+           } = Hob.Session.Support.window_payload(window)
+  end
+
+  test "views without a lifecycle callback retain ordinary platform lifecycle" do
+    assert {:ok, [window]} = PlainApp.mount(%{})
+    window = %{WindowSpec.validate!(window) | id: 1}
+
+    assert Hob.Session.Support.window_payload(window).lifecycle == []
+  end
+
+  test "keyed window DSL rejects duplicate initial topology" do
+    previous = Process.flag(:trap_exit, true)
+
+    assert {:error, {:duplicate_window_key, "duplicate"}} =
+             Session.start_link(app: DuplicateKeyApp)
+
+    Process.flag(:trap_exit, previous)
+  end
+
+  test "bounds the number of windows in one session" do
+    previous = Process.flag(:trap_exit, true)
+
+    assert {:error, {:too_many_windows, 32}} = Session.start_link(app: TooManyWindowsApp)
+
+    Process.flag(:trap_exit, previous)
+  end
+
+  test "routes fixed lifecycle atoms through the optional view callback" do
+    {:ok, session} = Session.start_link(app: App)
+
+    {:ok, focus, snapshot} =
+      Session.dispatch_event(session, %{type: :window_focus, window_id: 1})
+
+    assert focus.type == :window_focus
+    refute Map.has_key?(focus, :event)
+    assert [%{id: 1}] = snapshot.windows
+
+    {:ok, appearance, snapshot} =
+      Session.dispatch_event(session, %{type: :window_appearance, window_id: 1, value: :dark})
+
+    assert appearance.value == :dark
+    assert [%{id: 1}] = snapshot.windows
+
+    assert {:error, {:invalid_event, :value}} =
+             Hob.Event.normalize(%{type: :window_appearance, window_id: 1, value: :sepia})
+
+    window_state = %{minimized: nil, maximized: true, fullscreen: false, display: 1, scale: 2.0}
+
+    {:ok, state, snapshot} =
+      Session.dispatch_event(session, %{type: :window_state, window_id: 1, value: window_state})
+
+    assert state.value == window_state
+    assert [%{id: 1}] = snapshot.windows
+
+    assert {:error, {:invalid_event, :value}} =
+             Hob.Event.normalize(%{type: :window_state, window_id: 1, value: %{scale: 2.0}})
+
+    {:ok, plain} = Session.start_link(app: PlainApp)
+
+    assert {:ok, _event, %{windows: [_window]}} =
+             Session.dispatch_event(plain, %{
+               type: :window_appearance,
+               window_id: 1,
+               value: :light
+             })
+
+    assert {:ok, _event, %{windows: [_window]}} =
+             Session.dispatch_event(plain, %{
+               type: :window_state,
+               window_id: 1,
+               value: %{minimized: true, maximized: false, fullscreen: false, scale: 1.0}
+             })
+
+    {:ok, close, snapshot} =
+      Session.dispatch_event(session, %{type: :window_close_request, window_id: 1})
+
+    assert close.type == :window_close_request
+    refute Map.has_key?(close, :event)
+    assert snapshot.windows == []
+
+    {:ok, closed, snapshot} =
+      Session.dispatch_event(session, %{type: :window_closed, window_id: 1})
+
+    assert closed.type == :window_closed
+    assert snapshot.windows == []
+  end
+
+  test "a declarative confirmation can cancel or approve window closure" do
+    {:ok, session} = Session.start_link(app: CloseConfirmationApp)
+
+    {:ok, _event, snapshot} =
+      Session.dispatch_event(session, %{type: :window_close_request, window_id: 1})
+
+    assert [window] = snapshot.windows
+    assert window.root.assigns.close_dialog_open
+    assert component(window.root.tree, :ui_dialog).attrs.open
+
+    {:ok, _event, snapshot} =
+      Session.dispatch_event(session, %{
+        type: :click,
+        window_id: 1,
+        event: "cancel_close"
+      })
+
+    assert [window] = snapshot.windows
+    refute window.root.assigns.close_dialog_open
+    refute component(window.root.tree, :ui_dialog).attrs.open
+
+    Session.dispatch_event(session, %{type: :window_close_request, window_id: 1})
+
+    {:ok, _event, snapshot} =
+      Session.dispatch_event(session, %{
+        type: :click,
+        window_id: 1,
+        event: "confirm_close"
+      })
+
+    assert snapshot.windows == []
+  end
+
+  test "invalid lifecycle callback results return errors without terminating the session" do
+    {:ok, session} = Session.start_link(app: InvalidLifecycleApp)
+
+    assert {:error,
+            {:invalid_callback_return, InvalidLifecycleView, :handle_window_event, {:close, %{}}}} =
+             Session.dispatch_event(session, %{type: :window_focus, window_id: 1})
+
+    assert Process.alive?(session)
+    assert {:ok, %Hob.Snapshot{}} = Session.snapshot(session)
+  end
+
+  test "rejects malformed window lifecycle contracts" do
+    assert_raise ArgumentError, ~r/minimum size/, fn ->
+      WindowSpec.validate!(%WindowSpec{title: "Invalid", min_size: {0, 240}})
+    end
+
+    assert_raise ArgumentError, ~r/resizable must be a boolean/, fn ->
+      window = struct!(WindowSpec, title: "Invalid", resizable: :yes)
+      WindowSpec.validate!(window)
+    end
+
+    assert_raise ArgumentError, ~r/window chrome must be :system or :content/, fn ->
+      window = struct!(WindowSpec, title: "Invalid", chrome: :frameless)
+      WindowSpec.validate!(window)
+    end
+
+    assert_raise ArgumentError, ~r/window key must contain 1 through 128 bytes/, fn ->
+      WindowSpec.validate!(%WindowSpec{key: String.duplicate("k", 129), title: "Invalid"})
+    end
+
+    assert_raise ArgumentError, ~r/window title must be at most 512 bytes/, fn ->
+      WindowSpec.validate!(%WindowSpec{title: String.duplicate("t", 513)})
+    end
+  end
+
+  test "accepts plain-key and named-key shortcuts" do
+    assert %Command{shortcut: "r"} = Command.new("rotate", "r")
+    assert %Command{shortcut: "shift-down"} = Command.new("extend", "shift-down")
+    assert %Command{shortcut: "primary-backspace"} = Command.new("erase", "primary-backspace")
+    assert %Command{shortcut: "delete"} = Command.new("delete", "delete")
+    assert %Command{shortcut: "f2"} = Command.new("rename", "f2")
+    assert %Command{shortcut: "shift-f12"} = Command.new("find", "shift-f12")
+    assert_raise ArgumentError, ~r/named key/, fn -> Command.new("rename", "f13") end
+  end
+
+  test "a held key repeats a command, except an activation key's; repeat: overrides it" do
+    for shortcut <- ~w(r down pagedown backspace primary-z shift-left),
+        do: assert(Command.new("edit", shortcut) |> Command.repeat?())
+
+    for shortcut <- ~w(space enter escape primary-enter shift-space),
+        do: refute(Command.new("act", shortcut) |> Command.repeat?())
+
+    refute Command.new("next_page", "right", repeat: false) |> Command.repeat?()
+    assert Command.new("scan", "space", repeat: true) |> Command.repeat?()
+
+    assert {"scan", "space", true, true} =
+             Command.to_payload(Command.new("scan", "space", priority: :window, repeat: true))
+
+    assert_raise ArgumentError, ~r/repeat must be true or false/, fn ->
+      Command.new("scan", "space", repeat: :sometimes)
+    end
+  end
+
+  test "rejects malformed and duplicate command contracts" do
+    assert_raise ArgumentError, ~r/ordered primary, ctrl, alt, or shift/, fn ->
+      Command.new("refresh", "shift-primary-r")
+    end
+
+    assert_raise ArgumentError, ~r/lowercase key or named key/, fn ->
+      Command.new("refresh", "primary-R")
+    end
+
+    assert_raise ArgumentError, ~r/lowercase key or named key/, fn ->
+      Command.new("next_field", "tab")
+    end
+
+    for key <- ~w(space enter escape),
+        do: assert(%Command{shortcut: ^key} = Command.new("scan", key))
+
+    assert_raise ArgumentError, ~r/lowercase key or named key/, fn ->
+      Command.new("rotate", "shift-shift-r")
+    end
+
+    assert_raise ArgumentError, ~r/command ids must be unique/, fn ->
+      WindowSpec.validate!(%WindowSpec{
+        title: "Duplicate IDs",
+        root: {View, %{}},
+        commands: [Command.new("refresh", "primary-r"), Command.new("refresh", "primary-u")]
+      })
+    end
+
+    assert_raise ArgumentError, ~r/command shortcuts must be unique/, fn ->
+      WindowSpec.validate!(%WindowSpec{
+        title: "Duplicate shortcuts",
+        root: {View, %{}},
+        commands: [Command.new("refresh", "primary-r"), Command.new("reload", "primary-r")]
+      })
+    end
+  end
+
+  defp component(%{type: type} = element, type), do: element
+
+  defp component(%{children: children}, type) do
+    Enum.find_value(children, &component(&1, type))
+  end
+
+  defp component(_child, _type), do: nil
+end

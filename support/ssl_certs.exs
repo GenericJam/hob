@@ -1,8 +1,8 @@
-defmodule GPUI.TestSupport.SSLCerts do
+defmodule Hob.TestSupport.SSLCerts do
   @moduledoc false
 
   def generate!(_context) do
-    dir = Path.join(System.tmp_dir!(), "gpui_ssl_#{System.unique_integer([:positive])}")
+    dir = Path.join(System.tmp_dir!(), "hob_ssl_#{System.unique_integer([:positive])}")
     File.rm_rf!(dir)
     File.mkdir_p!(dir)
 
@@ -16,7 +16,7 @@ defmodule GPUI.TestSupport.SSLCerts do
     openssl!(~w(genrsa -out #{ca_key} 2048))
 
     openssl!(
-      ~w(req -x509 -new -nodes -key #{ca_key} -sha256 -days 1 -out #{ca_cert} -subj /CN=GPUI-Test-CA)
+      ~w(req -x509 -new -nodes -key #{ca_key} -sha256 -days 1 -out #{ca_cert} -subj /CN=Hob-Test-CA)
     )
 
     openssl!(~w(genrsa -out #{server_key} 2048))

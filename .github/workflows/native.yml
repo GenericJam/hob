@@ -8,14 +8,14 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "codegen/**"
-      - "apps/gpui_native/lib/**"
-      - "apps/gpui_native/test/**"
-      - "apps/gpui/lib/gpui/native.ex"
-      - "apps/gpui/lib/gpui/native/**"
-      - "apps/gpui/lib/gpui/runtime.ex"
-      - "apps/gpui/lib/gpui/session.ex"
-      - "dev/mix/tasks/gpui/test/native.ex"
-      - "dev/mix/tasks/gpui/test/mode_switch.ex"
+      - "apps/hob_native/lib/**"
+      - "apps/hob_native/test/**"
+      - "apps/hob/lib/hob/native.ex"
+      - "apps/hob/lib/hob/native/**"
+      - "apps/hob/lib/hob/runtime.ex"
+      - "apps/hob/lib/hob/session.ex"
+      - "dev/mix/tasks/hob/test/native.ex"
+      - "dev/mix/tasks/hob/test/mode_switch.ex"
       - "rust-toolchain.toml"
       - "rustq.exs"
       - "mix.exs"
@@ -27,14 +27,14 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "codegen/**"
-      - "apps/gpui_native/lib/**"
-      - "apps/gpui_native/test/**"
-      - "apps/gpui/lib/gpui/native.ex"
-      - "apps/gpui/lib/gpui/native/**"
-      - "apps/gpui/lib/gpui/runtime.ex"
-      - "apps/gpui/lib/gpui/session.ex"
-      - "dev/mix/tasks/gpui/test/native.ex"
-      - "dev/mix/tasks/gpui/test/mode_switch.ex"
+      - "apps/hob_native/lib/**"
+      - "apps/hob_native/test/**"
+      - "apps/hob/lib/hob/native.ex"
+      - "apps/hob/lib/hob/native/**"
+      - "apps/hob/lib/hob/runtime.ex"
+      - "apps/hob/lib/hob/session.ex"
+      - "dev/mix/tasks/hob/test/native.ex"
+      - "dev/mix/tasks/hob/test/mode_switch.ex"
       - "rust-toolchain.toml"
       - "rustq.exs"
       - "mix.exs"
@@ -83,7 +83,7 @@ jobs:
           dbus-x11 inotify-tools libgl1-mesa-dri libxkbcommon-dev libxkbcommon-x11-dev
           mesa-vulkan-drivers xdotool xvfb
       - run: mix deps.get
-      - run: mix gpui.test.mode_switch
+      - run: mix hob.test.mode_switch
 
   quality:
     runs-on: ubuntu-24.04

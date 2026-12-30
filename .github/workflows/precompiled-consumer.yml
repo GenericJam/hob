@@ -40,7 +40,7 @@ jobs:
     timeout-minutes: 30
     env:
       MIX_ENV: release
-      GPUI_SKIP_NATIVE: "1"
+      HOB_SKIP_NATIVE: "1"
     steps:
       - uses: actions/checkout@v4
       - name: Download untagged host archives
@@ -69,7 +69,7 @@ jobs:
           TARGET: ${{ matrix.target }}
           HOST: ${{ matrix.host }}
           RUSTLER_PRECOMPILED_GLOBAL_CACHE_PATH: ${{ github.workspace }}/.precompiled-cache
-        run: mix do compile --force, gpui.test.precompiled.stage
-      - run: mix gpui.test.precompiled --host ${{ matrix.host }}
+        run: mix do compile --force, hob.test.precompiled.stage
+      - run: mix hob.test.precompiled --host ${{ matrix.host }}
         env:
           RUSTLER_PRECOMPILED_GLOBAL_CACHE_PATH: ${{ github.workspace }}/.precompiled-cache

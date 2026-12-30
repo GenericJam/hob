@@ -1,4 +1,4 @@
-defmodule GPUI.ReleaseTools.MixProject do
+defmodule Hob.ReleaseTools.MixProject do
   use Mix.Project
 
   @workspace_markers ["mix.exs", "Cargo.toml", "apps", "dev"]
@@ -12,14 +12,14 @@ defmodule GPUI.ReleaseTools.MixProject do
                   |> Enum.find(fn path ->
                     Enum.all?(@workspace_markers, &File.exists?(Path.join(path, &1)))
                   end)
-                  |> Kernel.||(raise "could not locate the GPUI workspace root")
+                  |> Kernel.||(raise "could not locate the Hob workspace root")
 
-  @maintainer_root Path.join(@workspace_root, "dev/gpui/maintainer")
-  @release_tasks_root Path.join(@workspace_root, "dev/mix/tasks/gpui/release")
+  @maintainer_root Path.join(@workspace_root, "dev/hob/maintainer")
+  @release_tasks_root Path.join(@workspace_root, "dev/mix/tasks/hob/release")
 
   def project do
     [
-      app: :gpui_release_tools,
+      app: :hob_release_tools,
       version: "0.1.0",
       build_path: Path.join(@workspace_root, "_build/release_tools"),
       deps_path: Path.join(@workspace_root, "deps"),
@@ -29,7 +29,7 @@ defmodule GPUI.ReleaseTools.MixProject do
         Path.join(@maintainer_root, "release"),
         Path.join(@maintainer_root, "command.ex"),
         Path.join(@maintainer_root, "paths.ex"),
-        Path.join(@workspace_root, "apps/gpui_native/lib/gpui/native/precompiled.ex"),
+        Path.join(@workspace_root, "apps/hob_native/lib/hob/native/precompiled.ex"),
         Path.join(@release_tasks_root, "archive"),
         Path.join(@release_tasks_root, "changelog"),
         Path.join(@release_tasks_root, "glibc"),

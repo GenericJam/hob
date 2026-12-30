@@ -1,0 +1,95 @@
+[package]
+name = "hob_nif"
+version = "0.1.0-dev"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+name = "hob_nif"
+crate-type = ["cdylib"]
+
+[lints.rust]
+# objc's `msg_send!` expands to `cfg(feature = "cargo-clippy")` in this crate; clippy before
+# 1.99 reports it as an unknown feature, which `#[allow]` on the caller doesn't reach.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("cargo-clippy"))'] }
+
+[features]
+default = ["gpui-component-host"]
+nif_version_2_15 = ["rustler/nif_version_2_15"]
+real-gpui = ["dep:zed_gpui", "hob_core/native-render", "dep:gpui_platform", "dep:futures", "dep:unicode-segmentation", "dep:anyhow", "dep:ashpd", "dep:x11rb", "dep:zune-jpeg", "dep:atspi-proxies", "dep:zbus"]
+desktop = ["real-gpui", "gpui_platform/font-kit", "gpui_platform/wayland", "gpui_platform/x11", "dep:gpui_linux"]
+# Window capture for Hob.Inspector screenshots (`Window::render_to_image`), which gpui
+# keeps behind its test-support features; gpui_linux's comes from compat/gpui_linux.
+# Those features make gpui draw eagerly and track entity leaks, so only development
+# builds turn this on (Hob.Native.NIF adds it outside MIX_ENV=prod/release).
+inspect = ["real-gpui", "zed_gpui/test-support", "gpui_platform/test-support", "dep:gpui_linux", "gpui_linux?/test-support"]
+components = ["desktop", "dep:gpui-component", "dep:gpui-component-assets", "dep:hob_components", "hob_components/native-render"]
+vanilla-host = ["desktop"]
+gpui-component-host = ["components"]
+native-test = ["gpui-component-host", "inspect", "dep:accesskit_consumer"]
+
+[dependencies]
+hob_core = { path = "../../hob/native" }
+hob_components = { path = "../../hob_components/native", optional = true }
+rustler = "0.38.0"
+# gpui-component uses the unqualified Zed source. Keep these source IDs identical
+# and pin the shared revision through Cargo.lock so all GPUI types are unified.
+zed_gpui = { git = "https://github.com/zed-industries/zed", package = "gpui", optional = true }
+gpui_platform = { git = "https://github.com/zed-industries/zed", package = "gpui_platform", optional = true, features = ["runtime_shaders"] }
+gpui-component = { git = "https://github.com/longbridge/gpui-component", rev = "5c5eb1db04dc1146bdec903a8ac74407bd6c2098", optional = true }
+gpui-component-assets = { git = "https://github.com/longbridge/gpui-component", rev = "5c5eb1db04dc1146bdec903a8ac74407bd6c2098", optional = true }
+image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "tiff", "webp"] }
+# Streamed JPEG frames (`src/stream.rs`) decode straight to the BGRA GPUI uploads; the
+# version `image` uses.
+zune-jpeg = { version = "0.5", optional = true }
+futures = { version = "0.3", optional = true }
+unicode-segmentation = { version = "1.12", optional = true }
+raw-window-handle = "0.6"
+# Reads a native test window's accessibility tree as the platform adapters do
+# (`Hob.Test.aria_snapshot/2`); the version gpui's macOS adapter uses.
+accesskit_consumer = { version = "0.38", optional = true }
+anyhow = { version = "1", optional = true }
+
+[dev-dependencies]
+zed_gpui = { git = "https://github.com/zed-industries/zed", package = "gpui", features = ["test-support"] }
+smallvec = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# gpui_platform brings it in; named for its test-support feature (`inspect`) and to draw
+# fully obscured X11 windows a frame is waited for (`src/covered.rs`).
+gpui_linux = { git = "https://github.com/zed-industries/zed", package = "gpui_linux", default-features = false, optional = true }
+# The desktop's text size and its changes, through the XDG desktop portal's Settings
+# (`src/system_text_scale.rs`). gpui_linux's version and executor.
+ashpd = { version = "0.13", default-features = false, features = ["async-io", "settings"], optional = true }
+# `Xft.dpi`, which GPUI's X11 window scale follows (`src/system_text_scale.rs`). gpui_linux's
+# version.
+x11rb = { version = "0.13.1", features = ["resource_manager"], optional = true }
+# An AT-SPI client reading what screen readers get of a window (`src/os_accessibility_linux.rs`):
+# accesskit_unix's versions (gpui_linux's accessibility adapter), already in Cargo.lock.
+atspi-proxies = { version = "0.13", default-features = false, optional = true }
+zbus = { version = "5.5", default-features = false, features = ["async-io"], optional = true }
+
+[target.'cfg(unix)'.dependencies]
+# Finds the BEAM's main-thread bridge (macOS) and `enif_set_option` (`runtime.rs`).
+libc = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Headless mode takes the app out of the Dock (`NSApplication.activationPolicy`); the
+# application icon becomes the Dock icon (`src/app_icon.rs`).
+objc = "0.2"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+# Headless mode resizes its hidden windows without activating them; the text size setting
+# is read from the registry and watched there (`src/system_text_scale.rs`); crash reports
+# for unhandled exceptions and the process's memory (`src/crash.rs`, `src/perf.rs`); a
+# window that grows with the UI scale is kept on its monitor's work area, and its minimum
+# size follows the scale (`src/ui_scale.rs`); the application icon on each window at its
+# DPI (`src/app_icon.rs`); the process's AppUserModelID read back (`src/app_identity.rs`)
+# and the file the library was loaded from (`src/native_build.rs`); a UI Automation client
+# reading what screen readers get of a window (`src/os_accessibility.rs`). Zed's version.
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Accessibility", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+# The workspace root's [patch] tables apply inside the repository. A source build of the
+# Hex package, where this crate is its own root, gets the same ones from
+# .cargo/config.toml beside it (Rustler runs Cargo in this directory).

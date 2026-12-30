@@ -1,0 +1,49 @@
+defmodule Hob.Codegen.Native.SchemaType.Macros do
+  @moduledoc "Builds RustQ element-tag, component-kind, and element-node enums from Hob.Schema."
+  # reach:disable-for-this-file unsafe_atom_creation -- names from the schema, not from input
+
+  defmacro define_schema_types(host) do
+    host = Macro.expand(host, __CALLER__)
+    components = Hob.Codegen.Native.Host.components(host)
+
+    component_kinds = components |> Enum.map(& &1.kind) |> Enum.uniq() |> Kernel.++([:unknown])
+    element_tags = Hob.Codegen.Native.Host.native_tags(host) ++ [:unknown]
+
+    element_variants =
+      [
+        viewport: [quote(do: ViewportNode.t())],
+        div: [quote(do: ContainerNode.t())],
+        anchored_layer: [quote(do: AnchoredLayerNode.t())],
+        text_surface: [quote(do: TextSurfaceNode.t())],
+        input: [quote(do: InputNode.t())]
+      ] ++
+        (components
+         |> Enum.filter(&component_contract?/1)
+         |> Enum.map(fn component ->
+           {component.kind, [quote(do: R.path(unquote(component_node_name(component))))]}
+         end)) ++
+        [
+          image: [quote(do: ImageNode.t())],
+          text: [quote(do: TextNode.t())]
+        ]
+
+    quote do
+      @type generated_component_kind :: R.enum(unquote(unit_variants(component_kinds)))
+      @type generated_element_tag :: R.enum(unquote(unit_variants(element_tags)))
+      @type element_node :: R.enum(unquote(element_variants))
+    end
+  end
+
+  defp unit_variants(values), do: Enum.map(values, &{&1, []})
+
+  defp component_contract?(component),
+    do: component.kind |> Atom.to_string() |> String.ends_with?("_component")
+
+  defp component_node_name(component),
+    do:
+      component.kind
+      |> Atom.to_string()
+      |> Macro.camelize()
+      |> Kernel.<>("Node")
+      |> String.to_atom()
+end

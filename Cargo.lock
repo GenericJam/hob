@@ -2424,24 +2424,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gpui_components"
-version = "0.2.0"
-dependencies = [
- "gpui",
- "gpui-component",
- "gpui_core",
-]
-
-[[package]]
-name = "gpui_core"
-version = "0.2.0"
-dependencies = [
- "gpui",
- "image",
- "ropey",
-]
-
-[[package]]
 name = "gpui_linux"
 version = "0.1.0"
 dependencies = [
@@ -2542,35 +2524,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "gpui_nif"
-version = "0.2.0"
-dependencies = [
- "accesskit_consumer 0.38.0",
- "anyhow",
- "ashpd",
- "atspi-proxies",
- "futures",
- "gpui",
- "gpui-component",
- "gpui-component-assets",
- "gpui_components",
- "gpui_core",
- "gpui_linux",
- "gpui_platform",
- "image",
- "libc",
- "objc",
- "raw-window-handle",
- "rustler",
- "smallvec",
- "unicode-segmentation",
- "windows 0.61.3",
- "x11rb",
- "zbus",
- "zune-jpeg 0.5.15",
 ]
 
 [[package]]
@@ -2835,6 +2788,53 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c49c37c09c17a53d937dfbb742eb3a961d65a994e6bcdcf37e7399d0cc8ab5e"
 dependencies = [
  "digest 0.10.7",
+]
+
+[[package]]
+name = "hob_components"
+version = "0.1.0-dev"
+dependencies = [
+ "gpui",
+ "gpui-component",
+ "hob_core",
+]
+
+[[package]]
+name = "hob_core"
+version = "0.1.0-dev"
+dependencies = [
+ "gpui",
+ "image",
+ "ropey",
+]
+
+[[package]]
+name = "hob_nif"
+version = "0.1.0-dev"
+dependencies = [
+ "accesskit_consumer 0.38.0",
+ "anyhow",
+ "ashpd",
+ "atspi-proxies",
+ "futures",
+ "gpui",
+ "gpui-component",
+ "gpui-component-assets",
+ "gpui_linux",
+ "gpui_platform",
+ "hob_components",
+ "hob_core",
+ "image",
+ "libc",
+ "objc",
+ "raw-window-handle",
+ "rustler",
+ "smallvec",
+ "unicode-segmentation",
+ "windows 0.61.3",
+ "x11rb",
+ "zbus",
+ "zune-jpeg 0.5.15",
 ]
 
 [[package]]

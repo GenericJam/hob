@@ -1,14 +1,13 @@
-# The carascan fork's precompiled NIFs: every published variant (`vanilla`,
-# `gpui-component` and their development `-inspect` builds) for each target, built from
-# the fork's sources. A `v<version>` tag of a fork version (`0.2.0-carascan.N`) publishes
-# them on its GitHub release with their checksum manifest; a manual run builds them as
-# workflow artifacts only. The publish procedure is in
-# apps/gpui/guides/deployment/native-builds.md, "Fork releases".
+# hob's precompiled NIFs: every published variant (`vanilla`, `gpui-component` and their
+# development `-inspect` builds) for each target. A `v<version>` tag publishes them on its
+# GitHub release with their checksum manifest; a manual run builds them as workflow
+# artifacts only. The publish procedure is in
+# apps/hob/guides/deployment/native-builds.md, "Publishing a release".
 name: Build precompiled NIFs
 
 on:
   push:
-    tags: ["v*-carascan.*"]
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       dry_run:
@@ -47,7 +46,7 @@ jobs:
             os: macos-15
           - target: x86_64-pc-windows-msvc
             os: windows-2022
-        # GPUI.Native.Precompiled.variants/0, with the cargo features GPUI.Native.NIF
+        # Hob.Native.Precompiled.variants/0, with the cargo features Hob.Native.NIF
         # builds each with.
         variant:
           - name: vanilla
@@ -87,7 +86,7 @@ jobs:
       - name: Read package version
         id: version
         working-directory: dev/release_tools
-        run: mix gpui.release.version.show --package gpui_native --github-output
+        run: mix hob.release.version.show --package hob_native --github-output
 
       - name: Check the tag names this version
         if: env.PUBLISH == 'true'
@@ -95,8 +94,8 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          if [ "$GITHUB_REF_NAME" != "v$VERSION" ] || [[ "$VERSION" != *-carascan.* ]]; then
-            echo "::error::tag $GITHUB_REF_NAME must be v<fork version>; gpui_native is $VERSION"
+          if [ "$GITHUB_REF_NAME" != "v$VERSION" ] || [[ "$VERSION" == *-dev* ]]; then
+            echo "::error::tag $GITHUB_REF_NAME must be v<version> without -dev; hob_native is $VERSION"
             exit 1
           fi
 
@@ -106,11 +105,11 @@ jobs:
         env:
           RUST_FONTCONFIG_DLOPEN: "1"
           # What the library reports as its build (`native_build`, the inspector's
-          # `health`), as GPUI.Native.NIF passes them to a source build.
-          GPUI_NIF_VARIANT: ${{ matrix.variant.name }}
-          GPUI_NIF_COMMIT: ${{ github.sha }}
+          # `health`), as Hob.Native.NIF passes them to a source build.
+          HOB_NIF_VARIANT: ${{ matrix.variant.name }}
+          HOB_NIF_COMMIT: ${{ github.sha }}
         with:
-          project-name: gpui_nif
+          project-name: hob_nif
           project-version: ${{ steps.version.outputs.version }}
           project-dir: .
           # Empty, not false: the action reads its composite input "false" as true and
@@ -121,7 +120,7 @@ jobs:
           variant: ${{ matrix.variant.name }}
           cargo-args: >-
             --locked --manifest-path Cargo.toml
-            --package gpui_nif --no-default-features
+            --package hob_nif --no-default-features
             --features ${{ matrix.variant.cargo_features }}
 
       - name: Verify release archive
@@ -129,7 +128,7 @@ jobs:
         env:
           ARCHIVE: ${{ github.workspace }}/${{ steps.build.outputs.file-path }}
         run: >-
-          mix gpui.release.archive.check
+          mix hob.release.archive.check
           --target "${{ matrix.build.target }}"
           --variant "${{ matrix.variant.name }}"
           --version "${{ steps.version.outputs.version }}"
@@ -201,35 +200,35 @@ jobs:
 
       - name: Prepare RustlerPrecompiled metadata
         env:
-          GPUI_BUILD_FROM_SOURCE: "1"
+          HOB_BUILD_FROM_SOURCE: "1"
           RUST_FONTCONFIG_DLOPEN: "1"
         run: mix compile
 
       - name: Generate verified checksum manifest
         env:
-          GPUI_BUILD_FROM_SOURCE: "1"
+          HOB_BUILD_FROM_SOURCE: "1"
           RUST_FONTCONFIG_DLOPEN: "1"
         run: |
-          mix rustler_precompiled.download GPUI.Native.NIF --all --print
-          mv checksum-Elixir.GPUI.Native.NIF.exs apps/gpui_native/
+          mix rustler_precompiled.download Hob.Native.NIF --all --print
+          mv checksum-Elixir.Hob.Native.NIF.exs apps/hob_native/
 
-      # The tagged sources' digest: GPUI.Native.NIF loads these archives only for them.
+      # The tagged sources' digest: Hob.Native.NIF loads these archives only for them.
       - name: Record the native sources
         working-directory: dev/release_tools
-        run: mix gpui.release.native_sources --write
+        run: mix hob.release.native_sources --write
 
       - name: Upload checksum manifest
         uses: actions/upload-artifact@v4
         with:
           name: rustler-precompiled-checksum
           path: |
-            apps/gpui_native/checksum-Elixir.GPUI.Native.NIF.exs
-            apps/gpui_native/native-sources.sha256
+            apps/hob_native/checksum-Elixir.Hob.Native.NIF.exs
+            apps/hob_native/native-sources.sha256
 
       - name: Prepare canonical release notes
         working-directory: dev/release_tools
         run: >-
-          mix gpui.release.changelog.extract
+          mix hob.release.changelog.extract
           --changelog ../../CHANGELOG.md
           --version "${{ needs.build_release.outputs.version }}"
           --output ../../release-notes.md
@@ -243,5 +242,5 @@ jobs:
           make_latest: false
           body_path: release-notes.md
           files: |
-            apps/gpui_native/checksum-Elixir.GPUI.Native.NIF.exs
-            apps/gpui_native/native-sources.sha256
+            apps/hob_native/checksum-Elixir.Hob.Native.NIF.exs
+            apps/hob_native/native-sources.sha256

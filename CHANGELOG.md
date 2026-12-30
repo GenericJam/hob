@@ -2,13 +2,20 @@
 
 ## Unreleased
 
+- The fork is hob now: modules are `Hob.*`, the sigil is `~HOB`, the apps and their
+  configuration are `hob`, `hob_components`, `hob_native` and `hob_dev`, Mix tasks
+  `mix hob.*`, environment variables `HOB_*`, runtime messages `{:hob, ...}` and
+  `{:hob_reload, ...}`, and the cache folder `hob`. There are no aliases for the old
+  names; `docs/porting-from-gpui.md` lists what an app changes. Versions start again at
+  0.1.0-dev, and with no hob release yet the native library is always built from source.
+
 ### Fixed
 
 - Bugs the first property tests found: pasting on a remote display ended the session, a
   malformed `hello` ended every remote session, long inspector requests were cut into
   pieces, and malformed events, menu texts, shortcuts, rasters and classes were accepted
   or raised. The packages' changelogs list them.
-- Source reload in development (`mix gpui.dev`) ignores a file whose name isn't valid
+- Source reload in development (`mix hob.dev`) ignores a file whose name isn't valid
   UTF-8 in a folder it watches. A change to one stopped the watcher. (#146)
 - Space and Enter on a focused radio of a `UI.radio_group` no longer also run a window
   command on that plain key, and typing in a `<text_surface>` runs no plain-key command.
@@ -41,12 +48,12 @@
   clipboard copy/cut (both shortcuts and context menu do nothing), traces
   (`trace.jsonl`, `index.html`, `flow.json`, including nested `secrets` maps), failure
   reports, recorded flows (including Option/AltGr, dead-key, and Shift combinations), or
-  generated ExUnit tests, while keeping the real value in the app, `GPUI.Runtime.events/1`,
+  generated ExUnit tests, while keeping the real value in the app, `Hob.Runtime.events/1`,
   and subscribers without leaking internal flags to `handle_event/3`. Masking checks fail
   closed when targets cannot be resolved. Recorded masked inputs emit secret placeholder
   steps that raise on replay unless supplied via `secrets: %{"element-id" => value}`
-  (`--secret FIELD` reading `GPUI_SECRET_<FIELD>`, or `--secret FIELD=VALUE`, in
-  `mix gpui.smoke` and `mix gpui.inspect run_flow`). (#127)
+  (`--secret FIELD` reading `HOB_SECRET_<FIELD>`, or `--secret FIELD=VALUE`, in
+  `mix hob.smoke` and `mix hob.inspect run_flow`). (#127)
 - Open and nested dialogs now use native per-dialog layers and absolute tree positions,
   publish whole-window frames together, exclude stale-generation animating-out dialogs,
   clear dropped dialog input values, and derive modal state and `Inspector.dialogs/2`
@@ -71,7 +78,7 @@
   before). (#144)
 - `theme_colors` display option: the app's own component theme colours for light and dark
   (`display_opts: [theme: :light, theme_colors: %{light: %{primary: 0x0F766E}, dark:
-  %{...}}]`), applied at the start and by `GPUI.Display.Native.set_theme/2`, open windows
+  %{...}}]`), applied at the start and by `Hob.Display.Native.set_theme/2`, open windows
   included. Hover and pressed shades follow the colours given; `UI.data_table` takes its
   header, line and selected row colours (`table_head`, `table_row_border`,
   `table_selected`, ...), and select options and menu items the popover's text colour. An
@@ -84,7 +91,7 @@
   `"top"`, is where dialogs opened before. (#136)
 - `phx-activate` on `UI.virtual_list`, `UI.data_table` and `UI.tree`: the item to open, on
   Enter (once per press) and on a double-click, after its `phx-change`. A double-click on
-  a tree's branch still toggles it. `GPUI.Test.activate/4` sends it in tests. (#132)
+  a tree's branch still toggles it. `Hob.Test.activate/4` sends it in tests. (#132)
 - A click on a control in a list, table or tree item (a `UI.button`, a checkbox, an input)
   no longer selects the item, nor takes the focus from the field clicked. (#132)
 - `phx-confirm` on `UI.Overlay.dialog`: Enter while the dialog itself has the focus, as
@@ -95,48 +102,48 @@
 - Optional small application icon `priv/branding/icon-small.png` (#76): every icon size
   of 32 px and below uses the small icon (scaled from it if its pixel size differs),
   and sizes above 32 px use the master `priv/branding/icon.png`, both at runtime
-  (window/taskbar icons) and in `mix gpui.icon --platforms` (Windows `.ico` 16/24/32,
+  (window/taskbar icons) and in `mix hob.icon --platforms` (Windows `.ico` 16/24/32,
   Linux hicolor 16/32, macOS `.icns` `icp4`/`icp5`/`ic11` at 16 and 32 px; `icp6`/`ic12`
-  at 64 px and larger come from the master). Adds `GPUI.Application.Icon.small_source` /
-  `small_file/2`, `mix gpui.icon --small-source PATH` (square PNG, at least 32×32),
-  check-mode and `mix gpui.doctor` reporting when present, and keeps output identical
+  at 64 px and larger come from the master). Adds `Hob.Application.Icon.small_source` /
+  `small_file/2`, `mix hob.icon --small-source PATH` (square PNG, at least 32×32),
+  check-mode and `mix hob.doctor` reporting when present, and keeps output identical
   when absent.
 
-- Stubbing outside dependencies for agent tests and flows (#60): `GPUI.Stub` provides
-  named fakes (`use GPUI.Stub, name:, doc:`), a call seam macro `GPUI.Stub.call/4` that
-  compiles directly to `real_fun.()` when `config :gpui, stubs: false` (default in
-  `:prod`), event sinks (`GPUI.Stub.sink/2`), an ETS-backed registry child
-  (`{GPUI.Stub, fakes: [...]}`) active only with `GPUI_INSPECT=1`, per-stub servers with
-  re-entry protection (`GPUI.Stub.ReentryError`), a 200-entry call log per stub, and
-  boot-time activation via `GPUI_STUBS`. The inspector endpoint, MCP server (`mix
-  gpui.server`), `GPUI.Inspector`, and `mix gpui.inspect` gain `stub`, `stubs`,
+- Stubbing outside dependencies for agent tests and flows (#60): `Hob.Stub` provides
+  named fakes (`use Hob.Stub, name:, doc:`), a call seam macro `Hob.Stub.call/4` that
+  compiles directly to `real_fun.()` when `config :hob, stubs: false` (default in
+  `:prod`), event sinks (`Hob.Stub.sink/2`), an ETS-backed registry child
+  (`{Hob.Stub, fakes: [...]}`) active only with `HOB_INSPECT=1`, per-stub servers with
+  re-entry protection (`Hob.Stub.ReentryError`), a 200-entry call log per stub, and
+  boot-time activation via `HOB_STUBS`. The inspector endpoint, MCP server (`mix
+  hob.server`), `Hob.Inspector`, and `mix hob.inspect` gain `stub`, `stubs`,
   `effect.stub_calls`, and retrying `expect {"stub": {"name", "called", "times"}}`.
   `Flow.replayable?` keeps `stub` (and `stubs` with `clear`), `Flow.run` resets all stubs
   before and after each flow, and traces, the recorder, and `Flow.Codegen.to_exunit`
-  handle stub steps. `GPUI.Test.stub/3` and `GPUI.Test.stub_calls/2` bring the same
-  fakes to ExUnit tests, and optional `GPUI.Stub.Req` (when `:req` is loaded) answers
+  handle stub steps. `Hob.Test.stub/3` and `Hob.Test.stub_calls/2` bring the same
+  fakes to ExUnit tests, and optional `Hob.Stub.Req` (when `:req` is loaded) answers
   HTTP requests through `Req.Test`. Guide: `guides/testing/stubs.md`.
-- `trace_start {"keep_eval": true}` (`mix gpui.inspect trace_start --keep-eval`,
-  `keep_eval: true` to `GPUI.Inspector.Trace.start/2`) keeps the `eval` steps that
+- `trace_start {"keep_eval": true}` (`mix hob.inspect trace_start --keep-eval`,
+  `keep_eval: true` to `Hob.Inspector.Trace.start/2`) keeps the `eval` steps that
   succeeded in the trace's `flow.json`, for an `eval` that puts test data in place
   (#67). `trace_stop` (and `Trace.stop/1`) reports `notes`: how many `eval` steps the
   flow left out and which, and each target by an id that looks generated
-  (`GPUI.Inspector.Locator.generated_id?/1`: `draft-9f3c51d0…`, a UUID, long digit or
+  (`Hob.Inspector.Locator.generated_id?/1`: `draft-9f3c51d0…`, a UUID, long digit or
   random letter-and-digit runs), with the element's role and name (or text, or their
   `nth`) to use instead if the id changes between runs. Targets are kept as sent.
 - `trace_start {"stable_targets": true}` (`--stable-targets`) writes those suggested
   targets into `flow.json` in place of generated-looking ids (not for a `count`
   assertion the suggestion wouldn't match alike), and `record_start {"stable_targets":
-  true}` (`--stable-targets`, `stable_targets: true` to `GPUI.Inspector.record_start/2`)
+  true}` (`--stable-targets`, `stable_targets: true` to `Hob.Inspector.record_start/2`)
   records them instead of such ids, for an app whose ids change between runs (#67).
 - A `drag` whose target is out of view in the scrollable area that also holds its source
   presses on the source and, with the button held, turns the wheel over the area until
   the target shows, then drops there, as a person does; it reports the area's `scrolled`
   offset (#68). Before, scrolling the target into view first scrolled the source away
   and the drag reported `no drag started from grip-1 (no item_drag_start event)`.
-- Coverage says where each event never handled is bound (#86): `~GPUI` records every
+- Coverage says where each event never handled is bound (#86): `~HOB` records every
   `phx-*` attribute given a literal event name with its file and line when it compiles
-  (`GPUI.Template.bindings/1`), so a report's `never_handled` entries carry `file`,
+  (`Hob.Template.bindings/1`), so a report's `never_handled` entries carry `file`,
   `line` and `locations`, its summary line names `event (file:line)`, and an event bound
   only in a branch that never rendered counts as bound (`rendered: false`). Names built
   at runtime are still read from the rendered trees. A trace's `index.html` opens with a
@@ -147,20 +154,20 @@
   events its rendered templates bound against those its handlers ran, the elements with
   handlers never acted on, and the app's view modules never rendered; with `cover: true`
   also the lines of the app's compiled modules that ran (Erlang's `:cover`). The
-  inspector's `coverage` command (`mix gpui.inspect coverage start|stop [NAME]`, the
+  inspector's `coverage` command (`mix hob.inspect coverage start|stop [NAME]`, the
   `coverage` MCP tool) starts, reports and stops named collections; every trace writes
-  `coverage.json`; `mix gpui.smoke` writes `ARTIFACTS/coverage.json` for the whole run
-  (an instance restarted after a crash included) and `mix gpui.monkey` prints the
+  `coverage.json`; `mix hob.smoke` writes `ARTIFACTS/coverage.json` for the whole run
+  (an instance restarted after a crash included) and `mix hob.monkey` prints the
   summary line (both take `--cover`). Covered modules stay cover-compiled until the app
   stops, so ending a collection never kills the app's processes, and collections with
   `cover` run side by side (#96).
-- Add `mix gpui.gen.flow_test FLOW.json` (in `gpui_dev`) and
-  `GPUI.Inspector.Flow.Codegen.to_exunit/2`: a recorded flow becomes an ExUnit test that
+- Add `mix hob.gen.flow_test FLOW.json` (in `hob_dev`) and
+  `Hob.Inspector.Flow.Codegen.to_exunit/2`: a recorded flow becomes an ExUnit test that
   starts the app as a supervised runtime and drives the same steps through
-  `GPUI.Inspector`, with the flow's targets as the same locators and each `expect` kept
+  `Hob.Inspector`, with the flow's targets as the same locators and each `expect` kept
   as an `assert` (#59). `--app`, `--args`, `--module` and `--out` (default
   `test/e2e/<flow>_test.exs`) choose what it starts and writes. The recorder's input
-  method `compose` steps (#56) become `GPUI.Inspector.compose/4` calls, and gestures
+  method `compose` steps (#56) become `Hob.Inspector.compose/4` calls, and gestures
   (`swipe`, `long_press`, `touch`, #58) and window states (`minimize`, `restore`,
   `maximize`, `unmaximize`, `fullscreen`, `move_window`, #57) their calls (#100). A step
   that changes or checks the app but has no call fails the export naming it, instead of
@@ -173,31 +180,31 @@
   simulates the displays' scale factor (DPI) as the platform would report another, without
   touching the OS setting. Views exporting `handle_window_event/3` hear `:state` when a
   window's state changes. Headless windows simulate the states. On the endpoint,
-  `mix gpui.inspect` and `mix gpui.server`'s tools.
+  `mix hob.inspect` and `mix hob.server`'s tools.
 - Gestures beyond pinch for the inspector (#58): `swipe` (a two-finger trackpad scroll
   gesture), `long_press` (press, hold, release) and `touch` (a finger on a touch screen:
   a tap, or a pan), dispatched through GPUI as the platforms deliver them. The recorder
   writes a held press as `long_press` and touches as `touch`. Rotate isn't possible: GPUI
   has no rotation event.
-- `os_a11y` (`GPUI.Inspector.os_a11y/2`, `mix gpui.inspect os_a11y`): reads a window's
+- `os_a11y` (`Hob.Inspector.os_a11y/2`, `mix hob.inspect os_a11y`): reads a window's
   accessibility tree as the operating system exposes it to screen readers and compares
   it with `aria_snapshot`. It reports nodes missing or extra on either side, and role,
   name, description, value, state and live differences, reading order and keyboard
   focus (#62).
   - On Windows it reads UI Automation, through a UI Automation client in the NIF; visible
     and headless windows both work. The tree format and the comparison
-    (`GPUI.Inspector.OSA11y`) are platform-neutral.
+    (`Hob.Inspector.OSA11y`) are platform-neutral.
   - On macOS it reads NSAccessibility inside the app, the tree AccessKit's adapter
     hands VoiceOver, with no Accessibility permission needed; visible and headless
-    windows both work. `GPUI.Inspector.OSA11y.AX` names AX roles as VoiceOver presents
+    windows both work. `Hob.Inspector.OSA11y.AX` names AX roles as VoiceOver presents
     them. AccessKit's macOS adapter exposes no expanded state and no live setting.
   - On Linux it reads AT-SPI over D-Bus (`src/os_accessibility_linux.rs`,
-    `GPUI.Inspector.OSA11y.ATSPI`), using `zbus` and `atspi-proxies` (the versions
+    `Hob.Inspector.OSA11y.ATSPI`), using `zbus` and `atspi-proxies` (the versions
     `accesskit_unix` already brings in) and finding the app by its D-Bus connection's
     pid. Visible and headless windows both work when the session's
     `org.a11y.Status.ScreenReaderEnabled` is on; when it is off or the accessibility bus
     isn't running, the read fails with an error explaining why (#62).
-  - `mix gpui.test.e2e` now runs on Windows, with the Windows E2E tests.
+  - `mix hob.test.e2e` now runs on Windows, with the Windows E2E tests.
 
 ### Changed
 
@@ -205,10 +212,10 @@
   entries are maps (`event`, `bindings`, `rendered`, `file`, `line`, `locations`) where
   they were event-name strings. `file` is relative to the directory the module was
   compiled in: in an umbrella, the app's directory (`lib/my_app/editor.ex`); for a
-  script, the directory `mix run` ran in (`apps/gpui/examples/...`). Reports written before
-  it still merge (`mix gpui.smoke` against an older app, mixed instances: their events
+  script, the directory `mix run` ran in (`apps/hob/examples/...`). Reports written before
+  it still merge (`mix hob.smoke` against an older app, mixed instances: their events
   count as rendered, with no locations) and still show in a trace's `index.html`.
-- `mix gpui.release.check` runs `cargo audit` with no ignored advisories (#88): the two it
+- `mix hob.release.check` runs `cargo audit` with no ignored advisories (#88): the two it
   ignored, RUSTSEC-2026-0194 and -0195 in `quick-xml`, are fixed in the locked 0.41.0.
 
 ### Fixed
@@ -234,21 +241,21 @@
   before advancing, then checks that the encoded animation preserves those states in
   order (#112). Fast commands no longer make the test assume one frame per command;
   the recorder's fixed-rate sampling behavior is unchanged.
-- `GPUI.Stub` no longer fails supervisor startup when `GPUI_STUBS` names an unregistered
+- `Hob.Stub` no longer fails supervisor startup when `HOB_STUBS` names an unregistered
   fake or when no fake modules are registered (#110): unknown or unregistered names in
-  `GPUI_STUBS` log one warning naming them and are ignored (and with no fakes registered,
-  malformed `GPUI_STUBS` values are warned about and ignored too), so `{GPUI.Stub,
+  `HOB_STUBS` log one warning naming them and are ignored (and with no fakes registered,
+  malformed `HOB_STUBS` values are warned about and ignored too), so `{Hob.Stub,
   fakes: ...}` is harmless in `:prod` and may stay in the supervision tree in every
-  environment. Explicit runtime `GPUI.Stub.enable/2` and inspector `stub` requests stay
+  environment. Explicit runtime `Hob.Stub.enable/2` and inspector `stub` requests stay
   strict.
 - Text fields expose their text to screen readers on Linux over AT-SPI (#108):
-  `gpui-component`'s text input (and `gpui_nif`'s `UI.input` / `UI.input multiline`
+  `gpui-component`'s text input (and `hob_nif`'s `UI.input` / `UI.input multiline`
   wrapper) now emit AccessKit `Role::TextRun` children (one per paragraph, with UTF-8
   `character_lengths` counting CRLF as a single 2-byte character) and a `TextSelection`
   for the caret or selection while accessibility is active. Masked/password inputs and
   `Role::PasswordInput` still omit their value and emit no runs. `os_a11y` on Linux
   reads the field's value over AT-SPI's `Text` interface instead of `nil`.
-- An open `GPUI.UI.Overlay.dialog` is a node of its own in the inspector (#69):
+- An open `Hob.UI.Overlay.dialog` is a node of its own in the inspector (#69):
   `aria_snapshot` shows `dialog "Title" #id [modal]` holding its content and its close
   button (the rest of the window takes no input while it is open), the dialog's id is a
   target (`aria_snapshot --within ID`, `find`), and the close button (×) is
@@ -258,7 +265,7 @@
   is open its id focuses it, not its trigger in the page behind.
 - A target that names nothing suggests an element whose id was generated alike among the
   close candidates, and no longer an empty text (`close: text ""`) (#67).
-- `mix gpui.smoke` names a flow sharing its name with another flow of the run by its
+- `mix hob.smoke` names a flow sharing its name with another flow of the run by its
   name and file path, in its lines, summary and failure messages, so they are told apart
   (#67).
 - The recorder's `nth` among elements sharing a role and name counts the items a virtual

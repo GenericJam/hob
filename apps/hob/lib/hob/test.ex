@@ -1,0 +1,556 @@
+defmodule Hob.Test do
+  @moduledoc """
+  ExUnit helpers for renderer-independent application tests and deterministic
+  Hob interaction tests.
+
+  Renderer-independent tests use a lightweight `Hob.Test.Display`:
+
+      use Hob.Test, async: true
+
+  Deterministic tests that need GPUI layout, focus, hit testing, or keyboard
+  dispatch opt in to a supervised native UI:
+
+      use Hob.Test, native: [size: {640, 480}]
+
+  Native UI cases are skipped by ordinary ExUnit runs. Use the dedicated
+  deterministic native-test Mix task so the package is compiled for the
+  `native_test` target.
+
+  Both modes import one concise helper vocabulary; the first argument identifies
+  whether an interaction targets a runtime or an interactive UI.
+
+      defmodule FocusTimerTest do
+        use Hob.Test, async: true
+
+        test "advances from an OTP message" do
+          runtime = start_runtime!(FocusTimerApp, args: %{seconds: 2})
+
+          click(runtime, "start")
+          send_view(runtime, :tick)
+          assert %{remaining: 1, status: :running} = assigns(runtime)
+        end
+      end
+
+  Events are dispatched through `Hob.Test.Display`, so the same
+  `Hob.Runtime` polling boundary used by a real display is exercised without
+  loading GPUI or requiring desktop libraries.
+  """
+
+  alias Hob.Element
+  alias Hob.Event
+  alias Hob.Runtime
+  alias Hob.Snapshot
+
+  defmacro __using__(opts) do
+    {native_opts, case_opts} = Keyword.pop(opts, :native)
+
+    native_opts = session_opts!(:native, native_opts)
+
+    quote do
+      use ExUnit.Case, unquote(case_opts)
+
+      import Hob.Test
+      import Hob.Tree, only: [all: 2, find: 2, find!: 2, path: 2]
+
+      if unquote(native_opts != nil) do
+        @moduletag :native
+
+        if unquote(Mix.target() != :native_test) do
+          @moduletag skip: "run with mix hob.test.native"
+        end
+
+        setup context do
+          Hob.Test.__setup_native__(context, unquote(native_opts))
+        end
+      end
+    end
+  end
+
+  @doc "Initializes the supervised native UI handle used by `use Hob.Test, native: ...`."
+  @spec __setup_native__(map(), keyword()) :: {:ok, ui: Hob.Test.UI.t()}
+  def __setup_native__(_context, opts) do
+    child_spec =
+      Supervisor.child_spec(
+        {Hob.Test.NativeSession, Keyword.put(opts, :owner, self())},
+        id: {Hob.Test.NativeSession, make_ref()}
+      )
+
+    pid = ExUnit.Callbacks.start_supervised!(child_spec)
+    {:ok, ui: Hob.Test.NativeSession.ui(pid)}
+  end
+
+  @doc "Starts a supervised runtime backed by `Hob.Test.Display`."
+  @spec start_runtime!(module(), keyword()) :: pid()
+  def start_runtime!(app, opts \\ []) do
+    runtime_opts =
+      opts
+      |> Keyword.put(:app, app)
+      |> Keyword.put_new(:display, Hob.Test.Display)
+      |> Keyword.put_new(:poll_interval, nil)
+
+    child_spec =
+      Supervisor.child_spec({Runtime, runtime_opts}, id: {Runtime, make_ref()})
+
+    ExUnit.Callbacks.start_supervised!(child_spec)
+  end
+
+  @doc "Renders a view directly with map or keyword assigns."
+  @spec render(module(), map() | keyword()) :: Element.t()
+  def render(view, assigns \\ %{}) do
+    view.render(Map.new(assigns))
+  end
+
+  @doc "Renders a view into an interactive deterministic native UI."
+  @spec render(Hob.Test.UI.t(), module(), map() | keyword()) :: Hob.Test.UI.t()
+  def render(%Hob.Test.UI{} = ui, view, assigns),
+    do: Hob.Test.NativeSession.render(ui, view, assigns)
+
+  @doc "Returns the runtime snapshot, or passes an existing snapshot through. Raises on render failure."
+  @spec snapshot(GenServer.server() | Snapshot.t()) :: Snapshot.t()
+  def snapshot(%Snapshot{} = snapshot), do: snapshot
+  def snapshot(runtime), do: Runtime.snapshot!(runtime)
+
+  @doc "Returns a window snapshot from a runtime or full snapshot."
+  @spec window_snapshot(
+          GenServer.server() | Snapshot.t(),
+          :first | pos_integer() | String.t()
+        ) :: map()
+  def window_snapshot(source, selector \\ :first)
+
+  def window_snapshot(source, :first) do
+    case snapshot(source).windows do
+      [window | _windows] -> window
+      [] -> raise ArgumentError, "Hob snapshot has no windows"
+    end
+  end
+
+  def window_snapshot(source, selector) when is_integer(selector) do
+    find_window!(source, &(&1.id == selector), "id #{selector}")
+  end
+
+  def window_snapshot(source, selector) when is_binary(selector) do
+    find_window!(source, &(&1.title == selector), "title #{inspect(selector)}")
+  end
+
+  @doc "Returns root-view assigns for a selected window."
+  @spec assigns(GenServer.server() | Snapshot.t(), :first | pos_integer() | String.t()) :: map()
+  def assigns(source, selector \\ :first),
+    do: source |> window_snapshot(selector) |> get_in([:root, :assigns])
+
+  @doc "Returns the rendered tree for a selected window."
+  @spec tree(GenServer.server() | Snapshot.t(), :first | pos_integer() | String.t()) :: map()
+  def tree(source, selector \\ :first),
+    do: source |> window_snapshot(selector) |> get_in([:root, :tree])
+
+  @doc "Dispatches a normalized display event and returns handled events plus the new snapshot."
+  @spec dispatch(GenServer.server(), Event.t() | map() | keyword()) :: {[map()], Snapshot.t()}
+  def dispatch(runtime, event) do
+    event =
+      case Event.normalize(event) do
+        {:ok, event} -> event
+        {:error, reason} -> raise ArgumentError, "invalid Hob test event: #{inspect(reason)}"
+      end
+
+    with {:ok, :ok} <- Runtime.inject_event(runtime, event),
+         {:ok, handled} when is_list(handled) <- Runtime.drain_events(runtime) do
+      {handled, Runtime.snapshot!(runtime)}
+    else
+      {:error, reason} -> raise "Hob test display failed to process event: #{inspect(reason)}"
+    end
+  end
+
+  @doc "Delivers an OTP message to a root view and returns the updated snapshot."
+  @spec send_view(GenServer.server(), term(), keyword()) :: Snapshot.t()
+  def send_view(runtime, message, opts \\ []) do
+    window_id = event_window_id(runtime, opts)
+    {:ok, snapshot} = Runtime.send_view(runtime, window_id, message)
+    snapshot
+  end
+
+  @doc "Dispatches an application command and returns the updated snapshot."
+  @spec command(GenServer.server(), String.t(), keyword()) :: Snapshot.t()
+  def command(runtime, event, opts \\ []),
+    do: dispatch_named(runtime, :command, event, opts)
+
+  @doc "Simulates a left-button drag between logical points and settles native work."
+  @spec drag(Hob.Test.UI.t(), {number(), number()}, {number(), number()}) :: Hob.Test.UI.t()
+  def drag(%Hob.Test.UI{} = ui, from, to), do: Hob.Test.NativeSession.drag(ui, from, to)
+
+  @doc "Clicks a stable element ID or logical point in an interactive deterministic UI."
+  @spec click(Hob.Test.UI.t(), String.t() | {number(), number()}) :: Hob.Test.UI.t()
+  def click(%Hob.Test.UI{} = ui, target), do: Hob.Test.NativeSession.click(ui, target)
+
+  @doc """
+  Moves the pointer over a stable element ID in an interactive deterministic UI, as a
+  person resting the mouse on it does (its `title` tooltip shows after the delay, see
+  `advance/2`).
+  """
+  @spec hover(Hob.Test.UI.t(), String.t()) :: Hob.Test.UI.t()
+  def hover(%Hob.Test.UI{} = ui, target), do: Hob.Test.NativeSession.hover(ui, target)
+
+  @doc "Scrolls a stable target by a bounded logical-pixel delta."
+  @spec scroll(Hob.Test.UI.t(), String.t(), keyword()) :: Hob.Test.UI.t()
+  def scroll(%Hob.Test.UI{} = ui, target, opts),
+    do: Hob.Test.NativeSession.scroll(ui, target, opts)
+
+  @doc "Types text into the focused native input."
+  @spec type(Hob.Test.UI.t(), String.t()) :: Hob.Test.UI.t()
+  def type(%Hob.Test.UI{} = ui, text), do: Hob.Test.NativeSession.type(ui, text)
+
+  @doc "Resizes the deterministic native viewport."
+  @spec resize(Hob.Test.UI.t(), {number(), number()}) :: Hob.Test.UI.t()
+  def resize(%Hob.Test.UI{} = ui, size), do: Hob.Test.NativeSession.resize(ui, size)
+
+  @doc "Moves native keyboard focus to a stable element ID."
+  @spec focus(Hob.Test.UI.t(), String.t()) :: Hob.Test.UI.t()
+  def focus(%Hob.Test.UI{} = ui, target), do: Hob.Test.NativeSession.focus(ui, target)
+
+  @doc """
+  Presses a semantic key in an interactive deterministic UI: down, then up.
+
+  `repeat: n` holds it down for `n` auto-repeated key downs before the release, as the
+  operating system repeats a key held past its repeat delay: what a window shortcut's
+  `repeat:` option (`Hob.Command`) and a view's `phx-keydown` see when a person holds
+  the key.
+  """
+  @spec press(Hob.Test.UI.t(), atom() | String.t(), keyword()) :: Hob.Test.UI.t()
+  def press(%Hob.Test.UI{} = ui, key, opts \\ []),
+    do: Hob.Test.NativeSession.press(ui, key, opts)
+
+  @doc "Returns the rendered bounds for a stable element ID."
+  @spec bounds(Hob.Test.UI.t(), String.t()) :: map()
+  def bounds(%Hob.Test.UI{} = ui, target), do: Hob.Test.NativeSession.bounds(ui, target)
+
+  @doc "Runs native UI work until GPUI is parked."
+  @spec settle(Hob.Test.UI.t()) :: Hob.Test.UI.t()
+  def settle(%Hob.Test.UI{} = ui), do: Hob.Test.NativeSession.settle(ui)
+
+  @doc "Advances GPUI's deterministic clock by the given milliseconds."
+  @spec advance(Hob.Test.UI.t(), non_neg_integer()) :: Hob.Test.UI.t()
+  def advance(%Hob.Test.UI{} = ui, milliseconds),
+    do: Hob.Test.NativeSession.advance(ui, milliseconds)
+
+  @doc """
+  The window's accessibility tree as a screen reader gets it: built from the AccessKit
+  tree GPUI hands the platform's accessibility adapter (VoiceOver, UI Automation,
+  AT-SPI), with the names those adapters compute. Returns the YAML-like outline
+  `Hob.Inspector.aria_snapshot/2` gives, one line per node with its role, accessible
+  name, `#id` (the element's `id`), state and value:
+
+      - button "Scan" #scan [focused]
+      - group "Plan" #plan:
+        - radio "Free" [selected]
+      - status "Saved" #status [live=polite]
+
+  Options: `within: target` outlines one element (a target as `accessible/2` takes),
+  `format: :tree` returns the nodes (`role`, `name`, `id`, `value`, `description`,
+  `checked`, `selected`, `expanded`, `focused`, `enabled: false`, `live`,
+  `multiline: true` on a multi-line text field, `children`)
+  instead. Only for native UIs (`use Hob.Test, native: ...`).
+  """
+  @spec aria_snapshot(Hob.Test.UI.t(), keyword()) :: String.t() | [map()]
+  def aria_snapshot(%Hob.Test.UI{} = ui, opts \\ []) do
+    nodes = ui |> Hob.Test.NativeSession.accessibility() |> Hob.Test.Accessible.tree()
+
+    nodes =
+      case Keyword.fetch(opts, :within) do
+        {:ok, target} ->
+          case Hob.Test.Accessible.find(nodes, target) do
+            nil -> raise ArgumentError, "no accessible element matches #{inspect(target)}"
+            node -> [node]
+          end
+
+        :error ->
+          nodes
+      end
+
+    if opts[:format] == :tree, do: nodes, else: Hob.Inspector.A11y.outline(nodes)
+  end
+
+  @doc """
+  One node of the window's accessibility tree (see `aria_snapshot/2`), or `nil` when
+  nothing matches: `target` is an element `id`, `:focused` (the node with keyboard
+  focus), or `role:`, `name:` (a string or a regex) and `id:` to match.
+
+      assert %{role: "button", name: "Save", focused: true} = accessible(ui, "save")
+      assert %{id: "pro"} = accessible(ui, :focused)
+      assert %{live: "polite", name: "Saved"} = accessible(ui, role: :status)
+  """
+  @spec accessible(Hob.Test.UI.t(), String.t() | :focused | keyword() | map()) :: map() | nil
+  def accessible(%Hob.Test.UI{} = ui, target) do
+    ui
+    |> Hob.Test.NativeSession.accessibility()
+    |> Hob.Test.Accessible.tree()
+    |> Hob.Test.Accessible.find(target)
+  end
+
+  @doc """
+  Dispatches a click event and returns the updated snapshot.
+
+  Pass `modifiers: [:shift]` (any of `:primary`, `:ctrl`, `:alt`, `:shift`, in
+  that order) to dispatch a pointer click made while those modifiers are held.
+  """
+  @spec click(GenServer.server(), String.t(), keyword()) :: Snapshot.t()
+  def click(runtime, event, opts \\ []) do
+    case Keyword.get(opts, :modifiers, []) do
+      [] -> dispatch_named(runtime, :click, event, opts)
+      modifiers -> dispatch_value(runtime, :click, event, %{modifiers: modifiers}, opts)
+    end
+  end
+
+  @doc "Dispatches a change event and returns the updated snapshot."
+  @spec change(GenServer.server(), String.t(), term(), keyword()) :: Snapshot.t()
+  def change(runtime, event, value, opts \\ []),
+    do: dispatch_value(runtime, :change, event, value, opts)
+
+  @doc """
+  Opens the item `id` of a list, table or tree: its `phx-activate`, as Enter and a
+  double-click send it.
+  """
+  @spec activate(GenServer.server(), String.t(), String.t(), keyword()) :: Snapshot.t()
+  def activate(runtime, event, id, opts \\ []) when is_binary(id) and id != "",
+    do: change(runtime, event, id, opts)
+
+  @doc "Dispatches an input submission with its current string value."
+  @spec submit(GenServer.server(), String.t(), String.t(), keyword()) :: Snapshot.t()
+  def submit(runtime, event, value, opts \\ []) when is_binary(value),
+    do: dispatch_value(runtime, :submit, event, value, opts)
+
+  @doc "Delivers a deterministic source-backed virtual-list range request."
+  @spec range(GenServer.server(), String.t(), non_neg_integer(), non_neg_integer(), keyword()) ::
+          Snapshot.t()
+  def range(runtime, event, first, last, opts \\ [])
+      when is_integer(first) and first >= 0 and is_integer(last) and last >= first do
+    dispatch_value(runtime, :range, event, %{first: first, last: last}, opts)
+  end
+
+  @doc "Dispatches a deterministic sortable data-table header selection."
+  @spec table_sort(GenServer.server(), String.t(), String.t(), keyword()) :: Snapshot.t()
+  def table_sort(runtime, event, column_id, opts \\ [])
+      when is_binary(column_id) and column_id != "",
+      do: change(runtime, event, column_id, opts)
+
+  @doc "Dispatches a deterministic data-table cell selection."
+  @spec table_cell_select(
+          GenServer.server(),
+          String.t(),
+          String.t(),
+          String.t(),
+          keyword()
+        ) :: Snapshot.t()
+  def table_cell_select(runtime, event, row_id, column_id, opts \\ [])
+      when is_binary(row_id) and row_id != "" and is_binary(column_id) and column_id != "",
+      do: change(runtime, event, [row_id, column_id], opts)
+
+  @doc "Acknowledges deterministic copying of a selected code-viewer line."
+  @spec copy_selected_line(GenServer.server(), String.t(), keyword()) :: Snapshot.t()
+  def copy_selected_line(runtime, event, opts \\ []),
+    do: dispatch_named(runtime, :copy, event, opts)
+
+  @doc "Selects deterministic file bytes for a display-side button file read."
+  @spec file_select(GenServer.server(), String.t(), String.t(), binary(), keyword()) ::
+          Snapshot.t()
+  def file_select(runtime, event, name, data, opts \\ [])
+      when is_binary(name) and name != "" and is_binary(data) do
+    dispatch_value(
+      runtime,
+      :file_read,
+      event,
+      %{operation_id: 0, status: :selected, name: name, size: byte_size(data), data: data},
+      opts
+    )
+  end
+
+  @doc "Cancels a deterministic display-side button file read."
+  @spec file_cancel(GenServer.server(), String.t(), keyword()) :: Snapshot.t()
+  def file_cancel(runtime, event, opts \\ []),
+    do: dispatch_value(runtime, :file_read, event, %{operation_id: 0, status: :cancelled}, opts)
+
+  @doc "Selects a controlled form value and returns the updated snapshot."
+  @spec select(GenServer.server(), String.t(), String.t() | nil, keyword()) :: Snapshot.t()
+  def select(runtime, event, value, opts \\ []), do: change(runtime, event, value, opts)
+
+  @doc "Dispatches a slider release event and returns the updated snapshot."
+  @spec release(GenServer.server(), String.t(), number(), keyword()) :: Snapshot.t()
+  def release(runtime, event, value, opts \\ []),
+    do: dispatch_value(runtime, :release, event, value, opts)
+
+  @doc """
+  Dispatches one application drag-and-drop fact and returns the updated snapshot.
+
+  `kind` is `:item_drag_start` or `:item_drag_end` with `[drag_id]`, or
+  `:item_drag_over` or `:item_drop` with `[drag_id, target_id, side]` where
+  `side` is `"before"` or `"after"`.
+  """
+  @spec item_drag(
+          GenServer.server(),
+          :item_drag_start | :item_drag_end | :item_drag_over | :item_drop,
+          String.t(),
+          [String.t()],
+          keyword()
+        ) :: Snapshot.t()
+  def item_drag(runtime, kind, event, value, opts \\ [])
+      when kind in [:item_drag_start, :item_drag_end, :item_drag_over, :item_drop],
+      do: dispatch_value(runtime, kind, event, value, opts)
+
+  @doc """
+  Dispatches one `phx-pointer` fact and returns the updated snapshot: `phase` (`:down`,
+  `:move` or `:up`) at `{x, y}` relative to a container of `{width, height}`.
+  """
+  @spec pointer(
+          GenServer.server(),
+          String.t(),
+          :down | :move | :up,
+          {number(), number()},
+          {number(), number()},
+          keyword()
+        ) :: Snapshot.t()
+  def pointer(runtime, event, phase, {x, y}, {width, height}, opts \\ [])
+      when phase in [:down, :move, :up] do
+    code = Enum.find_index([:down, :move, :up], &(&1 == phase))
+    dispatch_value(runtime, :pointer, event, [code, x, y, width, height], opts)
+  end
+
+  @doc "Dispatches a combobox search event and returns the updated snapshot."
+  @spec search(GenServer.server(), String.t(), String.t(), keyword()) :: Snapshot.t()
+  def search(runtime, event, query, opts \\ []),
+    do: dispatch_value(runtime, :search, event, query, opts)
+
+  @doc """
+  Enables a `Hob.Stub` fake for the duration of the current ExUnit test, starting the
+  stub registry if it is not already running and resetting the stub automatically on test
+  exit.
+
+  Accepts either:
+
+    * `stub(FakeModule, with_value, opts \\\\ [])` — registers `FakeModule` (if needed)
+      and enables it with `with_value`; `opts` may pass `sink: pid`.
+    * `stub(:name, with_value, opts \\\\ [])` — enables an already-registered stub by
+      name.
+    * `stub(:name, FakeModule, with_value)` — registers `FakeModule` (checking its name
+      matches `:name`) and enables it with `with_value`.
+  """
+  @spec stub(module() | atom() | String.t(), term(), term()) :: map()
+  def stub(target, arg2, arg3 \\ []) do
+    ensure_stub_registry!()
+
+    {name, module, with_value, opts} = parse_stub_args!(target, arg2, arg3)
+
+    if module do
+      Hob.Stub.register(module)
+    end
+
+    if sink = opts[:sink] do
+      Hob.Stub.sink(name, sink)
+    end
+
+    reply = Hob.Stub.enable(name, with_value)
+
+    ExUnit.Callbacks.on_exit(fn ->
+      if Hob.Stub.running?() do
+        try do
+          Hob.Stub.reset(name)
+        rescue
+          ArgumentError -> :ok
+        end
+      end
+    end)
+
+    reply
+  end
+
+  @doc """
+  Returns the recorded calls for `stub` (a stub name or `Hob.Stub` module) in the
+  current test. Options: `:fun` (filter by function name atom or string), `clear: true`
+  (clear the stub's call log after reading).
+  """
+  @spec stub_calls(module() | Hob.Stub.name(), keyword()) :: [Hob.Stub.call_entry()]
+  def stub_calls(stub, opts \\ []) do
+    name =
+      if stub_module?(stub),
+        do: stub.__stub__(:name),
+        else: stub
+
+    Hob.Stub.calls(name, opts)
+  end
+
+  defp ensure_stub_registry! do
+    unless Hob.Stub.running?() do
+      ExUnit.Callbacks.start_supervised!({Hob.Stub, enabled: true, fakes: []})
+    end
+
+    :ok
+  end
+
+  defp parse_stub_args!(target, arg2, arg3) do
+    cond do
+      stub_module?(arg2) ->
+        mod_name = arg2.__stub__(:name)
+
+        unless target == mod_name or to_string(target) == Atom.to_string(mod_name) do
+          raise ArgumentError,
+                "stub name #{inspect(target)} does not match #{inspect(arg2)}'s name #{inspect(mod_name)}"
+        end
+
+        {mod_name, arg2, arg3, []}
+
+      stub_module?(target) and is_list(arg3) ->
+        {target.__stub__(:name), target, arg2, arg3}
+
+      (is_atom(target) or is_binary(target)) and is_list(arg3) ->
+        {target, nil, arg2, arg3}
+
+      true ->
+        raise ArgumentError,
+              "invalid arguments to Hob.Test.stub/3: #{inspect({target, arg2, arg3})}"
+    end
+  end
+
+  defp stub_module?(mod) when is_atom(mod) and not is_nil(mod),
+    do: Code.ensure_loaded?(mod) and function_exported?(mod, :__stub__, 1)
+
+  defp stub_module?(_other), do: false
+
+  defp session_opts!(_name, true), do: []
+  defp session_opts!(_name, opts) when is_list(opts), do: opts
+  defp session_opts!(_name, nil), do: nil
+
+  defp session_opts!(name, other) do
+    raise ArgumentError,
+          "expected #{inspect(name)} to be true or a keyword list, got: #{inspect(other)}"
+  end
+
+  defp dispatch_named(runtime, type, event, opts) do
+    {_handled, snapshot} =
+      dispatch(runtime, %{
+        type: type,
+        window_id: event_window_id(runtime, opts),
+        event: event
+      })
+
+    snapshot
+  end
+
+  defp dispatch_value(runtime, type, event, value, opts) do
+    {_handled, snapshot} =
+      dispatch(runtime, %{
+        type: type,
+        window_id: event_window_id(runtime, opts),
+        event: event,
+        value: value
+      })
+
+    snapshot
+  end
+
+  defp find_window!(source, predicate, description) do
+    Enum.find(snapshot(source).windows, predicate) ||
+      raise ArgumentError, "Hob snapshot has no window with #{description}"
+  end
+
+  defp event_window_id(runtime, opts) do
+    runtime
+    |> window_snapshot(Keyword.get(opts, :window, :first))
+    |> Map.fetch!(:id)
+  end
+end

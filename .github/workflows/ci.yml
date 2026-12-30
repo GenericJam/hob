@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 15
     env:
       MIX_ENV: test
-      GPUI_SKIP_NATIVE: "1"
+      HOB_SKIP_NATIVE: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: elixir-vibe/actions/setup-elixir@v1

@@ -1,8 +1,8 @@
 [build]
 # No rustc-wrapper here: Cargo applies this file to every build under this directory,
-# applications' path dependencies on GPUI included, and Windows can't run a shell
+# applications' path dependencies on Hob included, and Windows can't run a shell
 # script. To cache compilation with zccache, opt in from your shell or your own
-# ~/.cargo/config.toml (see apps/gpui/guides/deployment/native-builds.md):
+# ~/.cargo/config.toml (see apps/hob/guides/deployment/native-builds.md):
 #   export RUSTC_WRAPPER="$PWD/.githooks/rustc-wrapper"
 incremental = false
 
