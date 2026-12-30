@@ -20,6 +20,8 @@ pub extern crate subsecond;
 
 extern crate self as gpui;
 
+// HOB PATCH: the animation clock (see PATCHES.md).
+pub mod animation_clock;
 pub mod colors;
 pub mod prelude;
 pub mod profiler;
