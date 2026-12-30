@@ -18,13 +18,13 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("cargo-cli
 default = ["gpui-component-host"]
 nif_version_2_15 = ["rustler/nif_version_2_15"]
 real-gpui = ["dep:zed_gpui", "hob_core/native-render", "dep:gpui_platform", "dep:futures", "dep:unicode-segmentation", "dep:anyhow", "dep:ashpd", "dep:x11rb", "dep:zune-jpeg", "dep:atspi-proxies", "dep:zbus"]
-desktop = ["real-gpui", "gpui_platform/font-kit", "gpui_platform/wayland", "gpui_platform/x11", "dep:gpui_linux"]
+desktop = ["real-gpui", "gpui_platform/font-kit", "gpui_platform/wayland", "gpui_platform/x11", "dep:gpui_platform_linux"]
 # Window capture for Hob.Inspector screenshots (`Window::render_to_image`), which gpui
-# keeps behind its test-support features; gpui_linux's comes from compat/gpui_linux.
-# Those features make gpui draw eagerly and track entity leaks, so only development
-# builds turn this on (Hob.Native.NIF adds it outside MIX_ENV=prod/release).
-inspect = ["real-gpui", "zed_gpui/test-support", "gpui_platform/test-support", "dep:gpui_linux", "gpui_linux?/test-support"]
-components = ["desktop", "dep:gpui-component", "dep:gpui-component-assets", "dep:hob_components", "hob_components/native-render"]
+# keeps behind its test-support features; on Linux it comes from our patches to
+# gpui_platform_linux and gpui_renderer_wgpu. Those features change how gpui draws, so only
+# development builds turn this on (Hob.Native.NIF adds it outside MIX_ENV=prod/release).
+inspect = ["real-gpui", "zed_gpui/test-support", "gpui_platform/test-support", "dep:gpui_platform_linux", "gpui_platform_linux?/test-support"]
+components = ["desktop", "dep:gpui-component", "dep:gpui-kit-assets", "dep:hob_components", "hob_components/native-render"]
 vanilla-host = ["desktop"]
 gpui-component-host = ["components"]
 native-test = ["gpui-component-host", "inspect", "dep:accesskit_consumer"]
@@ -33,12 +33,13 @@ native-test = ["gpui-component-host", "inspect", "dep:accesskit_consumer"]
 hob_core = { path = "../../hob/native" }
 hob_components = { path = "../../hob_components/native", optional = true }
 rustler = "0.38.0"
-# gpui-component uses the unqualified Zed source. Keep these source IDs identical
-# and pin the shared revision through Cargo.lock so all GPUI types are unified.
-zed_gpui = { git = "https://github.com/zed-industries/zed", package = "gpui", optional = true }
-gpui_platform = { git = "https://github.com/zed-industries/zed", package = "gpui_platform", optional = true, features = ["runtime_shaders"] }
-gpui-component = { git = "https://github.com/longbridge/gpui-component", rev = "5c5eb1db04dc1146bdec903a8ac74407bd6c2098", optional = true }
-gpui-component-assets = { git = "https://github.com/longbridge/gpui-component", rev = "5c5eb1db04dc1146bdec903a8ac74407bd6c2098", optional = true }
+# gpui-component asks for exactly this gpui; another version would be a second set of GPUI
+# types. The crates we patch come from compat/ (the workspace's [patch.crates-io]).
+zed_gpui = { version = "=0.3.0", package = "gpui", optional = true }
+gpui_platform = { version = "=0.3.0", optional = true, features = ["runtime_shaders"] }
+gpui-component = { version = "=1.2.0", optional = true }
+# `bundled`: the icon data itself, for `with_assets`.
+gpui-kit-assets = { version = "=1.2.0", default-features = false, features = ["bundled", "gpui-pre"], optional = true }
 image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "tiff", "webp"] }
 # Streamed JPEG frames (`src/stream.rs`) decode straight to the BGRA GPUI uploads; the
 # version `image` uses.
@@ -52,21 +53,21 @@ accesskit_consumer = { version = "0.38", optional = true }
 anyhow = { version = "1", optional = true }
 
 [dev-dependencies]
-zed_gpui = { git = "https://github.com/zed-industries/zed", package = "gpui", features = ["test-support"] }
+zed_gpui = { version = "=0.3.0", package = "gpui", features = ["test-support"] }
 smallvec = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # gpui_platform brings it in; named for its test-support feature (`inspect`) and to draw
 # fully obscured X11 windows a frame is waited for (`src/covered.rs`).
-gpui_linux = { git = "https://github.com/zed-industries/zed", package = "gpui_linux", default-features = false, optional = true }
+gpui_platform_linux = { version = "=0.3.0", default-features = false, optional = true }
 # The desktop's text size and its changes, through the XDG desktop portal's Settings
-# (`src/system_text_scale.rs`). gpui_linux's version and executor.
+# (`src/system_text_scale.rs`). gpui_platform_linux's version and executor.
 ashpd = { version = "0.13", default-features = false, features = ["async-io", "settings"], optional = true }
-# `Xft.dpi`, which GPUI's X11 window scale follows (`src/system_text_scale.rs`). gpui_linux's
+# `Xft.dpi`, which GPUI's X11 window scale follows (`src/system_text_scale.rs`). gpui_platform_linux's
 # version.
 x11rb = { version = "0.13.1", features = ["resource_manager"], optional = true }
 # An AT-SPI client reading what screen readers get of a window (`src/os_accessibility_linux.rs`):
-# accesskit_unix's versions (gpui_linux's accessibility adapter), already in Cargo.lock.
+# accesskit_unix's versions (gpui_platform_linux's accessibility adapter), already in Cargo.lock.
 atspi-proxies = { version = "0.13", default-features = false, optional = true }
 zbus = { version = "5.5", default-features = false, features = ["async-io"], optional = true }
 
@@ -87,8 +88,8 @@ objc = "0.2"
 # size follows the scale (`src/ui_scale.rs`); the application icon on each window at its
 # DPI (`src/app_icon.rs`); the process's AppUserModelID read back (`src/app_identity.rs`)
 # and the file the library was loaded from (`src/native_build.rs`); a UI Automation client
-# reading what screen readers get of a window (`src/os_accessibility.rs`). Zed's version.
-windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Accessibility", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+# reading what screen readers get of a window (`src/os_accessibility.rs`). gpui's version.
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Accessibility", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 # The workspace root's [patch] tables apply inside the repository. A source build of the
 # Hex package, where this crate is its own root, gets the same ones from

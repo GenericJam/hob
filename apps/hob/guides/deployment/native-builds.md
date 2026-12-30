@@ -119,7 +119,7 @@ until matching native runtime evidence and release artifacts pass.
 ## Source builds
 
 `hob_native` packages the complete native workspace at
-`apps/hob_native/native`. The repository pins Rust 1.95.0 in
+`apps/hob_native/native`. The repository pins Rust 1.100.0 in
 `rust-toolchain.toml`.
 
 Force source compilation with:
@@ -175,7 +175,7 @@ non-zero when a check fails.
 A source build on Windows needs:
 
 - Rust from [rustup](https://rustup.rs) with its default MSVC toolchain
-  (`x86_64-pc-windows-msvc`; Hob is built with Rust 1.95.0);
+  (`x86_64-pc-windows-msvc`; Hob is built with Rust 1.100.0);
 - [Visual Studio 2022 Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)
   with the "Desktop development with C++" workload, which brings MSVC (`link.exe`)
   and a Windows SDK. Rust finds them through the Visual Studio installer; no

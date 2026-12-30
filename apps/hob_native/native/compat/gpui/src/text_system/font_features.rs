@@ -1,50 +1,25 @@
 use std::borrow::Cow;
-use std::{cell::RefCell, sync::Arc};
+use std::sync::Arc;
 
 use schemars::{JsonSchema, json_schema};
 
 /// The OpenType features that can be configured for a given font.
-#[derive(Default, Clone, Eq, PartialEq, Hash)]
+#[derive(Clone, Eq, PartialEq, Hash)]
 pub struct FontFeatures(pub Arc<Vec<(String, u32)>>);
+
+impl Default for FontFeatures {
+    /// Shares one empty list, since a default `TextStyle` is built many times per frame.
+    fn default() -> Self {
+        static EMPTY: std::sync::LazyLock<Arc<Vec<(String, u32)>>> =
+            std::sync::LazyLock::new(|| Arc::new(Vec::new()));
+        Self(EMPTY.clone())
+    }
+}
 
 impl FontFeatures {
     /// Disables `calt`.
     pub fn disable_ligatures() -> Self {
         Self(Arc::new(vec![("calt".into(), 0)]))
-    }
-
-    // HOB PATCH: `TextStyle::tabular_nums`.
-    /// These features with digits of one width (`tnum`) on or off, or as they are.
-    pub(crate) fn with_tabular_nums(&self, tabular_nums: Option<bool>) -> Self {
-        thread_local! {
-            /// The last features merged and what they made, off and on: every font made of
-            /// a style asks again.
-            static MERGED: RefCell<[Option<(FontFeatures, FontFeatures)>; 2]> =
-                const { RefCell::new([None, None]) };
-        }
-
-        let Some(tabular) = tabular_nums else {
-            return self.clone();
-        };
-        let mut named = self.0.iter().filter(|(feature, _)| feature == "tnum");
-        let fits = match (named.next(), named.next()) {
-            (None, _) => !tabular,
-            (Some((_, value)), None) => tabular && *value == 1,
-            (Some(_), Some(_)) => false,
-        };
-        if fits {
-            return self.clone();
-        }
-        MERGED.with_borrow_mut(|merged| match &mut merged[usize::from(tabular)] {
-            Some((from, made)) if from == self => made.clone(),
-            last => {
-                let others = self.0.iter().filter(|(feature, _)| feature != "tnum");
-                let digits = tabular.then(|| ("tnum".into(), 1));
-                let made = Self(Arc::new(others.cloned().chain(digits).collect()));
-                *last = Some((self.clone(), made.clone()));
-                made
-            }
-        })
     }
 
     /// Get the tag name list of the font OpenType features

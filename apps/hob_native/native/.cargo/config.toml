@@ -1,6 +1,6 @@
-# The workspace root's [patch] tables, for building this crate outside the repository:
+# The workspace root's [patch] table, for building this crate outside the repository:
 # an unpacked hob_native Hex package compiled from source beside its hob and
-# hob_components dependencies, where this crate is its own workspace root. They keep
+# hob_components dependencies, where this crate is its own workspace root. It keeps
 # its dependency identities those of the repository. Cargo reads this file when it runs
 # in this directory, as Rustler runs it. Inside the repository the root's patches apply
 # too: they are the same, so keep the two in step.
@@ -10,14 +10,8 @@
 # build. (Paths here are relative to this directory's parent.)
 
 [patch.crates-io]
-async-process = { git = "https://github.com/zed-industries/async-process.git", rev = "0b6d6713570af61806e1e5cb40e0f757cb93fd9d" }
-taffy = { path = "compat/taffy" }
-
-[patch."https://github.com/zed-industries/zed"]
-ztracing = { path = "compat/ztracing" }
-gpui_linux = { path = "compat/gpui_linux" }
-gpui_wgpu = { path = "compat/gpui_wgpu" }
 gpui = { path = "compat/gpui" }
-
-[patch."https://github.com/longbridge/gpui-component"]
+gpui-base = { path = "compat/gpui-base" }
 gpui-component = { path = "compat/gpui-component" }
+gpui_platform_linux = { path = "compat/gpui_platform_linux" }
+gpui_renderer_wgpu = { path = "compat/gpui_renderer_wgpu" }

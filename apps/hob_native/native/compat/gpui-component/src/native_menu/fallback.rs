@@ -1,20 +1,21 @@
 //! Fallback popup menu for platforms without an OS-native popup (e.g. Linux).
 //!
 //! It renders gpui-component's drawn [`PopupMenu`] through an overlay held by
-//! [`Root`]. Unlike a real native menu it is clipped to the window, but it keeps
+//! [`crate::Root`]. Unlike a real native menu it is clipped to the window, but it keeps
 //! the [`super::NativeMenu`] API working on every platform.
 
+use crate::{root::WindowState, window_border::popup_must_avoid_shadow};
 use gpui::{
-    App, Context, DismissEvent, Entity, FocusHandle, Focusable, IntoElement, ParentElement, Pixels,
-    Point, Render, Subscription, Window, anchored, deferred, div, px,
+    Anchor, App, Context, DismissEvent, Entity, FocusHandle, Focusable, IntoElement, ParentElement,
+    Pixels, Point, Render, Subscription, Window, anchored, deferred, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::menu::{PopupMenu, PopupMenuItem};
-use crate::root::Root;
 
 use super::NativeMenuItem;
 
-/// Overlay held by [`Root`] that renders the active fallback popup menu, if any.
+/// Overlay held by [`crate::Root`] that renders the active fallback popup menu, if any.
 pub(crate) struct FallbackMenuOverlay {
     active: Option<ActiveMenu>,
 }
@@ -94,7 +95,12 @@ fn build_popup(
                     checked,
                     icon: None,
                     action: Some(action),
-                } => menu.menu_with_check_and_disabled(label, checked, action, disabled),
+                } => menu.item(
+                    PopupMenuItem::new(label)
+                        .action(action)
+                        .disabled(disabled)
+                        .checked(checked),
+                ),
                 NativeMenuItem::Item { action: None, .. } => menu,
                 NativeMenuItem::Submenu {
                     label,
@@ -111,24 +117,30 @@ fn build_popup(
 }
 
 impl Render for FallbackMenuOverlay {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let mut root = div();
-        if let Some(active) = self.active.as_ref() {
-            root = root.child(
-                deferred(
-                    anchored()
-                        .position(active.position)
-                        .snap_to_window_with_margin(px(8.))
-                        .child(active.menu.clone()),
-                )
-                .with_priority(1),
-            );
-        }
-        root
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        const EDGE_MARGIN: Pixels = px(8.);
+
+        div().when_some(self.active.as_ref(), |this, active| {
+            let menu = if popup_must_avoid_shadow(false, window) {
+                gpui_base::Positioner::corner(Anchor::TopLeft, active.position)
+                    .margin(EDGE_MARGIN)
+                    .child(active.menu.clone())
+                    .into_any_element()
+            } else {
+                anchored()
+                    .position(active.position)
+                    .snap_to_window_with_margin(EDGE_MARGIN)
+                    .child(active.menu.clone())
+                    .into_any_element()
+            };
+            this.child(
+                deferred(menu).with_priority(gpui_base::layer_priority(gpui_base::POPUP_PRIORITY)),
+            )
+        })
     }
 }
 
-/// Show the fallback popup menu through [`Root`]'s overlay.
+/// Show the fallback popup menu through [`crate::Root`]'s overlay.
 #[allow(dead_code)] // Only called where the native menu falls back (e.g. Linux).
 pub(super) fn show(
     items: Vec<NativeMenuItem>,
@@ -137,7 +149,7 @@ pub(super) fn show(
     cx: &mut App,
 ) {
     let action_context = window.focused(cx);
-    let Some(overlay) = Root::native_menu_overlay(window, cx) else {
+    let Some(overlay) = WindowState::native_menu_overlay(window, cx) else {
         return;
     };
     overlay.update(cx, |overlay, cx| {

@@ -18,6 +18,9 @@ use crate::{
 pub(crate) struct DropdownField<T> {
     options: Vec<(SharedString, SharedString)>,
     scrollable: bool,
+    /// The setting's title. The button shows only the selected option, so its
+    /// accessible name puts the title in front of that option.
+    title: SharedString,
     _marker: std::marker::PhantomData<T>,
 }
 
@@ -25,10 +28,12 @@ impl<T> DropdownField<T> {
     pub(crate) fn new(
         options: Option<&Vec<(SharedString, SharedString)>>,
         scrollable: bool,
+        title: SharedString,
     ) -> Self {
         Self {
             options: options.cloned().unwrap_or_default(),
             scrollable,
+            title,
             _marker: std::marker::PhantomData,
         }
     }
@@ -58,12 +63,13 @@ where
             .unwrap_or_else(|| old_value.clone().into());
 
         Button::new("btn")
-            .when(options.layout.is_vertical(), |this| this.w_full())
+            .when(options.layout().is_vertical(), |this| this.w_full())
+            .accessibility_label(format!("{}: {}", self.title, old_label))
             .label(old_label)
             .dropdown_caret(true)
             .outline()
-            .disabled(options.disabled)
-            .with_size(options.size)
+            .disabled(options.is_disabled())
+            .with_size(options.size())
             .refine_style(style)
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
                 let set_value = set_value.clone();
