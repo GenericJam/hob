@@ -1985,11 +1985,8 @@ defmodule GPUI.Inspector.Server do
       )
 
   defp command(runtime, "touch", args, opts) do
-    Inspector.touch(
-      runtime,
-      fetch!(args, "target"),
-      Args.by!(args) ++ given(args, ~w(steps hold)a) ++ opts
-    )
+    by = Args.by!(args)
+    Inspector.touch(runtime, fetch!(args, "target"), by ++ given(args, ~w(steps hold)a) ++ opts)
   end
 
   defp command(runtime, "resize", args, opts),

@@ -1527,4 +1527,5 @@ One JSON object per line each way, for tools that are not Mix:
 ```
 
 See `GPUI.Inspector.Server` for the commands and their arguments. A request with
-`"trace": false` stays out of a trace being recorded, for tools that poll the app.
+`"trace": false` stays out of a trace being recorded, for tools that poll the app. A request
+longer than 4 MB is answered with an error and its connection is closed.

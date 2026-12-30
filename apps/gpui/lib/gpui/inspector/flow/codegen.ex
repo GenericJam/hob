@@ -317,10 +317,12 @@ defmodule GPUI.Inspector.Flow.Codegen do
       )
 
   defp call("touch", args) do
+    by = Args.by!(args)
+
     inspector(
       :touch,
       [target(fetch(args, "target"))],
-      Args.by!(args) ++ given(args, ~w(steps hold)) ++ opts(args)
+      by ++ given(args, ~w(steps hold)) ++ opts(args)
     )
   end
 
