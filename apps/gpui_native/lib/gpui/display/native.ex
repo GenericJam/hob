@@ -346,10 +346,14 @@ defmodule GPUI.Display.Native do
   The application has one set of menus. Setting them, from any runtime, replaces the
   installed ones and `[]` removes them; they belong to the runtime that set them last and
   go away when that runtime stops.
+
+  A name, label, command or shortcut with a tab or line break in it, or that isn't valid
+  UTF-8, is refused with `{:error, {:invalid_menu_text, text}}` and the installed menus stay.
   """
   @spec set_menus(GenServer.server(), [{String.t(), [menu_item()]}]) :: :ok | {:error, term()}
-  def set_menus(display, menus) when is_list(menus),
-    do: GenServer.call(display, {:set_menus, menu_lines(menus)})
+  def set_menus(display, menus) when is_list(menus) do
+    with {:ok, lines} <- menu_lines(menus), do: GenServer.call(display, {:set_menus, lines})
+  end
 
   @doc """
   Brings window `window_id` (and the app) to the front and gives it focus. On Windows this
@@ -441,20 +445,29 @@ defmodule GPUI.Display.Native do
     do: GenServer.call(display, {:system_open, :reveal, Path.expand(path)})
 
   @doc false
+  # Tab-separated lines, read by `parse_menu_lines` in the native code.
+  @spec menu_lines([{String.t(), [menu_item()]}]) ::
+          {:ok, [String.t()]} | {:error, {:invalid_menu_text, String.t()}}
   def menu_lines(menus) do
-    Enum.flat_map(menus, fn {name, items} ->
-      ["menu\t" <> clean(name)] ++
-        Enum.map(items, fn
-          :separator ->
-            "separator"
+    lines =
+      Enum.flat_map(menus, fn {name, items} ->
+        [
+          ["menu", name]
+          | Enum.map(items, fn
+              :separator -> ["separator"]
+              {label, command, shortcut} -> ["item", label, command, shortcut || ""]
+            end)
+        ]
+      end)
 
-          {label, command, shortcut} ->
-            Enum.join(["item", clean(label), clean(command), clean(shortcut || "")], "\t")
-        end)
-    end)
+    case lines |> Enum.concat() |> Enum.find(&(not menu_text?(&1))) do
+      nil -> {:ok, Enum.map(lines, &Enum.join(&1, "\t"))}
+      text -> {:error, {:invalid_menu_text, text}}
+    end
   end
 
-  defp clean(text), do: String.replace(text, ["\t", "\n", "\r"], " ")
+  defp menu_text?(text),
+    do: String.valid?(text) and not String.contains?(text, ["\t", "\n", "\r"])
 
   @impl GenServer
   def init(opts) do
