@@ -29,6 +29,7 @@ use gpui_component::{
     radio::Radio,
     searchable_list::{SearchableListItem, SearchableVec},
     sidebar::{Sidebar, SidebarCollapsible, SidebarGroup, SidebarMenu, SidebarMenuItem},
+    switch::Switch,
 };
 
 const MS: Duration = Duration::from_millis(1);
@@ -594,6 +595,47 @@ fn a_radio_tracks_the_focus_handle_of_its_group(cx: &mut TestAppContext) {
         keystroke: Keystroke::parse("space").expect("a key"),
     });
     assert!(clicked.get());
+}
+
+#[gpui::test]
+fn a_switch_is_one_tab_stop_with_the_handle_the_app_keeps(cx: &mut TestAppContext) {
+    let _clock = Clock::lock();
+    let clicked = Rc::new(Cell::new(false));
+    let handles = cx.update(|cx| [(); 3].map(|_| cx.focus_handle().tab_stop(true)));
+    let cx = page(cx, {
+        let (handles, clicked) = (handles.clone(), clicked.clone());
+        move |_, _| {
+            let [before, switch, after] = &handles;
+            let clicked = clicked.clone();
+            let stop = |id: &'static str, focus: &FocusHandle| {
+                div().id(id).track_focus(focus).size(px(20.))
+            };
+            div()
+                .child(stop("before", before))
+                .child(
+                    Switch::new("switch")
+                        .accessibility_label("Alerts")
+                        .track_focus(switch)
+                        .on_click(move |_, _, _| clicked.set(true)),
+                )
+                .child(stop("after", after))
+                .into_any_element()
+        }
+    });
+    let [before, switch, after] = &handles;
+    cx.update(|window, cx| before.focus(window, cx));
+    redraw(cx);
+    cx.update(|window, cx| window.focus_next(cx));
+    assert!(focused(switch, cx));
+    let tree = Tree::of(cx);
+    assert_eq!(tree.0.focus, tree.one(Role::Switch).0);
+    cx.simulate_keystrokes("space");
+    cx.simulate_event(KeyUpEvent {
+        keystroke: Keystroke::parse("space").expect("a key"),
+    });
+    assert!(clicked.get());
+    cx.update(|window, cx| window.focus_next(cx));
+    assert!(focused(after, cx));
 }
 
 #[gpui::test]

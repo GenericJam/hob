@@ -34,6 +34,8 @@ pub struct Switch {
     tab_stop: bool,
     tab_index: isize,
     focus_ring_enabled: bool,
+    // HOB PATCH: a focus handle the app keeps (`Switch::track_focus`).
+    focus_handle: Option<gpui::FocusHandle>,
 }
 
 impl Switch {
@@ -56,6 +58,8 @@ impl Switch {
             tab_stop: true,
             tab_index: 0,
             focus_ring_enabled: true,
+            // HOB PATCH: `Switch::track_focus`.
+            focus_handle: None,
         }
     }
 
@@ -154,6 +158,14 @@ impl Switch {
         self.tab_index = tab_index;
         self
     }
+
+    // HOB PATCH: as `Button::track_focus`, so the app can find, move and report the
+    // switch's focus.
+    /// Track `focus_handle` instead of a handle of the switch's own.
+    pub fn track_focus(mut self, focus_handle: &gpui::FocusHandle) -> Self {
+        self.focus_handle = Some(focus_handle.clone());
+        self
+    }
 }
 
 impl Styled for Switch {
@@ -195,10 +207,13 @@ impl RenderOnce for Switch {
             .accessibility_label
             .clone()
             .or_else(|| self.label.as_ref().map(|label| label.get_text(cx)));
-        let focus_handle = window
-            .use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle())
-            .read(cx)
-            .clone();
+        // HOB PATCH: the app's handle when it gave one.
+        let focus_handle = self.focus_handle.clone().unwrap_or_else(|| {
+            window
+                .use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle())
+                .read(cx)
+                .clone()
+        });
         let focus_visible = is_focus_visible(&focus_handle, window);
 
         let checked_bg = self
