@@ -14,7 +14,8 @@ tests = ~r{^(?:apps/[a-z_]+/)?test/}
 
 # Read or defined by Zed's crates (1662f5f, the revision we pin, and gpui 0.3.0) or by
 # gpui-component. GPUI_HEADLESS is also a variable of gpui_platform_linux 0.3.0; ours is older
-# and different, and becomes HOB_HEADLESS.
+# and different, and becomes HOB_HEADLESS. GPUI_LEAK_DETECTION is read only by our own patch in
+# the revision we pin, but gpui 0.3.0 reads it too, for the same purpose.
 toolkit_environment = ~w(
   GPUI_BENCH_ALLOCATOR GPUI_BENCH_SCENE_STATS GPUI_DEVICE_ID GPUI_DISABLE_DIRECT_COMPOSITION
   GPUI_FONTS_GAMMA GPUI_FONTS_GRAYSCALE_ENHANCED_CONTRAST GPUI_FONTS_SUBPIXEL_ENHANCED_CONTRAST

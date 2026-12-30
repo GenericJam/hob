@@ -569,20 +569,30 @@ defmodule RenameToHob do
   defp parents("."), do: []
   defp parents(directory), do: [directory | parents(Path.dirname(directory))]
 
-  defp run_generators(root, rules) do
-    for [command | args] <- rules.generators do
-      IO.puts("\n$ #{Enum.join([command | args], " ")}")
+  @doc """
+  Runs `rules.generators` in `root`. They need no native library, so they skip it, in a build
+  folder of their own that goes away: left in `_build/test`, a build without the library would
+  be taken for a finished one.
+  """
+  def run_generators(root, rules) do
+    build = Path.join(root, "_build/rename-to-hob")
+    env = [{"HOB_SKIP_NATIVE", "1"}, {"MIX_ENV", "test"}, {"MIX_BUILD_PATH", build}]
 
-      {_output, status} =
-        System.cmd(command, args,
-          cd: root,
-          env: [{"HOB_SKIP_NATIVE", "1"}, {"MIX_ENV", "test"}],
-          into: IO.stream(),
-          stderr_to_stdout: true
-        )
-
-      if status != 0, do: raise("#{command} #{Enum.join(args, " ")} failed")
+    try do
+      Enum.each(rules.generators, &run_generator(&1, root, env))
+    after
+      File.rm_rf!(build)
     end
+  end
+
+  defp run_generator([command | args], root, env) do
+    line = Enum.join([command | args], " ")
+    IO.puts("\n$ #{line}")
+
+    {_output, status} =
+      System.cmd(command, args, cd: root, env: env, into: IO.stream(), stderr_to_stdout: true)
+
+    if status != 0, do: raise("#{line} failed")
   end
 
   defp line_at(text, offset) do

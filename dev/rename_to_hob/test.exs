@@ -9,6 +9,8 @@ ExUnit.start()
 defmodule RenameToHobTest do
   use ExUnit.Case, async: true
 
+  import ExUnit.CaptureIO, only: [capture_io: 1]
+
   setup_all do
     %{rules: RenameToHob.load_rules()}
   end
@@ -248,6 +250,36 @@ defmodule RenameToHobTest do
 
         assert File.read!(path) == "defmodule Hob do\nend\n\n# hob now\n"
       end
+    end
+
+    test "the generators leave no build behind, also when one fails", %{root: root, rules: rules} do
+      write =
+        ~S(mkdir -p "$MIX_BUILD_PATH" && echo "$HOB_SKIP_NATIVE" > "$MIX_BUILD_PATH/skipped")
+
+      kept = ~S(cat "$MIX_BUILD_PATH/skipped" > generated)
+      File.mkdir_p!(Path.join(root, "_build/test"))
+
+      capture_io(fn ->
+        RenameToHob.run_generators(root, %{
+          rules
+          | generators: [["sh", "-c", write], ["sh", "-c", kept]]
+        })
+      end)
+
+      assert File.read!(Path.join(root, "generated")) == "1\n"
+      assert File.ls!(Path.join(root, "_build")) == ["test"]
+      assert File.ls!(Path.join(root, "_build/test")) == []
+
+      capture_io(fn ->
+        assert_raise RuntimeError, ~r/failed/, fn ->
+          RenameToHob.run_generators(root, %{
+            rules
+            | generators: [["sh", "-c", write <> "; exit 1"]]
+          })
+        end
+      end)
+
+      assert File.ls!(Path.join(root, "_build")) == ["test"]
     end
 
     test "the fork's checksums go, hob's own stay", %{root: root, rules: rules} do
