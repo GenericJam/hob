@@ -1,3 +1,5 @@
+# HOB PATCH: vendored copy of crates.io `taffy` 0.13.0 with `publish = false`.
+# See PATCHES.md.
 [package]
 edition = "2021"
 rust-version = "1.71"

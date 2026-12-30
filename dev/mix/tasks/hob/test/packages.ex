@@ -67,6 +67,7 @@ defmodule Mix.Tasks.Hob.Test.Packages do
     assert_file!(packages.hob_native, "lib/hob/native/nif.ex")
     assert_file!(packages.hob_native, "native/Cargo.toml")
     assert_file!(packages.hob_native, "native/Cargo.lock")
+    assert_file!(packages.hob_native, "priv/THIRD_PARTY_NOTICES.md")
     assert_file!(packages.hob_dev, "lib/hob/dev_server.ex")
     assert_file!(packages.hob_dev, "lib/mix/tasks/hob.server.ex")
     reject_path!(packages.hob_dev, "test")

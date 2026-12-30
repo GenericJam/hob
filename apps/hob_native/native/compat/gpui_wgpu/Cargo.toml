@@ -1,3 +1,5 @@
+# HOB PATCH: vendored copy of Zed's `crates/gpui_wgpu`; workspace inheritance
+# replaced with explicit values, `publish = false`, and `test-support` feature added.
 [package]
 name = "gpui_wgpu"
 version = "0.1.0"

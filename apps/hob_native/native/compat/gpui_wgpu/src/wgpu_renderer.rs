@@ -1345,6 +1345,7 @@ impl WgpuRenderer {
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
 
+        // HOB PATCH: frame globals factored into `write_frame_globals` for `render_to_image`.
         self.write_frame_globals();
 
         if let Err(error) = self.record_frame(scene, &frame_view) {
@@ -1357,6 +1358,7 @@ impl WgpuRenderer {
         true
     }
 
+    // HOB PATCH: offscreen `render_to_image` for Hob.Inspector screenshots on Linux.
     /// Renders `scene` into an offscreen texture with the surface's size, format and
     /// pipelines and reads its pixels back as RGBA, without presenting it, so the window
     /// need not be visible. The wgpu counterpart of the Metal and DirectX renderers'
@@ -1405,6 +1407,7 @@ impl WgpuRenderer {
             .context("failed to create RgbaImage from pixel data")
     }
 
+    // HOB PATCH: shared uniform upload helper used by `draw` and `render_to_image`.
     /// Writes the frame's global, path and gamma uniforms for the current surface size.
     fn write_frame_globals(&self) {
         let gamma_params = GammaParams {
@@ -2186,6 +2189,7 @@ impl WgpuRenderer {
     }
 }
 
+// HOB PATCH: GPU readback helpers for `render_to_image`.
 /// Copies a rendered texture to a buffer and returns its pixels as tightly packed RGBA.
 #[cfg(feature = "test-support")]
 fn read_texture_rgba(
@@ -2353,6 +2357,7 @@ mod tests {
     use super::*;
     use gpui::{MonochromeSprite, PolychromeSprite, Quad, Shadow, SubpixelSprite, Underline};
 
+    // HOB PATCH: unit test for `unpad_rows_to_rgba`.
     #[test]
     fn readback_rows_drop_their_padding_and_bgra_becomes_rgba() {
         // Two 3-pixel rows, each padded to 16 bytes.

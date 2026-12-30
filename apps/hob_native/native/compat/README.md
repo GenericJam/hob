@@ -18,8 +18,8 @@ way through `[patch.crates-io]`. `cargo tree -i gpui` shows `gpui` coming from
 | `taffy` | crates.io `taffy` 0.13.0, the version gpui pins | nested `flex-col` layout no longer exponential (`PATCHES.md`) |
 | `ztracing` | stands in for Zed's `crates/ztracing` | a minimal re-export of `tracing` |
 
-Every change in a source file is marked with a `// HOB PATCH:` comment (search
-for it); each directory's notes list them. The copies hold what the crate needs to
+Every changed file says so in `HOB PATCH` comments, at each change in a source file and at the
+top of each `Cargo.toml` (Apache-2.0 asks for it); each directory's notes list them. The copies hold what the crate needs to
 build: `src`, `build.rs` and what it reads, a `Cargo.toml` and the license. No examples,
 tests, benches or dev-dependencies (Cargo doesn't resolve a patched crate's
 dev-dependencies, and these crates are not workspace members, so `mix ci` neither formats
@@ -49,7 +49,8 @@ When `Cargo.lock` moves to a new Zed or gpui-component revision:
    `cargo tree -i gpui --locked`, `mix rust.clippy`, the clock tests
    (`cargo test -p hob_nif --all-features --lib clock`, the `clock_test.exs` E2E), and
    `mix hob.test.packages` (the Hex package carries this directory and `Cargo.lock`).
-6. If the new gpui requires Taffy 0.14 or later, delete `compat/taffy` and its
+6. Run `mix hob.notices`.
+7. If the new gpui requires Taffy 0.14 or later, delete `compat/taffy` and its
    `[patch.crates-io]` entries (`taffy/PATCHES.md`).
 
 Adding or changing a patch entry makes Cargo resolve the patched git source again at its

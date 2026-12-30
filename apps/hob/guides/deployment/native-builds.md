@@ -98,6 +98,22 @@ publish it as its own archive (variant `<host>-inspect`), which development buil
 download. Production builds and releases leave the feature out. See the
 [inspector guide](../testing/inspector.md) for turning inspection on.
 
+## Third-party notices
+
+The native library holds some 600 Rust crates and hob needs a few Elixir packages; most of
+their licences ask that their text goes along with an app. `THIRD_PARTY_NOTICES.md` has them
+all. It is in `hob_native`'s `priv`, so the release of an app has it in
+`lib/hob_native-<version>/priv` without doing anything, and it is in the precompiled
+archives. It covers hob, not your app's own dependencies, Erlang/OTP or Elixir, and a store
+or a customer may want the notices where people can see them, such as an "About" window.
+
+`mix hob.notices` makes the file, in the hob repository. Run it after changing `Cargo.lock`,
+a native `Cargo.toml`, an Elixir package hob needs, or a vendored crate; `mix ci` fails until
+then. It runs Cargo and fetches the sources of crates for all three systems. The check in
+`mix ci` only compares digests, so it needs no network; `mix hob.release.check` makes the file
+again and compares. When `mix hob.notices` stops at a licence or a missing text, look it up
+and add what you found to `dev/hob/maintainer/notices/by_hand.ex`.
+
 ## Current platform status
 
 Source builds and native window lifecycle behavior are validated on:
