@@ -46,30 +46,28 @@ defmodule GPUI.Inspector.PNGPropertyTest do
   end
 
   # Well-formed chunks (lengths and CRCs right) of anything, so the damage gets past the
-  # checksums: small sizes, every color type and filter, wrong amounts of image data.
+  # checksums: small sizes, every color type and filter, wrong amounts of image data. Each
+  # part is mostly right, so that most images have one thing wrong or none.
   defp chunks do
-    gen all width <- integer(0..4),
-            height <- integer(0..4),
-            depth <- member_of([8, 8, 8, 16, 1]),
-            color <- member_of([0, 2, 4, 6, 3]),
-            rows <- list_of(row(width, color), max_length: 5),
-            idat <- frequency([{4, constant(:zlib.compress(rows))}, {1, binary()}]),
-            extra <-
-              list_of(
-                {member_of(["tRNS", "acTL", "fcTL", "fdAT", "IDAT"]), binary(max_length: 30)},
-                max_length: 2
-              ),
-            chunks <-
-              member_of([
-                [{"IHDR", <<width::32, height::32, depth, color, 0, 0, 0>>} | extra],
-                extra
-              ]) do
+    gen all width <- frequency([{9, integer(1..4)}, {1, constant(0)}]),
+            height <- frequency([{9, integer(1..4)}, {1, constant(0)}]),
+            depth <- frequency([{9, constant(8)}, {1, member_of([1, 16])}]),
+            color <- frequency([{9, member_of([0, 2, 4, 6])}, {1, constant(3)}]),
+            count <- frequency([{9, constant(height)}, {1, integer(0..5)}]),
+            rows <- list_of(row(width, color), length: count),
+            idat <- frequency([{9, constant(:zlib.compress(rows))}, {1, binary()}]),
+            extra <- frequency([{3, constant([])}, {1, list_of(extra_chunk(), max_length: 2)}]),
+            header = {"IHDR", <<width::32, height::32, depth, color, 0, 0, 0>>},
+            chunks <- frequency([{9, constant([header | extra])}, {1, constant(extra)}]) do
       IO.iodata_to_binary([
         @signature,
         Enum.map(chunks ++ [{"IDAT", idat}, {"IEND", ""}], &chunk/1)
       ])
     end
   end
+
+  defp extra_chunk,
+    do: {member_of(["tRNS", "acTL", "fcTL", "fdAT", "IDAT"]), binary(max_length: 30)}
 
   defp row(width, color) do
     channels = Map.get(%{0 => 1, 2 => 3, 4 => 2, 6 => 4}, color, 1)

@@ -38,8 +38,9 @@ defmodule GPUI.Display.Native.MenusPropertyTest do
   # Mostly text a menu may have, so that whole menus are often accepted.
   defp text do
     frequency([
-      {12, string(:printable, min_length: 1, max_length: 8)},
-      {1, filter(Generators.any_string(), &(&1 != ""))}
+      {20, string(:printable, min_length: 1, max_length: 8)},
+      {1, filter(Generators.any_string(), &(&1 != ""))},
+      {1, map(member_of(["\t", "\n", "\r"]), &"Save#{&1}as")}
     ])
   end
 

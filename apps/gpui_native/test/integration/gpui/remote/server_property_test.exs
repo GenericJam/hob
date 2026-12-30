@@ -41,7 +41,7 @@ defmodule GPUI.Remote.ServerPropertyTest do
     {:ok, _hello} = SafeRPC.call(context.client, :hello, Protocol.hello().payload)
     {:ok, _mounted} = SafeRPC.call(context.client, :mount, %{session_id: "kept"})
 
-    check all frames <- list_of(frame(), max_length: 4) do
+    check all frames <- list_of(frame(), min_length: 1, max_length: 4) do
       {:ok, peer} = TCP.connect(host: "127.0.0.1", port: context.port)
       calls = for {:call, _cap, _op, _payload} = call <- frames, do: call
 
@@ -109,7 +109,10 @@ defmodule GPUI.Remote.ServerPropertyTest do
   defp frame do
     request =
       gen all op <-
-                member_of([:hello, :hello, :mount, :event, :snapshot, :resume_session, :other]),
+                one_of([
+                  constant(:hello),
+                  member_of([:mount, :event, :snapshot, :resume_session, :other])
+                ]),
               cap <- member_of([Protocol.capability(), nil]),
               payload <- payload(op) do
         {:call, cap, op, payload}
@@ -125,11 +128,12 @@ defmodule GPUI.Remote.ServerPropertyTest do
   defp encode({:bytes, bytes}), do: bytes
 
   defp payload(:hello) do
-    presentation = %{id: :frost, version: 1, capabilities: [:solid_fallback]}
+    support = %{id: :frost, version: 1, capabilities: [:solid_fallback]}
 
     hello =
-      gen all presentation <- one_of([constant(presentation), Generators.damaged(presentation)]) do
-        %{version: 2, capabilities: [:display_v1], presentation: [presentation]}
+      gen all capabilities <- mostly([:display_v1]),
+              presentation <- one_of([mostly([support]), list_of(Generators.damaged(support))]) do
+        %{version: 2, capabilities: capabilities, presentation: presentation}
       end
 
     one_of([hello, bind(hello, &Generators.damaged/1), Generators.wire_term()])
@@ -140,6 +144,8 @@ defmodule GPUI.Remote.ServerPropertyTest do
   defp payload(_op) do
     one_of([constant(%{session_id: "other"}), map(Generators.wire_term(), &%{session_id: &1})])
   end
+
+  defp mostly(value), do: frequency([{3, constant(value)}, {1, Generators.wire_term()}])
 
   defp client(port) do
     {:ok, client} =
