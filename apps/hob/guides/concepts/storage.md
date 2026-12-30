@@ -1,7 +1,8 @@
 # Keeping data
 
 A hob app keeps its data in one SQLite database, through Ecto. hob keeps settings and window
-positions there too.
+positions there too. This has been tried on Linux only: the tests of updating and replacing a
+database are left out on Windows, and it hasn't been run on a Mac.
 
 ```elixir
 defmodule MyApp.Repo do

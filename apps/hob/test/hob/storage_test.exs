@@ -15,10 +15,12 @@ defmodule Hob.StorageTest do
   alias Hob.TestSupport.OwnSettings
   alias Hob.TestSupport.TestRepo
 
+  # Never run on Windows: they need `sh`, `kill` and files that can't be written to.
+  @moduletag :unix
   @moduletag :tmp_dir
   @moduletag :capture_log
 
-  @root? match?({"0\n", 0}, System.cmd("id", ["-u"]))
+  @root? System.find_executable("id") != nil and match?({"0\n", 0}, System.cmd("id", ["-u"]))
 
   setup %{tmp_dir: tmp_dir} do
     # A migration that is fixed or run again defines its module again.

@@ -305,6 +305,7 @@ defmodule Hob.SettingsTest do
       refute_received {:hob_settings, :changed, _}
     end
 
+    @tag :unix
     test "an atom only a module not loaded yet has is found after a restart", %{tmp_dir: tmp_dir} do
       # An app as Mix runs it: modules on disk, each loaded when it is first called.
       ebin = Path.join(tmp_dir, "ebin")
@@ -330,6 +331,7 @@ defmodule Hob.SettingsTest do
       assert OtherCopy.next(reader) == {String.to_existing_atom(atom), 1}
     end
 
+    @tag :unix
     test "two copies of the app write at the same time and lose nothing", %{tmp_dir: tmp_dir} do
       other = OtherCopy.start(:start_app, [Path.join(tmp_dir, "no migrations"), "other", 200])
       assert OtherCopy.next(other) == :ready

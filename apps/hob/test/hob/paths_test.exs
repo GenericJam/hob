@@ -29,6 +29,7 @@ defmodule Hob.PathsTest do
     end
   end
 
+  @tag :unix
   test "under Mix they are in the project, away from the installed app", %{tmp_dir: tmp_dir} do
     assert Paths.data(:demo, create: false) == Path.expand("tmp/test/demo/data")
     assert Paths.log(:demo, create: false) == Path.expand("tmp/test/demo/log")

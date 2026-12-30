@@ -1,4 +1,4 @@
-# What can't run here is left out: `:unix` needs signals, `ps`, process groups or links, `:python`
+# What can't run here is left out: `:unix` needs a shell, signals, `ps`, process groups or links, `:python`
 # a Python 3, and `:matplotlib` one that has it. HOB_TEST_PYTHON=/path/to/python names another.
 windows? = match?({:win32, _}, :os.type())
 name = System.get_env("HOB_TEST_PYTHON", "python3")
