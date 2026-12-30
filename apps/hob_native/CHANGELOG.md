@@ -11,6 +11,10 @@
 
 ### Added
 
+- `THIRD_PARTY_NOTICES.md` in `priv` and in the precompiled archives: the licences of
+  everything in the native library and of the Elixir packages hob needs. The release of an
+  app carries it. (GenericJam/hob#3)
+
 - Optional small application icon support (`priv/branding/icon-small.png`) (#76):
   `AppIcon::decode`, `package`, `set_app_icon`, and `package_app_icon` accept an
   optional small icon path used for every size of 32 px and below (runtime rendering

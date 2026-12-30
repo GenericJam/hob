@@ -1,6 +1,7 @@
 defmodule Hob.Maintainer.Release.ArchiveTest do
   use ExUnit.Case, async: true
 
+  alias Hob.Maintainer.Notices
   alias Hob.Maintainer.Release.Archive
 
   test "derives exact RustlerPrecompiled names for each platform" do
@@ -79,19 +80,36 @@ defmodule Hob.Maintainer.Release.ArchiveTest do
              )
   end
 
-  defp archive!(version, target, variant, contents) do
+  test "refuses an archive without the third-party notices, or with others" do
+    for notices <- [nil, "others"] do
+      archive = archive!("0.2.0", "x86_64-unknown-linux-gnu", "vanilla", "native", notices)
+      on_exit(fn -> File.rm_rf!(Path.dirname(archive)) end)
+
+      assert_raise Mix.Error, ~r/THIRD_PARTY_NOTICES/, fn ->
+        Archive.check!(archive,
+          version: "0.2.0",
+          target: "x86_64-unknown-linux-gnu",
+          variant: "vanilla"
+        )
+      end
+    end
+  end
+
+  defp archive!(version, target, variant, contents, notices \\ File.read!(Notices.path())) do
     directory = temp_dir!("archive")
     name = Archive.archive_name(version, target, variant)
     extension = name |> String.trim_trailing(".tar.gz") |> Path.extname()
     library = Path.join(directory, "hob_nif#{extension}")
     File.write!(library, contents)
+    if notices, do: File.write!(Path.join(directory, "THIRD_PARTY_NOTICES.md"), notices)
     archive = Path.join(directory, name)
+    files = directory |> File.ls!() |> Enum.map(&String.to_charlist/1)
 
     File.cd!(directory, fn ->
       :ok =
         :erl_tar.create(
           String.to_charlist(archive),
-          [String.to_charlist(Path.basename(library))],
+          files,
           [:compressed]
         )
     end)

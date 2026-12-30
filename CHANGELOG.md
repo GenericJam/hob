@@ -9,6 +9,12 @@
   names; `docs/porting-from-gpui.md` lists what an app changes. Versions start again at
   0.1.0-dev, and with no hob release yet the native library is always built from source.
 
+### Added
+
+- `THIRD_PARTY_NOTICES.md` in `hob_native`'s `priv` and in the precompiled archives: the
+  licences of everything in the native library and of the Elixir packages hob needs. The
+  release of an app carries it. (GenericJam/hob#3)
+
 ### Fixed
 
 - Bugs the first property tests found: pasting on a remote display ended the session, a

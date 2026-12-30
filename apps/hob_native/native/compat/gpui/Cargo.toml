@@ -1,3 +1,5 @@
+# HOB PATCH: vendored copy of Zed's `crates/gpui`; workspace inheritance
+# replaced with explicit values and `publish = false`. See PATCHES.md.
 [package]
 name = "gpui"
 version = "0.2.2"
