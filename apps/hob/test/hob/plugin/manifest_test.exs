@@ -235,8 +235,15 @@ defmodule Hob.Plugin.ManifestTest do
 
   @tag :tmp_dir
   test "a path is judged by its text, wherever the VM runs", %{tmp_dir: dir} do
-    File.ln_s!("/", Path.join(dir, "priv"))
-    File.cd!(dir, fn -> assert {:ok, _manifest} = parse(@valid) end)
+    # Not a link to `/`: the folder stays after the test, and Credo's globs follow links.
+    [plugin, elsewhere] = Enum.map(["plugin", "elsewhere"], &Path.join(dir, &1))
+    Enum.each([plugin, elsewhere], &File.mkdir!/1)
+    File.ln_s!(elsewhere, Path.join(plugin, "priv"))
+
+    File.cd!(plugin, fn ->
+      assert Path.safe_relative("priv/file") == :error
+      assert {:ok, _manifest} = parse(@valid)
+    end)
   end
 
   test "another version of the format is refused" do
