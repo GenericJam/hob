@@ -46,7 +46,7 @@ defmodule Hob.MixProject do
       name: "hob",
       licenses: ["MIT"],
       links: %{"GitHub" => @source_url},
-      files: ~w(lib native guides examples mix.exs README.md CHANGELOG.md LICENSE),
+      files: ~w(lib priv native guides examples mix.exs README.md CHANGELOG.md LICENSE),
       exclude_patterns: [~r{^native/target(?:/|$)}]
     ]
   end
@@ -89,6 +89,7 @@ defmodule Hob.MixProject do
         "guides/ui/overlays-and-menus.md",
         "guides/ui/menus.md",
         "guides/ui/history.md",
+        "guides/ui/surfaces.md",
         "guides/remote/remote-displays.md",
         "guides/testing/overview.md",
         "guides/testing/application-tests.md",
@@ -153,6 +154,10 @@ defmodule Hob.MixProject do
           Hob.Plugin.Manifest,
           Hob.Plugin.Packaging,
           Hob.Plugin.SelfTest
+        ],
+        Surfaces: [
+          Hob.Surface,
+          Hob.Surface.Program
         ],
         "Advanced infrastructure": [Hob.Session],
         Text: [
@@ -268,6 +273,8 @@ defmodule Hob.MixProject do
       Hob.History,
       Hob.History.Assigns,
       Hob.History.Shortcuts,
+      Hob.Surface,
+      Hob.Surface.Program,
       Hob.Text.Buffer,
       Hob.Text.Position,
       Hob.Text.Range,
