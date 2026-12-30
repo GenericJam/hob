@@ -2,6 +2,10 @@ import Config
 
 config :hob_native, build_native: true
 
+# How long `assert_receive` waits before it fails. The default, 100 ms, is too short on a busy
+# machine; a test that passes doesn't wait.
+config :ex_unit, assert_receive_timeout: 5_000
+
 cond do
   config_env() == :e2e ->
     config :hob_native, Hob.Native, host: :gpui_component
