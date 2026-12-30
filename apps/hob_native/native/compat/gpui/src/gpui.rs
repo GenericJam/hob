@@ -49,6 +49,11 @@ mod path_builder;
 mod path_winding;
 mod platform;
 mod platform_scheduler;
+// HOB PATCH: tests of the patches.
+#[cfg(test)]
+mod hob_patch_tests;
+// HOB PATCH: rounded overflow clips (see PATCHES.md).
+mod rounded_clip;
 mod scene;
 mod shared_uri;
 mod spring;
@@ -138,6 +143,7 @@ pub(crate) use path_winding::*;
 pub use platform::*;
 pub use profiler::*;
 pub use refineable::*;
+pub use rounded_clip::*; // HOB PATCH
 pub use scene::*;
 pub use shared_uri::*;
 pub use spring::*;

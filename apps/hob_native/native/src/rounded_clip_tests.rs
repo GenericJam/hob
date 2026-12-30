@@ -1,9 +1,13 @@
 //! The patched gpui's rounded overflow clips (`compat/gpui`, `RoundedClip::round` and
 //! `RoundedClip::clip_path`): the corner radii a quad or image painted inside a rounded
 //! `overflow-hidden` element takes, and the cut of a path painted there.
-//! gpui's own unit tests don't build in the patched copy, so these run here.
+//! gpui's own unit tests don't run with ours, so these do; `compat/gpui/src/rounded_clip.rs`
+//! has more, with a property over any path.
 
-use crate::gpui::{point, px, size, Bounds, Corners, Path, Pixels, Point, RoundedClip};
+use crate::gpui::{
+    point, px, size, Bounds, Corners, FillOptions, FillRule, Path, PathBuilder, PathStyle, Pixels,
+    RoundedClip,
+};
 
 /// A 100 × 100 clip at the origin with every corner rounded 20 px.
 fn clip() -> RoundedClip {
@@ -160,19 +164,19 @@ impl Shape {
     }
 }
 
-/// A path of `triangles` (corner points), with curve coordinates `(x, y) / 100`.
-fn path(triangles: &[[(f32, f32); 3]]) -> Path<Pixels> {
-    let mut path = Path::new(point(px(triangles[0][0].0), px(triangles[0][0].1)));
+/// A path of `triangles` (corner points): the places any of them covers.
+fn path(triangles: &[[(f32, f32); 3]]) -> Path {
+    let mut path = PathBuilder::fill().with_style(PathStyle::Fill(FillOptions {
+        fill_rule: FillRule::NonZero,
+    }));
     for triangle in triangles {
-        let [a, b, c] = triangle.map(|(x, y)| point(px(x), px(y)));
-        let st = |at: Point<Pixels>| point(f32::from(at.x) / 100., f32::from(at.y) / 100.);
-        path.push_triangle((a, b, c), (st(a), st(b), st(c)));
+        path.add_polygon(&triangle.map(|(x, y)| point(px(x), px(y))), true);
     }
-    path
+    path.build().unwrap()
 }
 
 /// `triangles` cut by each of `shapes` in turn, as nested clips cut a path.
-fn cut_to(shapes: &[Shape], triangles: &[[(f32, f32); 3]]) -> Path<Pixels> {
+fn cut_to(shapes: &[Shape], triangles: &[[(f32, f32); 3]]) -> Path {
     let mut path = path(triangles);
     for shape in shapes {
         shape.clip().clip_path(&mut path, px(TOLERANCE));
@@ -180,18 +184,8 @@ fn cut_to(shapes: &[Shape], triangles: &[[(f32, f32); 3]]) -> Path<Pixels> {
     path
 }
 
-fn cut(triangles: &[[(f32, f32); 3]]) -> Path<Pixels> {
-    cut_to(&[Shape::SQUARE], triangles)
-}
-
-/// Whether one of `path`'s triangles covers `(x, y)`.
-fn covers(path: &Path<Pixels>, (x, y): (f32, f32)) -> bool {
-    path.vertices.chunks_exact(3).any(|triangle| {
-        let [a, b, c] = [0, 1, 2].map(|index| triangle[index].xy_position.map(f32::from));
-        let side = |p: Point<f32>, q: Point<f32>| (q.x - p.x) * (y - p.y) - (q.y - p.y) * (x - p.x);
-        let sides = [side(a, b), side(b, c), side(c, a)];
-        sides.iter().all(|side| *side >= 0.) || sides.iter().all(|side| *side <= 0.)
-    })
+fn covers(path: &Path, (x, y): (f32, f32)) -> bool {
+    path.covers(point(px(x), px(y)))
 }
 
 /// Every sample point inside all of `shapes`' rectangles (what their content masks leave)
@@ -322,106 +316,16 @@ fn nested_clips_cut_a_path_to_every_shape() {
 }
 
 #[test]
-fn a_path_inside_the_rounded_shape_is_left_alone() {
-    let triangles = [
-        [(30., 5.), (70., 5.), (50., 95.)],
-        [(5., 30.), (12., 30.), (12., 70.)],
-        // Reaching into a corner's square, not past its arc.
-        [(10., 10.), (30., 8.), (30., 30.)],
-    ];
-    let (uncut, cut) = (path(&triangles), cut(&triangles));
-    let positions = |path: &Path<Pixels>| -> Vec<_> {
-        path.vertices
-            .iter()
-            .map(|vertex| (vertex.xy_position, vertex.st_position))
-            .collect()
-    };
-    assert_eq!(positions(&cut), positions(&uncut));
-}
-
-#[test]
 fn a_path_outside_the_arcs_is_cut_away() {
-    let cut = cut(&[
-        [(0., 0.), (4., 0.), (0., 4.)],
-        [(100., 100.), (96., 100.), (100., 96.)],
-    ]);
-    assert!(cut.vertices.is_empty());
-}
-
-#[test]
-fn the_cut_keeps_the_curve_coordinates_and_the_bounds() {
-    let triangles = [[(-10., 30.), (30., -10.), (40., 40.)]];
-    let (uncut, cut) = (path(&triangles), cut(&triangles));
-    assert!(cut.vertices.len() > 3);
-    for vertex in &cut.vertices {
-        let at = vertex.xy_position.map(f32::from);
-        let st = vertex.st_position;
-        assert!(
-            (st.x - at.x / 100.).abs() < 1e-4 && (st.y - at.y / 100.).abs() < 1e-4,
-            "{st:?} at {at:?}"
-        );
-    }
-    // Renderers place a path's gradient in its bounds: a cut path keeps them, so what is
-    // left of it keeps its colours.
-    assert_eq!(cut.bounds, uncut.bounds);
-}
-
-/// The cost of cutting paths: `cargo test --release -p hob_nif --all-features
-/// clip_path_timing -- --ignored --nocapture`.
-#[test]
-#[ignore = "a timing report, not a check"]
-fn clip_path_timing() {
-    use std::time::Instant;
-
-    // A strip of `count` thin triangles along the clip's top edge (reaching both top
-    // corners) or well inside it.
-    let strip = |count: usize, width: f32, y: f32| -> Vec<[(f32, f32); 3]> {
-        let step = width / count as f32;
-        (0..count)
-            .map(|index| {
-                let x = index as f32 * step;
-                [(x, y), (x + step, y), (x + step / 2., y + 3.)]
-            })
-            .collect()
-    };
-
-    for count in [1_000, 10_000, 100_000] {
-        for radius in [16., 64., 256.] {
-            for scale in [1., 2.] {
-                let width = 600.;
-                let shape = Shape::rounded(0., 0., width, 600., radius);
-                let nested = Shape::rounded(2., 0., width - 4., 600., radius / 2.);
-                for (case, triangles, clips) in [
-                    ("edge", strip(count, width, -1.), vec![shape]),
-                    ("inside", strip(count, width, 300.), vec![shape]),
-                    (
-                        "edge, nested",
-                        strip(count, width, -1.),
-                        vec![shape, nested],
-                    ),
-                ] {
-                    let uncut = path(&triangles);
-                    // The best of five, each cutting a fresh copy.
-                    let (cutting, cut) = (0..5)
-                        .map(|_| {
-                            let mut cut = uncut.clone();
-                            let started = Instant::now();
-                            for clip in &clips {
-                                clip.clip().clip_path(&mut cut, px(0.1 / scale));
-                            }
-                            (started.elapsed(), std::hint::black_box(cut))
-                        })
-                        .min_by_key(|(elapsed, _)| *elapsed)
-                        .unwrap();
-                    println!(
-                        "{count:>6} triangles, radius {radius:>3}, scale {scale}, {case:<12}: \
-                         {cutting:>10.2?}, {} -> {} vertices",
-                        uncut.vertices.len(),
-                        cut.vertices.len()
-                    );
-                }
-            }
-        }
+    let cut = cut_to(
+        &[Shape::SQUARE],
+        &[
+            [(0., 0.), (4., 0.), (0., 4.)],
+            [(100., 100.), (96., 100.), (100., 96.)],
+        ],
+    );
+    for at in [(1.1, 1.2), (98.9, 98.8), (0.1, 3.7), (20.2, 20.3)] {
+        assert!(!covers(&cut, at), "{at:?}");
     }
 }
 
@@ -494,37 +398,43 @@ mod cached_views {
     use crate::gpui::AppContext;
 
     /// The window's last frame: whether its paths cover `(x, y)` (window points), and its
-    /// quads' top-left radii (points).
-    fn drawn(cx: &mut gpui::VisualTestContext) -> (impl Fn((f32, f32)) -> bool, Vec<f32>) {
+    /// quads' largest top-left radius (points): gpui draws a rounded quad as a rectangle
+    /// inside it and what is around that.
+    fn drawn(cx: &mut gpui::VisualTestContext) -> (impl Fn((f32, f32)) -> bool, f32) {
         cx.update(|window, _cx| {
             let scale = window.scale_factor();
             let scene = window.rendered_scene();
-            let triangles: Vec<[Point<f32>; 3]> = scene
-                .paths
-                .iter()
-                .flat_map(|path| path.vertices.chunks_exact(3))
-                .map(|triangle| {
-                    [0, 1, 2].map(|index| {
-                        let at = triangle[index].xy_position;
-                        point(at.x.0 / scale, at.y.0 / scale)
-                    })
-                })
-                .collect();
-            let radii = scene
+            // The painter's path and the cut are straight lines; each is listed by every
+            // tile it touches.
+            let mut lines: Vec<gpui::PathCurve> = Vec::new();
+            for path in &scene.paths {
+                let mut listed = Vec::new();
+                path.append_to(&mut Vec::new(), &mut listed, &mut Vec::new());
+                for line in listed {
+                    if !lines.contains(&line) {
+                        lines.push(line);
+                    }
+                }
+            }
+            let radius = scene
                 .quads
                 .iter()
                 .map(|quad| quad.corner_radii.top_left.0 / scale)
-                .collect();
+                .fold(0., f32::max);
             let covers = move |(x, y): (f32, f32)| {
-                triangles.iter().any(|[a, b, c]| {
-                    let side = |p: &Point<f32>, q: &Point<f32>| {
-                        (q.x - p.x) * (y - p.y) - (q.y - p.y) * (x - p.x)
-                    };
-                    let sides = [side(a, b), side(b, c), side(c, a)];
-                    sides.iter().all(|side| *side >= 0.) || sides.iter().all(|side| *side <= 0.)
-                })
+                let (x, y) = (x * scale, y * scale);
+                let winding: f32 = lines
+                    .iter()
+                    .filter(|line| line.p0.y <= y && y < line.p1.y)
+                    .filter(|line| {
+                        let along = (y - line.p0.y) / (line.p1.y - line.p0.y);
+                        line.p0.x + along * (line.p1.x - line.p0.x) <= x
+                    })
+                    .map(|line| line.sign)
+                    .sum();
+                winding != 0.
             };
-            (covers, radii)
+            (covers, radius)
         })
     }
 
@@ -545,9 +455,9 @@ mod cached_views {
         draw(cx);
         // Nothing changed: the second frame reused the first one's paint.
         assert_eq!(paints.get(), 1);
-        let (covers, radii) = drawn(cx);
+        let (covers, drawn_radius) = drawn(cx);
         assert!(!covers((1., 1.)) && covers((8., 8.)) && covers((50., 1.)));
-        assert_eq!(radii, [20.]);
+        assert_eq!(drawn_radius, 20.);
 
         // Only the frame's radius changes; the painter isn't notified.
         for (radius, corner, inside_the_old_arc) in [(0., true, true), (30., false, false)] {
@@ -556,11 +466,11 @@ mod cached_views {
                 cx.notify();
             });
             draw(cx);
-            let (covers, radii) = drawn(cx);
+            let (covers, drawn_radius) = drawn(cx);
             assert_eq!(covers((1., 1.)), corner, "radius {radius}");
             assert_eq!(covers((8., 8.)), inside_the_old_arc, "radius {radius}");
             assert!(covers((50., 1.)) && covers((50., 50.)));
-            assert_eq!(radii, [radius]);
+            assert_eq!(drawn_radius, radius);
         }
         assert_eq!(paints.get(), 3);
     }

@@ -760,6 +760,9 @@ pub(crate) struct CursorStyleRequest {
 pub(crate) struct HitTest {
     pub(crate) ids: SmallVec<[HitboxId; 8]>,
     pub(crate) hover_hitbox_count: usize,
+    // HOB PATCH: `HitboxBehavior::Cover`.
+    /// Those of `ids` that only scroll, being under a hitbox that covers them.
+    pub(crate) covered: SmallVec<[HitboxId; 8]>,
 }
 
 /// A type of window control area that corresponds to the platform window.
@@ -824,7 +827,8 @@ impl HitboxId {
         let hit_test = &window.mouse_hit_test;
         for id in hit_test.ids.iter().take(hit_test.hover_hitbox_count) {
             if self == *id {
-                return true;
+                // HOB PATCH: `HitboxBehavior::Cover`.
+                return !hit_test.covered.contains(id);
             }
         }
         false
@@ -882,12 +886,13 @@ impl Hitbox {
     /// Checks whether this hitbox would be hovered at `position`, regardless of the current input
     /// modality or mouse position.
     pub fn is_hovered_at(&self, position: Point<Pixels>, window: &Window) -> bool {
-        let hit_test = window.rendered_frame.hit_test(position);
+        // HOB PATCH: `HitboxBehavior::Cover`. A drag, which covers nothing, isn't known here.
+        let hit_test = window.rendered_frame.hit_test(position, false);
         hit_test
             .ids
             .iter()
             .take(hit_test.hover_hitbox_count)
-            .any(|id| self.id == *id)
+            .any(|id| self.id == *id && !hit_test.covered.contains(id))
     }
 
     /// Checks if the hitbox contains the mouse and should handle scroll events. Typically this
@@ -958,6 +963,19 @@ pub enum HitboxBehavior {
     /// inconsistent UI where clicks and moves interact with elements that are not considered to
     /// be hovered.
     BlockMouseExceptScroll,
+
+    // HOB PATCH: for a scrollbar drawn over the content it scrolls.
+    /// The hitboxes from the mark `first` through the mark `last` (`Window::insert_hitbox_mark`)
+    /// will have `hitbox.is_hovered() == false` under this one, and take scroll events as
+    /// ever. Others behind it, such as those of the elements around both, are as hovered as
+    /// without it. While something is dragged it covers nothing, from the event that starts
+    /// the drag: a drop goes to what is under it.
+    Cover {
+        /// The mark inserted before what it covers.
+        first: HitboxId,
+        /// The mark inserted after it.
+        last: HitboxId,
+    },
 }
 
 /// An identifier for a tooltip.
@@ -1182,12 +1200,40 @@ impl Frame {
             .into_inner()
     }
 
-    pub(crate) fn hit_test(&self, position: Point<Pixels>) -> HitTest {
+    // HOB PATCH: `HitboxBehavior::Cover`, which covers nothing while something is
+    // `dragging`.
+    pub(crate) fn hit_test(&self, position: Point<Pixels>, dragging: bool) -> HitTest {
         let mut set_hover_hitbox_count = false;
         let mut hit_test = HitTest::default();
+        let mut cover = None;
+        let mut in_cover = false;
+        let mut covered_scroll = true;
         for hitbox in self.hitboxes.iter().rev() {
+            if let Some((first, last)) = cover {
+                in_cover |= hitbox.id == last;
+                if hitbox.id == first {
+                    cover = None;
+                    in_cover = false;
+                    covered_scroll = true;
+                }
+            }
             let bounds = hitbox.bounds.intersect(&hitbox.content_mask.bounds);
             if bounds.contains(&position) {
+                if in_cover {
+                    // Covered itself, it takes nothing from what isn't.
+                    if covered_scroll {
+                        hit_test.ids.push(hitbox.id);
+                        hit_test.covered.push(hitbox.id);
+                    }
+                    covered_scroll &= hitbox.behavior != HitboxBehavior::BlockMouse;
+                    continue;
+                }
+                if let HitboxBehavior::Cover { first, last } = hitbox.behavior
+                    && !dragging
+                    && cover.is_none()
+                {
+                    cover = Some((first, last));
+                }
                 hit_test.ids.push(hitbox.id);
                 if !set_hover_hitbox_count
                     && hitbox.behavior == HitboxBehavior::BlockMouseExceptScroll
@@ -1510,6 +1556,26 @@ impl WindowGlyphCache {
     }
 }
 
+// HOB PATCH: an observer of real platform input (see `observe_platform_input`).
+static PLATFORM_INPUT_OBSERVER: std::sync::OnceLock<fn(&PlatformInput, &Window)> =
+    std::sync::OnceLock::new();
+
+// HOB PATCH
+/// Shows `observer` every input event a platform window delivers (pointer, keyboard,
+/// scroll, file drops), before the window dispatches it. Input dispatched with
+/// `Window::dispatch_event` or `Window::dispatch_keystroke` (simulated input) doesn't
+/// reach it. Only the first observer set is kept.
+pub fn observe_platform_input(observer: fn(&PlatformInput, &Window)) {
+    let _ = PLATFORM_INPUT_OBSERVER.set(observer);
+}
+
+// HOB PATCH: is_held (see KeystrokeEvent).
+fn is_held_key_down(event: &dyn Any) -> bool {
+    event
+        .downcast_ref::<KeyDownEvent>()
+        .is_some_and(|key_down| key_down.is_held)
+}
+
 /// Holds the state for a specific window.
 pub struct Window {
     pub(crate) handle: AnyWindowHandle,
@@ -1541,6 +1607,9 @@ pub struct Window {
     pub(crate) element_offset_stack: Vec<Point<Pixels>>,
     pub(crate) element_opacity: f32,
     pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
+    // HOB PATCH: rounded overflow clips around what is being drawn (prepaint
+    // and paint); part of a cached view's cache key.
+    pub(crate) rounded_clip_stack: Vec<crate::RoundedClip>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
     /// The [`TextInputConfiguration`] most recently forwarded to the platform
     /// window, so that only actual changes are forwarded (reconfiguring a live
@@ -2019,7 +2088,11 @@ impl Window {
         let capslock = platform_window.capslock();
         let content_size = platform_window.content_size();
         let scale_factor = platform_window.scale_factor();
-        let appearance = platform_window.appearance();
+        // HOB PATCH: a simulated appearance (`App::simulate_window_appearance`)
+        // replaces the system's.
+        let appearance = cx
+            .simulated_window_appearance
+            .unwrap_or_else(|| platform_window.appearance());
         let text_system = Rc::new(WindowTextSystem::new(cx.text_system().clone()));
         let invalidator = WindowInvalidator::new(handle.window_id());
         let active = Rc::new(Cell::new(platform_window.is_active()));
@@ -2583,7 +2656,14 @@ impl Window {
             let mut cx = cx.to_async();
             Box::new(move |event| {
                 handle
-                    .update(&mut cx, |_, window, cx| window.dispatch_event(event, cx))
+                    .update(&mut cx, |_, window, cx| {
+                        // HOB PATCH: the input observer sees real platform input
+                        // before the window dispatches it.
+                        if let Some(observe) = PLATFORM_INPUT_OBSERVER.get() {
+                            observe(&event, window);
+                        }
+                        window.dispatch_event(event, cx)
+                    })
                     .with_context(|| {
                         format!("dispatching input for window {:?}", handle.window_id())
                     })
@@ -2748,6 +2828,7 @@ impl Window {
             rendered_entity_stack: Vec::new(),
             element_offset_stack: Vec::new(),
             content_mask_stack: Vec::new(),
+            rounded_clip_stack: Vec::new(), // HOB PATCH
             element_opacity: 1.0,
             requested_autoscroll: None,
             last_text_input_configuration: None,
@@ -3226,6 +3307,8 @@ impl Window {
         input_preference: InputPreference,
         action: Option<&dyn Action>,
         context_stack: Vec<KeyContext>,
+        // HOB PATCH: is_held (see KeystrokeEvent).
+        is_held: bool,
         cx: &mut App,
     ) {
         cx.keystroke_observers.clone().retain(move |callback| {
@@ -3235,6 +3318,8 @@ impl Window {
                     input_preference,
                     action: action.map(|action| action.boxed_clone()),
                     context_stack: context_stack.clone(),
+                    // HOB PATCH: is_held (see KeystrokeEvent).
+                    is_held,
                 },
                 self,
                 cx,
@@ -3247,6 +3332,8 @@ impl Window {
         keystroke: &Keystroke,
         input_preference: InputPreference,
         context_stack: Vec<KeyContext>,
+        // HOB PATCH: is_held (see KeystrokeEvent).
+        is_held: bool,
         cx: &mut App,
     ) {
         cx.keystroke_interceptors.clone().retain(move |callback| {
@@ -3256,6 +3343,8 @@ impl Window {
                     input_preference,
                     action: None,
                     context_stack: context_stack.clone(),
+                    // HOB PATCH: is_held (see KeystrokeEvent).
+                    is_held,
                 },
                 self,
                 cx,
@@ -3558,7 +3647,8 @@ impl Window {
 
     /// Borrows the most recently rendered frame's scene, so benchmarks can validate their
     /// output and report batch counts without cloning it.
-    #[cfg(feature = "bench-support")]
+    // HOB PATCH: with test-support too.
+    #[cfg(any(test, feature = "bench-support", feature = "test-support"))]
     pub fn rendered_scene(&self) -> &Scene {
         &self.rendered_frame.scene
     }
@@ -3596,7 +3686,11 @@ impl Window {
     }
 
     pub(crate) fn appearance_changed(&mut self, cx: &mut App) {
-        self.appearance = self.platform_window.appearance();
+        // HOB PATCH: a simulated appearance (`App::simulate_window_appearance`)
+        // replaces the system's.
+        self.appearance = cx
+            .simulated_window_appearance
+            .unwrap_or_else(|| self.platform_window.appearance());
 
         self.appearance_observers
             .clone()
@@ -4523,7 +4617,10 @@ impl Window {
             tooltip_element = self.prepaint_tooltip(cx);
         }
 
-        self.mouse_hit_test = self.next_frame.hit_test(self.mouse_position);
+        // HOB PATCH: `HitboxBehavior::Cover` covers nothing during a drag.
+        self.mouse_hit_test = self
+            .next_frame
+            .hit_test(self.mouse_position, cx.has_active_drag());
 
         // Now actually paint the elements.
         #[cfg(feature = "profiler")]
@@ -5116,6 +5213,48 @@ impl Window {
         self.element_opacity
     }
 
+    // HOB PATCH: rounded overflow clips.
+    /// Prepaint or paint with `style`'s overflow clip for an element at `bounds`: its
+    /// content mask (`Style::overflow_mask`) and, when the style also rounds its corners, a
+    /// rounded clip. Content masks are rectangles, so images and quads painted inside take
+    /// their corner radii from the rounded clip where they reach into its corners
+    /// (`clipped_corner_radii`), and paths are cut to it (`RoundedClip::clip_path`);
+    /// other primitives are clipped to the rectangle only. Cached views inside compare the
+    /// rounded clips around them at prepaint, so a change of one repaints them.
+    pub(crate) fn with_overflow_clip<R>(
+        &mut self,
+        style: &Style,
+        bounds: Bounds<Pixels>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let mask = style.overflow_mask(bounds, self.rem_size());
+        let rounded = mask.as_ref().and_then(|mask| {
+            crate::RoundedClip::for_style(style, bounds, mask.bounds, self.rem_size())
+        });
+        self.with_content_mask(mask, |window| match rounded {
+            Some(clip) => {
+                window.rounded_clip_stack.push(clip);
+                let result = f(window);
+                window.rounded_clip_stack.pop();
+                result
+            }
+            None => f(window),
+        })
+    }
+
+    // HOB PATCH: rounded overflow clips.
+    /// `corner_radii` of a primitive painted at `bounds`, each corner rounded at least as
+    /// much as the rounded overflow clips around it round that place.
+    fn clipped_corner_radii(
+        &self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+    ) -> Corners<Pixels> {
+        self.rounded_clip_stack
+            .iter()
+            .fold(corner_radii, |radii, clip| clip.round(bounds, radii))
+    }
+
     /// Obtain the current content mask. This method should only be called during element drawing.
     pub fn content_mask(&self) -> ContentMask<Pixels> {
         self.invalidator.debug_assert_paint_or_prepaint();
@@ -5502,7 +5641,10 @@ impl Window {
             content_mask: self.snapped_content_mask(),
             background: quad.background.opacity(opacity),
             border_color: quad.border_color.opacity(opacity),
-            corner_radii: quad.corner_radii.scale(self.scale_factor()),
+            // HOB PATCH: rounded overflow clips.
+            corner_radii: self
+                .clipped_corner_radii(quad.bounds, quad.corner_radii)
+                .scale(self.scale_factor()),
             border_widths: snapped_border_widths,
             border_style: quad.border_style,
         };
@@ -5602,10 +5744,16 @@ impl Window {
     /// Paint the given `Path` into the scene for the next frame at the current z-index.
     ///
     /// This method should only be called as part of the paint phase of element drawing.
-    pub fn paint_path(&mut self, path: Path, color: impl Into<Background>) {
+    // HOB PATCH: `mut`, for rounded overflow clips.
+    pub fn paint_path(&mut self, mut path: Path, color: impl Into<Background>) {
         self.invalidator.debug_assert_paint();
 
         let scale_factor = self.scale_factor();
+        // HOB PATCH: rounded overflow clips cut the path, at most a tenth of a device pixel
+        // outside their arcs.
+        for clip in &self.rounded_clip_stack {
+            clip.clip_path(&mut path, px(0.1 / scale_factor));
+        }
         let content_mask = self.content_mask();
         let opacity = self.element_opacity();
         let color: Background = color.into();
@@ -5942,18 +6090,31 @@ impl Window {
             .saturating_mul(frame_size.height.0.max(0) as usize)
             .saturating_mul(4);
 
-        let tile = self
-            .sprite_atlas
-            .get_or_insert_with(AtlasKey::from(params), &mut || {
-                Ok(Some((
-                    frame_size,
-                    Cow::Borrowed(
-                        data.as_bytes(frame_index)
-                            .expect("It's the caller's job to pass a valid frame index"),
+        // HOB PATCH: atlas edge texels. The upload repeats the image's edge one
+        // texel around it (`RenderImage::atlas_data`) so linear filtering never samples a
+        // neighbouring atlas tile; only the inner tile, the image itself, is painted. An
+        // empty frame has nothing to upload or paint.
+        let Some(tile) =
+            self.sprite_atlas
+                .get_or_insert_with(AtlasKey::from(params), &mut || {
+                    Ok(data
+                        .atlas_data(frame_index)
+                        .map(|(size, pixels)| (size, Cow::Owned(pixels))))
+                })?
+        else {
+            return Ok(());
+        };
+        let tile = AtlasTile {
+            bounds: Bounds {
+                origin: tile.bounds.origin
+                    + point(
+                        DevicePixels((tile.bounds.size.width.0 - frame_size.width.0) / 2),
+                        DevicePixels((tile.bounds.size.height.0 - frame_size.height.0) / 2),
                     ),
-                )))
-            })?
-            .expect("Callback above only returns Some");
+                size: frame_size,
+            },
+            ..tile
+        };
 
         let frame_bytes = if frame_size.width.0 > 512 || frame_size.height.0 > 512 {
             self.sprite_atlas
@@ -6010,7 +6171,9 @@ impl Window {
         };
 
         let content_mask = self.snapped_content_mask();
-        let corner_radii = corner_radii
+        // HOB PATCH: rounded overflow clips.
+        let corner_radii = self
+            .clipped_corner_radii(visible_bounds, corner_radii)
             .clamp_radii_for_quad_size(visible_bounds.size)
             .scale(self.scale_factor());
         let opacity = self.element_opacity();
@@ -6297,6 +6460,15 @@ impl Window {
         hitbox
     }
 
+    // HOB PATCH: `HitboxBehavior::Cover`.
+    /// Inserts a hitbox the pointer is never on, which marks a place in their order.
+    ///
+    /// This method should only be called as part of the prepaint phase of element drawing.
+    pub fn insert_hitbox_mark(&mut self) -> HitboxId {
+        self.insert_hitbox(Bounds::default(), HitboxBehavior::Normal)
+            .id
+    }
+
     /// Set a hitbox which will act as a control area of the platform window.
     ///
     /// This method should only be called as part of the paint phase of element drawing.
@@ -6561,11 +6733,20 @@ impl Window {
     /// Dispatch a given keystroke as though the user had typed it.
     /// You can create a keystroke with Keystroke::parse("").
     pub fn dispatch_keystroke(&mut self, keystroke: Keystroke, cx: &mut App) -> bool {
+        self.dispatch_key_down(keystroke, false, cx)
+    }
+
+    // HOB PATCH: `dispatch_keystroke` with the key down's `is_held`, so an
+    // auto-repeated key down (a key held past the repeat delay) can be simulated through
+    // the same path as a typed one: key bindings first, then the focused input.
+    /// Dispatch a keystroke as though the user had typed it; `is_held` makes it an
+    /// auto-repeated key down of a key held down.
+    pub fn dispatch_key_down(&mut self, keystroke: Keystroke, is_held: bool, cx: &mut App) -> bool {
         let keystroke = keystroke.with_simulated_ime();
         let result = self.dispatch_event(
             PlatformInput::KeyDown(KeyDownEvent {
                 keystroke: keystroke.clone(),
-                is_held: false,
+                is_held,
                 prefer_character_input: false,
             }),
             cx,
@@ -6583,6 +6764,23 @@ impl Window {
         }
 
         false
+    }
+
+    // HOB PATCH: IME composition simulated through the same input handler a
+    // platform's input method edits (`replace_and_mark_text_in_range`,
+    // `replace_text_in_range`, `unmark_text`), from inside an update of the window.
+    /// Runs `f` with the input handler of the focused element that takes text input, as
+    /// the window last drew it; `None` when none does. A platform's input method reaches
+    /// the same handler; edits made here are not `observe_platform_ime`'s.
+    pub fn with_input_handler<R>(
+        &mut self,
+        cx: &mut App,
+        f: impl FnOnce(&mut dyn crate::InputHandler, &mut Window, &mut App) -> R,
+    ) -> Option<R> {
+        let mut input_handler = self.platform_window.take_input_handler()?;
+        let result = f(input_handler.handler_mut(), self, cx);
+        self.platform_window.set_input_handler(input_handler);
+        Some(result)
     }
 
     /// Return a key binding string for an action, to display in the UI. Uses the highest precedence
@@ -6950,7 +7148,10 @@ impl Window {
     }
 
     fn dispatch_mouse_event(&mut self, event: &dyn Any, cx: &mut App) {
-        self.mouse_hit_test = self.rendered_frame.hit_test(self.mouse_position());
+        // HOB PATCH: `HitboxBehavior::Cover` covers nothing during a drag.
+        self.mouse_hit_test = self
+            .rendered_frame
+            .hit_test(self.mouse_position(), cx.has_active_drag());
 
         #[cfg(any(feature = "inspector", debug_assertions))]
         if self.is_inspector_picking(cx) {
@@ -7095,12 +7296,15 @@ impl Window {
         };
 
         let input_preference = self.input_preference(event, cx);
+        // HOB PATCH: is_held (see KeystrokeEvent).
+        let is_held = is_held_key_down(event);
 
         cx.propagate_event = true;
         self.dispatch_keystroke_interceptors(
             &keystroke,
             input_preference,
             self.context_stack(),
+            is_held, // HOB PATCH
             cx,
         );
         if !cx.propagate_event {
@@ -7182,6 +7386,7 @@ impl Window {
                         input_preference,
                         Some(binding.action.as_ref()),
                         match_result.context_stack,
+                        is_held, // HOB PATCH
                         cx,
                     );
                     self.pending_input_changed(cx);
@@ -7269,7 +7474,16 @@ impl Window {
         }
 
         if let Some(keystroke) = recognized_keystroke {
-            self.dispatch_keystroke_observers(keystroke, input_preference, None, context_stack, cx);
+            // HOB PATCH: is_held (see KeystrokeEvent).
+            let is_held = is_held_key_down(event);
+            self.dispatch_keystroke_observers(
+                keystroke,
+                input_preference,
+                None,
+                context_stack,
+                is_held,
+                cx,
+            );
         }
     }
 
@@ -7476,6 +7690,7 @@ impl Window {
                         InputPreference::KeyBindings,
                         Some(binding.action.as_ref()),
                         Vec::default(),
+                        event.is_held, // HOB PATCH
                         cx,
                     );
                     continue 'replay;
@@ -11927,7 +12142,8 @@ mod tests {
         let frame_index = Rc::new(Cell::new(0usize));
 
         let (view, cx) = cx.add_window_view(|window, _| {
-            window.set_max_inactive_image_atlas_bytes(1024);
+            // HOB PATCH: one image, uploaded with a texel around it (`RenderImage::atlas_data`).
+            window.set_max_inactive_image_atlas_bytes(18 * 18 * 4);
             AtlasTestView {
                 image: Some(image_a.clone()),
                 frame_index: frame_index.clone(),

@@ -8,7 +8,8 @@ use lyon_path::{ArcFlags, Event, Polygon};
 pub use lyon_path::math::Transform;
 pub use lyon_path::{FillRule, LineCap, LineJoin};
 
-use crate::{PathCurve, PathTiles, Pixels, Point, point, px};
+// HOB PATCH: `Bounds`, for `Path::bounds`.
+use crate::{Bounds, PathCurve, PathTiles, Pixels, Point, point, px};
 use std::sync::Arc;
 
 /// Style of the PathBuilder
@@ -388,6 +389,8 @@ pub struct Path {
     /// Closed contours of monotone curves, in logical pixels.
     curves: Arc<[PathCurve]>,
     even_odd: bool,
+    // HOB PATCH: see `Path::set_curves`.
+    uncut_bounds: Option<Bounds<Pixels>>,
 }
 
 impl Path {
@@ -395,6 +398,7 @@ impl Path {
         Self {
             curves: curves.into(),
             even_odd: matches!(fill_rule, FillRule::EvenOdd),
+            uncut_bounds: None, // HOB PATCH
         }
     }
 
@@ -406,6 +410,43 @@ impl Path {
     /// display scale.
     pub(crate) fn bin(&self, scale: f32) -> PathTiles {
         crate::path_winding::bin(&self.curves, self.even_odd, scale)
+    }
+
+    // HOB PATCH: rounded overflow clips cut paths (`RoundedClip::clip_path`).
+    pub(crate) fn curves(&self) -> &[PathCurve] {
+        &self.curves
+    }
+
+    // HOB PATCH: see `Path::curves`.
+    /// The bounds of the path, before anything was cut off it; `None` for an empty one.
+    pub(crate) fn bounds(&self) -> Option<Bounds<Pixels>> {
+        self.uncut_bounds.or_else(|| {
+            // The extents of a monotone curve are its endpoints'.
+            let first = self.curves.first()?.p0;
+            let (min, max) = self
+                .curves
+                .iter()
+                .fold((first, first), |(min, max), curve| {
+                    (
+                        min.min(&curve.p0).min(&curve.p1),
+                        max.max(&curve.p0).max(&curve.p1),
+                    )
+                });
+            Some(Bounds::from_corners(min.map(px), max.map(px)))
+        })
+    }
+
+    // HOB PATCH: see `Path::curves`.
+    /// Replaces the curves by what a cut left of them. The path keeps its bounds, where its
+    /// gradient is placed.
+    pub(crate) fn set_curves(&mut self, curves: Vec<PathCurve>) {
+        self.uncut_bounds = self.bounds();
+        self.curves = curves.into();
+    }
+
+    // HOB PATCH: see `Path::set_curves`.
+    pub(crate) fn uncut_bounds(&self) -> Option<Bounds<Pixels>> {
+        self.uncut_bounds
     }
 }
 
@@ -545,6 +586,95 @@ fn downward(from: Point<f32>, to: Point<f32>) -> (Point<f32>, Point<f32>, f32) {
         (to, from, -1.0)
     } else {
         (from, to, 1.0)
+    }
+}
+
+// HOB PATCH: rounded overflow clips cut paths (`RoundedClip::clip_path`).
+/// The points `at` with `normal · (at - centre) <= reach`, for a `normal` of length 1.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PathHalfPlane {
+    pub(crate) centre: Point<f32>,
+    pub(crate) normal: Point<f32>,
+    pub(crate) reach: f32,
+}
+
+// HOB PATCH: see `PathHalfPlane`.
+impl PathHalfPlane {
+    /// How far `at` lies beyond the half-plane's line, negative inside.
+    fn beyond(&self, at: Point<f32>) -> f32 {
+        self.normal.x * (at.x - self.centre.x) + self.normal.y * (at.y - self.centre.y) - self.reach
+    }
+
+    /// `at`, or the nearest point of the line when it lies beyond.
+    fn hold(&self, at: Point<f32>) -> Point<f32> {
+        let beyond = self.beyond(at);
+        if beyond <= 0.0 {
+            return at;
+        }
+        point(at.x - self.normal.x * beyond, at.y - self.normal.y * beyond)
+    }
+}
+
+// HOB PATCH: see `PathHalfPlane`.
+impl PathCurve {
+    /// Pushes this curve with what lies beyond the half-plane's line moved onto the line.
+    ///
+    /// Every point moves straight to its place (`PathHalfPlane::hold`), beyond the line all
+    /// the way, so contours cut curve by curve stay closed, wind around the points inside
+    /// as before, and around none beyond.
+    pub(crate) fn cut(&self, half_plane: &PathHalfPlane, curves: &mut Vec<Self>) {
+        let ctrl = point(self.p0.x + self.b.x / 2.0, self.p0.y + self.b.y / 2.0);
+        let beyond = [self.p0, ctrl, self.p1].map(|at| half_plane.beyond(at));
+        if beyond.iter().all(|beyond| *beyond <= 0.0) {
+            curves.push(*self);
+            return;
+        }
+
+        // Where the curve crosses the line, the roots of a quadratic, splits it.
+        let mut splits = smallvec::SmallVec::<[f32; 4]>::from_slice(&[0.0]);
+        if beyond.iter().any(|beyond| *beyond < 0.0) {
+            let [p0, ctrl, p1] = beyond.map(f64::from);
+            let (a, b) = (p0 - 2.0 * ctrl + p1, 2.0 * (ctrl - p0));
+            let discriminant = (b * b - 4.0 * a * p0).max(0.0);
+            // Not subtracting close numbers; a line's `a` is zero, up to rounding.
+            let q = -0.5 * (b + discriminant.sqrt().copysign(b));
+            let mut roots = [q / a, p0 / q].map(|root| root as f32);
+            roots.sort_by(f32::total_cmp);
+            splits.extend(roots.into_iter().filter(|t| 0.0 < *t && *t < 1.0));
+        }
+        splits.push(1.0);
+
+        let mut start = half_plane.hold(self.p0);
+        for split in splits.windows(2) {
+            let (from, to) = (split[0], split[1]);
+            let end = if to == 1.0 { self.p1 } else { self.at(to) };
+            let end = half_plane.hold(end);
+            let inside = half_plane.beyond(self.at((from + to) / 2.0)) < 0.0;
+            // In the contour's direction, which decides the pushed curve's sign.
+            let (first, last) = if self.sign < 0.0 {
+                (end, start)
+            } else {
+                (start, end)
+            };
+            if inside && self.a != point(0.0, 0.0) {
+                // The control point of the curve between `from` and `to`.
+                let ctrl = point(
+                    self.a.x * from * to + self.b.x * (from + to) / 2.0 + self.p0.x,
+                    self.a.y * from * to + self.b.y * (from + to) / 2.0 + self.p0.y,
+                );
+                Self::push_monotone(curves, first, ctrl, last);
+            } else if first != last {
+                curves.push(Self::line(first, last));
+            }
+            start = end;
+        }
+    }
+
+    fn at(&self, t: f32) -> Point<f32> {
+        point(
+            (self.a.x * t + self.b.x) * t + self.p0.x,
+            (self.a.y * t + self.b.y) * t + self.p0.y,
+        )
     }
 }
 

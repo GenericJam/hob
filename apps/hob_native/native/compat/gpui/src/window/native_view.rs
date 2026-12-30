@@ -319,13 +319,17 @@ impl Window {
     /// The native view that a mouse event at this position reaches, which is
     /// the one whose hitbox is hovered there, as [`Hitbox::is_hovered`] has it.
     pub(super) fn hit_test_native_view(&self, position: Point<Pixels>) -> Option<NativeViewId> {
-        let hit_test = self.rendered_frame.hit_test(position);
+        // HOB PATCH: `HitboxBehavior::Cover`, as `Hitbox::is_hovered_at` takes it.
+        let hit_test = self.rendered_frame.hit_test(position, false);
         let hovered = hit_test.ids.get(..hit_test.hover_hitbox_count)?;
         self.rendered_frame
             .scene
             .native_views
             .iter()
-            .find(|native_view| hovered.contains(&native_view.hitbox_id))
+            .find(|native_view| {
+                hovered.contains(&native_view.hitbox_id)
+                    && !hit_test.covered.contains(&native_view.hitbox_id)
+            })
             .map(|native_view| native_view.id)
     }
 

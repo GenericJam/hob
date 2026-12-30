@@ -1269,7 +1269,10 @@ impl PaintedPath {
         let mut tiles = path.bin(scale_factor);
         tiles.retain_visible(content_mask.bounds);
         let paint = PathPaint {
-            bounds: tiles.bounds(),
+            // HOB PATCH: a cut path's gradient stays in place (`Path::set_curves`).
+            bounds: path
+                .uncut_bounds()
+                .map_or_else(|| tiles.bounds(), |bounds| bounds.scale(scale_factor)),
             content_mask,
             color,
             even_odd: path.even_odd().into(),

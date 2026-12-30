@@ -1064,6 +1064,8 @@ pub struct App {
     /// Whether the app was created by [`Application::new_inaccessible`]. No
     /// accesskit APIs will be called when this flag is set.
     pub(crate) accessibility_force_disabled: bool,
+    // HOB PATCH: see `App::simulate_window_appearance`.
+    pub(crate) simulated_window_appearance: Option<WindowAppearance>,
     pending_updates: usize,
     quit_mode: QuitMode,
     quitting: bool,
@@ -1180,6 +1182,8 @@ impl App {
                 synced_animation_epoch,
                 power_mode,
                 accessibility_force_disabled: false,
+                // HOB PATCH: see `App::simulate_window_appearance`.
+                simulated_window_appearance: None,
 
                 #[cfg(any(test, feature = "test-support", debug_assertions))]
                 name: None,
@@ -2057,7 +2061,30 @@ impl App {
 
     /// Returns the appearance of the application's windows.
     pub fn window_appearance(&self) -> WindowAppearance {
-        self.platform.window_appearance()
+        // HOB PATCH: a simulated appearance replaces the system's.
+        self.simulated_window_appearance
+            .unwrap_or_else(|| self.platform.window_appearance())
+    }
+
+    // HOB PATCH: light/dark switched for the app alone, without the OS setting.
+    /// Makes [`App::window_appearance`] and every window's [`Window::appearance`] report
+    /// `appearance` instead of the system's, and runs the windows' appearance observers as
+    /// a change of the system setting does. `None` follows the system again (and runs them
+    /// again). Windows opened meanwhile start with it. The window chrome the platform
+    /// draws keeps the system's appearance.
+    pub fn simulate_window_appearance(&mut self, appearance: Option<WindowAppearance>) {
+        self.simulated_window_appearance = appearance;
+        for window in self.windows() {
+            window
+                .update(self, |_, window, cx| window.appearance_changed(cx))
+                .log_err();
+        }
+    }
+
+    // HOB PATCH
+    /// The appearance [`App::simulate_window_appearance`] set, if one is.
+    pub fn simulated_window_appearance(&self) -> Option<WindowAppearance> {
+        self.simulated_window_appearance
     }
 
     /// Overrides the appearance (light/dark) applied to the app's windows, independent of
@@ -3270,6 +3297,25 @@ impl App {
         self.active_drag.as_ref().and_then(|drag| drag.cursor_style)
     }
 
+    // HOB PATCH: ends a drag of files from outside the app whose window can no longer
+    // take the platform's `FileDropEvent::Exited` (it closed mid-drag), so the next drag that
+    // enters a window carries its own paths, not this one's. A drag this app started (and
+    // handed to the platform) is left alone.
+    /// Ends the active drag of external paths, refreshing every window; false when there is
+    /// none (or the drag is one this app started).
+    pub fn end_external_paths_drag(&mut self) -> bool {
+        let external = self
+            .active_drag
+            .as_ref()
+            .is_some_and(|drag| drag.value.is::<crate::ExternalPaths>());
+        if !external || self.platform_owned_drag.is_some() {
+            return false;
+        }
+        self.active_drag = None;
+        self.refresh_windows();
+        true
+    }
+
     /// Stops active drag and clears any related effects.
     pub fn stop_active_drag(&mut self, window: &mut Window) -> bool {
         if self.active_drag.is_some() {
@@ -3891,6 +3937,11 @@ pub struct KeystrokeEvent {
 
     /// The context stack at the time
     pub context_stack: Vec<KeyContext>,
+
+    // HOB PATCH: whether the key down was an auto-repeat of a held key
+    // (`KeyDownEvent::is_held`), so keystroke observers can tell a press from a repeat.
+    /// Whether the key was already held down: an auto-repeated key down.
+    pub is_held: bool,
 }
 
 struct NullHttpClient;

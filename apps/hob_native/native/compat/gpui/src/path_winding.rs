@@ -702,6 +702,22 @@ fn monotone_quadratic_root(a: f32, b: f32, c: f32, direction: f32) -> f32 {
     (-2.0 * c / denominator).fast_clamp(0.0, 1.0)
 }
 
+// HOB PATCH: rounded overflow clips (tests).
+#[cfg(any(test, feature = "test-support"))]
+impl crate::Path {
+    /// Whether the path fills the point `at`, for tests.
+    pub fn covers(&self, at: Point<crate::Pixels>) -> bool {
+        let at = at.map(f32::from);
+        let winding = self
+            .curves()
+            .iter()
+            .filter(|curve| curve.crosses(at.y) && curve.x_at_y(at.y) <= at.x)
+            .map(PathCurve::step)
+            .sum();
+        fills(winding, self.even_odd())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
