@@ -45,6 +45,12 @@ defmodule GPUI.Umbrella.MixProject do
   defp deps do
     [
       {:ex_slop, "~> 0.4", runtime: false},
+      {:jump_credo_checks, "~> 0.1.0", only: [:dev, :test], runtime: false},
+      # CVE scan over mix.lock. `mix deps.audit` alone fails (`YamlElixir.read_from_file/1 is
+      # undefined`): run `mix do app.start + deps.audit`, which starts yaml_elixir.
+      {:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false},
+      # Property tests (`use ExUnitProperties`); see AGENTS.md, "Property tests".
+      {:stream_data, "~> 1.4", only: [:dev, :test]},
       {:quickbeam, "~> 0.11.0", runtime: false},
       {:reach, "~> 2.0", runtime: false},
       {:ex_dna, "~> 1.0", runtime: false},
@@ -59,6 +65,7 @@ defmodule GPUI.Umbrella.MixProject do
 
   defp aliases do
     [
+      setup: ["deps.get", "cmd git config core.hooksPath .githooks"],
       "ci.checks": [
         "compile --warnings-as-errors",
         "format --check-formatted",

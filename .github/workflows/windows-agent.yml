@@ -7,7 +7,7 @@ name: Windows agent driving
 
 on:
   push:
-    branches: [carascan, "carascan-*"]
+    branches: [main]
     paths:
       - "apps/**"
       - "dev/**"

@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# .githooks/pre-push — hob's pre-push gate.
+#
+# Activated per-clone with: git config core.hooksPath .githooks
+# `mix setup` does that. The full gate is `mix ci`; this only catches the cheap breaks.
+#
+# Always: formatting, Credo and warnings, without the Rust build.
+# Advisory, never blocks: how far behind origin/main the branch is, and whether code changed
+# without any test changing.
+set -euo pipefail
+
+# Suppress noisy OTP-28 regex warning so the hook output is clean.
+export ELIXIR_ERL_OPTIONS="-elixir ansi_enabled true"
+
+cheap_checks() {
+    export MIX_ENV=test GPUI_SKIP_NATIVE=1
+
+    echo "[pre-push] format..."
+    mix format --check-formatted
+
+    echo "[pre-push] credo..."
+    mix credo --strict
+
+    echo "[pre-push] compile (--warnings-as-errors)..."
+    mix compile --warnings-as-errors
+}
+
+# ── Advisory checks ───────────────────────────────────────────────────────
+#
+# Facts, not opinions: how stale the branch is, and whether code moved without
+# tests moving. Both print and return 0.
+
+staleness_notice() {
+    git fetch --quiet origin main 2>/dev/null || return 0
+
+    local behind
+    behind=$(git rev-list --count "HEAD..origin/main" 2>/dev/null) || return 0
+    [ -z "$behind" ] && return 0
+    [ "$behind" -eq 0 ] && return 0
+
+    echo "[pre-push] note: this branch is $behind commit(s) behind origin/main."
+
+    # 100 is not a magic threshold, it is "far enough that you are probably
+    # reading, building, or reviewing against something that no longer exists".
+    # A checkout ~370 commits behind once produced a review finding that a
+    # function "did not exist" when it did, and cost about forty minutes of
+    # debugging code that was never running.
+    if [ "$behind" -gt 100 ]; then
+        echo "[pre-push]       That is far enough to matter. Anything you built,"
+        echo "[pre-push]       measured, or asked a reviewer to read may not"
+        echo "[pre-push]       reflect main. Consider merging before you push."
+    fi
+}
+
+coverage_notice() {
+    local range="$1"
+    local changed code_changed test_changed
+
+    changed=$(git diff --name-only "$range" 2>/dev/null) || return 0
+    [ -z "$changed" ] && return 0
+
+    code_changed=$(printf '%s\n' "$changed" | grep -E '^(apps/[^/]+/(lib|native)|codegen|dev)/' || true)
+    test_changed=$(printf '%s\n' "$changed" | grep -E '(^|/)test/' || true)
+
+    if [ -n "$code_changed" ] && [ -z "$test_changed" ]; then
+        echo "[pre-push] note: code changed, no test changed in this push:"
+        printf '%s\n' "$code_changed" | sed 's/^/[pre-push]       /' | head -10
+        echo "[pre-push]       If that is right — a refactor, a doc string, a"
+        echo "[pre-push]       rename — carry on. If it is not, this is the"
+        echo "[pre-push]       cheapest moment to notice."
+    fi
+}
+
+# git invokes pre-push with no args but pipes
+#   <local_ref> <local_sha> <remote_ref> <remote_sha>
+# on stdin, one line per ref being pushed.
+zero=0000000000000000000000000000000000000000
+push_range=""
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+    # Branch deletion (local_sha all zeros) → nothing to diff.
+    [ "$local_sha" = "$zero" ] && continue
+
+    if [ "$remote_sha" = "$zero" ]; then
+        # New branch on the remote — diff against origin/main so we
+        # don't try to scan an open-ended commit range.
+        range="origin/main..$local_sha"
+    else
+        range="$remote_sha..$local_sha"
+    fi
+
+    push_range="$range"
+done
+
+cheap_checks
+
+# Advisory last, so the notices are the final thing on screen rather than
+# scrolled away by compiler output.
+staleness_notice
+[ -n "${push_range:-}" ] && coverage_notice "$push_range"
+
+echo "[pre-push] ✓ all checks passed"

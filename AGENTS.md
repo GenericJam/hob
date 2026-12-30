@@ -1,13 +1,122 @@
-# VibeKit quality gate
+# hob: instructions for people and agents
 
-## Development
+You're in **hob**, the library a hob desktop app is built on. Read this before changing
+anything. The first half is how we work, brought over from
+[mob](https://github.com/GenericJam/mob); the second is how to build, test and drive the code
+that is here today.
+
+**The state of things:** this is the GPUI fork's code with its full history, and its modules are
+still called `GPUI.*`. The plan is [the roadmap](https://github.com/GenericJam/gpui/issues/150);
+the reasons are in [`decisions/`](decisions/README.md). Don't mix the rename with other changes.
+
+## The three repositories
+
+| Repository | What lives there | Edit it when |
+| --- | --- | --- |
+| **hob** | The runtime library: windows, drawing, input, components, the native code | An app behaves differently at run time |
+| **hob_dev** | Development only: Mix tasks, the MCP server and dashboard, smoke flows, pushing code to other machines | The change helps someone build an app, and the app never needs it |
+| **hob_new** | The project generator, an archive with no Hex dependencies | New projects should start out differently |
+
+A change people notice often touches all three. An app must start and run without hob_dev.
+
+## What to decide by
+
+- **When in doubt, do what mob does,** and say so in the change. Note any deliberate difference
+  in a decision record.
+- **GPUI's words for drawing, the desktop's words for the app.** `<div>`, classes and `on_click`
+  stay as they are; an app is organised in windows, panes, menus and shortcuts.
+- **Look in `decisions/` first.** Don't reopen a settled question without new facts.
+- **Plain Elixir over cleverness.** Three similar lines beat a helper nobody needed. Don't add
+  what wasn't asked for.
+
+## Tests are part of the change
+
+New behaviour comes with a test. The bar isn't coverage, it is: **would this test fail if the
+change were reverted?** Check by reverting it. A test that passes either way is worse than none,
+because it is claimed as evidence.
+
+- Tests wait for events, not for time to pass.
+- Verify effects, not exit codes. A tool that succeeded proves only that it ran.
+- When a number is better than theory allows, the measurement is wrong. Find out why first.
+- Say how far you checked: static checks, unit tests, a headless window, a real window, each
+  system, a released build. An unavailable step is a fine answer; a silently skipped one isn't.
+
+### Property tests
+
+Anything that parses, validates, encodes, orders or keeps history has at least one property
+(`use ExUnitProperties`, from `stream_data`), beside its ordinary tests.
+
+- Name the invariant: `property "going back and then forward returns to the same place"`.
+- Good ones here: any binary gives an answer and never raises; decoding what was encoded gives it
+  back; an operation and its opposite cancel out; the result doesn't depend on the order given.
+- Generators for shapes used in more than one file go in `test/support/`.
+- When a property finds a bug, keep the shrunk case as an ordinary test as well.
+- Don't restate the implementation as a property. If you can't name an invariant, write examples.
+
+## Before you commit
+
+1. `mix ci`. It takes a while; nothing shorter counts before a push.
+2. For a change with behaviour, **a review by a separate agent**, not a second read of your own.
+   Give it the diff and its base, what the change claims, and what you are least sure of. Ask for
+   `file:line`, ranked as blocking, should-fix or nitpick, with what it checked in the source kept
+   apart from what it is reasoning about. Skip it only for mechanical changes.
+3. **The decision log, both ways.** Does this need a record? Does it make an existing one untrue?
+
+Before merging, a second review of the pull request: is it finished, and does it still fit a
+`main` that has moved? CI must be green and newer than the last commit.
+
+`mix setup` installs the pre-push hook, which checks formatting, Credo and warnings.
+
+## The decision log
+
+Anything a reader in six months would ask "why?" about goes in `decisions/YYYY-MM-DD-slug.md`,
+one decision to a file, in the same commit as the change. Add files; don't rewrite them. When a
+decision changes, write a new one and mark the old one superseded. Record it especially when it
+goes against what an agent would do by default, or every new session will argue it again.
+
+## Don't write this
+
+`mix credo --strict` refuses most of it (`ex_slop` and `jump_credo_checks`); not writing it
+saves a round trip.
+
+- **Errors:** no blanket `rescue _ -> nil`, no rescuing only to log, no `try` around functions
+  that don't raise. Let it crash, or return a tagged error the caller can match.
+- **Docs and comments:** no "This module provides…", no comments that repeat the code, no
+  `# Step 1`. A comment says why.
+- **Maps:** one kind of key per map, normalised where the data comes in.
+- **Enum:** use the function that exists (`Enum.reject/2`, `Map.new/2`, `Enum.map_join/3`,
+  `Enum.sort(list, :desc)`).
+- **Validation:** at the edges (user input, files, native code, plugins), not between our own
+  functions.
+- **Database:** filter in the query, not in Elixir; no query inside a loop.
+- **Atoms:** never made from input.
+
+## Agents are users too
+
+Most hob apps will be written with an agent, and agents drive the running ones. When you add a
+feature, add the way to read its state as text. If the only way to check something is to look at a
+picture, propose the smallest readback that would make that unnecessary.
+
+## Keep this file current
+
+When you change something it describes, change it in the same commit. If something bit you that
+should have been here, add it.
+
+---
+
+# The code as it is today
+
+These rules came with the fork. They still use `GPUI` names and `carascan`, the fork's branch;
+here the branch is `main`.
+
+### Development
 
 ```sh
 mix deps.get
 mix ci
 ```
 
-## Conventions
+### Conventions
 
 - Use `mix ci` for the full development validation suite before finishing changes.
 - Before pushing to `carascan` (or a PR), run locally what CI runs, so CI only confirms:
@@ -30,7 +139,7 @@ mix ci
   mirror mob's `icon_source.png` and `mix mob.icon --source`; `mix gpui.doctor` follows
   `mix mob.doctor`.
 
-## Test structure
+### Test structure
 
 - Put focused unit tests in `test/gpui/` and cross-process or transport tests in
   `test/integration/`.
@@ -44,7 +153,7 @@ mix ci
   greps or policy-shaped ExUnit tests; use Reach, Credo, ExDNA, or schema-driven
   behavioral coverage.
 
-## Test synchronization and presentation
+### Test synchronization and presentation
 
 - Keep public consumer helpers under `GPUI.Test`; repository-only fixtures and
   desktop drivers belong under `GPUI.TestSupport`. Do not add `GPUITest` modules.
@@ -67,7 +176,7 @@ mix ci
   surfaces, distinguishable selected/disabled/focus states, and adequate spacing.
   Name intentional clipping or low-contrast regression fixtures explicitly.
 
-## Driving a running app
+### Driving a running app
 
 - To check a UI change in a real window, drive it with the inspector, not by asking a
   person: run `mix gpui.server` (MCP endpoint; `apps/gpui_dev/README.md`) or start the
@@ -222,7 +331,7 @@ mix ci
   test-support) for any `MIX_ENV` except `prod`/`release`, into a separate
   `priv/native/*-inspect` library.
 
-## Local environment
+### Local environment
 
 - `rust-toolchain.toml` pins the toolchain CI uses. A `RUSTUP_TOOLCHAIN` set in the
   shell overrides it, and a newer clippy can report lints CI won't; keep both clean.
@@ -236,7 +345,7 @@ mix ci
   built in `_build` and an app's identity and icon, printing a fix for each problem.
   Run it first when a build or an app fails.
 
-## Windows
+### Windows
 
 - From Git Bash, run Mix as `mix.bat`: plain `mix` runs the Unix script and fails with
   `syntax error: unexpected end of file`. mise is optional; with it, `mise exec --
@@ -251,7 +360,7 @@ mix ci
   the "Desktop development with C++" workload (`apps/gpui/guides/deployment/native-builds.md`).
   `mix gpui.doctor` says what's missing.
 
-## Precompiled release invariants
+### Precompiled release invariants
 
 - Fork releases are tagged `v<upstream version>-carascan.N`, the coordinated version in
   every `mix.exs`; `GPUI.Native.NIF` downloads them from GenericJam/gpui releases. Steps:

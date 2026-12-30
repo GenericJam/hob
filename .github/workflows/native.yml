@@ -2,7 +2,7 @@ name: Native quality
 
 on:
   push:
-    branches: [main, clean-architecture, carascan]
+    branches: [main]
     paths:
       - "apps/*/native/**"
       - "Cargo.toml"
