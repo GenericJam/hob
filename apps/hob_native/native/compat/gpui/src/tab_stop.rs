@@ -71,6 +71,13 @@ impl TabStopMap {
     pub fn insert(&mut self, focus_handle: &FocusHandle) {
         self.insertion_history
             .push(TabStopOperation::Insert(focus_handle.clone()));
+        // HOB PATCH: a handle tracked by two elements (a wrapper and the control
+        // inside it) is one tab stop, where the outer element put it. Upstream kept a node
+        // for each, so focus_prev from the inner one landed on the outer one, the same
+        // handle, and Shift+Tab never left the control.
+        if self.by_id.contains_key(&focus_handle.id) {
+            return;
+        }
         let mut path = self.current_path.clone();
         path.0.push(focus_handle.tab_index);
         self.by_id.insert(focus_handle.id, self.nodes.len());
@@ -403,6 +410,33 @@ mod tests {
         assert_eq!(tab_index_map.next(None), Some(first.clone()));
         assert_eq!(tab_index_map.next(Some(&first.id)), Some(second.clone()));
         assert_eq!(tab_index_map.prev(Some(&first.id)), Some(second));
+    }
+
+    // HOB PATCH: a handle inserted twice is one tab stop, at its first place.
+    #[test]
+    fn test_handle_inserted_twice_is_one_tab_stop() {
+        let focus_map = Arc::new(RwLock::new(FocusMap::default()));
+        let mut tab_index_map = TabStopMap::default();
+        let before = FocusHandle::new(&focus_map).tab_stop(true).tab_index(0);
+        let wrapped = FocusHandle::new(&focus_map).tab_stop(true).tab_index(0);
+        let after = FocusHandle::new(&focus_map).tab_stop(true).tab_index(0);
+
+        tab_index_map.insert(&before);
+        tab_index_map.insert(&wrapped);
+        tab_index_map.insert(&wrapped.clone().tab_stop(false));
+        tab_index_map.insert(&after);
+
+        assert_eq!(tab_index_map.tab_stop_count(), 3);
+        assert_eq!(tab_index_map.next(Some(&before.id)), Some(wrapped.clone()));
+        assert_eq!(tab_index_map.next(Some(&wrapped.id)), Some(after.clone()));
+        assert_eq!(tab_index_map.prev(Some(&after.id)), Some(wrapped.clone()));
+        assert_eq!(tab_index_map.prev(Some(&wrapped.id)), Some(before));
+
+        // Replaying a cached subtree's insertions gives the same tab stops.
+        let mut replayed = TabStopMap::default();
+        replayed.replay(&tab_index_map.insertion_history);
+        assert_eq!(replayed.tab_stop_count(), 3);
+        assert_eq!(replayed.next(Some(&wrapped.id)), Some(after));
     }
 
     #[test]

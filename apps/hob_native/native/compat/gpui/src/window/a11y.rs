@@ -247,6 +247,15 @@ impl A11y {
             // The focused element is properly exposed; reset the dedup so a
             // later focus on a node-less element logs again.
             self.last_focus_without_node = None;
+            // HOB PATCH: a focus handle tracked by two elements (a wrapper giving a
+            // control its role and the control inside tracking the same handle) reports
+            // focus for both; the inner one, set last, is the focused node. Upstream
+            // panicked (debug) or warned on the second call.
+            if let Some(previous) = self.nodes.focus
+                && self.focus_ids.get(&previous) == self.focus_ids.get(&node_id)
+            {
+                self.nodes.focus = None;
+            }
             self.nodes.set_focus(node_id);
         } else {
             // The element registered a focus handle and an id, but never got a
@@ -903,5 +912,42 @@ mod tests {
 
         let update = a11y.end_frame(Default::default());
         assert_eq!(update.focus, a);
+    }
+
+    // HOB PATCH: a focus handle tracked by a wrapper and the control inside it focuses
+    // the inner node; focusing nodes of different handles is still a bug (below).
+    #[test]
+    fn a_handle_tracked_twice_focuses_the_inner_node() {
+        let mut a11y = new_a11y();
+        let (outer, inner) = (NodeId(1), NodeId(2));
+
+        assert!(a11y.nodes.push(outer, test_node()));
+        a11y.set_focusable(outer, FocusId::default());
+        a11y.set_focus(outer);
+        assert!(a11y.nodes.push(inner, test_node()));
+        a11y.set_focusable(inner, FocusId::default());
+        a11y.set_focus(inner);
+        a11y.nodes.pop(); // inner
+        a11y.nodes.pop(); // outer
+
+        let update = a11y.end_frame(Default::default());
+        assert_eq!(update.focus, inner);
+    }
+
+    // HOB PATCH: see `a_handle_tracked_twice_focuses_the_inner_node`.
+    #[test]
+    #[cfg_attr(
+        debug_assertions,
+        should_panic(expected = "set_focus called more than once in a single frame")
+    )]
+    fn two_handles_focused_in_one_frame() {
+        let mut a11y = new_a11y();
+        let mut ids = slotmap::SlotMap::<FocusId, ()>::with_key();
+        for node in [NodeId(1), NodeId(2)] {
+            assert!(a11y.nodes.push(node, test_node()));
+            a11y.set_focusable(node, ids.insert(()));
+            a11y.set_focus(node);
+            a11y.nodes.pop();
+        }
     }
 }
