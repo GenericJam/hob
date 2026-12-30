@@ -61,3 +61,18 @@ reopen the native window while retaining its session ID. See
 for platform behavior and fallback rules. The existing `:window_closed` event remains an internal final
 notification after a window actually closes. Window `:focus` and `:blur`
 callbacks report native activation and are separate from element focus.
+
+## While no window can be seen
+
+macOS slows an app down while its windows are covered, hidden or minimized (App Nap). For a
+hob app that would be the whole Erlang VM: timers seconds late, also those that keep a
+connection alive or save the user's work. hob tells macOS not to. The Mac still goes to sleep
+by itself, and covered windows still aren't drawn.
+
+An app that has nothing to do while nobody looks at it can let macOS slow it down:
+
+```elixir
+config :hob, app_nap: true
+```
+
+`HOB_APP_NAP=1` does the same for one start. It is read when the app starts.
