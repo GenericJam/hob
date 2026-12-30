@@ -2,6 +2,7 @@ defmodule GPUI.UI.DataViewsTest do
   use ExUnit.Case, async: true
 
   alias GPUI.Element
+  alias GPUI.Text.{Position, Range, RichRun}
   alias GPUI.UI
 
   test "builds themed shell components with bounded contracts" do
@@ -76,8 +77,6 @@ defmodule GPUI.UI.DataViewsTest do
   end
 
   test "builds selectable rich text from bounded neutral shaping runs" do
-    alias GPUI.Text.{Position, Range, RichRun}
-
     bold =
       RichRun.new(
         Range.new(Position.new(0, 0), Position.new(0, 5)),
@@ -118,8 +117,6 @@ defmodule GPUI.UI.DataViewsTest do
   end
 
   test "validates rich text UTF-16 runs and link events" do
-    alias GPUI.Text.{Position, Range, RichRun}
-
     run = fn start_position, end_position, opts ->
       RichRun.new(Range.new(start_position, end_position), opts)
     end

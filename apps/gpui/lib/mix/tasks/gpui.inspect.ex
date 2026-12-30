@@ -401,10 +401,12 @@ defmodule Mix.Tasks.Gpui.Inspect do
   defp command_args("type", [text], opts),
     do: %{text: text, into: opts[:into] && target(opts[:into])}
 
-  defp command_args("compose", [target | text], opts) when length(text) <= 1,
+  defp command_args("compose", [target], opts), do: command_args("compose", [target, nil], opts)
+
+  defp command_args("compose", [target, text], opts),
     do: %{
       target: target(target),
-      text: List.first(text),
+      text: text,
       commit: opts[:commit],
       cancel: opts[:cancel],
       dead_keys: opts[:dead_keys],
@@ -552,8 +554,10 @@ defmodule Mix.Tasks.Gpui.Inspect do
   defp command_args("logs", [], opts), do: %{since: opts[:since], level: opts[:level]}
   defp command_args("eval", [code], _opts), do: %{code: code}
 
-  defp command_args("perf", since, opts) when length(since) <= 1,
-    do: %{since: List.first(since), mark: opts[:mark], slow_ms: opts[:slow_ms], gc: opts[:gc]}
+  defp command_args("perf", [], opts), do: command_args("perf", [nil], opts)
+
+  defp command_args("perf", [since], opts),
+    do: %{since: since, mark: opts[:mark], slow_ms: opts[:slow_ms], gc: opts[:gc]}
 
   defp command_args("coverage", ["start"], opts), do: %{start: true, cover: opts[:cover]}
   defp command_args("coverage", ["start", name], opts), do: %{start: name, cover: opts[:cover]}

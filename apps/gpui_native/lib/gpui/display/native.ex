@@ -822,13 +822,7 @@ defmodule GPUI.Display.Native do
   end
 
   def handle_call({:observe_input, action}, _from, state) do
-    reply =
-      case GPUI.Native.Backend.observe_input(state.runtime, action) do
-        {:ok, inputs} -> {:ok, inputs}
-        {:error, reason} -> {:error, reason}
-      end
-
-    {:reply, reply, state}
+    {:reply, GPUI.Native.Backend.observe_input(state.runtime, action), state}
   end
 
   def handle_call({:native_ui, :take_opened}, _from, state) do

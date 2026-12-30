@@ -1,7 +1,7 @@
 defmodule GPUI.Inspector.RecordingTest do
   use ExUnit.Case, async: true
 
-  alias GPUI.Inspector.{Recorder, Recording}
+  alias GPUI.Inspector.{Locator, Recorder, Recording}
 
   # The macOS shape: cmd is the primary modifier.
   defp recording, do: Recording.new(primary: "cmd")
@@ -1199,8 +1199,6 @@ defmodule GPUI.Inspector.RecordingTest do
     end
 
     test "Locator.generated_id?/1 treats synthetic gpui-elixir-input ids as generated" do
-      alias GPUI.Inspector.Locator
-
       assert Locator.generated_id?("gpui-elixir-input-1-root-3")
       assert Locator.generated_id?("#gpui-elixir-input-1-root-3")
 

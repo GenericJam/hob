@@ -5,8 +5,8 @@ defmodule GPUI.Components.SchemaTest do
   alias GPUI.Schema.Registry
 
   test "owns conventional component declarations" do
-    assert length(Schema.components()) > 0
-    assert Enum.all?(Schema.components(), &String.starts_with?(Atom.to_string(&1.tag), "ui_"))
+    assert [_ | _] = components = Schema.components()
+    assert Enum.all?(components, &String.starts_with?(Atom.to_string(&1.tag), "ui_"))
     assert Schema.component!(:ui_button).kind == :button_component
   end
 

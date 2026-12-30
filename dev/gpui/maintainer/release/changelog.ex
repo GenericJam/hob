@@ -3,34 +3,24 @@ defmodule GPUI.Maintainer.Release.Changelog do
 
   @spec release_notes!(Path.t(), String.t()) :: String.t()
   def release_notes!(path, version) do
-    heading_prefix = "## #{version}"
+    heading = "## #{version}"
+    dated_heading = "## #{version} - "
 
     path
     |> File.stream!(:line, [])
-    |> Enum.reduce_while(:before, fn line, state ->
-      trimmed = String.trim_trailing(line)
-
-      case state do
-        :before ->
-          if trimmed == heading_prefix or String.starts_with?(trimmed, heading_prefix <> " - ") do
-            {:cont, {:inside, []}}
-          else
-            {:cont, :before}
-          end
-
-        {:inside, lines} ->
-          if String.starts_with?(trimmed, "## ") do
-            {:halt, {:inside, lines}}
-          else
-            {:cont, {:inside, [line | lines]}}
-          end
-      end
+    |> Stream.drop_while(fn line ->
+      String.trim_trailing(line) != heading and not String.starts_with?(line, dated_heading)
     end)
+    |> Enum.to_list()
     |> notes!(version, path)
   end
 
-  defp notes!({:inside, lines}, version, path) do
-    notes = lines |> Enum.reverse() |> IO.iodata_to_binary() |> String.trim()
+  defp notes!([_heading | lines], version, path) do
+    notes =
+      lines
+      |> Enum.take_while(&(not String.starts_with?(&1, "## ")))
+      |> IO.iodata_to_binary()
+      |> String.trim()
 
     if notes == "" do
       raise ArgumentError, "empty changelog section for #{version} in #{path}"
@@ -39,7 +29,7 @@ defmodule GPUI.Maintainer.Release.Changelog do
     notes <> "\n"
   end
 
-  defp notes!(:before, version, path) do
+  defp notes!([], version, path) do
     raise ArgumentError, "missing changelog section for #{version} in #{path}"
   end
 end

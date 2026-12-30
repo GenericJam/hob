@@ -76,9 +76,10 @@ defmodule GPUI.Inspector.FrameSyncTest do
         # Nothing new to draw; an application that changes after every frame (a window
         # that keeps drawing) still does.
         drawn == latest ->
-          with {:every, _runtime, _change} = every <- Map.get(state, :after_frame),
-               do: after_frame(display, window_id, every),
-               else: (_none -> :ok)
+          case Map.get(state, :after_frame) do
+            {:every, _runtime, _change} = every -> after_frame(display, window_id, every)
+            _none -> :ok
+          end
 
         state[:stopped] ->
           Process.sleep(min(timeout, 200))

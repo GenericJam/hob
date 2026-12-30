@@ -3,6 +3,9 @@ defmodule GPUI.InspectorTest do
   use GPUI.Test, async: false
 
   alias GPUI.Inspector
+  alias GPUI.Inspector.NativeUI
+
+  require Logger
 
   # A display that reports a fixed layout and records the input dispatched to it, as the
   # native display does; everything else is the in-memory test display.
@@ -700,8 +703,6 @@ defmodule GPUI.InspectorTest do
   # checkbox toggles it and typing changes the controlled input, through the app.
   defmodule FormDisplay do
     @behaviour GPUI.Display
-
-    alias GPUI.Inspector.NativeUI
 
     @languages ~w(rust elixir zig)
 
@@ -1468,8 +1469,6 @@ defmodule GPUI.InspectorTest do
     end
 
     test "a system dialog's answer is noted for a recording; other change events aren't" do
-      alias GPUI.Inspector.NativeUI
-
       state =
         NativeUI.new()
         |> NativeUI.system_prompt(%{window_id: 1, event: "import"})
@@ -1867,7 +1866,6 @@ defmodule GPUI.InspectorTest do
       on_exit(&GPUI.Inspector.Log.uninstall/0)
       mark = GPUI.Inspector.Log.mark()
 
-      require Logger
       Logger.warning("inspector test warning")
       Logger.debug("inspector test debug")
       Logger.flush()

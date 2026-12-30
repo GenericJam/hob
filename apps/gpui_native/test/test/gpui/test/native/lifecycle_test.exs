@@ -1,6 +1,8 @@
 defmodule GPUI.Test.Native.LifecycleTest do
   use GPUI.Test, native: [size: {240, 120}]
 
+  alias GPUI.UI
+
   defmodule ControlsView do
     use GPUI.View
 
@@ -130,8 +132,6 @@ defmodule GPUI.Test.Native.LifecycleTest do
     do: %{type: :scroll, attrs: Map.put(attrs, :id, "pane"), children: ["content"]}
 
   defp table_payload(attrs) do
-    alias GPUI.UI
-
     %{
       id: "table",
       label: "Table",

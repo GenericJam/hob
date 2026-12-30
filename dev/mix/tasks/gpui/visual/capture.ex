@@ -1,4 +1,10 @@
 defmodule Mix.Tasks.Gpui.Visual.Capture do
+  @moduledoc """
+  Opens the visual scenarios in `apps/gpui_native/test/visual/scenarios` in real windows and
+  saves a picture of each: `--scenario NAME` or `--all`, `--theme dark|light`,
+  `--output DIR` (default `tmp/gpui-visual`).
+  """
+
   use Mix.Task
 
   @shortdoc "Captures synchronized native visual scenarios"

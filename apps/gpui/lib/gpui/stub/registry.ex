@@ -395,7 +395,7 @@ defmodule GPUI.Stub.Registry do
   defp log_unknown_env_stubs([], _state), do: :ok
 
   defp log_unknown_env_stubs(names, state) do
-    label = if length(names) == 1, do: "stub", else: "stubs"
+    label = if match?([_], names), do: "stub", else: "stubs"
     joined = Enum.map_join(names, ", ", &inspect/1)
 
     Logger.warning(
