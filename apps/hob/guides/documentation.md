@@ -39,6 +39,9 @@ app can't be built on them today.
 - [Surfaces](surfaces.html): a region that another program draws.
 - [Plugins](plugins.html): packages that add a service or a surface.
 
+[Keeping data](storage.html), a database, settings and window positions, needs no window, so an app
+on `Hob.Runtime` can use it too.
+
 ## Contribute to Hob
 
 These documents describe implementation boundaries rather than the normal
