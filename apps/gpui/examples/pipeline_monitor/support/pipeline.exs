@@ -9,7 +9,9 @@ defmodule Examples.PipelineMonitor.Pipeline do
   @retry_limit 3
   @history_limit 200
 
-  def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: Keyword.get(opts, :name, __MODULE__))
+  def start_link(opts),
+    do: GenServer.start_link(__MODULE__, opts, name: Keyword.get(opts, :name, __MODULE__))
+
   def snapshot(server \\ __MODULE__), do: GenServer.call(server, :snapshot)
   def enqueue(server \\ __MODULE__, kind), do: GenServer.call(server, {:enqueue, kind})
   def burst(server \\ __MODULE__), do: GenServer.call(server, :burst)
@@ -38,7 +40,8 @@ defmodule Examples.PipelineMonitor.Pipeline do
   @impl GenServer
   def handle_call(:snapshot, _from, state), do: {:reply, public_snapshot(state), state}
 
-  def handle_call({:enqueue, kind}, _from, state) when kind in [:success, :slow_success, :fail_once, :permanent_failure] do
+  def handle_call({:enqueue, kind}, _from, state)
+      when kind in [:success, :slow_success, :fail_once, :permanent_failure] do
     {reply, state} = enqueue_job(state, kind)
     {:reply, reply, dispatch(state)}
   end
@@ -77,7 +80,9 @@ defmodule Examples.PipelineMonitor.Pipeline do
 
   def handle_call(:crash_worker, _from, state) do
     case Map.values(state.active) |> List.first() do
-      nil -> {:reply, {:error, :no_active_worker}, state}
+      nil ->
+        {:reply, {:error, :no_active_worker}, state}
+
       %{task: task} ->
         Process.exit(task.pid, :kill)
         {:reply, :ok, state}
@@ -89,7 +94,9 @@ defmodule Examples.PipelineMonitor.Pipeline do
     Process.demonitor(ref, [:flush])
 
     case Map.pop(state.active, ref) do
-      {nil, _active} -> {:noreply, state}
+      {nil, _active} ->
+        {:noreply, state}
+
       {%{job_id: job_id}, active} ->
         state = %{state | active: active} |> finish_job(job_id, result) |> dispatch()
         notify(state)
@@ -99,11 +106,21 @@ defmodule Examples.PipelineMonitor.Pipeline do
 
   def handle_info({:DOWN, ref, :process, _pid, reason}, state) do
     case Map.pop(state.active, ref) do
-      {nil, _active} -> {:noreply, state}
+      {nil, _active} ->
+        {:noreply, state}
+
       {%{job_id: job_id}, active} ->
         job = Map.fetch!(state.jobs, job_id)
         job = %{job | status: :queued, worker: nil, reason: "worker crashed: #{inspect(reason)}"}
-        state = %{state | active: active, jobs: Map.put(state.jobs, job_id, job), queue: :queue.in_r(job_id, state.queue), worker_generation: state.worker_generation + 1}
+
+        state = %{
+          state
+          | active: active,
+            jobs: Map.put(state.jobs, job_id, job),
+            queue: :queue.in_r(job_id, state.queue),
+            worker_generation: state.worker_generation + 1
+        }
+
         state = dispatch(state)
         notify(state)
         {:noreply, state}
@@ -118,8 +135,24 @@ defmodule Examples.PipelineMonitor.Pipeline do
       {{:error, :queue_full}, state}
     else
       id = "job-#{state.next_id}"
-      job = %{id: id, kind: kind, status: :queued, attempt: 0, worker: nil, duration_ms: nil, reason: nil}
-      {{:ok, id}, %{state | next_id: state.next_id + 1, jobs: Map.put(state.jobs, id, job), queue: :queue.in(id, state.queue)}}
+
+      job = %{
+        id: id,
+        kind: kind,
+        status: :queued,
+        attempt: 0,
+        worker: nil,
+        duration_ms: nil,
+        reason: nil
+      }
+
+      {{:ok, id},
+       %{
+         state
+         | next_id: state.next_id + 1,
+           jobs: Map.put(state.jobs, id, job),
+           queue: :queue.in(id, state.queue)
+       }}
     end
   end
 
@@ -128,14 +161,25 @@ defmodule Examples.PipelineMonitor.Pipeline do
 
   defp dispatch(state) do
     case :queue.out(state.queue) do
-      {:empty, _queue} -> state
+      {:empty, _queue} ->
+        state
+
       {{:value, job_id}, queue} ->
         job = Map.fetch!(state.jobs, job_id)
         attempt = job.attempt + 1
         worker = "worker-#{map_size(state.active) + 1}.g#{state.worker_generation}"
         job = %{job | status: :active, attempt: attempt, worker: worker, reason: nil}
-        task = Task.Supervisor.async_nolink(state.task_supervisor, fn -> execute(job.kind, attempt) end)
-        state = %{state | queue: queue, jobs: Map.put(state.jobs, job_id, job), active: Map.put(state.active, task.ref, %{task: task, job_id: job_id})}
+
+        task =
+          Task.Supervisor.async_nolink(state.task_supervisor, fn -> execute(job.kind, attempt) end)
+
+        state = %{
+          state
+          | queue: queue,
+            jobs: Map.put(state.jobs, job_id, job),
+            active: Map.put(state.active, task.ref, %{task: task, job_id: job_id})
+        }
+
         dispatch(state)
     end
   end
@@ -150,7 +194,12 @@ defmodule Examples.PipelineMonitor.Pipeline do
   defp finish_job(state, job_id, {:ok, duration}) do
     job = Map.fetch!(state.jobs, job_id)
     job = %{job | status: :completed, duration_ms: duration, reason: nil}
-    %{state | jobs: Map.put(state.jobs, job_id, job), completed_since_sample: state.completed_since_sample + 1}
+
+    %{
+      state
+      | jobs: Map.put(state.jobs, job_id, job),
+        completed_since_sample: state.completed_since_sample + 1
+    }
   end
 
   defp finish_job(state, job_id, {:error, reason, duration}) do
@@ -166,9 +215,27 @@ defmodule Examples.PipelineMonitor.Pipeline do
   end
 
   defp public_snapshot(state) do
-    jobs = state.jobs |> Map.values() |> Enum.sort_by(&job_number/1, :desc) |> Enum.take(@history_limit)
+    jobs =
+      state.jobs
+      |> Map.values()
+      |> Enum.sort_by(&job_number/1, :desc)
+      |> Enum.take(@history_limit)
+
     counts = Enum.frequencies_by(jobs, & &1.status)
-    %{jobs: jobs, paused: state.paused, capacity: @capacity, workers: state.workers, worker_generation: state.worker_generation, queue_depth: :queue.len(state.queue), active_count: map_size(state.active), completed: Map.get(counts, :completed, 0), failed: Map.get(counts, :failed, 0), retry_limit: @retry_limit, throughput: state.completed_since_sample}
+
+    %{
+      jobs: jobs,
+      paused: state.paused,
+      capacity: @capacity,
+      workers: state.workers,
+      worker_generation: state.worker_generation,
+      queue_depth: :queue.len(state.queue),
+      active_count: map_size(state.active),
+      completed: Map.get(counts, :completed, 0),
+      failed: Map.get(counts, :failed, 0),
+      retry_limit: @retry_limit,
+      throughput: state.completed_since_sample
+    }
   end
 
   defp job_number(job), do: job.id |> String.trim_leading("job-") |> String.to_integer()
@@ -181,7 +248,12 @@ defmodule Examples.PipelineMonitor.Publisher do
 
   @impl GenServer
   def init(opts) do
-    state = %{runtime: Keyword.fetch!(opts, :runtime), pipeline: Keyword.fetch!(opts, :pipeline), interval: Keyword.get(opts, :interval, 250)}
+    state = %{
+      runtime: Keyword.fetch!(opts, :runtime),
+      pipeline: Keyword.fetch!(opts, :pipeline),
+      interval: Keyword.get(opts, :interval, 250)
+    }
+
     send(self(), :publish)
     {:ok, state}
   end

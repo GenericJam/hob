@@ -40,7 +40,9 @@ defmodule GPUI.Maintainer.Release.Glibc do
       versions = required_versions(output)
 
       case Enum.filter(versions, &version_newer?(&1, maximum)) do
-        [] -> :ok
+        [] ->
+          :ok
+
         newer ->
           required = newer |> Enum.max() |> format_version()
           supported = format_version(maximum)
@@ -77,8 +79,11 @@ defmodule GPUI.Maintainer.Release.Glibc do
 
   defp command!(executable, args) do
     case System.cmd(executable, args, stderr_to_stdout: true) do
-      {output, 0} -> output
-      {output, status} -> Mix.raise("#{Path.basename(executable)} failed with #{status}:\n#{output}")
+      {output, 0} ->
+        output
+
+      {output, status} ->
+        Mix.raise("#{Path.basename(executable)} failed with #{status}:\n#{output}")
     end
   end
 
@@ -100,8 +105,13 @@ defmodule GPUI.Maintainer.Release.Glibc do
     end
   end
 
-  defp valid_version?({major, minor}), do: is_integer(major) and major >= 0 and is_integer(minor) and minor >= 0
+  defp valid_version?({major, minor}),
+    do: is_integer(major) and major >= 0 and is_integer(minor) and minor >= 0
+
   defp valid_version?(_version), do: false
-  defp version_newer?({major, minor}, {max_major, max_minor}), do: major > max_major or (major == max_major and minor > max_minor)
+
+  defp version_newer?({major, minor}, {max_major, max_minor}),
+    do: major > max_major or (major == max_major and minor > max_minor)
+
   defp format_version({major, minor}), do: "GLIBC_#{major}.#{minor}"
 end
