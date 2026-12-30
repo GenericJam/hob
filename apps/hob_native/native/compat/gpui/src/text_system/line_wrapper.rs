@@ -513,8 +513,15 @@ impl LineWrapper {
 
     /// The byte offsets in `text` at which a line break is allowed.
     pub(crate) fn break_indices(text: &str) -> impl Iterator<Item = usize> {
+        // HOB PATCH: a line starts neither with a separator between items or clauses (the
+        // segmenter breaks before one that follows a space, as UAX #14 has it: `one` /
+        // `· two`), nor with no-break glue (it breaks between a dash and U+00A0).
+        const NEVER_FIRST: [char; 11] = [
+            '·', '•', '‧', '∙', '⋅', '–', '—', '\u{00A0}', '\u{2007}', '\u{202F}', '\u{2011}',
+        ];
         icu_segmenter::LineSegmenter::new_for_non_complex_scripts(Default::default())
             .segment_str(text)
+            .filter(|index| !text[*index..].starts_with(NEVER_FIRST))
     }
 
     #[inline(always)]
@@ -1065,6 +1072,23 @@ mod tests {
                 "{text:?}",
             );
         }
+    }
+
+    // HOB PATCH: see `LineWrapper::break_indices`.
+    #[test]
+    fn test_separators_do_not_start_a_line() {
+        let parts = |text: &'static str| {
+            let indices = LineWrapper::break_indices(text).collect::<Vec<_>>();
+            indices
+                .windows(2)
+                .map(|range| &text[range[0]..range[1]])
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(parts("aa · bb • cc"), ["aa · ", "bb • ", "cc"]);
+        assert_eq!(parts("aa – bb — cc"), ["aa – ", "bb — ", "cc"]);
+        assert_eq!(parts("aa–bb—cc"), ["aa–", "bb—", "cc"]);
+        assert_eq!(parts("aa\u{a0}–\u{a0}bb"), ["aa\u{a0}–\u{a0}bb"]);
+        assert_eq!(parts("你·好—啊"), ["你·", "好—", "啊"]);
     }
 
     #[test]
