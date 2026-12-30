@@ -47,7 +47,8 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
   @moduletag skip: @skip_reason
 
   @root Path.expand("../../../..", __DIR__)
-  @command "mix run --no-halt apps/hob/examples/getting_started/04_controlled_form.exs"
+  @form "mix run --no-halt apps/hob/examples/getting_started/04_controlled_form.exs"
+  @dialog "mix run --no-halt apps/hob_native/test/support/desktop/dialog_app.exs"
 
   # The heading, the field's label and the status line are AT-SPI labels named by their
   # text (#102), and the text box gives its value through the Text interface (#108).
@@ -285,10 +286,10 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
     end
   end
 
-  defp with_form(name, env, fun) do
+  defp with_app(command, name, env, fun) do
     assert {:ok, %{status: :running}} =
              Launcher.launch(%{
-               "command" => @command,
+               "command" => command,
                "cwd" => @root,
                "name" => name,
                "headless" => true,
@@ -311,7 +312,7 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
 
   test "AT-SPI follows the form, its text and the field's value included" do
     with_atspi_bus(fn env ->
-      with_form("form-atspi", env, fn endpoint ->
+      with_app(@form, "form-atspi", env, fn endpoint ->
         report = request!(endpoint, "os_a11y")
 
         assert %{"platform" => "linux", "api" => "atspi", "window" => "Controlled Form"} = report
@@ -351,6 +352,25 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
 
         # A headless window is never active: focus isn't compared.
         assert %{"compared" => false, "reason" => "AT-SPI reports" <> _} = report["focus"]
+      end)
+    end)
+  end
+
+  test "AT-SPI has an open dialog with its title, its content and its close button" do
+    with_atspi_bus(fn env ->
+      env = Map.put(env, "HOB_HEADLESS_E2E_TITLE", "Dialog AT-SPI")
+
+      with_app(@dialog, "dialog-atspi", env, fn endpoint ->
+        refute request!(endpoint, "os_a11y")["snapshot"] =~ "- dialog"
+
+        request!(endpoint, "click", %{"target" => "open"})
+        request!(endpoint, "expect", %{"target" => "rename-name", "visible" => true})
+        report = request!(endpoint, "os_a11y")
+
+        assert report["snapshot"] =~ ~s(- dialog "Rename the note")
+        assert report["snapshot"] =~ ~s(- textbox "Name" #rename-name: Draft)
+        assert report["snapshot"] =~ ~s(- button "Close" #rename-close)
+        assert report["differences"] == []
       end)
     end)
   end
