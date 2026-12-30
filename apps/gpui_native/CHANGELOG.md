@@ -51,6 +51,9 @@
 
 ### Fixed
 
+- A build made with `GPUI_SKIP_NATIVE=1` stayed without the native library when the variable was
+  gone, and every native call answered `:native_backend_unavailable`. `mix compile` now builds
+  again when `GPUI_SKIP_NATIVE`, `GPUI_BUILD_FROM_SOURCE` or `GPUI_NATIVE_HOST` asks for something else.
 - Masked `UI.input` values are never stored in `input_values`, never returned in layout
   snapshots, never copied or cut to the clipboard (shortcuts and context menu do nothing,
   leaving text and clipboard untouched), and never leave native `record.rs` (only

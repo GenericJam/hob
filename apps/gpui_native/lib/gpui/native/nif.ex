@@ -1,14 +1,42 @@
+defmodule GPUI.Native.NIF.Request do
+  @moduledoc false
+  # What the environment and the configuration asked of this build. Mix asks
+  # `__mix_recompile__?/0` before it compiles, and compiles this whole file again, so
+  # GPUI.Native.NIF too, when the answer has changed: a build made with GPUI_SKIP_NATIVE=1
+  # would otherwise stay without native code. It is a module of its own because Mix loads
+  # the module it asks, and loading GPUI.Native.NIF loads the native library.
+
+  alias GPUI.Native.Precompiled
+
+  @config [
+    build_native: Application.compile_env(:gpui_native, :build_native, true),
+    host: Application.compile_env(:gpui_native, [GPUI.Native, :host], :vanilla),
+    # RustlerPrecompiled's own force-build settings count as asking for a source build, so
+    # GPUI.Native.NIF builds, names and installs the library as for any source build.
+    rustler_precompiled: [
+      force_build_all: Application.compile_env(:rustler_precompiled, :force_build_all),
+      force_build: Application.compile_env(:rustler_precompiled, :force_build)
+    ]
+  ]
+  @request Precompiled.request(&System.get_env/1, @config)
+
+  @spec config() :: keyword()
+  def config, do: @config
+
+  @spec request() :: Precompiled.request()
+  def request, do: @request
+
+  @spec __mix_recompile__?() :: boolean()
+  def __mix_recompile__?, do: Precompiled.request(&System.get_env/1, @config) != @request
+end
+
 defmodule GPUI.Native.NIF do
   @moduledoc "Low-level Rustler NIF facade generated and selected at compile time."
 
   alias GPUI.Native.Precompiled
 
-  build_native? =
-    System.get_env("GPUI_BUILD_FROM_SOURCE") in ["1", "true"] or
-      Application.compile_env(:gpui_native, :build_native, true)
-
-  skip_native? = System.get_env("GPUI_SKIP_NATIVE") in ["1", "true"]
-  @compiled build_native? and not skip_native?
+  request = GPUI.Native.NIF.Request.request()
+  @compiled request != :none
   @precompiled nil
 
   @doc "Reports whether this build loaded the native NIF implementation."
@@ -28,35 +56,22 @@ defmodule GPUI.Native.NIF do
     source_checkout? = Precompiled.source_checkout?(project_root, Mix.Project.deps_path())
     release_metadata? = Mix.env() == :release and source_checkout?
 
-    host =
-      case System.get_env("GPUI_NATIVE_HOST") do
-        "vanilla" -> :vanilla
-        "gpui_component" -> :gpui_component
-        nil -> Application.compile_env(:gpui_native, [GPUI.Native, :host], :vanilla)
-        value -> raise ArgumentError, "unsupported GPUI_NATIVE_HOST: #{inspect(value)}"
-      end
+    {variant, build_from_source?} = request
+    host = Precompiled.host(env, GPUI.Native.NIF.Request.config()[:host])
 
     # Window capture (`inspect`) needs gpui's test-support features, which change how it
     # draws, so only development builds of the application (any MIX_ENV but prod and
     # release) carry it. Development and production builds share priv/native, so they
     # load different files; precompiled releases publish both.
     inspect? = Precompiled.inspect?(env)
-    variant = Precompiled.variant(env, host)
     checksums = Precompiled.read_checksums(checksum)
-
-    # RustlerPrecompiled's own force-build settings count as asking for a source build, so
-    # this module builds, names and installs the library as for any source build.
-    rustler_precompiled = [
-      force_build_all: Application.compile_env(:rustler_precompiled, :force_build_all),
-      force_build: Application.compile_env(:rustler_precompiled, :force_build)
-    ]
 
     # The carascan fork adds NIFs (set_fonts, set_menus, drag and drop…) that upstream's
     # artifacts lack, so it loads only its own releases (base_url below) and only for the
     # native sources they were built from (native-sources.sha256).
     selection =
       Precompiled.select(
-        build_from_source?: Precompiled.source_requested?(env, rustler_precompiled),
+        build_from_source?: build_from_source?,
         checkout?: source_checkout? and not release_metadata?,
         target: target,
         variant: variant,

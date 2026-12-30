@@ -49,6 +49,9 @@ defmodule GPUI.Native.Precompiled do
           | :no_checksum
           | :sources_changed
 
+  @typedoc "What a build was asked for (`request/2`)."
+  @type request :: :none | {variant :: String.t(), from_source? :: boolean()}
+
   @doc "The build variants the workflow publishes for every target."
   @spec variants() :: [String.t()]
   def variants, do: @variants
@@ -121,6 +124,36 @@ defmodule GPUI.Native.Precompiled do
 
     env.("GPUI_BUILD_FROM_SOURCE") in ["1", "true"] or force_all or
       Keyword.get(Keyword.get(config, :force_build) || [], :gpui_native) not in [nil, false]
+  end
+
+  @doc """
+  What a build was asked for: `:none` (no native code), or the variant it loads and whether
+  it has to come from source. GPUI.Native.NIF is compiled again when the answer changes.
+
+  `config` has what the application configures: `:build_native`, `:host` and
+  `:rustler_precompiled` (as for `source_requested?/2`).
+  """
+  @spec request((String.t() -> String.t() | nil), keyword()) :: request()
+  def request(env, config) do
+    build? = env.("GPUI_BUILD_FROM_SOURCE") in ["1", "true"] or config[:build_native]
+
+    if build? and env.("GPUI_SKIP_NATIVE") not in ["1", "true"] do
+      variant = variant(env, host(env, config[:host]))
+      {variant, source_requested?(env, config[:rustler_precompiled])}
+    else
+      :none
+    end
+  end
+
+  @doc "The native host: `GPUI_NATIVE_HOST`, else the `configured` one."
+  @spec host((String.t() -> String.t() | nil), atom()) :: atom()
+  def host(env, configured) do
+    case env.("GPUI_NATIVE_HOST") do
+      nil -> configured
+      "vanilla" -> :vanilla
+      "gpui_component" -> :gpui_component
+      value -> raise ArgumentError, "unsupported GPUI_NATIVE_HOST: #{inspect(value)}"
+    end
   end
 
   @doc """

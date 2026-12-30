@@ -126,6 +126,37 @@ defmodule GPUI.Native.PrecompiledTest do
     end
   end
 
+  test "a build's request changes with what it would build, not with how that is written" do
+    config = [build_native: true, host: :vanilla, rustler_precompiled: []]
+    request = &Precompiled.request(env(&1), Keyword.merge(config, &2))
+
+    assert request.(%{}, []) == {"vanilla-inspect", false}
+
+    for same <- [
+          %{"MIX_ENV" => "test"},
+          %{"GPUI_SKIP_NATIVE" => "0"},
+          %{"GPUI_NATIVE_HOST" => "vanilla"}
+        ],
+        do: assert(request.(same, []) == request.(%{}, []))
+
+    assert request.(%{"GPUI_SKIP_NATIVE" => "1"}, []) == :none
+
+    assert request.(%{"GPUI_NATIVE_HOST" => "gpui_component"}, []) ==
+             {"gpui-component-inspect", false}
+
+    assert request.(%{"GPUI_BUILD_FROM_SOURCE" => "1"}, []) == {"vanilla-inspect", true}
+    assert request.(%{"ZED_HEADLESS" => "1"}, []) == {"headless", false}
+
+    # GPUI_BUILD_FROM_SOURCE wins over `build_native: false`, GPUI_SKIP_NATIVE over both.
+    assert request.(%{}, build_native: false) == :none
+    assert {_variant, true} = request.(%{"GPUI_BUILD_FROM_SOURCE" => "1"}, build_native: false)
+    assert request.(%{"GPUI_BUILD_FROM_SOURCE" => "1", "GPUI_SKIP_NATIVE" => "1"}, []) == :none
+
+    assert_raise ArgumentError, ~r/unsupported GPUI_NATIVE_HOST: "other"/, fn ->
+      request.(%{"GPUI_NATIVE_HOST" => "other"}, [])
+    end
+  end
+
   test "development builds select the -inspect variant, production and releases don't" do
     assert Precompiled.variant(env(%{}), :vanilla) == "vanilla-inspect"
     assert Precompiled.variant(env(%{"MIX_ENV" => "test"}), :vanilla) == "vanilla-inspect"

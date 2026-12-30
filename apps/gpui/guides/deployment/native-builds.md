@@ -130,6 +130,11 @@ Disable native compilation for renderer-independent tooling with:
 GPUI_SKIP_NATIVE=1 mix compile
 ```
 
+The next `mix compile` without the variable builds the library, and one with another
+`GPUI_NATIVE_HOST` or `GPUI_BUILD_FROM_SOURCE` builds what that asks for. That holds in this
+repository and for path dependencies. Mix doesn't look again at a dependency it fetched:
+after a change there, run `mix deps.compile gpui_native --force`.
+
 The application-level configuration is:
 
 ```elixir
