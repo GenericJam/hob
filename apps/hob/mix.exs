@@ -73,6 +73,7 @@ defmodule Hob.MixProject do
         "guides/documentation.md",
         "guides/getting-started/first-application.md",
         "guides/concepts/sessions-snapshots-and-displays.md",
+        "guides/concepts/processes.md",
         "guides/concepts/plugins.md",
         "guides/ui/components.md",
         "guides/ui/templates-and-elements.md",
@@ -136,7 +137,12 @@ defmodule Hob.MixProject do
           Hob.View
         ],
         "Window core": [
-          Hob.Menu
+          Hob.Menu,
+          Hob.Window,
+          Hob.Window.Options,
+          Hob.Windows,
+          Hob.Socket,
+          Hob.Native
         ],
         Plugins: [
           Hob.Plugin,
@@ -251,6 +257,10 @@ defmodule Hob.MixProject do
       Hob.Plugin.Manifest,
       Hob.Plugin.Packaging,
       Hob.Plugin.SelfTest,
+      Hob.Window,
+      Hob.Window.Options,
+      Hob.Windows,
+      Hob.Socket,
       Hob.Text.Buffer,
       Hob.Text.Position,
       Hob.Text.Range,
