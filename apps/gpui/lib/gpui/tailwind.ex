@@ -19,8 +19,9 @@ defmodule GPUI.Tailwind do
   @cache_table __MODULE__.Cache
   @cache_limit 4_096
   @spacing_unit 4.0
-  # Beyond it, multiplying by the unit overflows a float.
-  @max_spacing Float.max_finite() / @spacing_unit
+  # The native code holds lengths as 32-bit floats: a larger one would be infinite there.
+  @max_length 3.4028234663852886e38
+  @max_spacing @max_length / @spacing_unit
 
   @text_sizes %{
     "xs" => 12.0,
@@ -663,7 +664,7 @@ defmodule GPUI.Tailwind do
     value = String.trim_trailing(value, suffix)
 
     case Float.parse(value) do
-      {number, ""} -> {:ok, {unit, number}}
+      {number, ""} when abs(number) <= @max_length -> {:ok, {unit, number}}
       _other -> :error
     end
   end

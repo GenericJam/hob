@@ -36,8 +36,10 @@ defmodule GPUI.TailwindPropertyTest do
     end
   end
 
-  test "a length too large for a float is an unknown class" do
-    for class <- ["w-1e308", "size-1e308", "gap-1e308", "hover:p-1e308", "w-1e308/1e-300"] do
+  test "a length too large for the display is an unknown class" do
+    for class <-
+          ~w(w-1e308 size-1e308 gap-1e308 hover:p-1e308 w-1e308/1e-300 gap-1e39 w-[1e300px]) ++
+            ~w(-top-1e39 h-[1e300%] text-[1e39px] leading-[1e39px] rounded-[1e39px]) do
       assert Tailwind.normalize(class) == %{style: [], unknown: [class]}
     end
   end
@@ -93,6 +95,9 @@ defmodule GPUI.TailwindPropertyTest do
     ])
   end
 
+  # The largest length the native code can hold, a 32-bit float.
+  @max_length 3.4028234663852886e38
+
   # The style values out of the range their type has.
   defp undrawable(style) do
     Enum.reject(style, fn
@@ -100,7 +105,7 @@ defmodule GPUI.TailwindPropertyTest do
       {_key, {:rgb, rgb}} -> rgb in 0..0xFFFFFF
       {_key, {:rgba, rgba}} -> rgba in 0..0xFFFFFFFF
       {:opacity, opacity} -> opacity >= 0 and opacity <= 1
-      {_key, {unit, number}} -> unit in [:px, :fraction] and is_float(number)
+      {_key, {unit, number}} -> unit in [:px, :fraction] and abs(number) <= @max_length
       {_key, value} -> is_atom(value) or is_float(value) or is_binary(value)
     end)
   end
