@@ -65,6 +65,8 @@ defmodule RenameToHobTest do
           {"apps/hob/lib/a.ex", "host == :gpui_component"},
           {"apps/hob/lib/a.ex", ~S|{"bold", [:gpui, :FontWeight, :BOLD]}|},
           {"codegen/hob/style.ex", "defrustmod(GPUI, as: :gpui)\nGPUI.px(value)"},
+          {"apps/hob_native/native/src/a.rs", "// `compat/gpui/src/animation_clock.rs`"},
+          {"apps/hob_native/test/support/a.exs", ~S|font_family: "GPUI Test Digits"|},
           {"README.md", "https://github.com/GenericJam/gpui/issues/150"},
           {"README.md", "[elixir-crab/gpui](https://github.com/elixir-crab/gpui)"},
           {"decisions/2026-12-30-a.md", "`GPUI.*` became `Hob.*`"},
@@ -100,6 +102,8 @@ defmodule RenameToHobTest do
     result = RenameToHob.rename_text("apps/hob/lib/a.ex", "x\n# GPUI likes this", rules)
     assert result.unexplained == [{2, "# GPUI likes this"}]
     assert result.text == "x\n# GPUI likes this"
+
+    assert [_hit] = RenameToHob.rename_text("Cargo.toml", "# on GPUI included", rules).unexplained
   end
 
   test "a reviewed sentence is found when its lines are wrapped differently", %{rules: rules} do
@@ -162,6 +166,14 @@ defmodule RenameToHobTest do
            """
   end
 
+  test "a -dev version isn't a release a test could have loaded", %{rules: rules} do
+    assert rename(rules, "apps/hob/test/a_test.exs", ~S(version: "0.2.0-carascan.1")) ==
+             ~S(version: "0.1.0")
+
+    assert rename(rules, "apps/hob/mix.exs", ~S(@version "0.2.0-carascan.1")) ==
+             ~S(@version "0.1.0-dev")
+  end
+
   test "file names", %{rules: rules} do
     for {path, expected} <- [
           {"apps/gpui/lib/mix/tasks/gpui.new.ex", "apps/hob/lib/mix/tasks/hob.new.ex"},
@@ -190,6 +202,28 @@ defmodule RenameToHobTest do
       assert plan.edits == [
                {"apps/gpui/lib/gpui.ex", "apps/hob/lib/hob.ex", "defmodule Hob do\nend\n"}
              ]
+    end
+
+    test "a name inside a binary file needs a rule", %{root: root, rules: rules} do
+      File.write!(Path.join(root, "plain.bin"), <<0, "GPUI Test">>)
+
+      utf16 =
+        for order <- [:big, :little],
+            do: :unicode.characters_to_binary("GPUI", :utf8, {:utf16, order})
+
+      File.write!(Path.join(root, "big.ttf"), Enum.at(utf16, 0))
+      File.write!(Path.join(root, "little.ico"), Enum.at(utf16, 1))
+      File.write!(Path.join(root, "other.png"), <<0, "PNG">>)
+
+      assert Enum.sort(RenameToHob.plan(root, rules).unexplained) ==
+               for(
+                 name <- ["big.ttf", "little.ico", "plain.bin"],
+                 do: {name, 0, "(inside a binary file)"}
+               )
+
+      plan = RenameToHob.plan(root, %{rules | kept_binaries: [known: ~r/./]})
+      assert plan.unexplained == []
+      assert [_, _, _] = plan.kept
     end
 
     test "a name that is taken is reported", %{root: root, rules: rules} do

@@ -8,10 +8,14 @@
 #     ... --root DIR                               # work on another checkout
 #
 # Every "gpui", in any case, is claimed by a rule in rename_to_hob/rules.exs that says whether it
-# means this library (renamed) or the Rust toolkit or the past (kept). There is no default: one
-# that no rule claims is listed, and `--apply` then changes nothing. Where only the sentence
-# tells, the decision is in rename_to_hob/reviewed.exs. Sentences the rename makes untrue are
+# means this library (renamed) or the Rust toolkit or the past (kept). One that no rule claims is
+# listed, and `--apply` then changes nothing. Where only the sentence tells, the decision is in
+# rename_to_hob/reviewed.exs. The one default is Rust source: a bare "GPUI" there is taken for the
+# toolkit, so read new comments that mean this library. Sentences the rename makes untrue are
 # rewritten in rename_to_hob/edits.exs.
+#
+# A name inside a binary file (a font's family, for example) is found too, unless the file is
+# compressed. The file isn't changed; a rule has to say that its name stays.
 #
 # Tests: elixir dev/rename_to_hob/test.exs
 
@@ -20,6 +24,8 @@ defmodule RenameToHob do
 
   @rules_dir Path.join(__DIR__, "rename_to_hob")
   @word ~r/gpui/i
+  # As plain text or in either byte order of UTF-16.
+  @word_in_binary ~r/g\x00?p\x00?u\x00?i/i
 
   def main(args) do
     {opts, rest, invalid} =
@@ -164,7 +170,10 @@ defmodule RenameToHob do
         Map.update!(plan, :collisions, &[{path, target} | &1])
 
       String.contains?(content, <<0>>) ->
-        plan |> keep_path(target, rules) |> add_move(path, target)
+        plan
+        |> keep_path(target, rules)
+        |> keep_binary(target, content, rules)
+        |> add_move(path, target)
 
       true ->
         result = rename_text(target, content, rules)
@@ -195,6 +204,17 @@ defmodule RenameToHob do
       false -> plan
       nil -> Map.update!(plan, :unexplained, &[{target, 0, "(file name)"} | &1])
       rule -> Map.update!(plan, :kept, &[{rule, target, 0, "(file name)"} | &1])
+    end
+  end
+
+  defp keep_binary(plan, target, content, rules) do
+    rule = Enum.find_value(rules.kept_binaries, fn {rule, regex} -> target =~ regex && rule end)
+    text = "(inside a binary file)"
+
+    cond do
+      not (content =~ @word_in_binary) -> plan
+      rule -> Map.update!(plan, :kept, &[{rule, target, 0, text} | &1])
+      true -> Map.update!(plan, :unexplained, &[{target, 0, text} | &1])
     end
   end
 

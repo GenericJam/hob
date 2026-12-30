@@ -5,8 +5,9 @@
 anywhere = ~r//
 compat = ~r{/native/compat/}
 ours = ~r{^(?!.*/native/compat/)}
-rust = ~r{^(?!.*/native/compat/).*\.(?:rs|toml|lock)$}
+rust = ~r{^(?!.*/native/compat/).*\.(?:rs|lock)$}
 not_rust = ~r{^(?!.*/native/compat/)(?!.*\.(?:rs|toml|lock)$)}
+toml = ~r{^(?!.*/native/compat/).*\.toml$}
 rust_source = ~r{^apps/[a-z_]+/native/(?!compat/).*\.rs$}
 codegen = ~r{^(?:codegen/|rustq\.exs|test/.*codegen)}
 tests = ~r{^(?:apps/[a-z_]+/)?test/}
@@ -37,8 +38,14 @@ rules = [
    :keep},
   {:toolkit_crate, anywhere, ~r/zed_gpui(?: as gpui\b)?|real[-_]gpui|package = "gpui"|\bgpui::/,
    :keep},
+  {:toolkit_crate, toml, ~r/^gpui = \{/m, :keep},
+  # The vendored crates' folders, also in our own comments
+  {:toolkit_path, ours, ~r{\bcompat/gpui\b}, :keep},
+  # The family name inside test/support/fixtures/digits.ttf
+  {:name_in_a_binary_file, ours, ~r/\bGPUI Test Digits\b/, :keep},
 
   # The past
+  {:porting_guide, ours, ~r/\bporting-from-gpui\b/, :keep},
   {:history_link, anywhere,
    ~r{(?:GenericJam|elixir-crab)/gpui(?:/(?:issues|pull)/\d|#\d)|gh (?:pr|issue) view \d+ -R [\w-]+/gpui\b},
    :keep},
@@ -70,7 +77,7 @@ rules = [
    :hob},
 
   # This library's names
-  {:our_repository, ours, ~r{GenericJam/gpui\b|hexdocs\.pm/gpui\b}, :hob},
+  {:our_repository, ours, ~r{GenericJam/gpui\b}, :hob},
   {:our_path, ours,
    ~r{\b(?:apps|lib|test|dev|codegen|tasks|integration|e2e|repo|a|Caches|\.cache)/gpui\b|\.\./gpui\b|\bgpui/|\\gpui\\},
    :hob},
@@ -116,6 +123,7 @@ rules = [
 
   # Text that isn't renamed at all
   untouched_files: [
+    porting_guide: ~r{^docs/porting-from-gpui\.md$},
     history: ~r{^(?:decisions|notes)/},
     copyright: ~r{(?:^|/)LICENSE[^/]*$},
     this_tool: ~r{^dev/rename_to_hob(?:\.exs|/)}
@@ -124,9 +132,14 @@ rules = [
 
   # File names that keep a "gpui"
   kept_paths: [
+    porting_guide: ~r{^docs/porting-from-gpui\.md$},
     history: ~r{^(?:decisions|notes)/},
     this_tool: ~r{^dev/rename_to_hob(?:\.exs|/)},
     compat_folder: ~r{/native/compat/}
+  ],
+  # Binary files with a "gpui" inside, which stays
+  kept_binaries: [
+    name_in_a_binary_file: ~r{^apps/hob_native/test/support/fixtures/digits\.ttf$}
   ],
   toolkit_file_names:
     ~r/gpui[-_](?:component(?!s(?![a-z]))|platform|linux|macos|windows|wgpu|macros|util)/,
@@ -146,13 +159,14 @@ rules = [
     {ours, "GPUI-D~1", "HOB-DE~1"},
     # The accessibility guide's old name for this project
     {ours, ~r/\bgpui_ex\b/, "hob"},
+    # A loaded release, in tests, can't be a -dev version
+    {tests, ~r/(?<![\d.])0\.2\.0-carascan\.1\b/, "0.1.0"},
     {ours, ~r/(?<![\d.])0\.2\.0-carascan\.1\b/, "0.1.0-dev"},
     {~r{^apps/[a-z_]+/native/Cargo\.toml$}, ~r/^version = "0\.2\.0"$/m,
      ~s(version = "0.1.0-dev")},
     {~r{^Cargo\.lock$},
      ~r/(?<=^name = "gpui_(?:nif|core)"\nversion = |^name = "gpui_components"\nversion = )"0\.2\.0"/m,
-     ~s("0.1.0-dev")},
-    {~r{^apps/[a-z_]+/README\.md$}, ~r/("== )0\.2\.0"/, ~S(\g{1}0.1.0-dev")}
+     ~s("0.1.0-dev")}
   ],
 
   # Run after the files are renamed

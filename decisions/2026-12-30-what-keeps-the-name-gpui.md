@@ -20,6 +20,8 @@ These keep the name:
 - the toolkit's crates, types and environment variables, and prose about what the toolkit does;
 - functions of our Rust code that act on the toolkit (`run_gpui`, `open_gpui_window`), and
   `gpui` where a generator means the crate (`[:gpui, :FontWeight, :BOLD]`);
+- the family name in the test font `digits.ttf`, and the code that asks for it: the name is
+  inside a binary file, where the program looks but doesn't write;
 - the host name `:gpui_component`, because it names the crate `gpui-component`;
 - history: released changelog entries, `decisions/`, `notes/`, links to the fork's issues,
   credits and copyright notices;
@@ -37,8 +39,8 @@ real windows, so ours is `HOB_HEADLESS`.
 ## Consequences
 
 - An app moving from the fork changes its module names, configuration and environment
-  variables in one go.
+  variables in one go: `docs/porting-from-gpui.md`.
 - `Cargo.lock` is renamed as text. Zed's revision is pinned only there, and Cargo would resolve
   it again for a crate name it doesn't find.
-- The program and its rules can be deleted once the last branch made before the rename has
-  landed.
+- The program and its rules stay until every branch made before the rename has landed or been
+  dropped. Then they are deleted, in one commit of their own.
