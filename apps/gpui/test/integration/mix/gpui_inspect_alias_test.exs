@@ -77,7 +77,11 @@ defmodule Mix.Tasks.Gpui.InspectAliasTest do
 
     assert status == 0, stdout
     assert {:ok, endpoints} = JSON.decode(stdout)
-    assert is_list(endpoints)
+    # macOS and Windows don't read XDG_CACHE_HOME: there the list has whatever apps are open.
+    if match?({:unix, :linux}, :os.type()),
+      do: assert(endpoints == []),
+      else: assert(Enum.all?(endpoints, &is_map/1))
+
     refute File.exists?(Path.join(built, ".mix"))
   end
 

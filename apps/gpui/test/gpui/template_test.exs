@@ -639,6 +639,19 @@ defmodule GPUI.TemplateTest do
   end
 
   test "supports every tag declared by the native component schema" do
+    # The ui_ ones are written as components (`<GPUI.UI.frost>`), never as tags.
+    tags = Enum.reject(GPUI.Schema.tags(), &String.starts_with?(Atom.to_string(&1), "ui_"))
+    assert :text_surface in tags
+
+    for tag <- tags do
+      {element, _binding} =
+        Code.eval_string(~s|import GPUI.Template; ~GPUI"<#{tag}></#{tag}>"|)
+
+      assert %GPUI.Element{type: ^tag, attrs: [], children: []} = element
+    end
+  end
+
+  test "keeps the text elements of a list's items" do
     assert %GPUI.Element{
              type: :list,
              children: [

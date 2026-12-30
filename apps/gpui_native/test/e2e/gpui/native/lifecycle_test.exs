@@ -57,7 +57,7 @@ defmodule GPUI.Native.LifecycleE2ETest do
 
     assert %{"pixel" => ^blue} = :sys.get_state(display_a).resources
     assert :ok = GPUI.Display.Native.sync(display_a, snapshot([resource_window]))
-    assert %{} = :sys.get_state(display_a).resources
+    assert :sys.get_state(display_a).resources == %{}
 
     assert {:error, :window_not_found} = GPUI.Display.Native.await_frame(display_a, 999, 100)
 
