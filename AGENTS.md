@@ -137,6 +137,9 @@ mix ci
 - For Phoenix/web apps, keep Phoenix's generated guidance, but treat this VibeKit section as the final quality gate.
 - For non-web Elixir projects, VibeKit is the default project baseline.
 - Keep changes small, tested, and formatted.
+- After changing `Cargo.lock`, a native `Cargo.toml`, a vendored crate or an Elixir package hob
+  needs at run time, run `mix hob.notices`; it makes the licence notices apps ship
+  (`apps/hob/guides/deployment/native-builds.md`, "Third-party notices").
 - Design reference: the owner also maintains mob (`mob`, `mob_dev`). For design and
   type-system choices (conventions, asset locations, Mix task shape and flags, options,
   structs, output), follow what mob does and say so in the change, noting any

@@ -2786,6 +2786,7 @@ name = "hob_nif"
 version = "0.1.0-dev"
 dependencies = [
  "accesskit_consumer",
+ "accesskit_macos",
  "anyhow",
  "ashpd 0.13.13",
  "atspi-proxies",

@@ -124,4 +124,6 @@ is built from, and of the work of the [GPUI](https://github.com/zed-industries/g
 ## Licence
 
 MIT. The Rust GPUI crates in `apps/hob_native/native/compat` keep their own licences, mostly
-Apache-2.0; each folder has its licence file.
+Apache-2.0; each folder has its licence file. What else an app made with hob ships, with the
+licences, is in
+[THIRD_PARTY_NOTICES.md](apps/hob_native/priv/THIRD_PARTY_NOTICES.md).

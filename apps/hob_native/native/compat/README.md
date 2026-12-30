@@ -15,8 +15,8 @@ shows `gpui` coming from `compat/gpui`, and in `Cargo.lock` the patched packages
 | `gpui_platform_linux` | `gpui_platform_linux` 0.3.0 | window capture, display scale simulation, X11 focus and key repeat, drawing obscured X11 windows |
 | `gpui_renderer_wgpu` | `gpui_renderer_wgpu` 0.3.0 | window capture on Linux |
 
-Each directory's `PATCHES.md` lists its changes. Every change in a source file is marked with
-a `// HOB PATCH:` comment.
+Every changed file says so in `HOB PATCH` comments, at each change (Apache-2.0 asks for it).
+Each directory's `PATCHES.md` lists them.
 
 Commit `4b992e9e` has the crates byte for byte as published, so
 
@@ -49,3 +49,4 @@ changing it, as its `PATCHES.md` says.
 5. `cargo metadata --format-version 1` updates `Cargo.lock`. Check `cargo tree -i gpui
    --locked` (one gpui), `mix rust.clippy`, `mix hob.test.native`, `mix hob.test.e2e` and
    `mix hob.test.packages` (the Hex package carries this directory and `Cargo.lock`).
+6. Run `mix hob.notices`.

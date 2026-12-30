@@ -58,6 +58,17 @@ RUST_FONTCONFIG_DLOPEN=1 mix run examples/image_lab/run.exs -- path/to/image.png
 See [`image_lab/README.md`](image_lab/README.md) for its worker and
 analysis architecture.
 
+## Hob check
+
+The steps a person goes through to see whether typing, a screen reader, scrolling and
+sleep work on a computer, with the answers kept in a file:
+
+```bash
+mix run apps/hob/examples/hob_check/run.exs
+```
+
+See [`hob_check/README.md`](hob_check/README.md) for the steps of each system.
+
 ## Feature examples
 
 `features/rich_transcript.exs` composes variable-height virtualization with

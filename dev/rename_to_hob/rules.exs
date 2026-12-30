@@ -127,6 +127,8 @@ rules = [
     porting_guide: ~r{^docs/porting-from-gpui\.md$},
     history: ~r{^(?:decisions|notes)/},
     copyright: ~r{(?:^|/)LICENSE[^/]*$},
+    third_party_names:
+      ~r{^(?:apps/hob_native/priv/THIRD_PARTY_NOTICES\.md$|dev/hob/maintainer/notices(?:\.ex$|/))},
     this_tool: ~r{^dev/rename_to_hob(?:\.exs|/)}
   ],
   our_changelogs: ~r{^(?:apps/[a-z_]+/)?CHANGELOG\.md$},

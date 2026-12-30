@@ -3000,6 +3000,8 @@ fn open_gpui_window(
             ..Default::default()
         },
         move |native_window, cx| {
+            #[cfg(target_os = "macos")]
+            crate::os_accessibility::forward_focus();
             native_window.set_window_title(&title);
             crate::window_state::opened(native_window, cx);
             crate::record::register(

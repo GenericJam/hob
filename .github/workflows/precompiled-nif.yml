@@ -123,6 +123,18 @@ jobs:
             --package hob_nif --no-default-features
             --features ${{ matrix.variant.cargo_features }}
 
+      # The action packs the library alone, in an archive at the root. It can be used without
+      # the package.
+      - name: Add the third-party notices
+        shell: bash
+        env:
+          ARCHIVE: ${{ steps.build.outputs.file-path }}
+        run: |
+          library=$(tar -tzf "$ARCHIVE")
+          tar -xzf "$ARCHIVE"
+          cp apps/hob_native/priv/THIRD_PARTY_NOTICES.md .
+          tar -czf "$ARCHIVE" "$library" THIRD_PARTY_NOTICES.md
+
       - name: Verify release archive
         working-directory: dev/release_tools
         env:

@@ -110,7 +110,9 @@ defmodule Hob.Native.MixProject do
       Enum.filter(
         ["checksum-Elixir.Hob.Native.NIF.exs", "native-sources.sha256"],
         &File.exists?/1
-      ) ++ ~w(lib native build-inputs mix.exs README.md CHANGELOG.md LICENSE)
+      ) ++
+        ~w(lib native build-inputs priv/THIRD_PARTY_NOTICES.md) ++
+        ~w(mix.exs README.md CHANGELOG.md LICENSE)
 
     [
       name: "hob_native",

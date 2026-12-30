@@ -77,6 +77,18 @@ pub(crate) struct OsTree {
     nodes: Vec<OsNode>,
 }
 
+/// Lets macOS find the element with the keyboard focus. GPUI gives the keyboard to a view
+/// inside the window's content view, but AccessKit answers for the content view, so without
+/// this a screen reader that asks for the focused element is always given the window. Once
+/// for the class of GPUI's windows, which has to exist: call it when one has opened.
+pub(crate) fn forward_focus() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    // SAFETY: GPUIWindow is an NSWindow subclass, and this library is never unloaded.
+    ONCE.call_once(|| unsafe {
+        accesskit_macos::add_focus_forwarder_to_window_class("GPUIWindow");
+    });
+}
+
 /// One look at the window on the GPUI thread.
 pub(crate) enum Step {
     /// The tree isn't the window's yet: wait for a frame after `generation` and look
@@ -197,6 +209,9 @@ unsafe fn tree(ns_window: *mut Object, view: *mut Object, content_view: *mut Obj
     let content = content_origin(ns_window, view);
     let key: BOOL = msg_send![ns_window, isKeyWindow];
     let title: *mut Object = msg_send![ns_window, title];
+    // The one element macOS gives a screen reader as focused. Asking each element whether it
+    // is focused can say yes while this is still the window.
+    let focused: *mut Object = msg_send![ns_window, accessibilityFocusedUIElement];
     let mut nodes = vec![OsNode {
         role: Some("AXWindow".to_string()),
         title: text(title).filter(|title| !title.is_empty()),
@@ -213,7 +228,7 @@ unsafe fn tree(ns_window: *mut Object, view: *mut Object, content_view: *mut Obj
         }
     }
     for root in roots {
-        walk(root, 0, content, 0, &mut nodes);
+        walk(root, 0, content, focused, 0, &mut nodes);
     }
 
     OsTree {
@@ -228,14 +243,15 @@ unsafe fn walk(
     element: *mut Object,
     parent: u32,
     content: (f64, f64),
+    focused: *mut Object,
     depth: usize,
     nodes: &mut Vec<OsNode>,
 ) {
     let index = nodes.len() as u32;
-    nodes.push(node(element, parent, content));
+    nodes.push(node(element, parent, content, focused));
     if depth < MAX_DEPTH {
         for child in children(element) {
-            walk(child, index, content, depth + 1, nodes);
+            walk(child, index, content, focused, depth + 1, nodes);
         }
     }
 }
@@ -260,7 +276,12 @@ unsafe fn is_window_root(element: *mut Object) -> bool {
         && string(element, sel!(accessibilityIdentifier)).is_none()
 }
 
-unsafe fn node(element: *mut Object, parent: u32, content: (f64, f64)) -> OsNode {
+unsafe fn node(
+    element: *mut Object,
+    parent: u32,
+    content: (f64, f64),
+    focused: *mut Object,
+) -> OsNode {
     OsNode {
         parent: Some(parent),
         role: string(element, sel!(accessibilityRole)),
@@ -273,7 +294,7 @@ unsafe fn node(element: *mut Object, parent: u32, content: (f64, f64)) -> OsNode
         help: string(element, sel!(accessibilityHelp)),
         placeholder: string(element, sel!(accessibilityPlaceholderValue)),
         enabled: flag(element, sel!(isAccessibilityEnabled)).unwrap_or(true),
-        focused: flag(element, sel!(isAccessibilityFocused)).unwrap_or(false),
+        focused: element == focused,
         selected: flag(element, sel!(isAccessibilitySelected)),
         expanded: flag(element, sel!(isAccessibilityExpanded)),
         live: attribute(element, "AXARIALive")

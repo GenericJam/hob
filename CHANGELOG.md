@@ -13,6 +13,12 @@
   of pinned git revisions of Zed and gpui-component. Building from source needs Rust 1.100.
   What an app can notice is in `hob_native`'s changelog. (#6)
 
+### Added
+
+- `THIRD_PARTY_NOTICES.md` in `hob_native`'s `priv` and in the precompiled archives: the
+  licences of everything in the native library and of the Elixir packages hob needs. The
+  release of an app carries it. (GenericJam/hob#3)
+
 ### Fixed
 
 - Bugs the first property tests found: pasting on a remote display ended the session, a

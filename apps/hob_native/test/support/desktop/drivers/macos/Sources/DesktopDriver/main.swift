@@ -345,7 +345,9 @@ func cleanEventSource() throws -> CGEventSource {
     return source
 }
 
-func postMouse(_ type: CGEventType, point: CGPoint, button: CGMouseButton = .left) throws {
+func postMouse(
+    _ type: CGEventType, point: CGPoint, button: CGMouseButton = .left, clickCount: Int64 = 1
+) throws {
     let source = try cleanEventSource()
     guard let event = CGEvent(
         mouseEventSource: source,
@@ -354,6 +356,10 @@ func postMouse(_ type: CGEventType, point: CGPoint, button: CGMouseButton = .lef
         mouseButton: button
     ) else {
         throw DriverError(description: "unable to create mouse event")
+    }
+    // macOS doesn't count posted clicks: without this, two quick ones are never a double-click.
+    if type == .leftMouseDown || type == .leftMouseUp {
+        event.setIntegerValueField(.mouseEventClickState, value: clickCount)
     }
     event.flags = []
     event.post(tap: .cghidEventTap)
@@ -389,14 +395,14 @@ func scroll(windowID: String, x: String, y: String, deltaX: String, deltaY: Stri
     Thread.sleep(forTimeInterval: 0.08)
 }
 
-func click(windowID: String, x: String, y: String) throws {
+func click(windowID: String, x: String, y: String, clickCount: Int64 = 1) throws {
     let info = try activate(try window(id: windowID))
     let point = try screenPoint(info, x: x, y: y)
     try postMouse(.mouseMoved, point: point)
     Thread.sleep(forTimeInterval: 0.03)
-    try postMouse(.leftMouseDown, point: point)
+    try postMouse(.leftMouseDown, point: point, clickCount: clickCount)
     Thread.sleep(forTimeInterval: 0.05)
-    try postMouse(.leftMouseUp, point: point)
+    try postMouse(.leftMouseUp, point: point, clickCount: clickCount)
     Thread.sleep(forTimeInterval: 0.05)
 }
 
@@ -469,10 +475,10 @@ func close(windowID: String) throws {
 }
 
 func repeatClick(windowID: String, x: String, y: String, count: String) throws {
-    guard let count = Int(count), count > 0 else {
+    guard let count = Int64(count), count > 0 else {
         throw DriverError(description: "repeat count must be positive")
     }
-    for _ in 0..<count { try click(windowID: windowID, x: x, y: y) }
+    for number in 1...count { try click(windowID: windowID, x: x, y: y, clickCount: number) }
 }
 
 func drag(windowID: String, fromX: String, fromY: String, toX: String, toY: String) throws {

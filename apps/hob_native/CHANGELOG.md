@@ -24,6 +24,10 @@
 
 ### Added
 
+- `THIRD_PARTY_NOTICES.md` in `priv` and in the precompiled archives: the licences of
+  everything in the native library and of the Elixir packages hob needs. The release of an
+  app carries it. (GenericJam/hob#3)
+
 - Optional small application icon support (`priv/branding/icon-small.png`) (#76):
   `AppIcon::decode`, `package`, `set_app_icon`, and `package_app_icon` accept an
   optional small icon path used for every size of 32 px and below (runtime rendering
@@ -64,6 +68,9 @@
 
 ### Fixed
 
+- Screen readers get an open dialog, by its title, with the keyboard focus in it, and its
+  close button has a name. On macOS the dialog wasn't there and the focus was on nothing.
+- macOS gives screen readers the element with the keyboard focus. It gave them the window.
 - A build made with `HOB_SKIP_NATIVE=1` stayed without the native library when the variable was
   gone, and every native call answered `:native_backend_unavailable`. `mix compile` now builds
   again when `HOB_SKIP_NATIVE`, `HOB_BUILD_FROM_SOURCE` or `HOB_NATIVE_HOST` asks for something else.

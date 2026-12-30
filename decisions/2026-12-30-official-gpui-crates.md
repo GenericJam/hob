@@ -23,6 +23,11 @@ the Zed revision, so every change to a patch entry meant repairing the cargo cac
   and value actions written for #108, is gone: gpui-base now has them on the editor itself. Keeping
   ours would have meant patching its private text code to reach the same result. What we still
   add is one word, that a disabled field says so.
+- **An open dialog is gpui-component's own node,** with its title and its close button in it.
+  hob's content inside it, which has the focus, is a plain group: a node without a role isn't
+  in the tree. The macOS focus forwarder stays; gpui_platform_macos 0.3.0 has none.
+- Switches and selects have the role, name, focus and Tab stop gpui-component gives them. Our
+  wrappers gave them a second time.
 - On Linux hob makes the platform with `linux_platform(WindowingModes::all())`.
   `current_platform` opens no windows when `GPUI_HEADLESS` is set to anything, "0" included.
   `HOB_HEADLESS` is ours and means something else: real windows that are never shown.
