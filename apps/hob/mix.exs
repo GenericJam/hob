@@ -88,6 +88,7 @@ defmodule Hob.MixProject do
         "guides/ui/commands-and-shortcuts.md",
         "guides/ui/overlays-and-menus.md",
         "guides/ui/menus.md",
+        "guides/ui/history.md",
         "guides/remote/remote-displays.md",
         "guides/testing/overview.md",
         "guides/testing/application-tests.md",
@@ -142,7 +143,10 @@ defmodule Hob.MixProject do
           Hob.Window.Options,
           Hob.Windows,
           Hob.Socket,
-          Hob.Native
+          Hob.Native,
+          Hob.History,
+          Hob.History.Assigns,
+          Hob.History.Shortcuts
         ],
         Plugins: [
           Hob.Plugin,
@@ -261,6 +265,9 @@ defmodule Hob.MixProject do
       Hob.Window.Options,
       Hob.Windows,
       Hob.Socket,
+      Hob.History,
+      Hob.History.Assigns,
+      Hob.History.Shortcuts,
       Hob.Text.Buffer,
       Hob.Text.Position,
       Hob.Text.Range,
