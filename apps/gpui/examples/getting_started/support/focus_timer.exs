@@ -63,7 +63,6 @@ defmodule GettingStarted.FocusTimer.View do
   defp status_label(:running), do: "Focus mode"
   defp status_label(:paused), do: "Paused"
   defp status_label(:complete), do: "Session complete"
-
 end
 
 defmodule GettingStarted.FocusTimer.App do

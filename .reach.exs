@@ -43,5 +43,15 @@
       {:native, :remote}
     ]
   ],
+  # Reach's own roots leave out codegen/ and dev/. File globs, as for ExDNA: a glob that
+  # matches directories analyses nothing. `mix ci.sources` guards both.
+  checks: [
+    source_paths: [
+      "apps/*/lib/**/*.ex",
+      "apps/gpui_dev/test/support/**/*.ex",
+      "codegen/**/*.ex",
+      "dev/**/*.ex"
+    ]
+  ],
   smells: [strict: true]
 ]

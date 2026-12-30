@@ -233,7 +233,9 @@ defmodule GPUI.Native.MacOSDesktopInputE2ETest do
     assert scrolled.last < 1000
 
     Desktop.click!(desktop, window, at: {120, 200})
-    assert is_binary(await_selected(runtime))
+    # A row the wheel brought into view, so not the last one, selected from the start.
+    assert "row-" <> number = await_selected(runtime)
+    assert String.to_integer(number) < 1000
   end
 
   test "recovers activation and delivers content-chrome drag and close click when another OS process covers the window",

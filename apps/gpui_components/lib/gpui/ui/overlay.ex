@@ -7,9 +7,9 @@ defmodule GPUI.UI.Overlay do
   and dismissal behavior between snapshots.
   """
 
-  alias GPUI.Template.Component.Slot
-  alias GPUI.Element
   alias GPUI.Components.Schema, as: ComponentsSchema
+  alias GPUI.Element
+  alias GPUI.Template.Component.Slot
 
   require ComponentsSchema
 

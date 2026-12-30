@@ -8,17 +8,13 @@ defmodule GPUI.Maintainer.Release.Version do
 
   @spec fetch!(String.t()) :: Version.t()
   def fetch!(package) when is_binary(package) do
-    name = String.to_existing_atom(package)
-
-    unless name in @packages do
-      raise ArgumentError, "unknown package: #{package}"
-    end
+    name =
+      Enum.find(@packages, &(Atom.to_string(&1) == package)) ||
+        raise ArgumentError, "unknown package: #{package}"
 
     Mix.Project.in_project(name, GPUI.Maintainer.Paths.app(name), fn _project ->
       Mix.Project.config() |> Keyword.fetch!(:version) |> Version.parse!()
     end)
-  rescue
-    ArgumentError -> raise ArgumentError, "unknown package: #{package}"
   end
 
   @spec prerelease?(Version.t()) :: boolean()

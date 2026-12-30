@@ -1,5 +1,6 @@
 defmodule GPUI.Codegen.Native.Resource.Definitions do
   @moduledoc "Expands renderer-independent resource schema entries into RustQ data and decoder types."
+  # reach:disable-for-this-file unsafe_atom_creation -- names from the schema, not from input
 
   defmacro define_resources do
     declarations =

@@ -317,6 +317,19 @@ defmodule GPUI.Inspector.Flow.CodegenTest do
         do: assert(function_exported?(GPUI.Inspector, fun, arity), "#{fun}/#{arity}")
   end
 
+  test "a touch with a bad `by` and no target is told about `by`, replayed or converted" do
+    message = ~s(by must be [dx, dy] points, got: "up")
+    args = %{"by" => "up"}
+
+    assert_raise ArgumentError, message, fn ->
+      GPUI.Inspector.Server.run(self(), "touch", args)
+    end
+
+    assert_raise ArgumentError, "save: step 1: " <> message, fn ->
+      Codegen.to_exunit(flow([{"touch", args}], "save"), app: MyApp.App)
+    end
+  end
+
   test "a step a flow replays but codegen has no call for fails instead of a comment" do
     for {step, message} <- [
           {{"swipe", %{"target" => "list", "direction" => "sideways"}},

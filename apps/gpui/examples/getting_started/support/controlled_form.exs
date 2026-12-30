@@ -23,8 +23,12 @@ defmodule GettingStarted.ControlledForm.View do
   end
 
   @impl GPUI.View
-  def handle_event("name_changed", %{value: name}, assigns), do: {:noreply, %{assigns | name: name, status: "Unsaved", error: nil}}
-  def handle_event("notifications_changed", %{value: value}, assigns), do: {:noreply, %{assigns | notifications: value, status: "Unsaved"}}
+  def handle_event("name_changed", %{value: name}, assigns),
+    do: {:noreply, %{assigns | name: name, status: "Unsaved", error: nil}}
+
+  def handle_event("notifications_changed", %{value: value}, assigns),
+    do: {:noreply, %{assigns | notifications: value, status: "Unsaved"}}
+
   def handle_event("save", %{value: name}, assigns), do: save(%{assigns | name: name})
   def handle_event("save", _event, assigns), do: save(assigns)
 
@@ -46,7 +50,13 @@ defmodule GettingStarted.ControlledForm.App do
      [
        window "Controlled Form" do
          size(560, 420)
-         root(GettingStarted.ControlledForm.View, name: "Ada Lovelace", notifications: true, error: nil, status: "Saved")
+
+         root(GettingStarted.ControlledForm.View,
+           name: "Ada Lovelace",
+           notifications: true,
+           error: nil,
+           status: "Saved"
+         )
        end
      ]}
   end

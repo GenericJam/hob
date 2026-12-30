@@ -164,7 +164,7 @@ defmodule GPUI.Native.TreeE2ETest do
     assert Enum.any?(loaded_items, &match?(%{attrs: %{id: "target"}}, &1))
 
     Desktop.click!(desktop, native_window_id, at: {120, 200})
-    assert is_binary(await_value(runtime, "tree_selected"))
+    assert "item-" <> _index = await_value(runtime, "tree_selected")
 
     # A double-click activates a leaf.
     Desktop.repeat_click!(desktop, native_window_id, at: {120, 280}, count: 2)

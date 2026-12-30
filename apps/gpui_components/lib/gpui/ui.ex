@@ -11,8 +11,8 @@ defmodule GPUI.UI do
   component, attribute, expectation, and received value.
   """
 
-  alias GPUI.Element
   alias GPUI.Components.Schema, as: ComponentsSchema
+  alias GPUI.Element
   alias GPUI.UI.Collection.Validation
 
   require ComponentsSchema
@@ -932,7 +932,7 @@ defmodule GPUI.UI do
     assigns = ComponentsSchema.apply_defaults(assigns, :ui_pan_zoom)
     ComponentsSchema.validate_component_assigns!(assigns, :ui_pan_zoom)
 
-    unless length(Map.get(assigns, :children, [])) == 1,
+    unless match?([_], Map.get(assigns, :children, [])),
       do: raise(ArgumentError, "ui_pan_zoom requires exactly one content element")
 
     unless assigns.min_scale <= assigns.scale and assigns.scale <= assigns.max_scale,

@@ -8,6 +8,8 @@ defmodule Mix.Tasks.Gpui.Test.Precompiled do
 
   use Mix.Task
 
+  import GPUI.Maintainer.Command, only: [run!: 4]
+
   @shortdoc "Loads one published native host without a Rust toolchain"
   @switches [host: :string]
   @packages [:gpui, :gpui_components, :gpui_native]
@@ -87,6 +89,7 @@ defmodule Mix.Tasks.Gpui.Test.Precompiled do
   defp consumer_mix_ast(dependencies) do
     quote generated: true do
       defmodule GPUIPrecompiledConsumer.MixProject do
+        @moduledoc false
         use Mix.Project
 
         def project do
@@ -115,6 +118,7 @@ defmodule Mix.Tasks.Gpui.Test.Precompiled do
   defp consumer_test_ast(host) do
     quote generated: true do
       defmodule GPUIPrecompiledConsumerTest do
+        @moduledoc false
         use ExUnit.Case, async: false
 
         test "loads the selected precompiled host" do
@@ -152,17 +156,5 @@ defmodule Mix.Tasks.Gpui.Test.Precompiled do
       {"GPUI_SKIP_NATIVE", "0"},
       {"CARGO", Path.join(System.tmp_dir!(), "gpui-no-cargo")}
     ]
-  end
-
-  defp run!(command, args, env, cd) do
-    {_output, status} =
-      System.cmd(command, args,
-        cd: cd,
-        env: env,
-        into: IO.stream(),
-        stderr_to_stdout: true
-      )
-
-    if status != 0, do: Mix.raise("#{command} #{Enum.join(args, " ")} failed")
   end
 end

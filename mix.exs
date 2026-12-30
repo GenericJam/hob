@@ -22,6 +22,7 @@ defmodule GPUI.Umbrella.MixProject do
       preferred_envs: [
         ci: :test,
         "ci.checks": :test,
+        "ci.sources": :test,
         "ci.native": :test,
         "gpui.test.codegen": :test,
         "gpui.test.hosts": :test,
@@ -67,6 +68,7 @@ defmodule GPUI.Umbrella.MixProject do
     [
       setup: ["deps.get", "cmd git config core.hooksPath .githooks"],
       "ci.checks": [
+        "ci.sources",
         "compile --warnings-as-errors",
         "format --check-formatted",
         "gpui.tailwind.palette --check",
@@ -91,6 +93,7 @@ defmodule GPUI.Umbrella.MixProject do
         "gpui.test.native"
       ],
       ci: [
+        "ci.sources",
         "compile --warnings-as-errors",
         "rustq.check",
         "format --check-formatted",
@@ -110,6 +113,7 @@ defmodule GPUI.Umbrella.MixProject do
         "reach.check --arch --smells",
         "gpui.test.native"
       ],
+      "ci.sources": &check_gate_sources/1,
       "rustq.check": &rustq_check/1,
       # These run GPUI.Maintainer modules, which gpui_native compiles from dev/; inside
       # `mix ci` the compile has already run and isn't repeated.
@@ -123,6 +127,34 @@ defmodule GPUI.Umbrella.MixProject do
       "rust.test": ["compile", &rust_test/1]
     ]
   end
+
+  # The formatter, Credo, ExDNA and Reach all pass when a pattern in their configuration
+  # matches nothing, so a moved directory would drop out of the gate without a word. A
+  # pattern for `apps/*` has to match in every app: the others would hide the one that moved.
+  defp check_gate_sources(_args) do
+    %{configs: [%{files: %{included: credo}}]} = config!(".credo.exs")
+
+    patterns = [
+      {".formatter.exs", config!(".formatter.exs")[:inputs]},
+      {".credo.exs", credo},
+      {".ex_dna.exs", config!(".ex_dna.exs").paths},
+      {".reach.exs", config!(".reach.exs")[:checks][:source_paths]}
+    ]
+
+    for {file, globs} <- patterns, pattern <- globs, glob <- [pattern | per_app(pattern)] do
+      unless glob |> Path.wildcard(match_dot: true) |> Enum.any?(&File.regular?/1),
+        do: Mix.raise("#{file}: #{glob} matches no file, so that check would skip it silently")
+    end
+  end
+
+  defp per_app("apps/*/" <> rest) do
+    for mix_file <- Path.wildcard("apps/*/mix.exs"),
+        do: Path.join(Path.dirname(mix_file), rest)
+  end
+
+  defp per_app(_pattern), do: []
+
+  defp config!(file), do: file |> Code.eval_file() |> elem(0)
 
   defp rustq_check(_args) do
     Mix.Task.run("rustq.gen", ["--check"])

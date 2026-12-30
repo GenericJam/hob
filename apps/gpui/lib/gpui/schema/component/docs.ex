@@ -35,6 +35,28 @@ defmodule GPUI.Schema.Component.Docs do
     {:%{}, [], entries}
   end
 
+  @doc """
+  Builds the option types of several components, given as `{type_name, tag}`, for a schema
+  whose components `component!` looks up.
+  """
+  @spec option_types_ast([{atom(), atom()}], (atom() -> Component.t())) :: Macro.t()
+  def option_types_ast(definitions, component!) do
+    types =
+      Enum.map(definitions, fn {type_name, tag} ->
+        type = tag |> component!.() |> option_type_ast()
+        builder = type_name |> Atom.to_string() |> String.trim_trailing("_options")
+
+        quote do
+          @typedoc "Options accepted by `#{unquote(builder)}/1`."
+          @type unquote({type_name, [], []}) :: unquote(type)
+        end
+      end)
+
+    quote do
+      (unquote_splicing(types))
+    end
+  end
+
   defp option_rows(component) do
     attrs =
       component.attrs

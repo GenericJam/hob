@@ -1,4 +1,10 @@
 defmodule Mix.Tasks.Gpui.Visual.Capture do
+  @moduledoc """
+  Opens the visual scenarios in `apps/gpui_native/test/visual/scenarios` in real windows and
+  saves a picture of each: `--scenario NAME` or `--all`, `--theme dark|light`,
+  `--output DIR` (default `tmp/gpui-visual`).
+  """
+
   use Mix.Task
 
   @shortdoc "Captures synchronized native visual scenarios"
@@ -111,7 +117,11 @@ defmodule Mix.Tasks.Gpui.Visual.Capture do
 
   defp visual_scenario?(module) do
     function_exported?(module, :module_info, 1) and
-      GPUI.Maintainer.Visual.Scenario in Keyword.get(module.module_info(:attributes), :behaviour, [])
+      GPUI.Maintainer.Visual.Scenario in Keyword.get(
+        module.module_info(:attributes),
+        :behaviour,
+        []
+      )
   end
 
   defp unknown_scenario_message(id, scenarios) do
@@ -160,7 +170,8 @@ defmodule Mix.Tasks.Gpui.Visual.Capture do
 
   defp run_action(runtime, _x11_window_id, {:send_view_from, window_id, build_message}) do
     assigns =
-      runtime |> GPUI.Runtime.snapshot!()
+      runtime
+      |> GPUI.Runtime.snapshot!()
       |> Map.fetch!(:windows)
       |> Enum.find(&(&1.id == window_id))
       |> get_in([:root, :assigns])

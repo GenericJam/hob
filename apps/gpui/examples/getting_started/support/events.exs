@@ -18,8 +18,11 @@ defmodule GettingStarted.Events.View do
   end
 
   @impl GPUI.View
-  def handle_event("increment", _event, assigns), do: {:noreply, %{assigns | count: assigns.count + 1}}
-  def handle_event("decrement", _event, assigns), do: {:noreply, %{assigns | count: assigns.count - 1}}
+  def handle_event("increment", _event, assigns),
+    do: {:noreply, %{assigns | count: assigns.count + 1}}
+
+  def handle_event("decrement", _event, assigns),
+    do: {:noreply, %{assigns | count: assigns.count - 1}}
 end
 
 defmodule GettingStarted.Events.App do

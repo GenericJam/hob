@@ -1,6 +1,9 @@
 defmodule GPUI.Maintainer.Release.Glibc do
   @moduledoc "Validates native archive GLIBC symbol-version compatibility."
 
+  alias GPUI.Maintainer.Command
+  alias GPUI.Maintainer.Release.Unpacked
+
   @type version :: {non_neg_integer(), non_neg_integer()}
 
   @doc "Parses a dotted GLIBC major/minor version."
@@ -33,30 +36,21 @@ defmodule GPUI.Maintainer.Release.Glibc do
     unless executable, do: Mix.raise("objdump is required to inspect GLIBC symbol versions")
     unless File.regular?(archive), do: Mix.raise("native archive does not exist: #{archive}")
 
-    with_temp_dir(fn directory ->
-      extract_archive!(archive, directory)
+    Unpacked.with_directory!(archive, fn directory ->
       library = single_library!(directory)
-      output = command!(executable, ["-T", library])
+      output = Command.output!(executable, ["-T", library])
       versions = required_versions(output)
 
       case Enum.filter(versions, &version_newer?(&1, maximum)) do
-        [] -> :ok
+        [] ->
+          :ok
+
         newer ->
           required = newer |> Enum.max() |> format_version()
           supported = format_version(maximum)
           Mix.raise("native archive requires #{required}, exceeding supported #{supported}")
       end
     end)
-  end
-
-  defp extract_archive!(archive, directory) do
-    case :erl_tar.extract(String.to_charlist(Path.expand(archive)), [
-           :compressed,
-           {:cwd, String.to_charlist(directory)}
-         ]) do
-      :ok -> :ok
-      {:error, reason} -> Mix.raise("failed to extract native archive: #{inspect(reason)}")
-    end
   end
 
   defp single_library!(directory) do
@@ -75,24 +69,6 @@ defmodule GPUI.Maintainer.Release.Glibc do
     end
   end
 
-  defp command!(executable, args) do
-    case System.cmd(executable, args, stderr_to_stdout: true) do
-      {output, 0} -> output
-      {output, status} -> Mix.raise("#{Path.basename(executable)} failed with #{status}:\n#{output}")
-    end
-  end
-
-  defp with_temp_dir(callback) do
-    directory = Path.join(System.tmp_dir!(), "gpui-glibc-#{System.unique_integer([:positive])}")
-    File.mkdir_p!(directory)
-
-    try do
-      callback.(directory)
-    after
-      File.rm_rf!(directory)
-    end
-  end
-
   defp parse_component!(component, source) do
     case Integer.parse(component) do
       {value, ""} -> value
@@ -100,8 +76,13 @@ defmodule GPUI.Maintainer.Release.Glibc do
     end
   end
 
-  defp valid_version?({major, minor}), do: is_integer(major) and major >= 0 and is_integer(minor) and minor >= 0
+  defp valid_version?({major, minor}),
+    do: is_integer(major) and major >= 0 and is_integer(minor) and minor >= 0
+
   defp valid_version?(_version), do: false
-  defp version_newer?({major, minor}, {max_major, max_minor}), do: major > max_major or (major == max_major and minor > max_minor)
+
+  defp version_newer?({major, minor}, {max_major, max_minor}),
+    do: major > max_major or (major == max_major and minor > max_minor)
+
   defp format_version({major, minor}), do: "GLIBC_#{major}.#{minor}"
 end

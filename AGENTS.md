@@ -57,7 +57,11 @@ Anything that parses, validates, encodes, orders or keeps history has at least o
 
 ## Before you commit
 
-1. `mix ci`. It takes a while; nothing shorter counts before a push.
+1. `mix ci`. It takes a while; nothing shorter counts before a push. The formatter, Credo, ExDNA
+   and Reach each name their files in their own configuration (`.formatter.exs`, `.credo.exs`,
+   `.ex_dna.exs`, `.reach.exs`) and pass on nothing at all: add a new directory of Elixir code to
+   all four, and look at the number of files they report. The lists at the top of `.credo.exs`
+   are old findings; take files off, don't add any.
 2. For a change with behaviour, **a review by a separate agent**, not a second read of your own.
    Give it the diff and its base, what the change claims, and what you are least sure of. Ask for
    `file:line`, ranked as blocking, should-fix or nitpick, with what it checked in the source kept

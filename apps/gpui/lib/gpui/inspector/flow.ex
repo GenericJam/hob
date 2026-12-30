@@ -207,6 +207,8 @@ defmodule GPUI.Inspector.Flow do
 
   defp generated_target?(id) when is_binary(id), do: Locator.generated_id?(id)
 
+  # A selector has string keys from the wire and atom keys from Elixir.
+  # credo:disable-for-lines:4 ExSlop.Check.Warning.DualKeyAccess
   defp generated_target?(%{} = selector) do
     Locator.generated_id?(selector["test_id"] || selector[:test_id]) or
       generated_target?(selector["within"] || selector[:within])

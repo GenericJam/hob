@@ -27,6 +27,7 @@ defmodule GPUI.ReleaseTools.MixProject do
       elixir: "~> 1.20",
       elixirc_paths: [
         Path.join(@maintainer_root, "release"),
+        Path.join(@maintainer_root, "command.ex"),
         Path.join(@maintainer_root, "paths.ex"),
         Path.join(@workspace_root, "apps/gpui_native/lib/gpui/native/precompiled.ex"),
         Path.join(@release_tasks_root, "archive"),

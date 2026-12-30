@@ -23,6 +23,7 @@ defmodule Mix.Tasks.Gpui.Test.Hosts do
       Mix.shell().info("Checking #{host} native host")
       assert_generated_boundary!(host)
       assert_dependency_boundary!(host, feature_args)
+
       GPUI.Maintainer.NativeWorkspace.check!(
         package: "gpui_nif",
         no_default_features: true,
@@ -87,7 +88,9 @@ defmodule Mix.Tasks.Gpui.Test.Hosts do
 
     Enum.each(expected, fn {package, crate_types} ->
       actual = GPUI.Maintainer.CargoMetadata.crate_types(graph, package)
-      if actual != crate_types, do: Mix.raise("unexpected crate types for #{package}: #{inspect(actual)}")
+
+      if actual != crate_types,
+        do: Mix.raise("unexpected crate types for #{package}: #{inspect(actual)}")
     end)
   end
 

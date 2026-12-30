@@ -1,5 +1,6 @@
 defmodule GPUI.Codegen.Native.Component.Macros do
   @moduledoc "Expands GPUI component schema entries into RustQ node types and decoder declarations."
+  # reach:disable-for-this-file unsafe_atom_creation -- names from the schema, not from input
 
   defmacro define_components(host) do
     host = Macro.expand(host, __CALLER__)

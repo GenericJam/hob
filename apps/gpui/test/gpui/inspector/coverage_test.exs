@@ -479,39 +479,37 @@ defmodule GPUI.Inspector.CoverageTest do
   end
 
   defp run_in_peer(peer, scenario, source, dir) do
-    try do
-      :ok = :peer.call(peer, :code, :add_paths, [:code.get_path()])
+    :ok = :peer.call(peer, :code, :add_paths, [:code.get_path()])
 
-      setup = """
-      {:ok, _} = Application.ensure_all_started(:gpui)
+    setup = """
+    {:ok, _} = Application.ensure_all_started(:gpui)
 
-      {:ok, modules, _} =
-        Kernel.ParallelCompiler.compile_to_path([source], dir, return_diagnostics: true)
+    {:ok, modules, _} =
+      Kernel.ParallelCompiler.compile_to_path([source], dir, return_diagnostics: true)
 
-      :ok =
-        :application.load(
-          {:application, :cover_probe,
-           [description: ~c"probe", vsn: ~c"1", modules: modules, registered: [],
-            applications: [:kernel, :stdlib]]}
-        )
+    :ok =
+      :application.load(
+        {:application, :cover_probe,
+         [description: ~c"probe", vsn: ~c"1", modules: modules, registered: [],
+          applications: [:kernel, :stdlib]]}
+      )
 
-      {:ok, runtime} =
-        GPUI.Runtime.start_link(app: CoverProbe.App, display: GPUI.Test.Display, poll_interval: nil)
-      """
+    {:ok, runtime} =
+      GPUI.Runtime.start_link(app: CoverProbe.App, display: GPUI.Test.Display, poll_interval: nil)
+    """
 
-      {result, _binding} =
-        :peer.call(
-          peer,
-          Code,
-          :eval_string,
-          [setup <> scenario, [source: source, dir: dir]],
-          120_000
-        )
+    {result, _binding} =
+      :peer.call(
+        peer,
+        Code,
+        :eval_string,
+        [setup <> scenario, [source: source, dir: dir]],
+        120_000
+      )
 
-      result
-    after
-      :peer.stop(peer)
-    end
+    result
+  after
+    :peer.stop(peer)
   end
 
   defp cover_module(report, module),

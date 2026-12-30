@@ -67,30 +67,24 @@ defmodule Mix.Tasks.Gpui.Tailwind.Palette do
     {:ok, _apps} = Application.ensure_all_started(:quickbeam)
 
     {:ok, runtime} =
-      apply(quickbeam, :start, [
-        [
-          script: Path.expand(@extract_script),
-          apis: :node,
-          memory_limit: 16 * 1_024 * 1_024,
-          max_stack_size: 1 * 1_024 * 1_024,
-          max_convert_depth: 8,
-          max_convert_nodes: 1_000
-        ]
-      ])
+      quickbeam.start(
+        script: Path.expand(@extract_script),
+        apis: :node,
+        memory_limit: 16 * 1_024 * 1_024,
+        max_stack_size: 1 * 1_024 * 1_024,
+        max_convert_depth: 8,
+        max_convert_nodes: 1_000
+      )
 
     colors =
       try do
-        case apply(quickbeam, :eval, [
-               runtime,
-               "globalThis.__gpuiTailwindColors",
-               [timeout: 5_000]
-             ]) do
+        case quickbeam.eval(runtime, "globalThis.__gpuiTailwindColors", timeout: 5_000) do
           {:ok, colors} when is_map(colors) -> colors
           {:ok, other} -> Mix.raise("Tailwind colors returned #{inspect(other)}")
           {:error, reason} -> Mix.raise("could not evaluate Tailwind colors: #{inspect(reason)}")
         end
       after
-        apply(quickbeam, :stop, [runtime])
+        quickbeam.stop(runtime)
       end
 
     source = %{

@@ -1,5 +1,6 @@
 defmodule GPUI.Codegen.Native.SchemaType.Macros do
   @moduledoc "Builds RustQ element-tag, component-kind, and element-node enums from GPUI.Schema."
+  # reach:disable-for-this-file unsafe_atom_creation -- names from the schema, not from input
 
   defmacro define_schema_types(host) do
     host = Macro.expand(host, __CALLER__)

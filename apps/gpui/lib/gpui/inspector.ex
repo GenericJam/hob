@@ -3888,20 +3888,13 @@ defmodule GPUI.Inspector do
     %{attrs: attrs} = Map.fetch!(model.nodes, dialog_index)
 
     buttons =
-      model.nodes
-      |> Enum.sort_by(&elem(&1, 0))
-      |> Enum.flat_map(fn {_index, node} ->
-        if dialog_index in node.ancestors and
-             Map.has_key?(node.attrs, :"phx-click") and
-             not inside_dialog_trigger?(node.ancestors, dialog_index, model.nodes) do
-          [
-            %{id: node.attrs[:id], label: node.attrs[:label], text: node.content}
-            |> Map.reject(&(elem(&1, 1) in [nil, ""]))
-          ]
-        else
-          []
-        end
-      end)
+      for {_index, node} <- Enum.sort_by(model.nodes, &elem(&1, 0)),
+          dialog_index in node.ancestors,
+          Map.has_key?(node.attrs, :"phx-click"),
+          not inside_dialog_trigger?(node.ancestors, dialog_index, model.nodes) do
+        %{id: node.attrs[:id], label: node.attrs[:label], text: node.content}
+        |> Map.reject(&(elem(&1, 1) in [nil, ""]))
+      end
 
     %{id: attrs[:id], title: attrs[:title], buttons: buttons}
   end

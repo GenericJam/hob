@@ -274,8 +274,9 @@ defmodule Examples.ImageLab.View do
   defp palette_interactive?(assigns),
     do: assigns.palette != [] and assigns.status not in [:loading, :exporting]
 
-  defp dimensions(%{image_width: width, image_height: height}) when is_integer(width) and is_integer(height),
-    do: "#{width} × #{height} pixels"
+  defp dimensions(%{image_width: width, image_height: height})
+       when is_integer(width) and is_integer(height),
+       do: "#{width} × #{height} pixels"
 
   defp dimensions(_assigns), do: "No decoded dimensions"
 
@@ -295,6 +296,7 @@ defmodule Examples.ImageLab.View do
 
   defp palette_chip(color) do
     chip = %{color: color}
+
     ~GPUI"""
     <div class="flex items-center gap-1"><div class="w-[16px] h-[16px] rounded-sm" style={[background: {:rgb, color_rgb(chip.color)}]} /><text class="text-sm text-slate-500">{chip.color.hex}</text></div>
     """

@@ -1,5 +1,6 @@
 defmodule GPUI.Codegen.Native.Accessibility do
   @moduledoc "Emits the generated Rust accessibility contracts and AccessKit conversion items."
+  # reach:disable-for-this-file unsafe_atom_creation -- names from the schema, not from input
 
   use RustQ.Meta, rust_sources: ["apps/gpui_native/native/src/element/mod.rs"]
 

@@ -4,8 +4,8 @@ defmodule GPUI.Schema do
   alias GPUI.Schema.Component
   alias GPUI.Schema.Component.Docs
   alias GPUI.Schema.Extension
-  alias GPUI.Schema.Resource
   alias GPUI.Schema.Registry
+  alias GPUI.Schema.Resource
   alias GPUI.Schema.Style
 
   Code.ensure_compiled!(Docs)
@@ -423,22 +423,7 @@ defmodule GPUI.Schema do
 
   @doc "Defines public component option types from schema definitions."
   defmacro define_component_option_types(definitions) do
-    definitions = Macro.expand(definitions, __CALLER__)
-
-    types =
-      Enum.map(definitions, fn {type_name, tag} ->
-        type = tag |> component!() |> Docs.option_type_ast()
-        builder = type_name |> Atom.to_string() |> String.trim_trailing("_options")
-
-        quote do
-          @typedoc "Options accepted by `#{unquote(builder)}/1`."
-          @type unquote({type_name, [], []}) :: unquote(type)
-        end
-      end)
-
-    quote do
-      (unquote_splicing(types))
-    end
+    definitions |> Macro.expand(__CALLER__) |> Docs.option_types_ast(&component!/1)
   end
 
   def component!(tag) do

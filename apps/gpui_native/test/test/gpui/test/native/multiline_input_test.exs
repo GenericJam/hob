@@ -222,7 +222,7 @@ defmodule GPUI.Test.Native.MultilineInputTest do
     assert_receive {:gpui, ^ui, {:event, %{type: :change, value: value}}}
                    when byte_size(value) > byte_size("Invoice\n7")
 
-    assert value |> String.graphemes() |> Enum.count(&(&1 == "\n")) == 2
+    assert [_, _, _] = String.split(value, "\n")
     refute_received {:gpui, ^ui, {:event, %{type: :submit}}}
   end
 end

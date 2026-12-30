@@ -198,7 +198,7 @@ defmodule GPUI.Dev.ReloadTest do
                     {:error, {:compile_failed, :error, error}}},
                    5_000
 
-    assert is_exception(error)
+    assert %MismatchedDelimiterError{line: 2, end_line: 3} = error
 
     assert Process.alive?(watcher)
     refute_receive {:gpui_snapshot, _snapshot}, 100

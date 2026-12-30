@@ -1,8 +1,8 @@
 defmodule Mix.Tasks.Gpui.Test.Codegen do
-  @moduledoc "Runs repository-owned RustQ generator tests."
+  @moduledoc "Runs the tests in `test/`, which belong to no app: the RustQ generator's and the maintainer tools'."
   use Mix.Task
 
-  @shortdoc "Runs RustQ generator tests"
+  @shortdoc "Runs the generator and maintainer tool tests"
 
   @impl Mix.Task
   def run(_args) do
@@ -10,7 +10,7 @@ defmodule Mix.Tasks.Gpui.Test.Codegen do
     Mix.Task.run("compile")
     Code.require_file("test/test_helper.exs")
 
-    "test/gpui/codegen/**/*_test.exs"
+    "test/**/*_test.exs"
     |> Path.wildcard()
     |> Enum.each(&Code.require_file/1)
 

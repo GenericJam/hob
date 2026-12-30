@@ -10,6 +10,7 @@ defmodule GPUI.Codegen.Native.Event.Contract do
     named = [window_id: quote(do: RustQ.Type.u64()), event: quote(do: String.t())]
     window = [window_id: quote(do: RustQ.Type.u64())]
     value = quote(do: RustQ.Type.option(EventValue.t()))
+    kind_ref = A.ref(:kind)
 
     [
       {:Copy, "components", named, :encode_named_event, [:env, atom(:copy), :window_id, :event]},
@@ -19,13 +20,13 @@ defmodule GPUI.Codegen.Native.Event.Contract do
        [:env, :window_id, :event, :repeat]},
       {:Input, nil,
        [kind: quote(do: InputKind.t())] ++ named ++ [value: value, masked: quote(do: boolean())],
-       :encode_input_event, [:env, A.ref(:kind), :window_id, :event, :value, :masked]}
+       :encode_input_event, [:env, kind_ref, :window_id, :event, :value, :masked]}
     ] ++
       revisioned(named) ++
       [
         {:Focus, "real-gpui",
          [kind: quote(do: InputKind.t())] ++ named ++ [id: quote(do: String.t())],
-         :encode_focus_event, [:env, A.ref(:kind), :window_id, :event, :id]},
+         :encode_focus_event, [:env, kind_ref, :window_id, :event, :id]},
         {:Bounds, "real-gpui", named ++ [value: quote(do: ElementBoundsGeometry.t())],
          :encode_bounds_event, [:env, :window_id, :event, :value]},
         {:Scroll, "real-gpui", named ++ [value: quote(do: ScrollGeometry.t())],
@@ -36,7 +37,7 @@ defmodule GPUI.Codegen.Native.Event.Contract do
          :encode_clipboard_event, [:env, :window_id, :event, :payload]},
         {:Transfer, "components",
          [kind: quote(do: InputKind.t())] ++ named ++ [value: quote(do: TransferEventValue.t())],
-         :encode_transfer_event, [:env, A.ref(:kind), :window_id, :event, :value]},
+         :encode_transfer_event, [:env, kind_ref, :window_id, :event, :value]},
         {:WindowCloseRequest, nil, window, :encode_window_event,
          [:env, atom(:window_close_request), :window_id]},
         {:WindowFocus, nil, [focused: quote(do: boolean())] ++ window, :encode_window_event,

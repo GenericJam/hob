@@ -16,6 +16,8 @@ defmodule GPUI.Tailwind do
 
   alias GPUI.StateStyle
 
+  require Logger
+
   @cache_table __MODULE__.Cache
   @cache_limit 4_096
   @spacing_unit 4.0
@@ -81,7 +83,6 @@ defmodule GPUI.Tailwind do
         :ok
 
       :warn ->
-        require Logger
         Logger.warning(unknown_message(classes))
 
       :error ->
