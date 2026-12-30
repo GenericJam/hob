@@ -61,7 +61,7 @@ defmodule Examples.HobCheck.View do
       <div class="flex items-center gap-2">
         <text class="font-semibold w-[150px]">{"#{assigns.number}. #{assigns.title}"}</text>
         <UI.button id={"#{assigns.id}-worked"} label={"Worked: #{assigns.number}"} variant={if assigns.answer == "worked", do: "primary", else: "secondary"} phx-click={"answer:worked:#{assigns.id}"} />
-        <UI.button id={"#{assigns.id}-failed"} label={"Didn't: #{assigns.number}"} variant={if assigns.answer == "failed", do: "danger", else: "secondary"} phx-click={"answer:failed:#{assigns.id}"} />
+        <UI.button id={"#{assigns.id}-failed"} label={"Didn't: #{assigns.number}"} variant={if assigns.answer == "failed", do: "primary", else: "secondary"} phx-click={"answer:failed:#{assigns.id}"} />
       </div>
       <text class="text-sm">{assigns.text}</text>
     </div>
