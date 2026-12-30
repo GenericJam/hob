@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- Bugs the first property tests found: pasting on a remote display ended the session, a
+  malformed `hello` ended every remote session, long inspector requests were cut into
+  pieces, and malformed events, menu texts, shortcuts, rasters and classes were accepted
+  or raised. The packages' changelogs list them.
 - Space and Enter on a focused radio of a `UI.radio_group` no longer also run a window
   command on that plain key, and typing in a `<text_surface>` runs no plain-key command.
   (#141)
