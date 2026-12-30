@@ -212,6 +212,7 @@ pub struct Button {
     tab_stop: bool,
     // HOB PATCH: a focus handle the app keeps (`Button::focus_handle`).
     focus_handle: Option<FocusHandle>,
+    accessibility_label: Option<SharedString>,
     // HOB PATCH: an element over the button that isn't its content
     // (`Button::observer`).
     observer: Option<AnyElement>,
@@ -260,6 +261,7 @@ impl Button {
             tab_index: 0,
             tab_stop: true,
             focus_handle: None,
+            accessibility_label: None,
             observer: None,
         }
     }
@@ -277,9 +279,10 @@ impl Button {
         self
     }
 
-    // HOB PATCH: the accessible name of a button that shows no label.
+    // HOB PATCH: the accessible name of a button that shows no label, or whose label
+    // doesn't say enough by itself.
     pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
-        self.base = self.base.aria_label(label);
+        self.accessibility_label = Some(label.into());
         self
     }
 
@@ -502,9 +505,10 @@ impl RenderOnce for Button {
             } else {
                 Role::Button
             })
-            .when_some(self.label.as_ref(), |this, label| {
-                this.aria_label(label.clone())
-            })
+            .when_some(
+                self.accessibility_label.as_ref().or(self.label.as_ref()),
+                |this, label| this.aria_label(label.clone()),
+            )
             .aria_selected(self.selected)
             .when(!self.disabled, |this| {
                 this.track_focus(

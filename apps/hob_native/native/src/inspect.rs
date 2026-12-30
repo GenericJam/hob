@@ -677,13 +677,32 @@ pub(crate) fn component_meta(
         _ => None,
     };
     let no_label = String::new();
+    // The name a control is given for screen readers, else the label it shows.
+    fn name<'a>(accessibility_label: &'a Option<String>, label: &'a String) -> &'a String {
+        accessibility_label.as_ref().unwrap_or(label)
+    }
     let (tag, id, label, features): (&str, &String, &String, &[&str]) = match node {
-        ElementNode::ButtonComponent(n) => ("ui_button", &n.id, &n.label, &["click", "focus"]),
+        ElementNode::ButtonComponent(n) => (
+            "ui_button",
+            &n.id,
+            name(&n.accessibility_label, &n.label),
+            &["click", "focus"],
+        ),
         ElementNode::InputComponent(n) => ("ui_input", &n.id, &n.label, &["focus"]),
-        ElementNode::CheckboxComponent(n) => ("ui_checkbox", &n.id, &n.label, &["click"]),
+        ElementNode::CheckboxComponent(n) => (
+            "ui_checkbox",
+            &n.id,
+            name(&n.accessibility_label, &n.label),
+            &["click"],
+        ),
         ElementNode::SelectComponent(n) => ("ui_select", &n.id, &n.label, &["click", "focus"]),
         ElementNode::ComboboxComponent(n) => ("ui_combobox", &n.id, &n.label, &["click", "focus"]),
-        ElementNode::SwitchComponent(n) => ("ui_switch", &n.id, &n.label, &["click"]),
+        ElementNode::SwitchComponent(n) => (
+            "ui_switch",
+            &n.id,
+            name(&n.accessibility_label, &n.label),
+            &["click"],
+        ),
         ElementNode::SliderComponent(n) => ("ui_slider", &n.id, &n.label, &["click"]),
         ElementNode::RadioGroupComponent(n) => ("ui_radio_group", &n.id, &n.label, &["click"]),
         ElementNode::TabsComponent(n) => ("ui_tabs", &n.id, &no_label, &["click"]),
