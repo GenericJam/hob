@@ -54,7 +54,8 @@ defmodule GPUI.Transfer.Event do
       })
     end
   rescue
-    error in ArgumentError -> {:error, {:invalid_transfer_event, Exception.message(error)}}
+    error in [ArgumentError, KeyError] ->
+      {:error, {:invalid_transfer_event, Exception.message(error)}}
   end
 
   def normalize(type, _value) when type in @types,

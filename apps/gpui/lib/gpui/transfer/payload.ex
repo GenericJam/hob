@@ -20,10 +20,11 @@ defmodule GPUI.Transfer.Payload do
           external_paths: [String.t()]
         }
 
-  @spec new(keyword() | map()) :: t()
+  @spec new(keyword() | map() | t()) :: t()
   def new(opts \\ [])
 
   def new(opts) when is_list(opts), do: opts |> Map.new() |> new()
+  def new(payload) when is_struct(payload), do: payload |> Map.from_struct() |> new()
 
   def new(opts) when is_map(opts) do
     payload = struct!(__MODULE__, opts)
@@ -65,6 +66,11 @@ defmodule GPUI.Transfer.Payload do
     do: raise(ArgumentError, "transfer text must be UTF-8 binary data no larger than 1 MiB")
 
   defp normalize_paths!(paths) when is_list(paths) do
+    # A remote peer can send one.
+    if List.improper?(paths) do
+      raise ArgumentError, "transfer external_paths must be a proper list"
+    end
+
     paths =
       Enum.map(paths, fn
         path when is_binary(path) and path != "" and byte_size(path) <= @max_path_bytes ->
