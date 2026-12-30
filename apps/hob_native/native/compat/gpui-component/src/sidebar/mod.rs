@@ -249,6 +249,10 @@ pub struct Sidebar<E: SidebarItem + 'static> {
     side: Side,
     collapsible: SidebarCollapsible,
     collapsed: bool,
+    // HOB PATCH: the content list's state, when the app keeps it (to scroll it and
+    // read where it is), and an element drawn first inside the sidebar, under the rest.
+    list_state: Option<ListState>,
+    underlay: Option<AnyElement>,
 }
 
 impl<E: SidebarItem> Sidebar<E> {
@@ -263,7 +267,25 @@ impl<E: SidebarItem> Sidebar<E> {
             side: Side::Left,
             collapsible: SidebarCollapsible::Icon,
             collapsed: false,
+            // HOB PATCH: `list_state` and `underlay`.
+            list_state: None,
+            underlay: None,
         }
+    }
+
+    // HOB PATCH: `list_state` and `underlay`.
+    /// Use `state` for the list the groups are drawn in, so the caller can scroll it and
+    /// read its scroll position; else the sidebar keeps its own.
+    pub fn list_state(mut self, state: ListState) -> Self {
+        self.list_state = Some(state);
+        self
+    }
+
+    /// Draw `element` first inside the sidebar (while its content is shown), under the
+    /// header and groups.
+    pub fn underlay(mut self, element: impl IntoElement) -> Self {
+        self.underlay = Some(element.into_any_element());
+        self
     }
 
     /// Set the side of the sidebar.
@@ -418,14 +440,17 @@ impl<E: SidebarItem> RenderOnce for Sidebar<E> {
         let id = self.id;
         let content_len = self.content.len();
         let overdraw = px(window.viewport_size().height.as_f32() * 0.3);
-        let list_state = window
-            .use_keyed_state(
-                SharedString::from(format!("{}-list-state", id)),
-                cx,
-                |_, _| ListState::new(content_len, ListAlignment::Top, overdraw),
-            )
-            .read(cx)
-            .clone();
+        // HOB PATCH: the caller's list state, when it gives one.
+        let list_state = self.list_state.take().unwrap_or_else(|| {
+            window
+                .use_keyed_state(
+                    SharedString::from(format!("{}-list-state", id)),
+                    cx,
+                    |_, _| ListState::new(content_len, ListAlignment::Top, overdraw),
+                )
+                .read(cx)
+                .clone()
+        });
         if list_state.item_count() != content_len {
             list_state.reset(content_len);
         }
@@ -468,6 +493,8 @@ impl<E: SidebarItem> RenderOnce for Sidebar<E> {
             .when(layout.icon_collapsed, |this| {
                 this.w(COLLAPSED_WIDTH).gap_2()
             })
+            // HOB PATCH: the underlay, first.
+            .children(self.underlay.take())
             .when_some(self.header.take(), |this, header| {
                 this.child(
                     h_flex()
@@ -571,9 +598,12 @@ impl<E: SidebarItem> RenderOnce for Sidebar<E> {
             cx.spawn({
                 let animation_state = animation_state.clone();
                 async move |cx| {
-                    cx.background_executor()
-                        .timer(SIDEBAR_TRANSITION_DURATION)
-                        .await;
+                    // HOB PATCH: the transition ends on animation clock time.
+                    gpui::animation_clock::transition_timer(
+                        cx.background_executor(),
+                        SIDEBAR_TRANSITION_DURATION,
+                    )
+                    .await;
                     _ = animation_state.update(cx, |state, cx| {
                         if state.finish_hide(hide_request) {
                             cx.notify();

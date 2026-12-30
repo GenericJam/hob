@@ -13,7 +13,8 @@ pub(crate) use context_menu::{KeyboardTrigger, open_at_position, open_from_keybo
 pub use dropdown_menu::DropdownMenu;
 pub(crate) use menu_item::MenuItemElement;
 pub(crate) use popup_menu::TYPE_SELECT_TIMEOUT;
-pub use popup_menu::{PopupMenu, PopupMenuItem};
+// HOB PATCH: `MenuPart` and `observe_menus`.
+pub use popup_menu::{MenuPart, PopupMenu, PopupMenuItem, observe_menus};
 pub use window_menu::set_window_menu;
 
 pub(crate) fn init(cx: &mut App) {

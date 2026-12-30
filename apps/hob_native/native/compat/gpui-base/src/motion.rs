@@ -32,6 +32,24 @@ pub use timing::{
 /// Matches GPUI's own default spring settling tolerance.
 const DEFAULT_SPRING_EPSILON: f32 = 0.001;
 
+// HOB PATCH: motion runs on the animation clock (`gpui::animation_clock`), so an
+// inspector can pause it, step it and show its end. `motion_now` replaces the
+// executor's time, `motion_finishes` adds the finished clock to reduced motion, and
+// `request_motion_frame` asks for no frames while time stands still.
+fn motion_now(cx: &App) -> Instant {
+    gpui::animation_clock::now_at(cx.background_executor().now())
+}
+
+fn motion_finishes(cx: &App) -> bool {
+    cx.reduce_motion() || gpui::animation_clock::is_finished()
+}
+
+fn request_motion_frame(window: &Window) {
+    if !gpui::animation_clock::is_frozen() {
+        window.request_animation_frame();
+    }
+}
+
 /// A value that can be interpolated between two application-owned targets.
 pub trait Interpolate: Clone {
     fn interpolate(&self, target: &Self, progress: f32) -> Self;
@@ -327,7 +345,8 @@ impl<T: Interpolate + PartialEq + 'static> TransitionState<T> {
         window: &mut Window,
         cx: &mut App,
     ) -> MotionValue<T> {
-        let now = cx.background_executor().now();
+        // HOB PATCH: animation clock time.
+        let now = motion_now(cx);
         let mut state = self.state.borrow_mut();
         let state = state.get_or_insert_with(|| ValueTransition {
             from: target.clone(),
@@ -351,7 +370,8 @@ impl<T: Interpolate + PartialEq + 'static> TransitionState<T> {
             sampled.status,
             MotionStatus::Delayed | MotionStatus::Running
         ) {
-            window.request_animation_frame();
+            // HOB PATCH: no frames while the clock stands still.
+            request_motion_frame(window);
         }
         sampled
     }
@@ -389,7 +409,8 @@ where
     T: Interpolate + PartialEq + 'static,
 {
     let id: ElementId = id.into().into();
-    let now = cx.background_executor().now();
+    // HOB PATCH: animation clock time.
+    let now = motion_now(cx);
     let state = window.use_keyed_state(id, cx, |_, _| ValueTransition {
         from: target.clone(),
         reversing_adjusted_start: target.clone(),
@@ -409,7 +430,8 @@ where
         sampled.status,
         MotionStatus::Delayed | MotionStatus::Running
     ) {
-        window.request_animation_frame();
+        // HOB PATCH: no frames while the clock stands still.
+        request_motion_frame(window);
     }
     sampled
 }
@@ -425,7 +447,9 @@ fn sample_transition<T>(
 where
     T: Interpolate + PartialEq + 'static,
 {
+    // HOB PATCH: a finished clock ends every transition, fades included.
     if (reduced_motion && policy.reduced_motion == ReducedMotion::Finish)
+        || gpui::animation_clock::is_finished()
         || policy.duration.is_zero()
     {
         if snapshot.from != target || snapshot.target != target {
@@ -525,11 +549,13 @@ where
 {
     let id: TransitionId = id.into();
     let id = ElementId::NamedChild(ElementId::from(id).into(), "__keyframes".into());
-    let now = cx.background_executor().now();
+    // HOB PATCH: animation clock time.
+    let now = motion_now(cx);
     let state = window.use_keyed_state(id, cx, |_, _| KeyframePlayback { started_at: now });
     let started_at = state.read(cx).started_at;
 
-    if cx.reduce_motion() {
+    // HOB PATCH: a finished clock has played the keyframes.
+    if motion_finishes(cx) {
         return MotionValue {
             value: keyframes.sample(1.0),
             status: MotionStatus::Finished,
@@ -543,7 +569,8 @@ where
         MotionPhase::After => MotionStatus::Finished,
     };
     if matches!(status, MotionStatus::Delayed | MotionStatus::Running) {
-        window.request_animation_frame();
+        // HOB PATCH: no frames while the clock stands still.
+        request_motion_frame(window);
     }
     MotionValue {
         value: keyframes.sample(sample.directed_progress),
@@ -729,7 +756,8 @@ where
     T: SpringTarget,
 {
     let id: ElementId = id.into().into();
-    let now = cx.background_executor().now();
+    // HOB PATCH: animation clock time.
+    let now = motion_now(cx);
     let target_position = target.target();
     let state = window.use_keyed_state(id, cx, |_, _| SpringTransition {
         state: SpringState {
@@ -767,7 +795,8 @@ where
         state.updated_at = now;
     };
 
-    if cx.reduce_motion() || !policy.travel || policy.response.is_zero() {
+    // HOB PATCH: a finished clock has settled the spring.
+    if motion_finishes(cx) || !policy.travel || policy.response.is_zero() {
         state.update(cx, |state, _| settle(state));
         return target.resolve(target_position);
     }
@@ -790,7 +819,8 @@ where
         state.target = target_position;
         state.updated_at = now;
     });
-    window.request_animation_frame();
+    // HOB PATCH: no frames while the clock stands still.
+    request_motion_frame(window);
     target.resolve(stepped.position)
 }
 

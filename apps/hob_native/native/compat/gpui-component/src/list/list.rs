@@ -24,7 +24,10 @@ use gpui::{
     AppContext, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyBinding,
     Length, MouseButton, ParentElement, Render, Styled, Task, Window, div, prelude::FluentBuilder,
 };
-use gpui_base::{SelectionEvents, SelectionModel, SelectionSource, TestSupportExt as _};
+// HOB PATCH: `A11yDisabledExt`, for the rows.
+use gpui_base::{
+    A11yDisabledExt as _, SelectionEvents, SelectionModel, SelectionSource, TestSupportExt as _,
+};
 use rust_i18n::t;
 
 pub(crate) fn init(cx: &mut App) {
@@ -1380,6 +1383,9 @@ where
                     }),
                 )
             })
+            // HOB PATCH: a disabled item's row says so. The row is what assistive
+            // technology sees; upstream marks only the element in it, which has no role.
+            .a11y_disabled(disabled)
     }
 
     fn render_items(
@@ -1605,7 +1611,10 @@ where
                                 )
                                 .cleanable(true)
                                 .p_0()
-                                .appearance(false),
+                                .appearance(false)
+                                // HOB PATCH: the text colour around the list. Upstream draws
+                                // the window's, also on a popover with its own.
+                                .text_color(window.text_style().color),
                         ),
                 )
             })

@@ -140,12 +140,14 @@ where
         let last_step = self.steps.len() - 1;
 
         let id = ElementId::NamedChild(self.id.0.into(), "__sequence".into());
-        let now = cx.background_executor().now();
+        // HOB PATCH: animation clock time.
+        let now = super::motion_now(cx);
         let state = window.use_keyed_state(id, cx, |_, _| {
             SequenceState::start(0, self.from.clone(), &self.steps, now)
         });
 
-        if cx.reduce_motion() {
+        // HOB PATCH: a finished clock has played every step.
+        if super::motion_finishes(cx) {
             let settled = state.read(cx);
             if settled.step != last_step || settled.from != last.target {
                 state.update(cx, |state, _| {
@@ -172,7 +174,8 @@ where
                 status,
             };
             if sample.is_active() {
-                window.request_animation_frame();
+                // HOB PATCH: no frames while the clock stands still.
+                super::request_motion_frame(window);
             }
             return sample;
         }
@@ -202,7 +205,8 @@ where
         };
         state.update(cx, |state, _| *state = next);
         if sample.is_active() {
-            window.request_animation_frame();
+            // HOB PATCH: no frames while the clock stands still.
+            super::request_motion_frame(window);
         }
         sample
     }

@@ -390,6 +390,13 @@ pub struct Dialog {
     /// Shared with the window dialog layer: set until the initial focus has
     /// settled.
     pub(crate) initial_focus_pending: Rc<Cell<bool>>,
+    // HOB PATCH: what the host identifies and records of the dialog
+    // (`Dialog::close_button_identity`, `Dialog::observers`), and what has its focus
+    // (`Dialog::body_focus`).
+    close_button_identity: Option<(SharedString, FocusHandle)>,
+    panel_observer: Option<AnyElement>,
+    close_button_observer: Option<AnyElement>,
+    pub(crate) body_focus: Option<FocusHandle>,
 
     /// This will be change when open the dialog, the focus handle is create when open the dialog.
     pub(crate) focus_handle: FocusHandle,
@@ -460,6 +467,11 @@ impl Dialog {
             stack_depth: 0,
             selection_scope: TextSelectionScopeId::default(),
             button_props: DialogButtonProps::default(),
+            // HOB PATCH: the fields above.
+            close_button_identity: None,
+            panel_observer: None,
+            close_button_observer: None,
+            body_focus: None,
             default_button_focus: None,
             initial_focus_pending: Rc::default(),
             motion: None,
@@ -575,6 +587,38 @@ impl Dialog {
     /// Sets the false to hide close icon, default: true
     pub fn close_button(mut self, close_button: bool) -> Self {
         self.props.close_button = close_button;
+        self
+    }
+
+    // HOB PATCH: the close button's accessibility id and a focus handle the host
+    // keeps, so automation can find it, focus it and tell when it has focus.
+    pub fn close_button_identity(
+        mut self,
+        id: impl Into<SharedString>,
+        focus_handle: FocusHandle,
+    ) -> Self {
+        self.close_button_identity = Some((id.into(), focus_handle));
+        self
+    }
+
+    // HOB PATCH: elements drawn over the dialog's panel and over its close button
+    // (the host's inspector observers, which record their bounds).
+    pub fn observers(
+        mut self,
+        panel: Option<AnyElement>,
+        close_button: Option<AnyElement>,
+    ) -> Self {
+        self.panel_observer = panel;
+        self.close_button_observer = close_button;
+        self
+    }
+
+    // HOB PATCH: the handle of the dialog's content, which has the focus while no
+    // control in the dialog does: a press on the panel around the content (its title, its
+    // padding) focuses it in place of the dialog, and it takes the focus the window would
+    // give the dialog when a control in it lets go of it (`WindowState`).
+    pub fn body_focus(mut self, focus_handle: FocusHandle) -> Self {
+        self.body_focus = Some(focus_handle);
         self
     }
 
@@ -782,16 +826,31 @@ impl RenderOnce for Dialog {
         let travel = motion.distance_short.to_pixels(window.rem_size());
         // `max_w` caps the surface below the requested width, so center the
         // width that actually paints instead of the one that was asked for.
+        // HOB PATCH: the style's own minimum and maximum size count as far as the window
+        // holds them. Upstream lets a minimum (its own `min_h_24` too) run off a small
+        // window, and drops the style's maximum height.
+        let rem_size = window.rem_size();
+        let own_size = |own: Option<gpui::Length>, default: Pixels, available: Pixels| match own {
+            Some(gpui::Length::Definite(own)) => {
+                own.to_pixels(available.into(), rem_size).min(available)
+            }
+            _ => default.min(available),
+        };
+        let max_width = (view_size.width - margin * 2.).max(px(0.));
+        let min_width = own_size(self.style.min_size.width, px(0.), max_width);
         let width = self
             .props
             .width
             .min(self.props.max_width.unwrap_or(self.props.width))
-            .min((view_size.width - margin * 2.).max(px(0.)));
+            .min(max_width)
+            .max(min_width);
         let x = (view_size.width - width) / 2.;
         let max_height = (view_size.height - margin * 2. - layer_offset).max(px(0.));
+        // HOB PATCH: as above.
+        let min_height = own_size(self.style.min_size.height, rem_size * 6., max_height);
+        let max_height = own_size(self.style.max_size.height, max_height, max_height);
 
         let base_size = window.text_style().font_size;
-        let rem_size = window.rem_size();
 
         let mut paddings = Edges::all(px(16.));
         if let Some(pl) = self.style.padding.left {
@@ -888,6 +947,16 @@ impl RenderOnce for Dialog {
                                     v_flex()
                                         .id("surface")
                                         .test_support()
+                                        // HOB PATCH: `Dialog::body_focus`. It runs before the
+                                        // host's own focus on a press, after its content's.
+                                        .when_some(self.body_focus, |this, focus| {
+                                            this.on_any_mouse_down(move |_, window, cx| {
+                                                if !window.default_prevented() {
+                                                    focus.focus(window, cx);
+                                                    window.prevent_default();
+                                                }
+                                            })
+                                        })
                                         // Enter goes to the focused control
                                         // first; the host confirms otherwise.
                                         .key_context(CONTENT_CONTEXT)
@@ -920,7 +989,12 @@ impl RenderOnce for Dialog {
                                         .occlude()
                                         .w(width)
                                         .when_some(self.props.max_width, |this, w| this.max_w(w))
+                                        // HOB PATCH: the style's own limits, inside the window.
+                                        .min_w(min_width)
+                                        .min_h(min_height)
                                         .max_h(max_height)
+                                        // HOB PATCH: drawn first, under the panel's content.
+                                        .children(self.panel_observer)
                                         .child(
                                             // Both this and the body clip their content. The
                                             // matching padding and negative margin leave room
@@ -1000,6 +1074,21 @@ impl RenderOnce for Dialog {
                                                         .ghost()
                                                         .icon(IconName::Close)
                                                         .accessibility_label("Close")
+                                                        // HOB PATCH: `close_button_identity`
+                                                        // and `observers`.
+                                                        .when_some(
+                                                            self.close_button_identity,
+                                                            |this, (id, focus)| {
+                                                                this.accessibility_id(id)
+                                                                    .track_focus(&focus)
+                                                            },
+                                                        )
+                                                        .when_some(
+                                                            self.close_button_observer,
+                                                            |this, observer| {
+                                                                this.observer(observer)
+                                                            },
+                                                        )
                                                 })
                                         }))
                                         .when(closing, |surface| {

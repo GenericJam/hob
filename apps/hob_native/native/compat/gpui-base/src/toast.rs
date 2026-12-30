@@ -227,13 +227,16 @@ impl<I: Clone + Eq, T> ToastManager<I, T> {
         let mut ending = Vec::new();
         let mut presented = Vec::new();
         let mut changed = false;
+        // HOB PATCH: a finished animation clock has completed every entrance and exit
+        // (its time stands still, and an auto-hide with it).
+        let finished = gpui::animation_clock::is_finished();
         for entry in &mut self.entries {
             let delta = now.saturating_duration_since(entry.last_advance);
             entry.last_advance = now;
             match entry.status {
                 ToastTransitionStatus::Starting => {
                     entry.transition_elapsed += delta;
-                    if entry.transition_elapsed >= self.transition_duration {
+                    if finished || entry.transition_elapsed >= self.transition_duration {
                         entry.status = ToastTransitionStatus::Present;
                         entry.transition_elapsed = Duration::ZERO;
                         presented.push(entry.id.clone());
@@ -259,7 +262,7 @@ impl<I: Clone + Eq, T> ToastManager<I, T> {
         let mut index = 0;
         while index < self.entries.len() {
             if self.entries[index].status == ToastTransitionStatus::Ending
-                && self.entries[index].transition_elapsed >= self.exit_duration
+                && (finished || self.entries[index].transition_elapsed >= self.exit_duration)
             {
                 let entry = self.entries.remove(index).expect("toast index is valid");
                 removed.push((entry.id, entry.value));

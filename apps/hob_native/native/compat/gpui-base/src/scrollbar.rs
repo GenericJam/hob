@@ -620,7 +620,8 @@ impl ScrollbarStateInner {
         state.hovered_on_thumb = axis;
         if self.is_scrollbar_visible() {
             if axis.is_some() {
-                state.last_scroll_time = Some(Instant::now());
+                // HOB PATCH: animation clock time (as everywhere the fade reads it).
+                state.last_scroll_time = Some(gpui::animation_clock::now());
             }
         }
         state
@@ -656,7 +657,9 @@ impl ScrollbarStateInner {
     }
 
     fn is_scrollbar_visible(&self) -> bool {
-        self.dragged_axis.is_some() || self.visibility.sample(Instant::now()).opacity > 0.0
+        // HOB PATCH: animation clock time.
+        self.dragged_axis.is_some()
+            || self.visibility.sample(gpui::animation_clock::now()).opacity > 0.0
     }
 }
 
@@ -1444,13 +1447,16 @@ impl Element for Scrollbar {
             .read(cx)
             .clone();
 
-        let now = Instant::now();
+        // HOB PATCH: the scrollbar fades on animation clock time.
+        let now = gpui::animation_clock::now();
+        let finished = gpui::animation_clock::is_finished();
         let base_theme = cx.theme();
         let mode = self.mode.unwrap_or(base_theme.scrollbar.mode());
         let motion = base_theme.scrollbar.motion();
         // Always-visible scrollbars skip visibility motion but still animate
         // their activity width. Reduced motion snaps every channel.
-        let reduce_motion = cx.reduce_motion();
+        // HOB PATCH: a finished clock has completed them.
+        let reduce_motion = cx.reduce_motion() || finished;
         let (enter, exit) = if !mode.is_always() && !reduce_motion {
             (motion.enter(), motion.exit())
         } else {
@@ -1516,7 +1522,8 @@ impl Element for Scrollbar {
                 mode,
                 is_hovered,
                 is_dragging,
-                inner.last_scroll_time,
+                // HOB PATCH: a finished clock is past the hold: the idle appearance.
+                inner.last_scroll_time.filter(|_| !finished),
                 motion.idle(),
                 now,
             );
@@ -1528,7 +1535,8 @@ impl Element for Scrollbar {
             now,
         );
         let visibility = inner.visibility.sample(now);
-        if visibility.running {
+        // HOB PATCH: no frames while the clock stands still.
+        if visibility.running && !gpui::animation_clock::is_frozen() {
             window.request_animation_frame();
         }
 
@@ -1543,7 +1551,9 @@ impl Element for Scrollbar {
                     let next_delay = motion.idle() - elapsed;
                     window
                         .spawn(cx, async move |cx| {
-                            cx.background_executor().timer(next_delay).await;
+                            // HOB PATCH: the hold stands still with the clock.
+                            gpui::animation_clock::timer(cx.background_executor(), next_delay)
+                                .await;
                             state.set(state.get().with_idle_timer_scheduled(false));
                             cx.update(|_, cx| cx.notify(current_view)).ok();
                         })
@@ -1660,7 +1670,8 @@ impl Element for Scrollbar {
             }
             state.set(updated);
             thumb_width = animated_width;
-            if running {
+            // HOB PATCH: no frames while the clock stands still.
+            if running && !gpui::animation_clock::is_frozen() {
                 window.request_animation_frame();
             }
 
@@ -1857,7 +1868,8 @@ impl Element for Scrollbar {
                                 if Some(scroll_handle.offset()) != state.get().last_scroll_offset {
                                     state.set(state.get().with_last_scroll(
                                         scroll_handle.offset(),
-                                        Some(Instant::now()),
+                                        // HOB PATCH: animation clock time.
+                                        Some(gpui::animation_clock::now()),
                                     ));
                                     cx.notify(view_id);
                                 }
@@ -1901,7 +1913,12 @@ impl Element for Scrollbar {
                             }
                             if matches!(event.phase, TouchPhase::Ended | TouchPhase::Cancelled) {
                                 scroll_handle.end_drag();
-                                state.set(state.get().with_unset_drag_pos(Instant::now()));
+                                // HOB PATCH: animation clock time.
+                                state.set(
+                                    state
+                                        .get()
+                                        .with_unset_drag_pos(gpui::animation_clock::now()),
+                                );
                             }
                             window.prevent_default();
                             cx.stop_propagation();
@@ -1985,7 +2002,8 @@ impl Element for Scrollbar {
                                 && !event.dragging()
                             {
                                 scroll_handle.end_drag();
-                                state.set(drag.with_unset_drag_pos(Instant::now()));
+                                // HOB PATCH: animation clock time.
+                                state.set(drag.with_unset_drag_pos(gpui::animation_clock::now()));
                                 notify = true;
                             }
                             // When is hover to show mode or it was visible,
@@ -1995,10 +2013,13 @@ impl Element for Scrollbar {
                             let bar_hovered = bar_hitbox.is_hovered(window);
                             if bar_hovered && need_hover_to_update {
                                 let hover_changed = state.get().hovered_axis != Some(axis);
-                                state.set(state.get().with_hovered(Some(axis), Instant::now()));
+                                // HOB PATCH: animation clock time, here and below.
+                                let now = gpui::animation_clock::now();
+                                state.set(state.get().with_hovered(Some(axis), now));
                                 notify |= hover_changed;
                             } else if state.get().hovered_axis == Some(axis) {
-                                state.set(state.get().with_hovered(None, Instant::now()));
+                                let now = gpui::animation_clock::now();
+                                state.set(state.get().with_hovered(None, now));
                                 notify = true;
                             }
 
@@ -2068,7 +2089,12 @@ impl Element for Scrollbar {
                                     scroll_handle.offset(),
                                 ));
                                 scroll_handle.end_drag();
-                                state.set(state.get().with_unset_drag_pos(Instant::now()));
+                                // HOB PATCH: animation clock time.
+                                state.set(
+                                    state
+                                        .get()
+                                        .with_unset_drag_pos(gpui::animation_clock::now()),
+                                );
                                 cx.notify(view_id);
                             }
                         }

@@ -47,7 +47,8 @@ impl Presence {
 
     pub fn sample(self, window: &mut Window, cx: &mut App) -> PresenceSample {
         let id = ElementId::NamedChild(self.id.0.into(), "__presence".into());
-        let now = cx.background_executor().now();
+        // HOB PATCH: animation clock time.
+        let now = super::motion_now(cx);
         let target = if self.present { 1.0 } else { 0.0 };
         let state = window.use_keyed_state(id, cx, |_, _| PresenceState {
             from: 0.0,
@@ -58,7 +59,8 @@ impl Presence {
         });
         let snapshot = *state.read(cx);
 
-        if cx.reduce_motion() || self.transition.duration.is_zero() {
+        // HOB PATCH: a finished clock has completed the entrance or exit.
+        if super::motion_finishes(cx) || self.transition.duration.is_zero() {
             if snapshot.from != target || snapshot.target != target {
                 state.update(cx, |state, _| {
                     state.from = target;
@@ -112,7 +114,8 @@ impl Presence {
         };
 
         if matches!(status, MotionStatus::Delayed | MotionStatus::Running) {
-            window.request_animation_frame();
+            // HOB PATCH: no frames while the clock stands still.
+            super::request_motion_frame(window);
         }
 
         if status == MotionStatus::Finished {

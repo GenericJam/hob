@@ -106,7 +106,8 @@ impl RenderOnce for SearchableListItemElement {
             // Rows sit `DROPDOWN_LIST_PADDING` inside the popup's corners.
             .rounded(concentric_radius(cx.theme().radius, DROPDOWN_LIST_PADDING))
             .text_base()
-            .text_color(cx.theme().foreground)
+            // HOB PATCH: the popover's text colour rather than the window's.
+            .text_color(cx.theme().popover_foreground)
             .items_center()
             .justify_between()
             .input_text_size(self.size)

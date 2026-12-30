@@ -36,6 +36,8 @@ pub struct Radio {
     on_click: Option<Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>>,
     tooltip: ComponentTooltip,
     focus_ring_enabled: bool,
+    // HOB PATCH: the focus handle the radio tracks, when its group owns it.
+    focus_handle: Option<gpui::FocusHandle>,
 }
 
 impl Radio {
@@ -57,7 +59,17 @@ impl Radio {
             on_click: None,
             tooltip: ComponentTooltip::default(),
             focus_ring_enabled: true,
+            // HOB PATCH: `Radio::focus_handle`.
+            focus_handle: None,
         }
+    }
+
+    // HOB PATCH: a radio group moves the keyboard focus between its radios (it
+    // follows the check), so it owns their focus handles.
+    /// Track `focus_handle` instead of a handle of the radio's own.
+    pub fn focus_handle(mut self, focus_handle: gpui::FocusHandle) -> Self {
+        self.focus_handle = Some(focus_handle);
+        self
     }
 
     /// Set tooltip text for the radio.
@@ -187,10 +199,13 @@ impl RenderOnce for Radio {
         };
         let indicator_size = rems(indicator_rem);
         let indicator_offset = rems(((label_rem * 1.25 - indicator_rem) * 0.5).max(0.));
-        let focus_handle = window
-            .use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle())
-            .read(cx)
-            .clone();
+        // HOB PATCH: the group's handle when it gave one.
+        let focus_handle = self.focus_handle.clone().unwrap_or_else(|| {
+            window
+                .use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle())
+                .read(cx)
+                .clone()
+        });
         let focus_visible = is_focus_visible(&focus_handle, window);
         let disabled = self.disabled;
         let accessibility_label = self

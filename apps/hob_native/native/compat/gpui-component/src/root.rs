@@ -147,6 +147,8 @@ pub(crate) struct ActiveDialog {
     default_button_focus: DefaultButtonFocus,
     /// Retained after closing until its exit transition finishes.
     pub(crate) closing: bool,
+    // HOB PATCH: `Dialog::body_focus`, refreshed on every render.
+    body_focus: Rc<std::cell::RefCell<Option<FocusHandle>>>,
 }
 
 #[cfg(test)]
@@ -175,6 +177,8 @@ impl ActiveDialog {
             initial_focus_pending: Rc::new(Cell::new(true)),
             default_button_focus,
             closing: false,
+            // HOB PATCH: `Dialog::body_focus`.
+            body_focus: Rc::default(),
         }
     }
 
@@ -256,10 +260,23 @@ impl WindowState {
             .focus_lost_restore_target(cx)
             .filter(|target| container.contains(target, window))
             .unwrap_or_else(|| container.clone());
+        // HOB PATCH: the dialog's content has the focus for the dialog itself.
+        let target = self
+            .modal_body_focus()
+            .filter(|_| &target == container)
+            .unwrap_or(target);
         window.focus(&target, cx);
         // GPUI does not redraw for focus moved by a focus-lost listener, so
         // the new focus would not show until something else redraws.
         window.defer(cx, |window, _| window.refresh());
+    }
+
+    // HOB PATCH: `Dialog::body_focus` of the dialog `modal_focus_container` finds.
+    fn modal_body_focus(&self) -> Option<FocusHandle> {
+        self.active_dialogs
+            .iter()
+            .rfind(|dialog| !dialog.closing)
+            .and_then(|dialog| dialog.body_focus.borrow().clone())
     }
 
     /// The overlay that must hold focus: the topmost dialog that is not
@@ -417,6 +434,8 @@ impl WindowState {
             dialog.default_button_focus = Some(active_dialog.default_button_focus.clone());
 
             dialog = (active_dialog.builder)(dialog, window, cx);
+            // HOB PATCH: `Dialog::body_focus`.
+            active_dialog.body_focus.replace(dialog.body_focus.clone());
 
             // Give the dialog the focus handle, because `dialog` is a temporary value, is not possible to
             // keep the focus handle in the dialog.
@@ -671,7 +690,12 @@ impl WindowState {
         if self.active_dialogs[ix].exit_enabled.get() {
             Self::begin_dialog_exit(&mut self.active_dialogs[ix], window, cx);
         } else {
-            self.active_dialogs.remove(ix);
+            // HOB PATCH: a focus in the dialog is let go, as when it closes through an
+            // exit transition. Left on what is no longer drawn, it stops Tab from moving.
+            let dialog = self.active_dialogs.remove(ix);
+            if dialog.focus_handle.contains_focused(window, cx) {
+                window.blur(cx);
+            }
         }
 
         previous_focused_handle
@@ -764,7 +788,12 @@ impl WindowState {
             self.pending_focus_restore = Some(handle.downgrade());
 
             cx.spawn_in(window, async move |this, cx| {
-                cx.background_executor().timer(*ANIMATION_DURATION).await;
+                // HOB PATCH: the close animation ends on animation clock time.
+                gpui::animation_clock::transition_timer(
+                    cx.background_executor(),
+                    *ANIMATION_DURATION,
+                )
+                .await;
                 let _ = this.update_in(cx, |this, window, cx| {
                     let current_open_dialogs = this
                         .active_dialogs

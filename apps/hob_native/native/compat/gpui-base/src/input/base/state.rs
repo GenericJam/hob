@@ -6582,6 +6582,12 @@ impl<M: InputModeKind> InputBaseState<M> {
         let element = div()
             .id(EDITOR_ELEMENT_ID)
             .key_context(CONTEXT)
+            // HOB PATCH: a disabled input's own node says so; upstream only its frame does,
+            // which has no role when the editor carries it. The text runs replace this
+            // callback and say it themselves.
+            .when(self.disabled, |this| {
+                this.a11y_synthetic_children(|builder| builder.parent_node().set_disabled())
+            })
             .when_some(self.accessibility.as_ref(), |this, accessibility| {
                 this.when_some(accessibility.role, |this, role| this.role(role))
                     .when_some(accessibility.label.clone(), |this, label| {
@@ -6603,9 +6609,14 @@ impl<M: InputModeKind> InputBaseState<M> {
                         #[cfg(test)]
                         self.a11y_given_runs.borrow_mut().push(given.clone());
                         let revision = self.document_revision;
+                        let disabled = self.disabled;
                         this.a11y_synthetic_children({
                             let given = given.clone();
                             move |builder| {
+                                // HOB PATCH: as above.
+                                if disabled {
+                                    builder.parent_node().set_disabled();
+                                }
                                 let first_node = runs.push(builder);
                                 given.set(Some(runs.given(first_node, revision)))
                             }

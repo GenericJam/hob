@@ -142,7 +142,13 @@ impl BlinkCursor {
     }
 
     pub(crate) fn visible(&self) -> bool {
-        self.visible
+        // HOB PATCH: the animation clock can hide the caret or hold it steady.
+        // (`show_cursor` asks only for the input that has the focus.)
+        match gpui::animation_clock::caret() {
+            gpui::animation_clock::Caret::Hidden => false,
+            gpui::animation_clock::Caret::Steady => true,
+            gpui::animation_clock::Caret::Blink => self.visible,
+        }
     }
 
     fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {

@@ -247,6 +247,9 @@ pub struct Button {
     loading_icon: Option<Icon>,
     focus_ring_enabled: bool,
     focus_handle: Option<FocusHandle>,
+    // HOB PATCH: an element over the button that isn't its content
+    // (`Button::observer`).
+    observer: Option<AnyElement>,
 
     tab_index: isize,
     tab_stop: bool,
@@ -296,6 +299,8 @@ impl Button {
             on_click: None,
             focus_ring_enabled: true,
             focus_handle: None,
+            // HOB PATCH: `Button::observer`.
+            observer: None,
             on_hover: None,
             loading: false,
             compact: false,
@@ -508,6 +513,13 @@ impl Button {
     /// accessibility focus state alike.
     pub fn track_focus(mut self, focus_handle: &FocusHandle) -> Self {
         self.focus_handle = Some(focus_handle.clone());
+        self
+    }
+
+    // HOB PATCH: an element drawn over the button that isn't its content (the
+    // host's inspector observer): an icon button stays an icon button.
+    pub fn observer(mut self, observer: impl IntoElement) -> Self {
+        self.observer = Some(observer.into_any_element());
         self
     }
 
@@ -960,6 +972,8 @@ impl RenderOnce for Button {
         .track_focus(&focus_handle)
         .tab_index(self.tab_index)
         .tab_stop(self.tab_stop)
+        // HOB PATCH: `Button::observer`.
+        .children(self.observer)
         .child(content)
         // Fade the whole button while loading, so every variant is dimmed by
         // the same amount. Fading `bg`, `border` and `fg` one by one instead

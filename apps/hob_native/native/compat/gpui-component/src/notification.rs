@@ -35,6 +35,12 @@ const DEFAULT_NOTIFICATION_TIMEOUT: Duration = Duration::from_secs(5);
 const NOTIFICATION_ADVANCE_INTERVAL: Duration = Duration::from_millis(50);
 struct DismissRequest;
 
+// HOB PATCH: toasts live on animation clock time (`gpui::animation_clock`): paused,
+// they neither come, go nor count down.
+fn toast_now(cx: &App) -> std::time::Instant {
+    gpui::animation_clock::now_at(cx.background_executor().now())
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub enum NotificationType {
     #[default]
@@ -801,9 +807,18 @@ impl NotificationList {
         // handle on the list would have to be dropped from inside its own future.
         cx.spawn_in(window, async move |view, cx| {
             loop {
-                cx.background_executor()
-                    .timer(NOTIFICATION_ADVANCE_INTERVAL)
-                    .await;
+                // HOB PATCH: a tick of animation clock time. A finished clock's is over at
+                // once, so then it is one of real time.
+                gpui::animation_clock::transition_timer(
+                    cx.background_executor(),
+                    NOTIFICATION_ADVANCE_INTERVAL,
+                )
+                .await;
+                if gpui::animation_clock::is_finished() {
+                    cx.background_executor()
+                        .timer(NOTIFICATION_ADVANCE_INTERVAL)
+                        .await;
+                }
                 let running = view.update_in(cx, |view, window, cx| {
                     view.advance(window, cx);
                     view.is_advancing = view.needs_clock();
@@ -917,7 +932,8 @@ impl NotificationList {
                 move |view, _, _: &DismissRequest, window, cx| {
                     if view
                         .notifications
-                        .dismiss(&dismiss_id, cx.background_executor().now())
+                        // HOB PATCH: animation clock time.
+                        .dismiss(&dismiss_id, toast_now(cx))
                     {
                         if let Some(note) = view.notifications.get(&dismiss_id) {
                             note.update(cx, |note, cx| note.begin_close(cx));
@@ -938,7 +954,8 @@ impl NotificationList {
             id,
             notification,
             ToastOptions { timeout },
-            cx.background_executor().now(),
+            // HOB PATCH: animation clock time.
+            toast_now(cx),
         );
         self.start_advancing(window, cx);
         cx.notify();
@@ -970,9 +987,9 @@ impl NotificationList {
     }
 
     fn advance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let changes = self
-            .notifications
-            .advance(cx.background_executor().now(), self.is_expanded());
+        // HOB PATCH: animation clock time.
+        let now = toast_now(cx);
+        let changes = self.notifications.advance(now, self.is_expanded());
         for id in changes.presented {
             if let Some(note) = self.notifications.get(&id) {
                 note.update(cx, |note, cx| note.complete_enter(cx));
@@ -1010,7 +1027,8 @@ impl NotificationList {
         SystemNotificationRegistry::dismiss(cx, &id, window.window_handle().window_id());
         if self
             .notifications
-            .dismiss(&id, cx.background_executor().now())
+            // HOB PATCH: animation clock time.
+            .dismiss(&id, toast_now(cx))
         {
             if let Some(n) = self.notifications.get(&id) {
                 n.update(cx, |note, cx| note.begin_close(cx))
@@ -1046,7 +1064,8 @@ impl NotificationList {
             let id = n.read(cx).id.clone();
             if self
                 .notifications
-                .dismiss(&id, cx.background_executor().now())
+                // HOB PATCH: animation clock time.
+                .dismiss(&id, toast_now(cx))
             {
                 n.update(cx, |note, cx| note.begin_close(cx));
                 self.start_advancing(window, cx);
@@ -1059,7 +1078,8 @@ impl NotificationList {
         SystemNotificationRegistry::dismiss_all(cx, window.window_handle().window_id());
         for id in self
             .notifications
-            .dismiss_all(cx.background_executor().now())
+            // HOB PATCH: animation clock time.
+            .dismiss_all(toast_now(cx))
         {
             if let Some(note) = self.notifications.get(&id) {
                 note.update(cx, |note, cx| note.begin_close(cx));

@@ -46,6 +46,22 @@ mod windows;
 mod fallback;
 pub(crate) use fallback::FallbackMenuOverlay;
 
+// HOB PATCH: the host can ask for the drawn menu on every platform. An OS menu
+// runs a modal tracking loop (macOS `popUpMenuPositioningItem`, Windows
+// `TrackPopupMenu`) that blocks the app until a person dismisses it: a headless window
+// or an agent driving the app through Hob.Inspector never can.
+static DRAWN_MENUS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether [`NativeMenu::show`] draws the menu in the window (as on Linux) instead of
+/// asking the operating system, on every platform.
+pub fn set_drawn_menus(drawn: bool) {
+    DRAWN_MENUS.store(drawn, std::sync::atomic::Ordering::Release);
+}
+
+fn drawn_menus() -> bool {
+    DRAWN_MENUS.load(std::sync::atomic::Ordering::Acquire)
+}
+
 enum NativeMenuItem {
     Separator,
     Item {
@@ -213,6 +229,12 @@ impl NativeMenu {
     /// item is selected, its action is dispatched via [`Window::dispatch_action`].
     pub fn show(self, position: Point<Pixels>, window: &mut Window, cx: &mut App) {
         if self.items.is_empty() {
+            return;
+        }
+
+        // HOB PATCH: the drawn menu when the host asks for it (`set_drawn_menus`).
+        if drawn_menus() {
+            fallback::show(self.items, position, window, cx);
             return;
         }
 

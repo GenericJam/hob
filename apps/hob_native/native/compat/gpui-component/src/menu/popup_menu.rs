@@ -44,6 +44,45 @@ const SUBMENU_WINDOW_MARGIN: Pixels = px(4.);
 /// After a longer pause, the next letter starts a new prefix.
 pub(crate) const TYPE_SELECT_TIMEOUT: Duration = Duration::from_secs(1);
 
+// HOB PATCH: lets the host see drawn menus (Hob.Inspector): an element it
+// returns is added inside the menu, and inside each of its items, where it can record
+// their bounds.
+/// A part of an open popup menu, for [`observe_menus`].
+pub enum MenuPart {
+    /// The menu itself.
+    Menu,
+    /// An item that can be chosen or opens a submenu, at `row` among the menu's items.
+    Item {
+        row: usize,
+        label: SharedString,
+        disabled: bool,
+        checked: bool,
+        submenu: bool,
+    },
+}
+
+/// Called while a popup menu is rendered, with the menu's entity id and the part.
+pub type MenuObserver = fn(u64, MenuPart, &mut Window, &mut App) -> Option<AnyElement>;
+
+static MENU_OBSERVER: std::sync::OnceLock<MenuObserver> = std::sync::OnceLock::new();
+
+/// Sets the observer every popup menu calls as it renders itself and its items (once per
+/// process).
+pub fn observe_menus(observer: MenuObserver) {
+    let _ = MENU_OBSERVER.set(observer);
+}
+
+fn observe_menu(
+    menu: u64,
+    part: MenuPart,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    MENU_OBSERVER
+        .get()
+        .and_then(|observer| observer(menu, part, window, cx))
+}
+
 pub fn init(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("enter", Confirm { secondary: false }, Some(CONTEXT)),
@@ -1607,8 +1646,31 @@ impl PopupMenu {
             _ => rems(1.625),
         };
 
+        // HOB PATCH: the host's observer of this item (`observe_menus`).
+        let observer = match item {
+            PopupMenuItem::Item {
+                label, disabled, ..
+            } => Some((label.clone(), *disabled, false)),
+            PopupMenuItem::Submenu {
+                label, disabled, ..
+            } => Some((label.clone(), *disabled, true)),
+            _ => None,
+        }
+        .and_then(|(label, disabled, submenu)| {
+            let part = MenuPart::Item {
+                row: ix,
+                label,
+                disabled,
+                checked: item.is_checked(),
+                submenu,
+            };
+            observe_menu(cx.entity().entity_id().as_u64(), part, window, cx)
+        });
+
         let this = MenuItemElement::new(ix)
             .relative()
+            // HOB PATCH: as above.
+            .children(observer)
             .text_sm()
             .py_0()
             .px(INNER_PADDING)
@@ -2013,10 +2075,15 @@ impl Render for PopupMenu {
             radius: concentric_radius(cx.theme().radius, rems(0.25).to_pixels(window.rem_size())),
         };
 
+        // HOB PATCH: the host's observer of this menu (`observe_menus`).
+        let observer = observe_menu(view.entity_id().as_u64(), MenuPart::Menu, window, cx);
+
         v_flex()
             .id("popup-menu")
             .test_support()
             .role(Role::Menu)
+            // HOB PATCH: as above.
+            .children(observer)
             .when_some(self.accessibility_label.clone(), |this, label| {
                 this.aria_label(label)
             })
