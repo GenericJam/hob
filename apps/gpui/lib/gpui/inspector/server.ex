@@ -86,6 +86,9 @@ defmodule GPUI.Inspector.Server do
   @spec directory() :: Path.t()
   def directory, do: Path.join(:filename.basedir(:user_cache, "gpui"), "inspect")
 
+  @max_request_bytes 4_000_000
+  @discard_ms 5_000
+
   @impl GenServer
   def init(opts) do
     runtime = Keyword.fetch!(opts, :runtime)
@@ -289,24 +292,43 @@ defmodule GPUI.Inspector.Server do
   end
 
   defp serve(client, runtime, token, server) do
-    case recv_line(client, []) do
+    case recv_line(client, [], 0) do
       {:ok, line} ->
         reply = line |> handle_line(runtime, token, server) |> encode!()
         :gen_tcp.send(client, [reply, "\n"])
         serve(client, runtime, token, server)
+
+      {:error, :too_long} ->
+        error = "the request is longer than #{div(@max_request_bytes, 1_000_000)} MB"
+        :gen_tcp.send(client, [encode!(%{ok: false, error: error}), "\n"])
+        discard(client, System.monotonic_time(:millisecond) + @discard_ms)
+        :gen_tcp.close(client)
 
       {:error, _closed} ->
         :gen_tcp.close(client)
     end
   end
 
-  # A line longer than the socket's buffer arrives in several pieces.
-  defp recv_line(client, pieces) do
+  # A line longer than the socket's buffer arrives in several pieces. The token is in it, so
+  # until its end anyone may be sending: it is kept up to a limit only.
+  defp recv_line(client, pieces, size) do
     with {:ok, piece} <- :gen_tcp.recv(client, 0) do
-      if String.ends_with?(piece, "\n"),
-        do: {:ok, IO.iodata_to_binary([pieces | piece])},
-        else: recv_line(client, [pieces | piece])
+      size = size + byte_size(piece)
+
+      cond do
+        size > @max_request_bytes -> {:error, :too_long}
+        String.ends_with?(piece, "\n") -> {:ok, IO.iodata_to_binary([pieces | piece])}
+        true -> recv_line(client, [pieces | piece], size)
+      end
     end
+  end
+
+  # Closing a socket with input unread resets the connection, and the client may lose the
+  # answer: what it had already sent is read and dropped first, for a limited time.
+  defp discard(client, deadline) do
+    with true <- System.monotonic_time(:millisecond) < deadline,
+         {:ok, _dropped} <- :gen_tcp.recv(client, 0, 200),
+         do: discard(client, deadline)
   end
 
   defp handle_line(line, runtime, token, server) do

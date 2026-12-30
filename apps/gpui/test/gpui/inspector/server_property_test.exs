@@ -74,6 +74,30 @@ defmodule GPUI.Inspector.ServerPropertyTest do
 
       assert %{"ok" => true, "result" => [%{"title" => "Server"}]} = answer(socket)
     end
+
+    test "a request past the limit is refused before its end, and only its connection closed",
+         context do
+      other = connect(context.port)
+      socket = connect(context.port)
+      # No line break and no token: 5 MB of a request that never ends.
+      :ok = :gen_tcp.send(socket, String.duplicate("a", 5_000_000))
+
+      assert %{"ok" => false, "error" => "the request is longer than 4 MB"} = answer(socket)
+      assert :gen_tcp.recv(socket, 0, 5_000) == {:error, :closed}
+
+      :ok = :gen_tcp.send(other, [JSON.encode!(%{token: context.token, cmd: "windows"}), "\n"])
+      assert %{"ok" => true} = answer(other)
+    end
+
+    test "a request just under the limit is answered", context do
+      request = %{token: context.token, cmd: "windows", args: %{note: ""}}
+      padding = 4_000_000 - byte_size(JSON.encode!(request)) - 1
+      request = put_in(request.args.note, String.duplicate("a", padding))
+
+      socket = connect(context.port)
+      :ok = :gen_tcp.send(socket, [JSON.encode!(request), "\n"])
+      assert %{"ok" => true} = answer(socket)
+    end
   end
 
   defp encoded(term), do: term |> Server.jsonable() |> Server.encode!() |> JSON.decode!()
