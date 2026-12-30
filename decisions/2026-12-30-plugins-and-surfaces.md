@@ -1,7 +1,8 @@
 # Plugins and surfaces
 
 - Date: 2026-12-30
-- Status: accepted; not built yet, and not yet proven (roadmap step 7)
+- Status: accepted; `Hob.Plugin` and `Hob.Surface.Program` are built in Elixir. The `<surface>`
+  element isn't, and nothing is proven in an app yet (roadmap step 7)
 - Source: GenericJam/gpui#150, "Decided" 15, "Ways to fill a surface", step 7
 
 ## Context
@@ -31,7 +32,7 @@ There are four ways to fill one:
 | Way | State |
 |---|---|
 | Shapes from Elixir (`UI.paint`) | Only rectangles and lines today; to be brought up to mob's `Canvas` |
-| Pictures (`GPUI.Stream`) | Works today on all three systems, raw or JPEG, from any process; every frame is copied through main memory |
+| Pictures (`Hob.Stream`) | Works today on all three systems, raw or JPEG, from any process; every frame is copied through main memory |
 | An OS view inside the window (`NativeView`, GPUI 0.3.0) | macOS only so far; zed-industries/gpui#407 (open, unreviewed) adds Windows; nothing was found for Linux |
 | A shared GPU texture (`paint_surface`) | macOS only |
 

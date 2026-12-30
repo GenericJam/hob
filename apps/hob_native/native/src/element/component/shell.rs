@@ -117,8 +117,12 @@ fn sidebar_item(
     let event = node.click.clone();
     let visual_event = node.click;
     let visual_runtime = runtime.clone();
-    let label = node.label.clone();
+    let label = node
+        .accessibility_label
+        .unwrap_or_else(|| node.label.clone());
     let visual = SidebarMenuItem::new(node.label)
+        // The element around it is the button.
+        .role(None)
         .active(node.active)
         .disable(node.disabled)
         .on_click(move |_click, _window, _cx| {

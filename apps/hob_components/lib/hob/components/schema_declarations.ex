@@ -73,6 +73,7 @@ defmodule Hob.Components.Schema.Declarations do
       attrs: [
         id: :string,
         label: :required_string,
+        accessibility_label: :accessibility_label,
         clipboard_text: :string,
         file_prompt: :string,
         file_max_bytes: {:default, :positive_integer, 10_485_760},
@@ -349,6 +350,7 @@ defmodule Hob.Components.Schema.Declarations do
       attrs: [
         id: :string,
         label: :required_string,
+        accessibility_label: :accessibility_label,
         size: {:enum, ["xs", "sm", "md", "lg"]},
         checked: :boolean,
         disabled: :boolean
@@ -459,6 +461,7 @@ defmodule Hob.Components.Schema.Declarations do
         id: :string,
         checked: :boolean,
         label: :required_string,
+        accessibility_label: :accessibility_label,
         size: {:enum, ["xs", "sm", "md", "lg"]},
         disabled: :boolean,
         loading: :boolean
@@ -882,7 +885,13 @@ defmodule Hob.Components.Schema.Declarations do
     },
     %{
       __struct__: Hob.Schema.Component,
-      attrs: [id: :string, label: :required_string, active: :boolean, disabled: :boolean],
+      attrs: [
+        id: :string,
+        label: :required_string,
+        accessibility_label: :accessibility_label,
+        active: :boolean,
+        disabled: :boolean
+      ],
       children: false,
       events: [click: :"phx-click"],
       extension: nil,

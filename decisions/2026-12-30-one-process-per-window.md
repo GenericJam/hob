@@ -1,7 +1,8 @@
 # One process per window
 
 - Date: 2026-12-30
-- Status: accepted; not built yet
+- Status: accepted; the Elixir half is built (`Hob.Window`, `Hob.Windows`) and has only met a
+  stand-in for the native side
 - Source: GenericJam/gpui#150, "Decided" 9 and 10; GenericJam/gpui#147 and its comment
 
 ## Context

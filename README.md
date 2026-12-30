@@ -21,9 +21,18 @@ The plan and its order are in
 | | |
 | --- | --- |
 | **Works today** | Windows, layout, text, controls, tables and trees, themes, accessibility, live video, an inspector agents can drive, recorded test flows |
-| **Being built** | Everything described below, `Hob.Window` included |
+| **Written in Elixir, not yet shown by anything native** | The new core: a process for each window (`Hob.Window`, `Hob.Windows`), menus described from its state, back and forward, plugins, and regions drawn by a Python program |
+| **Being built** | The native half of that, and the rest described below |
+
+The new window core has only met a stand-in for the native side, in hob's own tests. No window
+of it has been on a screen. Until it can be, apps use `Hob.Application`, `Hob.View` and
+`Hob.Runtime`, which stay as they are.
 
 ## A window
+
+This is the goal, and it doesn't compile yet: `~HOB` and the imports are not in `Hob.Window`.
+What works in Elixir today is in
+[Windows and their processes](apps/hob/guides/concepts/processes.md).
 
 ```elixir
 defmodule Notes.EditorWindow do
@@ -55,15 +64,15 @@ defmodule Notes.EditorWindow do
     {:noreply, assign(socket, note: %{socket.assigns.note | body: body}, changed?: true)}
   end
 
-  def handle_info({:click, :save}, socket) do
+  def handle_info({:click, :save, _info}, socket) do
     {:noreply, assign(socket, note: Notes.save!(socket.assigns.note), changed?: false)}
   end
 end
 ```
 
-The button and the menu item both send `{:click, :save}`, so one clause handles both. The menu
-greys out when there is nothing to save, because it is described from the same assigns as the
-rest of the window.
+The button and the menu item both send `{:click, :save, info}`, so one clause handles both.
+`info` has the keys held, such as Shift. The menu greys out when there is nothing to save,
+because it is described from the same assigns as the rest of the window.
 
 ## What it will feel like
 
@@ -112,8 +121,10 @@ mix setup
 mix ci
 ```
 
-`mix ci` needs Rust and the system's build tools; `mix hob.doctor` says what is missing. Read
-[AGENTS.md](AGENTS.md) before changing anything: it has the rules, for people and agents alike.
+`mix ci` needs Rust and the system's build tools; `mix hob.doctor` says what is missing. The
+tests that run a Python program are left out without Python 3, which the doctor doesn't check.
+Read [AGENTS.md](AGENTS.md) before changing anything: it has the rules, for people and agents
+alike.
 
 ## Thanks
 

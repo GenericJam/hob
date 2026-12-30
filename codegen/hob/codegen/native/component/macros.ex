@@ -87,7 +87,10 @@ defmodule Hob.Codegen.Native.Component.Macros do
 
   defp component_field_type(:id, :string), do: quote(do: String.t())
   defp component_field_type(_name, :required_string), do: quote(do: String.t())
-  defp component_field_type(_name, :string), do: quote(do: R.option(String.t()))
+
+  defp component_field_type(_name, type) when type in [:string, :accessibility_label],
+    do: quote(do: R.option(String.t()))
+
   defp component_field_type(_name, {:default, :string}), do: quote(do: String.t())
 
   defp component_field_type(_name, {:default, type, _value})
@@ -143,7 +146,7 @@ defmodule Hob.Codegen.Native.Component.Macros do
   defp component_decoder_expr(name, :required_string),
     do: quote(do: unwrap!(component_required_string_attr(term, unquote(atom_call(name)))))
 
-  defp component_decoder_expr(name, :string),
+  defp component_decoder_expr(name, type) when type in [:string, :accessibility_label],
     do: quote(do: unwrap!(component_string_attr(term, unquote(atom_call(name)))))
 
   defp component_decoder_expr(name, {:default, :string}),

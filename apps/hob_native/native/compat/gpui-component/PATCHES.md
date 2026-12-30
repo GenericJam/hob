@@ -34,6 +34,8 @@ in `../gpui-base`. Seeing the changes: `diff -r` against the published crate.
 - **Sidebar** (`src/sidebar/mod.rs`): `Sidebar::list_state` takes the state of the list of groups
   from the caller, to scroll it and read its position; `Sidebar::underlay` draws an element first
   inside the sidebar, where `hob_nif` records it.
+  `SidebarMenuItem::role` (`src/sidebar/menu.rs`): hob draws an item inside a button of its own,
+  so the row takes `None` and isn't in the accessibility tree a second time.
 - **Menus** (`src/menu/popup_menu.rs`, `src/menu/mod.rs`): `menu::observe_menus` installs an
   observer that each popup menu calls as it draws itself and its items (`MenuPart`).
 - **Native menus** (`src/native_menu/mod.rs`): `native_menu::set_drawn_menus(true)` draws

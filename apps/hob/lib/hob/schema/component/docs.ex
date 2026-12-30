@@ -120,6 +120,7 @@ defmodule Hob.Schema.Component.Docs do
   defp type_doc({:default, type, _value}), do: type_doc(type)
   defp type_doc(:string), do: "`String.t()`"
   defp type_doc(:required_string), do: "non-empty `String.t()`"
+  defp type_doc(:accessibility_label), do: "non-empty `String.t()` of at most 512 bytes"
   defp type_doc(:number), do: "`number()`"
   defp type_doc(:non_negative_number), do: "non-negative `number()`"
   defp type_doc(:positive_number), do: "positive `number()`"
@@ -160,7 +161,9 @@ defmodule Hob.Schema.Component.Docs do
 
   defp type_ast({:default, type}), do: type_ast(type)
   defp type_ast({:default, type, _value}), do: type_ast(type)
-  defp type_ast(type) when type in [:string, :required_string], do: quote(do: String.t())
+
+  defp type_ast(type) when type in [:string, :required_string, :accessibility_label],
+    do: quote(do: String.t())
 
   defp type_ast(type)
        when type in [

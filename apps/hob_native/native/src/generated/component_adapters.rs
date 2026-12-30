@@ -8,6 +8,7 @@ pub(crate) fn switch_to_owner(wire: SwitchComponentNode) -> hob_components::Swit
         id: wire.id,
         checked: wire.checked,
         label: wire.label,
+        accessibility_label: wire.accessibility_label,
         size: wire.size,
         disabled: wire.disabled,
         loading: wire.loading,

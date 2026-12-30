@@ -697,6 +697,7 @@ mod a11y_click_tests {
             },
             id: "more".to_string(),
             label: "More".to_string(),
+            accessibility_label: None,
             clipboard_text: None,
             file_prompt: None,
             file_max_bytes: 0,

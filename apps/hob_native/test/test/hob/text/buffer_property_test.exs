@@ -1,5 +1,3 @@
-Code.require_file("../../../../../hob/test/support/generators.ex", __DIR__)
-
 defmodule Hob.Text.BufferPropertyTest do
   use ExUnit.Case, async: true
   use ExUnitProperties

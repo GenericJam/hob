@@ -619,6 +619,8 @@ pub struct SidebarMenuItem {
     label: SharedString,
     accessibility_label: Option<SharedString>,
     accessibility_id: Option<SharedString>,
+    // HOB PATCH: `SidebarMenuItem::role`.
+    role: gpui_base::RoleOverride,
     label_style: StyleRefinement,
     style: StyleRefinement,
     handler: ItemClick,
@@ -643,6 +645,7 @@ impl SidebarMenuItem {
             label: label.into(),
             accessibility_label: None,
             accessibility_id: None,
+            role: gpui_base::RoleOverride::Implicit,
             label_style: StyleRefinement::default(),
             style: StyleRefinement::default(),
             handler: Rc::new(|_, _, _| {}),
@@ -693,6 +696,15 @@ impl SidebarMenuItem {
     /// Sets the author-provided identifier exposed to accessibility clients (AXIdentifier on macOS, AutomationId on Windows, AT-SPI id on Linux).
     pub fn accessibility_id(mut self, id: impl Into<SharedString>) -> Self {
         self.accessibility_id = Some(id.into());
+        self
+    }
+
+    // HOB PATCH: an item drawn outside a `SidebarMenu`, inside a control that has the role,
+    // the name and the focus, is no tree item of its own.
+    /// Set the role of the item row, a tree item by default. `None` leaves the row out of
+    /// the accessibility tree.
+    pub fn role(mut self, role: impl Into<gpui_base::RoleOverride>) -> Self {
+        self.role = role.into();
         self
     }
 
@@ -926,6 +938,7 @@ impl PreparedItem {
         let collapsed_tooltip = item.collapsed_tooltip();
         let label_text = item.label.clone();
         let accessibility_label = item.accessibility_label.clone();
+        let role = item.role.resolve(|| Role::TreeItem);
         let is_submenu = row.submenu.is_some();
         let is_collapsed = item.collapsed;
         let is_active = item.active;
@@ -962,7 +975,8 @@ impl PreparedItem {
                     .size_full()
                     .id("sidebar-item")
                     .test_support()
-                    .role(Role::TreeItem)
+                    // HOB PATCH: `SidebarMenuItem::role`.
+                    .when_some(role, |this, role| this.role(role))
                     .aria_label(accessibility_label.unwrap_or_else(|| label_text.clone()))
                     .when_some(item.accessibility_id.clone(), |this, id| {
                         this.accessibility_id(id)

@@ -48,6 +48,9 @@ pub fn render(node: SwitchNode, context: &mut SwitchRenderContext<'_>) -> Render
     );
     let mut element = element;
     element = element.label(node.label);
+    if let Some(name) = node.accessibility_label {
+        element = element.accessibility_label(name);
+    }
     element = match node.size.as_deref() {
         Some("xs") => element.xsmall(),
         Some("sm") => element.small(),

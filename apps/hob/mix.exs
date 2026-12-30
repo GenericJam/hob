@@ -18,6 +18,7 @@ defmodule Hob.MixProject do
       lockfile: project_path("mix.lock", "mix.lock"),
       elixir: "~> 1.20",
       elixirc_options: [check_cwd: false],
+      elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
       deps: deps(),
       package: package(),
@@ -25,9 +26,7 @@ defmodule Hob.MixProject do
         "Renderer-independent application, session, snapshot, and declarative UI contracts for Hob.",
       source_url: @source_url,
       homepage_url: @source_url,
-      docs: docs(),
-      # Shared generators, required by the tests that use them.
-      test_ignore_filters: [&String.starts_with?(&1, "test/support/")]
+      docs: docs()
     ]
   end
 
@@ -39,12 +38,15 @@ defmodule Hob.MixProject do
     if @in_umbrella, do: Path.join(@umbrella_root, umbrella_path), else: package_path
   end
 
+  defp elixirc_paths(:test), do: ["lib", "test/support"]
+  defp elixirc_paths(_env), do: ["lib"]
+
   defp package do
     [
       name: "hob",
       licenses: ["MIT"],
       links: %{"GitHub" => @source_url},
-      files: ~w(lib native guides examples mix.exs README.md CHANGELOG.md LICENSE),
+      files: ~w(lib priv native guides examples mix.exs README.md CHANGELOG.md LICENSE),
       exclude_patterns: [~r{^native/target(?:/|$)}]
     ]
   end
@@ -71,6 +73,8 @@ defmodule Hob.MixProject do
         "guides/documentation.md",
         "guides/getting-started/first-application.md",
         "guides/concepts/sessions-snapshots-and-displays.md",
+        "guides/concepts/processes.md",
+        "guides/concepts/plugins.md",
         "guides/ui/components.md",
         "guides/ui/templates-and-elements.md",
         "guides/ui/forms-and-controls.md",
@@ -83,6 +87,9 @@ defmodule Hob.MixProject do
         "guides/ui/windows-and-lifecycle.md",
         "guides/ui/commands-and-shortcuts.md",
         "guides/ui/overlays-and-menus.md",
+        "guides/ui/menus.md",
+        "guides/ui/history.md",
+        "guides/ui/surfaces.md",
         "guides/remote/remote-displays.md",
         "guides/testing/overview.md",
         "guides/testing/application-tests.md",
@@ -130,6 +137,27 @@ defmodule Hob.MixProject do
           Hob.Debug,
           Hob.Dev.Reload,
           Hob.View
+        ],
+        "Window core": [
+          Hob.Menu,
+          Hob.Window,
+          Hob.Window.Options,
+          Hob.Windows,
+          Hob.Socket,
+          Hob.Native,
+          Hob.History,
+          Hob.History.Assigns,
+          Hob.History.Shortcuts
+        ],
+        Plugins: [
+          Hob.Plugin,
+          Hob.Plugin.Manifest,
+          Hob.Plugin.Packaging,
+          Hob.Plugin.SelfTest
+        ],
+        Surfaces: [
+          Hob.Surface,
+          Hob.Surface.Program
         ],
         "Advanced infrastructure": [Hob.Session],
         Text: [
@@ -233,6 +261,20 @@ defmodule Hob.MixProject do
       Hob.Debug,
       Hob.Dev.Reload,
       Hob.View,
+      Hob.Menu,
+      Hob.Plugin,
+      Hob.Plugin.Manifest,
+      Hob.Plugin.Packaging,
+      Hob.Plugin.SelfTest,
+      Hob.Window,
+      Hob.Window.Options,
+      Hob.Windows,
+      Hob.Socket,
+      Hob.History,
+      Hob.History.Assigns,
+      Hob.History.Shortcuts,
+      Hob.Surface,
+      Hob.Surface.Program,
       Hob.Text.Buffer,
       Hob.Text.Position,
       Hob.Text.Range,

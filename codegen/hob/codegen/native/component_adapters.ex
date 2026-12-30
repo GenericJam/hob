@@ -6,7 +6,7 @@ defmodule Hob.Codegen.Native.ComponentAdapters do
   alias RustQ.Rust.AST.Builder, as: A
 
   @migrated [
-    switch: [:id, :checked, :label, :size, :disabled, :loading, :change],
+    switch: [:id, :checked, :label, :accessibility_label, :size, :disabled, :loading, :change],
     slider: [
       :id,
       :label,

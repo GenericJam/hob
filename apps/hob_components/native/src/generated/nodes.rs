@@ -40,6 +40,7 @@ pub struct SwitchNode {
     pub id: String,
     pub checked: bool,
     pub label: String,
+    pub accessibility_label: Option<String>,
     pub size: Option<String>,
     pub disabled: bool,
     pub loading: bool,
