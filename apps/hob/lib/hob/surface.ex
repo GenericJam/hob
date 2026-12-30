@@ -93,6 +93,9 @@ defmodule Hob.Surface do
     }
   end
 
+  defguardp is_points(size) when is_number(size) and size >= 0
+  defguardp is_pixels(size) when is_integer(size) and size >= 0
+
   @doc """
   Fills in what `event` leaves out, so a surface always gets every key; raises
   `ArgumentError` when it isn't a `t:event/0`. For the modules that implement `c:tell/2`.
@@ -101,8 +104,8 @@ defmodule Hob.Surface do
   def event!(
         {:resize, %{width: w, height: h, pixel_width: pw, pixel_height: ph, scale: s}} = event
       )
-      when is_number(w) and w >= 0 and is_number(h) and h >= 0 and is_integer(pw) and pw >= 0 and
-             is_integer(ph) and ph >= 0 and is_number(s) and s > 0,
+      when is_points(w) and is_points(h) and is_pixels(pw) and is_pixels(ph) and
+             is_number(s) and s > 0,
       do: event
 
   def event!({kind, on?} = event) when kind in [:visible, :focus] and is_boolean(on?), do: event
@@ -124,14 +127,12 @@ defmodule Hob.Surface do
     defaults = %{phase: nil, key: nil, text: nil, repeat: false, modifiers: []}
     key = fill_in!(key, defaults, event)
 
-    if text_or_nil?(key.text) and is_boolean(key.repeat),
+    if (is_nil(key.text) or is_binary(key.text)) and is_boolean(key.repeat),
       do: {:key, key},
       else: invalid!(event)
   end
 
   def event!(event), do: invalid!(event)
-
-  defp text_or_nil?(text), do: is_nil(text) or is_binary(text)
 
   defp fill_in!(given, defaults, event) do
     filled = Map.merge(defaults, given)
