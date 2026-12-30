@@ -12,8 +12,10 @@
   - in an app with colours of its own, text typed in a combobox's search field always has
     the popover's text colour. Without a `popover_foreground` it took the colour of the text
     around the combobox;
-  - some default colours differ slightly: the focus ring, links, the dark theme's progress
-    bar, and the text of a select's highlighted option.
+  - sliders, tabs and accordion headers can be reached with Tab;
+  - components look a little different: the labels of buttons, checkboxes, switches and radios
+    are 14 px (were 16), fields and buttons have no shadow, an accordion is one card, and the
+    focus ring, links and the dark theme's progress bar have other colours.
 - On Linux, `GPUI_HEADLESS` in the environment means nothing to an app: `HOB_HEADLESS=1`
   is the way to run one off the screen.
 

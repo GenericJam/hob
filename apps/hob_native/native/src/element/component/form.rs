@@ -237,7 +237,7 @@ pub(crate) fn render_input_component(
     node: InputComponentNode,
     context: &mut ElementRenderContext<'_, '_>,
 ) -> gpui::AnyElement {
-    use gpui::{InteractiveElement, IntoElement, ParentElement, Styled};
+    use gpui::{prelude::FluentBuilder, InteractiveElement, IntoElement, ParentElement, Styled};
     use gpui_component::{
         input::{Enter, Input, InputEvent, Textarea},
         spinner::Spinner,
@@ -505,7 +505,7 @@ pub(crate) fn render_input_component(
         TextInput::Lines(state) => field
             .relative()
             .child(apply_component_styles(
-                control!(Textarea::new(state)),
+                control!(Textarea::new(state)).when(node.loading, |area| area.pr_6()),
                 style,
             ))
             .children(node.loading.then(|| {
