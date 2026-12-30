@@ -51,6 +51,8 @@ Anything that parses, validates, encodes, orders or keeps history has at least o
   back; an operation and its opposite cancel out; the result doesn't depend on the order given.
 - Generators for shapes used in more than one file go in `test/support/`.
 - When a property finds a bug, keep the shrunk case as an ordinary test as well.
+- They run 100 times each. Before you trust a new one, run it 1,000 times:
+  `ELIXIR_ERL_OPTIONS="-stream_data max_runs 1000" mix test FILE`. Rare cases turn up there.
 - Don't restate the implementation as a property. If you can't name an invariant, write examples.
 
 ## Before you commit

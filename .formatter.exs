@@ -1,5 +1,6 @@
 # Used by "mix format" from the umbrella root.
 [
+  import_deps: [:stream_data],
   inputs: [
     "{mix,.formatter}.exs",
     "config/**/*.{ex,exs}",
