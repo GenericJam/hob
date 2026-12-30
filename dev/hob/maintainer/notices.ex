@@ -16,15 +16,8 @@ defmodule Hob.Maintainer.Notices do
   @features "gpui-component-host,inspect"
   @apps [:hob, :hob_components, :hob_native]
 
-  # The crates of this repository. ztracing is hob's own few lines in place of Zed's crate.
-  @own_crates ~w(hob_nif hob_core hob_components ztracing)
-  @changed %{
-    "gpui" => "https://github.com/zed-industries/zed",
-    "gpui_linux" => "https://github.com/zed-industries/zed",
-    "gpui_wgpu" => "https://github.com/zed-industries/zed",
-    "gpui-component" => "https://github.com/longbridge/gpui-component",
-    "taffy" => "https://crates.io/crates/taffy"
-  }
+  @own_crates ~w(hob_nif hob_core hob_components)
+  @changed_copies "apps/hob_native/native/compat"
 
   # Listed by Rust without a text. They are for Intel SGX enclaves and VEX robots.
   @std_left_out ~w(fortanix-sgx-abi vex-sdk)
@@ -33,8 +26,8 @@ defmodule Hob.Maintainer.Notices do
 
   @licence_name ~r/^(licen[sc]e|unlicense|copying|copyright|notice|patents?$|third.?party)/i
   @font_name ~r/\.(ttf|otf|ttc|woff2?)$/i
-  @source_files ~w(.rs .c .h .xml)
-  @tests ~r{(^|/)([\w-]*tests?|examples?|benches)/}
+  @source_files ~w(.rs .c .h .xml .svg)
+  @tests ~r{(^|/)([\w-]*tests?|test_fonts|examples?|benches)/}
 
   @inputs [
     "LICENSE",
@@ -44,11 +37,13 @@ defmodule Hob.Maintainer.Notices do
     "apps/*/native/Cargo.toml",
     "apps/hob_native/native/compat/*/Cargo.toml",
     # Read for `by_hand.ex`; the other files it reads have the version of their crate.
-    "apps/hob_native/native/compat/gpui_linux/src/linux/x11/clipboard.rs",
+    "apps/hob_native/native/compat/gpui_platform_linux/src/linux/x11/clipboard.rs",
     "dev/hob/maintainer/notices.ex",
     "dev/hob/maintainer/notices/*.ex",
     "dev/hob/maintainer/notices/texts/*"
   ]
+  # What a copyright can be in: an XML element, a block comment or lines of `//`.
+  @comment ~r{<copyright>.*?</copyright>|/\*.*?\*/|(?:^[ \t]*//(?![/!])[^\n]*\n)+}ms
   @last_line ~r/\A(.*)<!-- contents ([0-9a-f]{64}) made from ([0-9a-f]{64}) -->\n\z/s
 
   @type package :: %{
@@ -67,7 +62,7 @@ defmodule Hob.Maintainer.Notices do
   @doc "Makes the file's contents. Fetches the sources of crates that aren't there yet."
   @spec generate!() :: String.t()
   def generate! do
-    {changed, crates} = Enum.split_with(crates!(), &Map.has_key?(@changed, &1.name))
+    {changed, crates} = Enum.split_with(crates!(), &(&1.dir =~ @changed_copies))
     check_decisions!(changed ++ crates)
 
     [
@@ -113,7 +108,7 @@ defmodule Hob.Maintainer.Notices do
   @spec inputs(Path.t()) :: String.t()
   def inputs(root \\ Paths.root()) do
     files = Enum.flat_map(@inputs, &(root |> Path.join(&1) |> Path.wildcard()))
-    copies = root |> Path.join("apps/hob_native/native/compat/*") |> Path.wildcard()
+    copies = root |> Path.join("#{@changed_copies}/*") |> Path.wildcard()
 
     files =
       for file <- files ++ Enum.flat_map(copies, &licence_files/1),
@@ -159,8 +154,8 @@ defmodule Hob.Maintainer.Notices do
         do: file
   end
 
-  # `cargo metadata` lists what any feature of the workspace turns on, tests' included: some 60
-  # crates more than are built. `cargo tree` resolves the features as a build does.
+  # `cargo metadata` lists what any feature of the workspace turns on, tests' included, so also
+  # crates no build has. `cargo tree` resolves the features as a build does.
   defp crates! do
     packages = NativeWorkspace.metadata!().packages
     by_name = Map.new(packages, &{"#{&1.name} v#{&1.version}", &1})
@@ -174,8 +169,8 @@ defmodule Hob.Maintainer.Notices do
     |> Enum.map(&Map.put(&1, :dir, no_fonts!(Path.dirname(&1.manifest_path), label(&1))))
     |> Enum.reject(&(&1.name in @own_crates))
     |> Enum.map(fn crate ->
-      source = source(crate, packages)
-      package({crate.name, crate.version}, crate.license, source, crate_texts(crate), crate.dir)
+      texts = texts_in(crate.dir)
+      package({crate.name, crate.version}, crate.license, source(crate), texts, crate.dir)
     end)
   end
 
@@ -194,38 +189,19 @@ defmodule Hob.Maintainer.Notices do
     dir
   end
 
-  # A crate from a Git repository can have its licence at the top of the repository.
-  defp crate_texts(%{source: "git+" <> _url, dir: dir}) do
-    Enum.find_value([dir, Path.join(dir, ".."), Path.join(dir, "../..")], [], fn folder ->
-      if licence_at_top?(folder), do: texts_in(folder)
-    end)
-  end
+  # Our changed copies have no source in Cargo's eyes; they were taken from crates.io too.
+  defp source(%{source: "registry+" <> _index} = crate), do: source(%{crate | source: nil})
 
-  defp crate_texts(crate), do: texts_in(crate.dir)
-
-  defp licence_at_top?(folder), do: folder |> File.ls!() |> Enum.any?(&(&1 =~ @licence_name))
-
-  defp source(%{source: "registry+" <> _index} = crate, _packages),
+  defp source(%{source: nil} = crate),
     do: "https://crates.io/crates/#{crate.name}/#{crate.version}"
-
-  defp source(%{source: "git+" <> url}, _packages) do
-    [repository, commit] = String.split(url, "#")
-    [repository | _query] = String.split(repository, "?", parts: 2)
-    "#{repository} at #{String.slice(commit, 0, 12)}"
-  end
-
-  # Our copies come from the commit the other crates of the same repository are at.
-  defp source(%{source: nil, name: name, version: version}, packages) do
-    repository = Map.fetch!(@changed, name)
-    sibling = Enum.find(packages, &String.starts_with?(&1.source || "", "git+" <> repository))
-    if sibling, do: source(sibling, packages), else: "#{repository}/#{version}"
-  end
 
   # A decision about a version that is no longer built needs another look.
   defp check_decisions!(crates) do
     decided = Enum.flat_map(ByHand.all(), & &1.for) ++ @fonts_left_out
 
-    case decided -- Enum.map(crates, &label/1) do
+    built = MapSet.new(crates, &label/1)
+
+    case Enum.reject(decided, &(&1 in built)) do
       [] -> :ok
       gone -> Mix.raise("decided by hand, but not built any more: #{Enum.join(gone, ", ")}")
     end
@@ -330,9 +306,9 @@ defmodule Hob.Maintainer.Notices do
 
   # In source files, the comments with a copyright, without their comment signs.
   defp copyrights(text, extension) when extension in @source_files do
-    for [comment] <- Regex.scan(~r/<copyright>.*?<\/copyright>|\/\*.*?\*\//s, text),
+    for [comment] <- Regex.scan(@comment, text),
         comment =~ ~r/copyright/i do
-      String.replace(comment, ~r/^\s*(<\/?copyright>|<!\[CDATA\[|\]\]>|\/?\*+\/?)+/m, "")
+      String.replace(comment, ~r/^\s*(<\/?copyright>|<!\[CDATA\[|\]\]>|\/?\*+\/?|\/\/)+/m, "")
       |> String.replace(~r/\*+\/|<\/copyright>/, "")
     end
   end
@@ -401,8 +377,11 @@ defmodule Hob.Maintainer.Notices do
 
     option-ext is under MPL-2.0 and unchanged; the address in the table has its source.
 
+    Several crates have tables made from Unicode's data, such as unicode-linebreak. Its licence,
+    Unicode-3.0, is among the texts.
+
     No font is in the library or the packages. gpui looks for IBM Plex Sans and Lilex among an
-    app's own files. Of the icons in gpui-component-assets, `github.svg` is GitHub's mark.
+    app's own files. Of the icons in gpui-kit-assets, `github.svg` is GitHub's mark.
 
     ## Decided by hand
 
