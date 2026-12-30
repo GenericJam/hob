@@ -9,6 +9,7 @@ mod popup_menu;
 pub use app_menu_bar::AppMenuBar;
 pub use context_menu::{ContextMenu, ContextMenuExt, ContextMenuState};
 pub use dropdown_menu::DropdownMenu;
+// HOB PATCH: re-export `MenuPart` and `observe_menus` from `popup_menu`.
 pub use popup_menu::{MenuPart, PopupMenu, PopupMenuItem, observe_menus};
 
 pub(crate) fn init(cx: &mut App) {
