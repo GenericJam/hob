@@ -32,7 +32,7 @@ There are four ways to fill one:
 | Way | State |
 |---|---|
 | Shapes from Elixir (`UI.paint`) | Only rectangles and lines today; to be brought up to mob's `Canvas` |
-| Pictures (`GPUI.Stream`) | Works today on all three systems, raw or JPEG, from any process; every frame is copied through main memory |
+| Pictures (`Hob.Stream`) | Works today on all three systems, raw or JPEG, from any process; every frame is copied through main memory |
 | An OS view inside the window (`NativeView`, GPUI 0.3.0) | macOS only so far; zed-industries/gpui#407 (open, unreviewed) adds Windows; nothing was found for Linux |
 | A shared GPU texture (`paint_surface`) | macOS only |
 

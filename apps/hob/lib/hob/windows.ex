@@ -103,7 +103,8 @@ defmodule Hob.Windows do
     * `:app_name` - the app's name in the menu items hob adds, such as About. `"App"` by default.
     * `:read_menus` - a function that turns what `menus/1` returned into the menus for the
       native side, and says what was wrong with it: `term -> {[map], [menu_problem]}`. By
-      default `Hob.Menu.normalize/2` with the `:app_name`.
+      default `Hob.Menu.normalize/2` with the `:app_name`. It is called again only when what
+      `menus/1` returned has changed, so its answer must depend on nothing else.
     * `:dev_warnings` - whether to log what only the developer can act on: a UI event no clause
       matches, and each problem with the menus, once until the window is opened again. By
       default only where Mix is running, and not in its `:prod` environment.

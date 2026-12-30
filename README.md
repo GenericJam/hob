@@ -31,6 +31,10 @@ of it has been on a screen. Until it can be, apps use `Hob.Application`, `Hob.Vi
 
 ## A window
 
+This is the goal, and it doesn't compile yet: `~HOB` and the imports are not in `Hob.Window`.
+What works in Elixir today is in
+[Windows and their processes](apps/hob/guides/concepts/processes.md).
+
 ```elixir
 defmodule Notes.EditorWindow do
   use Hob.Window
@@ -118,8 +122,10 @@ mix setup
 mix ci
 ```
 
-`mix ci` needs Rust, Python 3 and the system's build tools; `mix hob.doctor` says what is missing. Read
-[AGENTS.md](AGENTS.md) before changing anything: it has the rules, for people and agents alike.
+`mix ci` needs Rust and the system's build tools; `mix hob.doctor` says what is missing. The
+tests that run a Python program are left out without Python 3, which the doctor doesn't check.
+Read [AGENTS.md](AGENTS.md) before changing anything: it has the rules, for people and agents
+alike.
 
 ## Thanks
 
