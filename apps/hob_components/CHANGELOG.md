@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `UI.button`, `UI.checkbox`, `UI.switch` and `UI.sidebar_item` take an
+  `accessibility_label`: what a screen reader says instead of the label they show, for a
+  "Delete" on every row of a list.
+
 ## 0.2.0-carascan.1 - 2026-12-19
 
 ### Added
