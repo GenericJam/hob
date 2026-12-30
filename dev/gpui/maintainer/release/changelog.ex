@@ -1,6 +1,9 @@
 defmodule GPUI.Maintainer.Release.Changelog do
   @moduledoc "Extracts canonical release notes from Markdown changelogs."
 
+  # The project hob comes from had versions of the same numbers. Its releases are below this.
+  @before_hob "# Before hob"
+
   @spec release_notes!(Path.t(), String.t()) :: String.t()
   def release_notes!(path, version) do
     heading = "## #{version}"
@@ -8,6 +11,7 @@ defmodule GPUI.Maintainer.Release.Changelog do
 
     path
     |> File.stream!(:line, [])
+    |> Stream.take_while(&(String.trim_trailing(&1) != @before_hob))
     |> Stream.drop_while(fn line ->
       trimmed = String.trim_trailing(line)
       trimmed != heading and not String.starts_with?(trimmed, dated_heading)

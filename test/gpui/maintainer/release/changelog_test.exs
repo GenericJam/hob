@@ -40,6 +40,21 @@ defmodule GPUI.Maintainer.Release.ChangelogTest do
     end
   end
 
+  test "releases from before hob are neither found nor part of hob's first notes" do
+    path = Path.join(System.tmp_dir!(), "gpui-changelog-#{System.unique_integer([:positive])}")
+    on_exit(fn -> File.rm(path) end)
+    before_hob = "# Before hob\n\nAnother project.\n\n## 0.1.0\n\n- Theirs.\n"
+
+    File.write!(path, "# Changelog\n\n## Unreleased\n\n- New.\n\n" <> before_hob)
+
+    assert_raise ArgumentError, ~r/missing changelog section/, fn ->
+      Changelog.release_notes!(path, "0.1.0")
+    end
+
+    File.write!(path, "# Changelog\n\n## 0.1.0\n\n- Ours.\n\n" <> before_hob)
+    assert Changelog.release_notes!(path, "0.1.0") == "- Ours.\n"
+  end
+
   test "rejects missing release sections" do
     path = Path.join(System.tmp_dir!(), "gpui-changelog-#{System.unique_integer([:positive])}")
     File.write!(path, "# Changelog\n\n## Unreleased\n")

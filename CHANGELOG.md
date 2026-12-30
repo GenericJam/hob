@@ -285,6 +285,11 @@
   longer reports the controlled-form example's heading, field label and status line as
   `missing` from UI Automation.
 
+# Before hob
+
+The releases of the GPUI fork and of GPUI for Elixir, which hob comes from. hob counts its
+versions from 0.1.0 again.
+
 ## 0.2.0-carascan.1 - 2026-12-19
 
 ### Added
