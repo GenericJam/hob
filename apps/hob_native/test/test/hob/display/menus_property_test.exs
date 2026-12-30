@@ -1,5 +1,3 @@
-Code.require_file("../../../../../hob/test/support/generators.ex", __DIR__)
-
 defmodule Hob.Display.Native.MenusPropertyTest do
   use ExUnit.Case, async: true
   use ExUnitProperties

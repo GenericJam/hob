@@ -18,6 +18,7 @@ defmodule Hob.MixProject do
       lockfile: project_path("mix.lock", "mix.lock"),
       elixir: "~> 1.20",
       elixirc_options: [check_cwd: false],
+      elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
       deps: deps(),
       package: package(),
@@ -25,9 +26,7 @@ defmodule Hob.MixProject do
         "Renderer-independent application, session, snapshot, and declarative UI contracts for Hob.",
       source_url: @source_url,
       homepage_url: @source_url,
-      docs: docs(),
-      # Shared generators, required by the tests that use them.
-      test_ignore_filters: [&String.starts_with?(&1, "test/support/")]
+      docs: docs()
     ]
   end
 
@@ -38,6 +37,9 @@ defmodule Hob.MixProject do
   defp project_path(umbrella_path, package_path) do
     if @in_umbrella, do: Path.join(@umbrella_root, umbrella_path), else: package_path
   end
+
+  defp elixirc_paths(:test), do: ["lib", "test/support"]
+  defp elixirc_paths(_env), do: ["lib"]
 
   defp package do
     [
