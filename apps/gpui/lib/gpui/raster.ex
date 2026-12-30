@@ -40,6 +40,10 @@ defmodule GPUI.Raster do
       raise ArgumentError, "unsupported raster format #{inspect(raster.format)}"
     end
 
+    unless positive_integer?(raster.width) and positive_integer?(raster.height) do
+      raise ArgumentError, "raster width and height must be positive integers"
+    end
+
     row_bytes = raster.width * 4
     stride = raster.stride || row_bytes
 
@@ -54,6 +58,8 @@ defmodule GPUI.Raster do
         raster
     end
   end
+
+  defp positive_integer?(value), do: is_integer(value) and value > 0
 
   @doc "Converts a validated raster into its renderer-independent payload."
   @spec to_payload(t()) :: map()

@@ -86,6 +86,9 @@ defmodule GPUI.Inspector.Server do
   @spec directory() :: Path.t()
   def directory, do: Path.join(:filename.basedir(:user_cache, "gpui"), "inspect")
 
+  @max_request_bytes 4_000_000
+  @discard_ms 5_000
+
   @impl GenServer
   def init(opts) do
     runtime = Keyword.fetch!(opts, :runtime)
@@ -289,15 +292,43 @@ defmodule GPUI.Inspector.Server do
   end
 
   defp serve(client, runtime, token, server) do
-    case :gen_tcp.recv(client, 0) do
+    case recv_line(client, [], 0) do
       {:ok, line} ->
         reply = line |> handle_line(runtime, token, server) |> encode!()
         :gen_tcp.send(client, [reply, "\n"])
         serve(client, runtime, token, server)
 
+      {:error, :too_long} ->
+        error = "the request is longer than #{div(@max_request_bytes, 1_000_000)} MB"
+        :gen_tcp.send(client, [encode!(%{ok: false, error: error}), "\n"])
+        discard(client, System.monotonic_time(:millisecond) + @discard_ms)
+        :gen_tcp.close(client)
+
       {:error, _closed} ->
         :gen_tcp.close(client)
     end
+  end
+
+  # A line longer than the socket's buffer arrives in several pieces. The token is in it, so
+  # until its end anyone may be sending: it is kept up to a limit only.
+  defp recv_line(client, pieces, size) do
+    with {:ok, piece} <- :gen_tcp.recv(client, 0) do
+      size = size + byte_size(piece)
+
+      cond do
+        size > @max_request_bytes -> {:error, :too_long}
+        String.ends_with?(piece, "\n") -> {:ok, IO.iodata_to_binary([pieces | piece])}
+        true -> recv_line(client, [pieces | piece], size)
+      end
+    end
+  end
+
+  # Closing a socket with input unread resets the connection, and the client may lose the
+  # answer: what it had already sent is read and dropped first, for a limited time.
+  defp discard(client, deadline) do
+    with true <- System.monotonic_time(:millisecond) < deadline,
+         {:ok, _dropped} <- :gen_tcp.recv(client, 0, 200),
+         do: discard(client, deadline)
   end
 
   defp handle_line(line, runtime, token, server) do
@@ -352,7 +383,9 @@ defmodule GPUI.Inspector.Server do
   # The message a client gets for a command that failed in any way.
   @spec error_message(:error | :exit | :throw, term(), Exception.stacktrace()) :: String.t()
   def error_message(:error, reason, stacktrace),
-    do: Exception.message(Exception.normalize(:error, reason, stacktrace))
+    do:
+      Exception.message(Exception.normalize(:error, reason, stacktrace))
+      |> String.replace_invalid()
 
   def error_message(:exit, reason, _stacktrace),
     do: "the application didn't answer: #{inspect(reason)}"
@@ -2210,7 +2243,11 @@ defmodule GPUI.Inspector.Server do
   def jsonable(%type{} = value) when type in @calendar_types, do: type.to_iso8601(value)
   def jsonable(%_{} = struct), do: struct |> Map.from_struct() |> jsonable()
   def jsonable(map) when is_map(map), do: Map.new(map, fn {k, v} -> {key(k), jsonable(v)} end)
-  def jsonable(list) when is_list(list), do: Enum.map(list, &jsonable/1)
+
+  # Iodata is often an improper list.
+  def jsonable(list) when is_list(list),
+    do: if(List.improper?(list), do: inspect(list), else: Enum.map(list, &jsonable/1))
+
   def jsonable(tuple) when is_tuple(tuple), do: tuple |> Tuple.to_list() |> jsonable()
 
   def jsonable(value)
@@ -2223,9 +2260,11 @@ defmodule GPUI.Inspector.Server do
       else: "<#{byte_size(text)} bytes>"
   end
 
+  def jsonable(value) when is_bitstring(value), do: inspect(value)
   def jsonable(value), do: value
 
-  defp key(k) when is_atom(k) or is_binary(k) or is_number(k), do: k
+  defp key(k) when is_atom(k) or is_number(k), do: k
+  defp key(k) when is_binary(k), do: if(String.valid?(k), do: k, else: inspect(k))
   defp key(k), do: inspect(k)
 
   @doc false

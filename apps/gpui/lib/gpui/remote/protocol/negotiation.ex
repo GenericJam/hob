@@ -3,7 +3,10 @@ defmodule GPUI.Remote.Protocol.Negotiation do
 
   @spec negotiate(map(), pos_integer(), [atom()], [atom()]) ::
           {:ok, map()}
-          | {:error, {:incompatible_version, map()} | {:missing_capabilities, [atom()]}}
+          | {:error,
+             {:incompatible_version, map()}
+             | {:missing_capabilities, [atom()]}
+             | :invalid_capabilities}
   def negotiate(%{version: version}, expected_version, _required, _provided)
       when version != expected_version do
     {:error, {:incompatible_version, %{expected: expected_version, got: version}}}
@@ -16,16 +19,22 @@ defmodule GPUI.Remote.Protocol.Negotiation do
         provided_capabilities
       )
       when version == expected_version do
-    capabilities = Map.get(payload, :capabilities, [])
-
-    case required_capabilities -- capabilities do
-      [] -> {:ok, %{version: expected_version, capabilities: provided_capabilities}}
-      missing -> {:error, {:missing_capabilities, missing}}
+    case missing(required_capabilities, Map.get(payload, :capabilities, [])) do
+      {:ok, []} -> {:ok, %{version: expected_version, capabilities: provided_capabilities}}
+      {:ok, missing} -> {:error, {:missing_capabilities, missing}}
+      {:error, reason} -> {:error, reason}
     end
   end
 
   def negotiate(payload, expected_version, _required, _provided) when is_map(payload) do
     {:error,
      {:incompatible_version, %{expected: expected_version, got: Map.get(payload, :version)}}}
+  end
+
+  # A peer can send anything as its capabilities.
+  defp missing(required, capabilities) do
+    if is_list(capabilities) and not List.improper?(capabilities),
+      do: {:ok, required -- capabilities},
+      else: {:error, :invalid_capabilities}
   end
 end

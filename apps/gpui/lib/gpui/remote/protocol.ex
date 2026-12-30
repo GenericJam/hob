@@ -69,9 +69,16 @@ defmodule GPUI.Remote.Protocol do
   def validate_presentation(supports) when is_list(supports) do
     max_contracts = GPUI.Schema.Extension.Support.max_contracts()
 
-    if Enum.count_until(supports, max_contracts + 1) > max_contracts,
-      do: {:error, :too_many_presentation_contracts},
-      else: collect_presentation(supports, [])
+    cond do
+      List.improper?(supports) ->
+        {:error, :invalid_presentation_contracts}
+
+      Enum.count_until(supports, max_contracts + 1) > max_contracts ->
+        {:error, :too_many_presentation_contracts}
+
+      true ->
+        collect_presentation(supports, [])
+    end
   end
 
   def validate_presentation(_supports), do: {:error, :invalid_presentation_contracts}

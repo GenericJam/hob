@@ -130,7 +130,18 @@ defmodule GPUI.Event do
   def injectable_types, do: @injectable_types
 
   @spec normalize(t() | map() | keyword()) :: {:ok, payload()} | {:error, term()}
-  def normalize(%__MODULE__{} = event), do: event |> to_map() |> normalize()
+  # A struct is read as the map it is: one a remote peer sent may lack fields.
+  def normalize(%__MODULE__{} = event) do
+    case Map.get(event, :attrs, %{}) do
+      attrs when is_map(attrs) ->
+        event |> Map.put(:attrs, Map.delete(attrs, :__struct__)) |> to_map() |> normalize()
+
+      _invalid ->
+        invalid(:shape)
+    end
+  end
+
+  def normalize(event) when is_struct(event), do: event |> Map.from_struct() |> normalize()
 
   def normalize(event) when is_list(event) do
     if Keyword.keyword?(event), do: event |> Map.new() |> normalize(), else: invalid(:shape)
@@ -185,7 +196,7 @@ defmodule GPUI.Event do
       _invalid -> invalid(:value)
     end
   rescue
-    ArgumentError -> invalid(:value)
+    _malformed in [ArgumentError, KeyError] -> invalid(:value)
   end
 
   defp normalize_value(:file_read, event) do
@@ -199,9 +210,10 @@ defmodule GPUI.Event do
 
   defp normalize_value(:click, %{value: %{modifiers: modifiers} = value} = event)
        when map_size(value) == 1 and is_list(modifiers) and modifiers != [] do
-    if modifiers == Enum.filter(@click_modifiers, &(&1 in modifiers)),
-      do: {:ok, event},
-      else: invalid(:value)
+    if not List.improper?(modifiers) and
+         modifiers == Enum.filter(@click_modifiers, &(&1 in modifiers)),
+       do: {:ok, event},
+       else: invalid(:value)
   end
 
   # A command run again by its key's auto-repeat (the shortcut held down).
@@ -310,15 +322,19 @@ defmodule GPUI.Event do
     end
   end
 
-  defp fetch_value(event), do: Map.fetch(event, :value)
+  defp fetch_value(event) do
+    with :error <- Map.fetch(event, :value), do: invalid(:value)
+  end
 
   defp valid_change_value?(value) when is_binary(value) or is_boolean(value) or is_nil(value),
     do: true
 
   defp valid_change_value?(value) when is_number(value), do: finite_number?(value)
 
+  # A remote peer can send an improper list.
   defp valid_change_value?(value) when is_list(value) do
-    Enum.all?(value, &is_binary/1) or Enum.all?(value, &finite_number?/1)
+    not List.improper?(value) and
+      (Enum.all?(value, &is_binary/1) or Enum.all?(value, &finite_number?/1))
   end
 
   defp valid_change_value?(_value), do: false

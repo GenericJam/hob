@@ -33,14 +33,11 @@ defmodule GPUI.Transfer.Event do
           payload: Payload.t() | nil
         }
 
-  @doc "Normalizes a native wire map or validates an existing transfer event value."
+  @doc """
+  Normalizes a native wire map or a transfer event value. A value is read as the map it is:
+  one a remote peer sent may lack fields.
+  """
   @spec normalize(type(), t() | map()) :: {:ok, t()} | {:error, term()}
-  def normalize(type, %__MODULE__{} = value) when type in @types do
-    validate(type, value)
-  rescue
-    error in ArgumentError -> {:error, {:invalid_transfer_event, Exception.message(error)}}
-  end
-
   def normalize(type, value) when type in @types and is_map(value) do
     with {:ok, position} <- normalize_position(value),
          {:ok, coordinate_space} <- normalize_coordinate_space(Map.get(value, :coordinate_space)),
@@ -54,7 +51,8 @@ defmodule GPUI.Transfer.Event do
       })
     end
   rescue
-    error in ArgumentError -> {:error, {:invalid_transfer_event, Exception.message(error)}}
+    error in [ArgumentError, KeyError] ->
+      {:error, {:invalid_transfer_event, Exception.message(error)}}
   end
 
   def normalize(type, _value) when type in @types,
@@ -92,8 +90,6 @@ defmodule GPUI.Transfer.Event do
     with :ok <- validate_session_id(value.session_id),
          :ok <- validate_target_id(value.target_id),
          :ok <- validate_position(value.position),
-         :ok <- validate_coordinate_space(value.coordinate_space),
-         :ok <- validate_canonical_payload(value.payload),
          :ok <- validate_payload_presence(type, value.payload) do
       {:ok, value}
     end
@@ -123,8 +119,6 @@ defmodule GPUI.Transfer.Event do
     with :ok <- validate_coordinate(x, :x), do: validate_coordinate(y, :y)
   end
 
-  defp validate_position(_position), do: {:error, {:invalid_transfer_event, :position}}
-
   defp validate_coordinate(value, _name) when is_integer(value), do: :ok
 
   defp validate_coordinate(value, name) when is_float(value) do
@@ -137,19 +131,9 @@ defmodule GPUI.Transfer.Event do
     value |> :erlang.float_to_binary() |> then(&(&1 not in ["nan", "inf", "-inf"]))
   end
 
-  defp validate_coordinate_space(@coordinate_space), do: :ok
-
-  defp validate_coordinate_space(_coordinate_space),
-    do: {:error, {:invalid_transfer_event, :coordinate_space}}
-
   defp normalize_payload(nil), do: {:ok, nil}
-  defp normalize_payload(%Payload{} = payload), do: {:ok, payload}
   defp normalize_payload(payload) when is_map(payload), do: {:ok, Payload.new(payload)}
   defp normalize_payload(_payload), do: {:error, {:invalid_transfer_event, :payload}}
-
-  defp validate_canonical_payload(nil), do: :ok
-  defp validate_canonical_payload(%Payload{} = payload), do: Payload.validate!(payload)
-  defp validate_canonical_payload(_payload), do: {:error, {:invalid_transfer_event, :payload}}
 
   defp validate_payload_presence(type, %Payload{}) when type in @payload_types, do: :ok
   defp validate_payload_presence(type, nil) when type not in @payload_types, do: :ok

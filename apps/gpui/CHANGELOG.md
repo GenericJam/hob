@@ -4,6 +4,26 @@
 
 ### Fixed
 
+- Text pasted on a remote display (`:clipboard` events) reaches the view. The session
+  normalized the event a second time and stopped, closing the remote session.
+- A remote peer can no longer end every client's session by stopping `GPUI.Remote.Server`'s
+  coordinator. These did: a `hello` whose capability or presentation lists are malformed; a
+  drag, clipboard or file event with an unknown payload field, an improper list or a struct
+  that lacks fields; a session id that is a function.
+- Events with a missing value, an unknown field in a transfer payload or an improper list
+  are refused with an error, also in a local session. A struct is read as the map it is.
+- An empty frame on the remote transport no longer takes the frames after it with it.
+- An inspector request longer than about 9 KB (a long `eval`, a flow given inline) is read
+  as one request; it was cut into pieces that each failed. One longer than 4 MB is refused
+  and its connection closed.
+- The inspector answers when the app's assigns hold iodata, bitstrings or keys that aren't
+  UTF-8, or when an error's message isn't: it closed the connection.
+- `GPUI.Command` refuses a shortcut that ends in a line break and an id that isn't UTF-8,
+  and `GPUI.WindowSpec` a title that isn't UTF-8. The display raised on them.
+- `GPUI.Raster` refuses a width or height that isn't a positive integer.
+- `GPUI.Tailwind`: a length too large for the display (`w-1e308`, `w-[1e300px]`) is an
+  unknown class; the largest raised. `bg-[#-12345]` is no colour; an unknown `-top-foo` is
+  reported as written (it was `top--foo`).
 - `GPUI.Dev.Reload` ignores a file whose name isn't valid UTF-8 in a folder it watches. A
   change to one stopped the watcher. (#146)
 - A view callback that takes more than 5 seconds holds up the UI until it returns. It

@@ -129,6 +129,7 @@ defmodule GPUI.Native.MixProject do
       {:json_codec, "~> 0.2.3", only: [:dev, :test, :release], runtime: false},
       {:rustler, "~> 0.38.0", runtime: false},
       {:rustler_precompiled, "~> 0.9"},
+      {:stream_data, "~> 1.4", only: [:dev, :test], runtime: false},
       {:ex_doc, "~> 0.40.3", only: :dev, runtime: false}
     ]
   end
