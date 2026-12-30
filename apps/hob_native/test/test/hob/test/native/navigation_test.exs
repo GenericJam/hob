@@ -128,6 +128,22 @@ defmodule Hob.Test.Native.NavigationTest do
            """
   end
 
+  test "a dialog opened again while it fades out is there once, with the focus in it", %{ui: ui} do
+    render(ui, DialogView, open: true)
+    opened = aria_snapshot(ui)
+
+    render(ui, DialogView, open: false)
+    advance(ui, 50)
+    render(ui, DialogView, open: true)
+    settle(ui)
+    click(ui, "dialog-action")
+    assert_receive {:hob, ^ui, {:event, %{type: :click, event: "dialog_action"}}}
+    advance(ui, 1_000)
+    render(ui, DialogView, open: true)
+
+    assert aria_snapshot(ui) == opened
+  end
+
   test "dialog routes Escape closure and restores its trigger focus", %{ui: ui} do
     render(ui, DialogView, open: false)
     focus(ui, "settings-dialog")

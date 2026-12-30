@@ -61,10 +61,11 @@ defmodule Hob.Native.ThemeColorsE2ETest do
     assert_search_text(app, 0x0000C0)
   end
 
-  test "text typed in a combobox's search field keeps the colour around it without one" do
+  test "text typed in a combobox's search field takes the default popover's text colour without one" do
     app = start!([])
     request!(app.wire, "clock", %{"finish" => true})
-    assert_search_text(app, 0xB91C1C)
+    # Not the red of the form around the combobox.
+    assert_search_text(app, 0x0A0A0A)
   end
 
   test "selected row text without a colour of its own is readable on the one given" do
@@ -90,7 +91,7 @@ defmodule Hob.Native.ThemeColorsE2ETest do
       header: 0x262626,
       line: 0x262626,
       input: 0x2F2F2F,
-      progress: 0xFAFAFA
+      progress: 0xF5F5F5
     })
 
     # The dialog's layer: a twentieth of black over white in light, a fifth over 0x0A0A0A.

@@ -82,6 +82,7 @@ pub(crate) fn render_dialog(
         let key_trigger_focus = trigger_focus.clone();
         let key_trigger_present = trigger_present.clone();
         let key_content_focus = content_focus.clone();
+        let key_content_state = content_state.clone();
         let window_id = context.window_id;
         let key_handler = Arc::new(
             move |event: &gpui::KeyDownEvent, window: &mut gpui::Window, cx: &mut gpui::App| {
@@ -94,6 +95,7 @@ pub(crate) fn render_dialog(
                     if let Ok(mut state) = key_opened.lock() {
                         *state = false;
                     }
+                    key_content_state.retire();
                     request_open(
                         &key_runtime,
                         window_id,
@@ -180,12 +182,6 @@ pub(crate) fn render_dialog(
         .components
         .dialog_mut(&node.id)
         .expect("component dialog should exist");
-    dialog.content_state.set_tree(
-        content_tree,
-        context.acknowledged_events,
-        crate::inspect::current_generation(),
-        content_at,
-    );
     if let Ok(mut keyboard) = dialog.keyboard.lock() {
         *keyboard = node.keyboard;
     }
@@ -216,6 +212,17 @@ pub(crate) fn render_dialog(
         .map(|open| *open)
         .unwrap_or(node.open);
     let was_open = dialog.opened.lock().map(|opened| *opened).unwrap_or(false);
+    // Closed, it keeps the content it fades out with.
+    if open {
+        dialog.content_state.set_tree(
+            content_tree,
+            context.acknowledged_events,
+            crate::inspect::current_generation(),
+            content_at,
+        );
+    } else {
+        dialog.content_state.retire();
+    }
 
     let binding = dialog.overlay.binding.clone();
     let effective_open = dialog.overlay.effective_open.clone();
@@ -256,6 +263,7 @@ pub(crate) fn render_dialog(
             let callback_opened = callback_opened.clone();
             let config = config.clone();
             let observed_runtime = callback_runtime.clone();
+            let closed_state = content_state.clone();
             let panel_focus = content_focus.clone();
             window.open_dialog(cx, move |dialog, _window, _cx| {
                 let config =
@@ -311,10 +319,12 @@ pub(crate) fn render_dialog(
                         let opened = callback_opened.clone();
                         let trigger_focus = callback_trigger_focus.clone();
                         let trigger_present = callback_trigger_present.clone();
+                        let content_state = closed_state.clone();
                         move |_event, window, cx| {
                             if let Ok(mut state) = opened.lock() {
                                 *state = false;
                             }
+                            content_state.retire();
                             request_open(
                                 &runtime,
                                 window_id,
