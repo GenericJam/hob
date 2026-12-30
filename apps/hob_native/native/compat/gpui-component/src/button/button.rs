@@ -277,6 +277,12 @@ impl Button {
         self
     }
 
+    // HOB PATCH: the accessible name of a button that shows no label.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.base = self.base.aria_label(label);
+        self
+    }
+
     // HOB PATCH: an element drawn over the button that isn't its content (the
     // host's inspector observer): an icon button stays an icon button.
     pub fn observer(mut self, observer: impl IntoElement) -> Self {

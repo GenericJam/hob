@@ -170,7 +170,9 @@ pointer, keyboard, Tab-stop, or explicit AccessKit Click activation. Re-enabling
 the same node restores its normal generated interaction policy.
 
 Controlled dialogs use gpui-component's native `Role::Dialog`, focus trap, and
-selection scope. Opening focuses the dialog content handle once. Every close
+selection scope. On macOS gpui-component's panel isn't in the accessibility tree, so the dialog's
+content, which takes the focus, carries the `Dialog` role and the title. Opening focuses the
+dialog content handle once. Every close
 path—Escape, overlay/close-button callback, or an application-controlled
 false transition—restores the stable trigger focus handle when that trigger is
 still present. Triggerless dialogs skip restoration safely. Escape requests the

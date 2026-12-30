@@ -74,6 +74,48 @@ defmodule Hob.Native.OSA11yMacOSE2ETest do
     end
   end
 
+  for headless <- [false, true] do
+    @tag headless: headless
+    test "AX has an open dialog with its title and close button, and the focus in it (headless: #{headless})",
+         %{tmp_dir: tmp, headless: headless} do
+      title = "Hob AX Dialog #{System.unique_integer([:positive])}"
+      wire = HeadlessProcess.start!(title, tmp, app: "dialog_app.exs", headless: headless)
+      # AX reports keyboard focus only in the key window: a headless window never is one.
+      focused = if headless, do: nil, else: true
+
+      request!(wire, "settle")
+      refute Enum.any?(flatten(os_nodes!(wire)), &(&1["role"] == "dialog"))
+
+      request!(wire, "click", %{"target" => "open"})
+
+      assert %{"pass" => true} =
+               request!(wire, "expect", %{"target" => "rename-name", "visible" => true})
+
+      nodes = os_nodes!(wire)
+
+      assert %{"name" => "Rename the note"} = dialog = dialog!(nodes)
+      assert dialog["focused"] == focused
+      assert %{"name" => "Name"} = find!(dialog["children"], "rename-name")
+      assert %{"name" => "Close", "role" => "button"} = find!(nodes, "rename-close")
+      assert request!(wire, "os_a11y")["differences"] == []
+
+      request!(wire, "click", %{"target" => "rename-name"})
+      nodes = os_nodes!(wire)
+      assert find!(nodes, "rename-name")["focused"] == focused
+      assert dialog!(nodes)["focused"] == nil
+
+      request!(wire, "click", %{"target" => "retitle"})
+      assert dialog!(os_nodes!(wire))["name"] == "Rename again"
+    end
+  end
+
+  defp dialog!(nodes) do
+    case Enum.filter(flatten(nodes), &(&1["role"] == "dialog")) do
+      [dialog] -> dialog
+      found -> flunk("#{length(found)} dialogs in the AX tree:\n#{inspect(nodes, pretty: true)}")
+    end
+  end
+
   defp os_nodes!(wire) do
     %{"nodes" => nodes} = request!(wire, "os_a11y", %{"format" => "tree"})
     nodes

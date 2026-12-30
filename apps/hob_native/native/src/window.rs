@@ -357,6 +357,9 @@ impl WindowState {
 pub(crate) type SharedWindow = Arc<WindowState>;
 
 #[cfg(all(feature = "real-gpui", feature = "components"))]
+type DialogConfigHandle = Arc<Mutex<crate::element::component_registry::DialogConfig>>;
+
+#[cfg(all(feature = "real-gpui", feature = "components"))]
 type DialogKeyHandler = Arc<dyn Fn(&gpui::KeyDownEvent, &mut gpui::Window, &mut gpui::App)>;
 
 #[cfg(feature = "real-gpui")]
@@ -388,6 +391,8 @@ pub(crate) struct ElixirRoot {
     render_dialog_layer: bool,
     #[cfg(feature = "components")]
     dialog_focus: Option<gpui::FocusHandle>,
+    #[cfg(feature = "components")]
+    dialog_config: Option<DialogConfigHandle>,
     #[cfg(feature = "components")]
     dialog_key_handler: Option<DialogKeyHandler>,
     /// The in-window menu bar (Windows and Linux; macOS uses the system menu bar).
@@ -431,6 +436,8 @@ impl ElixirRoot {
             render_dialog_layer: true,
             #[cfg(feature = "components")]
             dialog_focus: None,
+            #[cfg(feature = "components")]
+            dialog_config: None,
             #[cfg(feature = "components")]
             dialog_key_handler: None,
             #[cfg(feature = "components")]
@@ -503,6 +510,22 @@ impl ElixirRoot {
         root.dialog_focus = Some(focus);
         root.dialog_key_handler = Some(key_handler);
         root
+    }
+
+    /// Names this dialog for screen readers by the title in `config`.
+    #[cfg(feature = "components")]
+    pub(crate) fn titled_by(mut self, config: DialogConfigHandle) -> Self {
+        self.dialog_config = Some(config);
+        self
+    }
+
+    /// The dialog's title as it is now: an open dialog can be given another one.
+    #[cfg(feature = "components")]
+    fn dialog_title(&self) -> String {
+        self.dialog_config
+            .as_ref()
+            .and_then(|config| config.lock().ok().map(|config| config.title.clone()))
+            .unwrap_or_default()
     }
 
     /// The inspector layer this root records into: `CONTENT_LAYER` (0) or its dialog layer.
@@ -928,10 +951,17 @@ impl gpui::Render for ElixirRoot {
         if let (Some(focus), Some(key_handler)) =
             (self.dialog_focus.clone(), self.dialog_key_handler.clone())
         {
-            use gpui::{InteractiveElement, IntoElement, ParentElement};
+            use gpui::{
+                InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
+            };
 
             let element = gpui::div()
                 .id("hob-dialog-content")
+                // The panel gpui-component draws around this has a role but isn't exposed to
+                // screen readers, and the focus is here. Without these the dialog doesn't
+                // exist for them, and nothing has the focus when it opens.
+                .role(gpui::Role::Dialog)
+                .aria_label(self.dialog_title())
                 // A Tab stop, so the dialog's focus trap holds even when it has no control
                 // to Tab to; the inspector reads it as the dialog having focus.
                 .track_focus(&focus.tab_stop(true))
@@ -2958,6 +2988,8 @@ fn open_gpui_window(
                 ..Default::default()
             },
             |native_window, cx| {
+                #[cfg(target_os = "macos")]
+                crate::os_accessibility::forward_focus();
                 native_window.set_window_title(&title);
                 crate::window_state::opened(native_window, cx);
                 crate::record::register(

@@ -115,6 +115,18 @@ defmodule Hob.Test.Native.NavigationTest do
     assert_receive {:hob, ^ui, {:event, %{type: :click, event: "dialog_action"}}}
   end
 
+  test "an open dialog is one named dialog for screen readers, with the focus in it", %{ui: ui} do
+    render(ui, DialogView, open: true)
+
+    assert aria_snapshot(ui) == """
+           - button "Settings" [expanded]:
+             - button "Open settings" #dialog-trigger
+           - dialog "Settings" [focused]:
+             - button "Apply" #dialog-action
+           - button "Close" #settings-dialog-close
+           """
+  end
+
   test "dialog routes Escape closure and restores its trigger focus", %{ui: ui} do
     render(ui, DialogView, open: false)
     focus(ui, "settings-dialog")

@@ -144,6 +144,7 @@ pub(crate) fn render_dialog(
         let content_state_for_view = content_state.clone();
         let content_runtime = context.runtime.clone();
         let content_focus_for_view = content_focus.clone();
+        let content_config = config.clone();
         let id_namespace = format!("dialog-{dialog_layer}");
         let content_view = context.cx.new(move |_cx| {
             crate::ElixirRoot::new_dialog(
@@ -155,6 +156,7 @@ pub(crate) fn render_dialog(
                 dialog_layer,
                 id_namespace,
             )
+            .titled_by(content_config)
         });
         context.components.insert_dialog(
             &node.id,
