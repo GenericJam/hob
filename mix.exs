@@ -71,6 +71,7 @@ defmodule Hob.Umbrella.MixProject do
         "compile --warnings-as-errors",
         "format --check-formatted",
         "hob.tailwind.palette --check",
+        "hob.notices --check",
         "test --exclude native",
         "credo --strict",
         "ex_dna --max-clones 0",
@@ -97,6 +98,7 @@ defmodule Hob.Umbrella.MixProject do
         "rustq.check",
         "format --check-formatted",
         "hob.tailwind.palette --check",
+        "hob.notices --check",
         "rust.fmt --check",
         "rust.check",
         "rust.clippy",
@@ -123,7 +125,8 @@ defmodule Hob.Umbrella.MixProject do
       "rust.core.clippy": ["compile", &rust_core_clippy/1],
       "rust.e2e.fmt": &rust_e2e_fmt/1,
       "rust.e2e.clippy": &rust_e2e_clippy/1,
-      "rust.test": ["compile", &rust_test/1]
+      "rust.test": ["compile", &rust_test/1],
+      "hob.notices": ["compile", "hob.notices"]
     ]
   end
 

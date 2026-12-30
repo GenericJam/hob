@@ -3,289 +3,172 @@ defmodule Hob.Maintainer.NoticesTest do
   use ExUnitProperties
 
   alias Hob.Maintainer.Notices
-  alias Hob.Maintainer.Notices.{Spdx, Texts}
+  alias Hob.Maintainer.Notices.License
 
-  describe "Spdx.evaluate/1" do
-    test "handles expressions seen in hob's dependency graph" do
-      assert {:ok, %{chosen: ["MIT"]}} = Spdx.evaluate("MIT OR Apache-2.0")
-      assert {:ok, %{chosen: ["MIT"]}} = Spdx.evaluate("Apache-2.0 OR MIT")
-      assert {:ok, %{chosen: ["MIT"]}} = Spdx.evaluate("MIT/Apache-2.0")
-      assert {:ok, %{chosen: ["MIT"]}} = Spdx.evaluate("Zlib OR Apache-2.0 OR MIT")
+  @mit "Copyright (c) Ann\n\nPermission is hereby granted, free of charge, to any person obtaining\n" <>
+         "a copy of this software and associated documentation files"
+  @apache "Apache License\n   Version 2.0, January 2004"
+  @bsd "Copyright (c) Ben\nRedistribution and use in source and binary forms, with or without"
+  @unicode "UNICODE LICENSE V3\nPermission is hereby granted, free of charge, to any person " <>
+             "obtaining a copy of data files"
+  @lgpl "GNU LESSER GENERAL PUBLIC LICENSE\nVersion 2.1, February 1999"
 
-      assert {:ok, %{chosen: ["Apache-2.0"]}} = Spdx.evaluate("Apache-2.0 OR GPL-2.0-only")
-      assert {:ok, %{chosen: ["Apache-2.0"]}} = Spdx.evaluate("CC0-1.0 OR MIT-0 OR Apache-2.0")
+  describe "the licence a package is used under" do
+    test "is the preferred one of those whose text is there" do
+      all = [@mit, @apache, @bsd, @unicode]
 
-      assert {:ok, %{chosen: ["MIT"]}} =
-               Spdx.evaluate("Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT")
-
-      assert {:ok, %{chosen: ["MIT", "BSD-3-Clause"]}} =
-               Spdx.evaluate("(Apache-2.0 OR MIT) AND BSD-3-Clause")
-
-      assert {:ok, %{chosen: ["MIT", "Unicode-3.0"]}} =
-               Spdx.evaluate("(MIT OR Apache-2.0) AND Unicode-3.0")
-
-      assert {:ok, %{chosen: ["MPL-2.0"]}} = Spdx.evaluate("MPL-2.0")
-      assert {:ok, %{chosen: ["bzip2-1.0.6"]}} = Spdx.evaluate("bzip2-1.0.6")
-    end
-
-    test "rejects GPL-3, AGPL-3, unknown, and empty expressions" do
-      assert {:error, msg} = Spdx.evaluate("GPL-3.0-only")
-      assert msg =~ "GPL-3"
-
-      assert {:error, _} = Spdx.evaluate("AGPL-3.0-or-later")
-      assert {:error, _} = Spdx.evaluate("MIT OR GPL-3.0-only")
-      assert {:error, _} = Spdx.evaluate("GPL-2.0-only")
-      assert {:error, _} = Spdx.evaluate("LGPL-2.1-only")
-      assert {:error, _} = Spdx.evaluate("Custom-Proprietary")
-      assert {:error, _} = Spdx.evaluate("")
-      assert {:error, _} = Spdx.evaluate(nil)
-      assert {:error, _} = Spdx.evaluate("(MIT OR Apache-2.0")
-    end
-
-    property "any binary gives an ok or error result and never raises" do
-      check all(input <- binary()) do
-        result = Spdx.evaluate(input)
-        assert match?({:ok, %{chosen: [_ | _]}}, result) or match?({:error, _}, result)
+      for {expression, texts, used_under} <- [
+            {"MIT", all, ["MIT"]},
+            {"Apache-2.0 OR MIT", all, ["MIT"]},
+            {"Apache-2.0/MIT", all, ["MIT"]},
+            {"MIT OR Apache-2.0", [@apache], ["Apache-2.0"]},
+            {"Apache-2.0 OR GPL-2.0-only", all, ["Apache-2.0"]},
+            {"MIT OR (Apache-2.0 AND GPL-3.0-only)", all, ["MIT"]},
+            {"(Apache-2.0 OR MIT) AND BSD-3-Clause", all, ["MIT", "BSD-3-Clause"]},
+            {"(MIT OR Apache-2.0) AND Unicode-3.0", [@apache, @unicode],
+             ["Apache-2.0", "Unicode-3.0"]}
+          ] do
+        assert {:ok, ^used_under, _texts} = License.choose(expression, texts, "")
       end
     end
 
-    property "OR chooses the same license regardless of operand order" do
-      allowed = Spdx.allow_list()
-
-      check all(
-              subset <- uniq_list_of(member_of(allowed), min_length: 2, max_length: 5),
-              shuffled = Enum.shuffle(subset)
-            ) do
-        {:ok, left} = Spdx.evaluate(Enum.join(subset, " OR "))
-        {:ok, right} = Spdx.evaluate(Enum.join(shuffled, " OR "))
-        assert left.chosen == right.chosen
+    test "is an error for a licence hob doesn't accept, or none" do
+      for expression <- [
+            "GPL-3.0-only",
+            "AGPL-3.0-or-later",
+            "LGPL-2.1-or-later",
+            "MIT AND GPL-2.0-only",
+            "Proprietary",
+            "MIT WITH Some-exception",
+            nil
+          ] do
+        assert {:error, _reason} = License.choose(expression, [@mit, @lgpl], @apache)
       end
     end
 
-    property "GPL-3 and AGPL-3 expressions are always rejected" do
-      prefixes = [
-        "GPL-3",
-        "GPL-3.0",
-        "GPL-3.0-or-later",
-        "AGPL-3",
-        "AGPL-3.0",
-        "AGPL-3.0-or-later"
-      ]
+    property "doesn't depend on the order the licences are offered in" do
+      texts = [@mit, @apache, @bsd, @unicode]
+      ids = ["MIT", "Apache-2.0", "BSD-3-Clause", "Unicode-3.0", "GPL-3.0-only"]
 
       check all(
-              banned <- member_of(prefixes),
-              safe <- member_of(["MIT", "Apache-2.0", "BSD-3-Clause"]),
-              op <- member_of([" OR ", " AND ", "/"])
+              offered <- map({shuffle(ids), integer(2..5)}, fn {ids, n} -> Enum.take(ids, n) end),
+              other_order <- shuffle(offered)
             ) do
-        assert {:error, msg} = Spdx.evaluate(safe <> op <> banned)
-        assert msg =~ "GPL-3"
+        assert License.choose(Enum.join(offered, " OR "), texts, "") ==
+                 License.choose(Enum.join(other_order, " OR "), texts, "")
       end
     end
 
-    property "legacy slash syntax evaluates the same as OR" do
-      allowed = Spdx.allow_list()
+    property "reading an expression gives alternatives or an error, whatever the text" do
+      words = member_of(["MIT", "(", ")", "/", "OR", "AND", "WITH", "x"])
+      expression = one_of([string(:printable), map(list_of(words), &Enum.join(&1, " "))])
 
-      check all(
-              a <- member_of(allowed),
-              b <- member_of(allowed),
-              sep <- member_of(["/", " / "])
-            ) do
-        {:ok, slash} = Spdx.evaluate(a <> sep <> b)
-        {:ok, explicit_or} = Spdx.evaluate(a <> " OR " <> b)
-        assert slash.chosen == explicit_or.chosen
-      end
-    end
-
-    property "AND keeps every branch's chosen license" do
-      allowed = Spdx.allow_list()
-
-      check all(
-              a <- member_of(allowed),
-              b <- member_of(allowed)
-            ) do
-        {:ok, result} = Spdx.evaluate("#{a} AND #{b}")
-        assert a in result.chosen
-        assert b in result.chosen
+      check all(text <- expression) do
+        case License.parse(text) do
+          {:ok, alternatives} -> assert [[_id | _ids] | _more] = alternatives
+          {:error, reason} -> assert reason =~ "not a licence expression"
+        end
       end
     end
   end
 
-  describe "Texts deduplication" do
-    property "identical texts with different line endings or trailing spaces merge into one entry" do
-      check all(
-              lines <-
-                list_of(string(:alphanumeric, min_length: 1, max_length: 20), min_length: 1),
-              pad <- string([?\s, ?\t], max_length: 4)
-            ) do
-        lf = Enum.join(lines, "\n")
-        crlf_padded = "\n" <> Enum.map_join(lines, "\r\n", &(&1 <> pad)) <> "\r\n\n"
+  describe "a package" do
+    test "without a text is an error, unless Apache-2.0 is offered" do
+      assert resolve("MIT", []) == {:error, "crate 1.0.0: no text for MIT"}
+      # Unicode's licence starts with MIT's words.
+      assert {:error, "crate 1.0.0: no text for MIT"} = resolve("MIT", [@unicode])
 
-        {h1, pool} = Texts.put(Texts.new_pool(), :license, lf, "pkg-a 1.0.0")
-        {h2, pool} = Texts.put(pool, :license, crlf_padded, "pkg-b 1.0.0")
-
-        assert h1 == h2
-        finalized = Texts.finalize(pool)
-        assert length(finalized.entries) == 1
-        assert hd(finalized.entries).labels == ["pkg-a 1.0.0", "pkg-b 1.0.0"]
-      end
+      assert {:ok, %{used_under: ["Apache-2.0"], texts: [@apache]}} =
+               resolve("MIT/Apache-2.0", [])
     end
 
-    property "deduplication assigns the same text id independent of insertion order" do
-      check all(
-              texts <-
-                uniq_list_of(string(:alphanumeric, min_length: 5, max_length: 30),
-                  min_length: 2,
-                  max_length: 6
-                )
-            ) do
-        items = Enum.with_index(texts, fn text, i -> {text, "pkg-#{i} 1.0.0"} end)
+    test "keeps its notices, but not the texts of licences that weren't chosen" do
+      assert {:ok, %{used_under: ["MIT"], texts: [@mit, "Thanks to Cem", @bsd]}} =
+               resolve("MIT OR Apache-2.0", [@apache, @mit, "Thanks to Cem", @bsd])
 
-        pool_a =
-          Enum.reduce(items, Texts.new_pool(), fn {text, label}, acc ->
-            {_h, next} = Texts.put(acc, :license, text, label)
-            next
-          end)
+      assert {:ok, %{texts: [@apache]}} =
+               resolve("Apache-2.0 OR LGPL-2.1-or-later", [@lgpl, @apache])
+    end
 
-        pool_b =
-          items
-          |> Enum.reverse()
-          |> Enum.reduce(Texts.new_pool(), fn {text, label}, acc ->
-            {_h, next} = Texts.put(acc, :license, text, label)
-            next
-          end)
-
-        assert Texts.finalize(pool_a) == Texts.finalize(pool_b)
-      end
+    test "with the text of a GNU licence it doesn't mention is an error until it is decided" do
+      assert {:error, reason} = resolve("MIT", [@mit, @lgpl])
+      assert reason =~ "GNU"
     end
 
     @tag :tmp_dir
-    test "picks LICENSE-APACHE instead of LICENSE-GPLv2 when Apache-2.0 is chosen", %{
-      tmp_dir: dir
-    } do
-      File.write!(Path.join(dir, "LICENSE-APACHE"), "Apache text")
-      File.write!(Path.join(dir, "LICENSE-GPLv2"), "GPL text")
-      File.write!(Path.join(dir, "NOTICE"), "Notice text")
+    test "gets what was decided by hand for that version", %{tmp_dir: dir} do
+      File.write!(Path.join(dir, "lib.rs"), """
+      /* Copyright (c) Dee
+       * All rights reserved. */
+      fn main() {} /* not a notice */
+      """)
 
-      entries = Texts.collect_for_package(dir, ["Apache-2.0"])
-      texts = Enum.map(entries, & &1.text)
-      kinds = Enum.map(entries, & &1.kind)
+      decision = %{for: ["crate 1.0.0"], license: "Apache-2.0", texts: ["*.rs"], why: ""}
 
-      assert "Apache text" in texts
-      assert "Notice text" in texts
-      refute "GPL text" in texts
-      assert :notice in kinds
+      assert {:ok, %{license: "Apache-2.0", texts: [@apache, comment]}} =
+               resolve(nil, [], dir: dir, decisions: [decision])
+
+      assert License.squeeze(comment) == "Copyright (c) Dee All rights reserved."
+
+      assert_raise Mix.Error, ~r/no copyright in \*\.txt/, fn ->
+        resolve(nil, [], dir: dir, decisions: [%{decision | texts: ["*.txt"]}])
+      end
+
+      assert {:error, _none} =
+               resolve(nil, [], dir: dir, decisions: [%{decision | for: ["crate 1.0.1"]}])
+    end
+
+    @tag :tmp_dir
+    test "has the texts of its folder and those below, without its tests'", %{tmp_dir: dir} do
+      for name <- ["LICENSE-MIT", "vendor/COPYING", "tests/LICENSE", "src/copying.rs", "README"] do
+        path = Path.join(dir, name)
+        File.mkdir_p!(Path.dirname(path))
+        File.write!(path, name)
+      end
+
+      assert dir |> Notices.texts_in() |> Enum.sort() == ["LICENSE-MIT", "vendor/COPYING"]
     end
   end
 
-  describe "Notices" do
-    @tag :tmp_dir
-    test "check! passes when current and raises when stale or missing", %{tmp_dir: dir} do
-      path = Path.join(dir, "THIRD_PARTY_NOTICES.md")
+  describe "the check" do
+    property "notices any line that is gone, and a change of what the file was made from" do
+      check all(
+              lines <- list_of(string(:printable, min_length: 1), min_length: 1),
+              gone <- integer(0..(length(lines) - 1)),
+              inputs = digest("inputs")
+            ) do
+        contents = lines |> Enum.map_join(&"#{&1}\n") |> Notices.seal(inputs)
+        assert Notices.problem(contents, inputs) == nil
+        assert Notices.problem(contents, digest("others")) =~ "out of date"
 
-      assert_raise Mix.Error, ~r/is missing/, fn ->
-        Notices.check!(path, "expected")
-      end
-
-      File.write!(path, "stale")
-
-      assert_raise Mix.Error, ~r/is out of date/, fn ->
-        Notices.check!(path, "expected")
-      end
-
-      File.write!(path, "expected")
-      assert :ok = Notices.check!(path, "expected")
-    end
-
-    test "evaluate_license! raises with package details for disallowed license" do
-      assert_raise Mix.Error, ~r/bad-crate 0\.1\.0.*GPL-3/, fn ->
-        Notices.evaluate_license!("bad-crate", "0.1.0", "GPL-3.0-only")
+        all_lines = String.split(contents, "\n")
+        without = all_lines |> List.delete_at(gone) |> Enum.join("\n")
+        assert Notices.problem(without, inputs)
       end
     end
 
-    @tag :tmp_dir
-    test "find_bundled_fonts ignores test fixtures and finds shipped fonts", %{tmp_dir: dir} do
-      fixture = Path.join(dir, "apps/hob_native/test/support/fixtures/digits.ttf")
-      shipped = Path.join(dir, "apps/hob_native/priv/fonts/ui.woff2")
-      File.mkdir_p!(Path.dirname(fixture))
-      File.mkdir_p!(Path.dirname(shipped))
-      File.write!(fixture, "fake")
-      File.write!(shipped, "fake")
+    test "every text the file refers to is in it" do
+      contents = File.read!(Notices.path())
+      referred = for [_all, id] <- Regex.scan(~r/\]\(#(t\w+)\)/, contents), uniq: true, do: id
+      there = for [_all, id] <- Regex.scan(~r/^### (t\w+)$/m, contents), do: id
 
-      assert Notices.find_bundled_fonts(dir) == ["apps/hob_native/priv/fonts/ui.woff2"]
-    end
-
-    @tag :tmp_dir
-    test "classify_icons separates lucide icons from other svgs", %{tmp_dir: dir} do
-      File.write!(Path.join(dir, "check.svg"), ~s(<svg class="lucide lucide-check"></svg>))
-      File.write!(Path.join(dir, "github.svg"), ~s(<svg viewBox="0 0 24 24"></svg>))
-      File.write!(Path.join(dir, "readme.txt"), "not an icon")
-
-      assert Notices.classify_icons(dir) == %{
-               total: 2,
-               lucide: ["check.svg"],
-               other: ["github.svg"]
-             }
-    end
-
-    @tag :tmp_dir
-    test "render is deterministic and includes OR choices and Elixir NOTICE text", %{tmp_dir: dir} do
-      crate_dir = Path.join(dir, "crate")
-      elixir_dir = Path.join(dir, "elixir_dep")
-      File.mkdir_p!(crate_dir)
-      File.mkdir_p!(elixir_dir)
-      File.write!(Path.join(crate_dir, "LICENSE-MIT"), "MIT Copyright Example")
-      File.write!(Path.join(elixir_dir, "LICENSE"), "Apache Copyright Example")
-      File.write!(Path.join(elixir_dir, "NOTICE"), "Important Elixir Notice")
-
-      {:ok, rust_choice} = Spdx.evaluate("MIT OR Apache-2.0")
-      {:ok, elixir_choice} = Spdx.evaluate("Apache-2.0")
-
-      rust_pkgs = [
-        %{
-          kind: :rust,
-          name: "example_crate",
-          version: "1.0.0",
-          license: "MIT OR Apache-2.0",
-          license_override?: false,
-          choice: rust_choice,
-          source: "https://crates.io/crates/example_crate/1.0.0",
-          dir: crate_dir,
-          fallback_dirs: []
-        }
-      ]
-
-      elixir_pkgs = [
-        %{
-          kind: :elixir,
-          name: "example_hex",
-          version: "2.0.0",
-          optional?: false,
-          license: "Apache-2.0",
-          choice: elixir_choice,
-          source: "https://hex.pm/packages/example_hex/2.0.0",
-          dir: elixir_dir,
-          fallback_dirs: []
-        }
-      ]
-
-      assets = %{
-        present?: true,
-        version: "0.5.1",
-        license: "Apache-2.0",
-        total: 2,
-        lucide: ["a.svg"],
-        other: ["b.svg"]
-      }
-
-      output1 = Notices.render(dir, rust_pkgs, assets, [], elixir_pkgs)
-      output2 = Notices.render(dir, rust_pkgs, assets, [], elixir_pkgs)
-
-      assert output1 == output2
-      assert output1 =~ "`MIT OR Apache-2.0` -> chose `MIT`"
-      assert output1 =~ "Important Elixir Notice"
-      assert output1 =~ "example_crate"
-      assert output1 =~ "example_hex"
-      refute output1 =~ dir
+      assert Enum.sort(referred) == Enum.sort(there)
+      assert length(there) > 100
     end
   end
+
+  defp resolve(license, texts, options \\ []) do
+    package = %{
+      name: "crate",
+      version: "1.0.0",
+      license: license,
+      source: "https://example.com",
+      dir: options[:dir],
+      texts: texts
+    }
+
+    Notices.resolve(package, Keyword.get(options, :decisions, []), @apache)
+  end
+
+  defp digest(text), do: :sha256 |> :crypto.hash(text) |> Base.encode16(case: :lower)
 end

@@ -1,7 +1,8 @@
 defmodule Mix.Tasks.Hob.Release.Check do
   @moduledoc """
   Builds the public packages and their documentation, and audits dependencies: retired Hex
-  packages, Rust advisories, and GPL-3 Rust crates, which the MIT native library can't carry.
+  packages, Rust advisories, GPL-3 Rust crates, which the MIT native library can't carry, and
+  the third-party notices, made again from the sources.
   """
 
   use Mix.Task
@@ -33,6 +34,7 @@ defmodule Mix.Tasks.Hob.Release.Check do
     Hob.Maintainer.NativeWorkspace.audit!()
 
     reject_gpl3_rust_dependencies!()
+    Mix.Task.run("hob.notices", ["--check", "--full"])
   end
 
   defp reject_gpl3_rust_dependencies! do
