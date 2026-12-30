@@ -109,8 +109,9 @@ defmodule GPUI.WindowSpec do
     window
   end
 
-  defp validate_title!(title) when is_binary(title) and byte_size(title) <= @max_title_bytes,
-    do: :ok
+  defp validate_title!(title) when is_binary(title) and byte_size(title) <= @max_title_bytes do
+    unless String.valid?(title), do: raise(ArgumentError, "window title must be valid UTF-8")
+  end
 
   defp validate_title!(title) when is_binary(title),
     do: raise(ArgumentError, "window title must be at most #{@max_title_bytes} bytes")
