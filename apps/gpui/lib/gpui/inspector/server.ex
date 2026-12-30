@@ -289,7 +289,7 @@ defmodule GPUI.Inspector.Server do
   end
 
   defp serve(client, runtime, token, server) do
-    case :gen_tcp.recv(client, 0) do
+    case recv_line(client, []) do
       {:ok, line} ->
         reply = line |> handle_line(runtime, token, server) |> encode!()
         :gen_tcp.send(client, [reply, "\n"])
@@ -297,6 +297,15 @@ defmodule GPUI.Inspector.Server do
 
       {:error, _closed} ->
         :gen_tcp.close(client)
+    end
+  end
+
+  # A line longer than the socket's buffer arrives in several pieces.
+  defp recv_line(client, pieces) do
+    with {:ok, piece} <- :gen_tcp.recv(client, 0) do
+      if String.ends_with?(piece, "\n"),
+        do: {:ok, IO.iodata_to_binary([pieces | piece])},
+        else: recv_line(client, [pieces | piece])
     end
   end
 
@@ -352,7 +361,9 @@ defmodule GPUI.Inspector.Server do
   # The message a client gets for a command that failed in any way.
   @spec error_message(:error | :exit | :throw, term(), Exception.stacktrace()) :: String.t()
   def error_message(:error, reason, stacktrace),
-    do: Exception.message(Exception.normalize(:error, reason, stacktrace))
+    do:
+      Exception.message(Exception.normalize(:error, reason, stacktrace))
+      |> String.replace_invalid()
 
   def error_message(:exit, reason, _stacktrace),
     do: "the application didn't answer: #{inspect(reason)}"
@@ -2210,7 +2221,11 @@ defmodule GPUI.Inspector.Server do
   def jsonable(%type{} = value) when type in @calendar_types, do: type.to_iso8601(value)
   def jsonable(%_{} = struct), do: struct |> Map.from_struct() |> jsonable()
   def jsonable(map) when is_map(map), do: Map.new(map, fn {k, v} -> {key(k), jsonable(v)} end)
-  def jsonable(list) when is_list(list), do: Enum.map(list, &jsonable/1)
+
+  # Iodata is often an improper list.
+  def jsonable(list) when is_list(list),
+    do: if(List.improper?(list), do: inspect(list), else: Enum.map(list, &jsonable/1))
+
   def jsonable(tuple) when is_tuple(tuple), do: tuple |> Tuple.to_list() |> jsonable()
 
   def jsonable(value)
@@ -2223,9 +2238,11 @@ defmodule GPUI.Inspector.Server do
       else: "<#{byte_size(text)} bytes>"
   end
 
+  def jsonable(value) when is_bitstring(value), do: inspect(value)
   def jsonable(value), do: value
 
-  defp key(k) when is_atom(k) or is_binary(k) or is_number(k), do: k
+  defp key(k) when is_atom(k) or is_number(k), do: k
+  defp key(k) when is_binary(k), do: if(String.valid?(k), do: k, else: inspect(k))
   defp key(k), do: inspect(k)
 
   @doc false
