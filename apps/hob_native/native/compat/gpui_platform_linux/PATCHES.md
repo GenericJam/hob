@@ -62,6 +62,13 @@ The published crate `gpui_platform_linux` 0.3.0 from crates.io, substituted thro
   the next configure's size then grows the window by the inset. It matters only when the inset
   changes after the first configure: 0.3.0 draws a new window before that, so an inset set by
   its first frame is already counted. This one had no marker in the old copy.
+- **No KDE blur protocol** (`Cargo.toml`, both files in `src/linux/wayland`): the dependency
+  `wayland-protocols-plasma` and what used it are gone. The crate says MIT, but the code it
+  builds is generated from protocol files of which many, `blur.xml` among them, are
+  LGPL-2.1-or-later, and hob wants no LGPL file in the build. Nothing in hob asks for a blurred
+  window. One that does (`WindowBackgroundAppearance::Blurred`) is still blurred where the
+  compositor has `ext-background-effect`, which GPUI prefers anyway; elsewhere it is simply
+  see-through, with no error. Plasma dropped the old protocol in 6.7, by upstream's comment.
 
 ## Changed in the move from Zed's `gpui_linux` (`1662f5f`)
 

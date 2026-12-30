@@ -30,7 +30,7 @@ use wayland_protocols::{
     wp::fractional_scale::v1::client::wp_fractional_scale_v1,
     xdg::dialog::v1::client::xdg_dialog_v1::XdgDialogV1,
 };
-use wayland_protocols_plasma::blur::client::org_kde_kwin_blur;
+// HOB PATCH: no `wayland_protocols_plasma`, KDE's old blur protocol (see PATCHES.md).
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1;
 
 use crate::linux::wayland::{display::WaylandDisplay, serial::SerialKind};
@@ -114,7 +114,7 @@ pub struct WaylandWindowState {
     pub surface: wl_surface::WlSurface,
     app_id: Option<String>,
     appearance: WindowAppearance,
-    kde_blur: Option<org_kde_kwin_blur::OrgKdeKwinBlur>,
+    // HOB PATCH: no `kde_blur`.
     background_effects: Option<ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1>,
     viewport: Option<wp_viewport::WpViewport>,
     outputs: FxHashMap<ObjectId, Output>,
@@ -640,7 +640,7 @@ impl WaylandWindowState {
             children: FxHashMap::default(),
             surface,
             app_id: options.app_id,
-            kde_blur: None,
+            // HOB PATCH: no `kde_blur`.
             background_effects: None,
             viewport,
             globals,
@@ -816,10 +816,7 @@ impl Drop for WaylandWindow {
 
         state.renderer.take();
 
-        // Destroy blur first, this has no dependencies.
-        if let Some(blur) = &state.kde_blur {
-            blur.release();
-        }
+        // HOB PATCH: no `kde_blur` to release.
 
         // Destroy background effects, this has no dependencies.
         if let Some(background_effects) = &state.background_effects {
@@ -2617,21 +2614,8 @@ fn update_window(mut state: RefMut<WaylandWindowState>) {
         } else if let Some(background_effects) = state.background_effects.take() {
             background_effects.destroy();
         }
-    } else if let Some(ref blur_manager) = state.globals.kde_blur_manager {
-        if state.background_appearance == WindowBackgroundAppearance::Blurred {
-            if state.kde_blur.is_none() {
-                log::debug!("Using kde-blur protocol");
-                let blur = blur_manager.create(&state.surface, &state.globals.qh, ());
-                state.kde_blur = Some(blur);
-            }
-            state.kde_blur.as_ref().unwrap().commit();
-        } else {
-            blur_manager.unset(&state.surface);
-            if let Some(b) = state.kde_blur.take() {
-                b.release()
-            }
-        }
     }
+    // HOB PATCH: no fallback to the kde-blur protocol: a blurred window is see-through.
 
     region.destroy();
 }
