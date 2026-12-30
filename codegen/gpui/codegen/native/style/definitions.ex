@@ -168,8 +168,7 @@ defmodule GPUI.Codegen.Native.Style.Definitions do
     end)
   end
 
-  defp render_statement(%{field: field, render: {:option_methods, methods, unit}})
-       when unit == :position_length do
+  defp render_statement(%{field: field, render: {:option_methods, methods, :position_length}}) do
     render_option_value_case(field, fn ->
       methods
       |> Enum.map(fn method -> quote(do: assign!(element, element.unquote(method)(value))) end)

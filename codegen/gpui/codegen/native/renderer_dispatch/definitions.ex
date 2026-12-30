@@ -1,5 +1,6 @@
 defmodule GPUI.Codegen.Native.RendererDispatch.Definitions do
   @moduledoc "Builds renderer calls from schema entries and discovered handwritten Rust functions."
+  # reach:disable-for-this-file unsafe_atom_creation -- names from the schema, not from input
 
   defmacro define_renderer_dispatch(host) do
     host = Macro.expand(host, __CALLER__)

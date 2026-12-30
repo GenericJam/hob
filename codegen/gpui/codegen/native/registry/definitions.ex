@@ -1,5 +1,6 @@
 defmodule GPUI.Codegen.Native.Registry.Definitions do
   @moduledoc "Derives typed native component-registry accessors from stateful schema entries."
+  # reach:disable-for-this-file unsafe_atom_creation -- names from the schema, not from input
 
   defmacro define_registry(host) do
     host = Macro.expand(host, __CALLER__)

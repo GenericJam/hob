@@ -1,5 +1,6 @@
 defmodule GPUI.Codegen.Native.Extensions do
   @moduledoc "Generates native constants for schema-owned presentation extension contracts."
+  # reach:disable-for-this-file unsafe_atom_creation -- names from the schema, not from input
 
   alias RustQ.Rust.AST.Builder, as: A
 

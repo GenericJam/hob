@@ -1,5 +1,6 @@
 defmodule GPUI.Codegen.Native.Atoms do
   @moduledoc "Collects and names the Elixir atoms required by generated Rustler code."
+  # reach:disable-for-this-file unsafe_atom_creation -- names from the schema, not from input
 
   alias RustQ.Rust.AST
   alias RustQ.Rust.AST.Walk

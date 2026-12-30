@@ -1,5 +1,6 @@
 defmodule GPUI.Codegen.Native.ComponentAdapters do
   @moduledoc "Generates move-based adapters from NIF wire nodes to component-owner nodes."
+  # reach:disable-for-this-file unsafe_atom_creation -- names from the schema, not from input
 
   alias RustQ.Rust.AST, as: AST
   alias RustQ.Rust.AST.Builder, as: A

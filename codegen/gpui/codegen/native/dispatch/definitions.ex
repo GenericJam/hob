@@ -1,5 +1,6 @@
 defmodule GPUI.Codegen.Native.Dispatch.Definitions do
   @moduledoc "Builds schema-derived RustQ dispatch functions for element and component decoding."
+  # reach:disable-for-this-file unsafe_atom_creation -- names from the schema, not from input
 
   defmacro define_dispatch(host) do
     host = Macro.expand(host, __CALLER__)
