@@ -1174,6 +1174,57 @@ impl WgpuRenderer {
         }
         true
     }
+
+    // HOB PATCH: the inspector's screenshots (`PlatformWindow::render_to_image`, which
+    // upstream has on macOS and Windows only): renders `scene` as `draw` does, but into a
+    // texture of its own that isn't presented, so the window need not be visible, and reads
+    // it back as the headless renderer does.
+    #[cfg(all(not(target_family = "wasm"), any(test, feature = "test-support")))]
+    pub fn render_to_image(&mut self, scene: &Scene) -> Result<image::RgbaImage> {
+        anyhow::ensure!(
+            !self.device_lost(),
+            "render_to_image: the GPU device is lost"
+        );
+        let size = self.viewport_size();
+        let core = self
+            .core_mut()
+            .context("render_to_image: the renderer is released")?;
+        // What `TargetReadback` can read (see `WgpuContext::headless_target_format`).
+        anyhow::ensure!(
+            matches!(
+                core.target_format,
+                wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Bgra8Unorm
+            ),
+            "render_to_image: can't read surface format {:?}",
+            core.target_format
+        );
+        let texture = core
+            .resources
+            .device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("render_to_image_target"),
+                size: wgpu::Extent3d {
+                    width: size.width.0 as u32,
+                    height: size.height.0 as u32,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: core.target_format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let target = HeadlessRenderTarget { texture, view };
+        core.render_frame(scene, &target.view, size, wgpu::Color::TRANSPARENT, None)?;
+        TargetReadback {
+            core,
+            target: &target,
+        }
+        .read_image()
+    }
 }
 
 impl WgpuRendererCore {
@@ -2653,6 +2704,35 @@ impl WgpuHeadlessRenderer {
             .render_target
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("Headless render target was not created"))?;
+        // HOB PATCH: the rest is `TargetReadback`'s, shared with `render_to_image`.
+        let image = TargetReadback {
+            core: &self.core,
+            target,
+        }
+        .read_image()?;
+        self.check_gpu_errors()?;
+        Ok(image)
+    }
+}
+
+// HOB PATCH: upstream's `WgpuHeadlessRenderer::read_image`, for a target of either
+// renderer (`WgpuRenderer::render_to_image`).
+#[cfg(all(
+    not(target_family = "wasm"),
+    any(test, feature = "bench-support", feature = "test-support")
+))]
+struct TargetReadback<'a> {
+    core: &'a WgpuRendererCore,
+    target: &'a HeadlessRenderTarget,
+}
+
+#[cfg(all(
+    not(target_family = "wasm"),
+    any(test, feature = "bench-support", feature = "test-support")
+))]
+impl TargetReadback<'_> {
+    fn read_image(&self) -> anyhow::Result<image::RgbaImage> {
+        let target = self.target;
         let width = target.texture.width();
         let height = target.texture.height();
         let bytes_per_row = width
@@ -2733,7 +2813,7 @@ impl WgpuHeadlessRenderer {
             .recv_timeout(std::time::Duration::from_secs(30))
             .map_err(|error| anyhow::anyhow!("Failed to receive headless mapping result: {error}"))?
             .map_err(|error| anyhow::anyhow!("Failed to map headless readback buffer: {error}"))?;
-        self.check_gpu_errors()?;
+        // HOB PATCH: the caller checks for GPU errors (see `TargetReadback`).
 
         let mapped_data = readback_buffer.slice(..).get_mapped_range()?;
         let pixel_capacity = usize::try_from(u64::from(bytes_per_row) * u64::from(height))

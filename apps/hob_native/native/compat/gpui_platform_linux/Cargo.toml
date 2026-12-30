@@ -38,7 +38,12 @@ screen-capture = [
     "gpui/screen-capture",
     "scap",
 ]
-test-support = ["gpui/test-support"]
+# HOB PATCH: `render_to_image` on X11 and Wayland windows, through the renderer's.
+test-support = [
+    "gpui/test-support",
+    "gpui_renderer_wgpu?/test-support",
+    "dep:image",
+]
 wayland = [
     "dep:accesskit_unix",
     "gpui_renderer_wgpu",
@@ -135,6 +140,12 @@ package = "gpui_util"
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.http_client]
 version = "=0.3.0"
 package = "gpui_http_client"
+
+# HOB PATCH: the type `render_to_image` returns.
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.image]
+version = "0.25.1"
+optional = true
+default-features = false
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.libc]
 version = "0.2"

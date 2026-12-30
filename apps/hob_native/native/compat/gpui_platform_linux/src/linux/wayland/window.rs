@@ -125,6 +125,8 @@ pub struct WaylandWindowState {
     renderer: Option<WgpuRenderer>,
     bounds: Bounds<Pixels>,
     scale: f32,
+    // HOB PATCH: the compositor's scale, while a simulated one is in `scale`.
+    platform_scale: f32,
     input_handler: Option<PlatformInputHandler>,
     decorations: WindowDecorations,
     background_appearance: WindowBackgroundAppearance,
@@ -547,6 +549,23 @@ impl WaylandSurfaceState {
     }
 }
 
+// HOB PATCH: the scale `simulate_wayland_scale_factor` puts in the compositor's place.
+thread_local! {
+    static SIMULATED_SCALE: Cell<Option<f32>> = const { Cell::new(None) };
+}
+
+// HOB PATCH: see `SIMULATED_SCALE`.
+pub(crate) fn set_simulated_scale(scale: Option<f32>) {
+    SIMULATED_SCALE.set(scale);
+}
+
+// HOB PATCH: the simulated scale, where `state` can draw at it.
+fn simulated_scale(state: &WaylandWindowState) -> Option<f32> {
+    SIMULATED_SCALE
+        .get()
+        .filter(|_| state.viewport.is_some() && state.globals.fractional_scale_manager.is_some())
+}
+
 #[derive(Clone)]
 pub struct WaylandWindowStatePtr {
     state: Rc<RefCell<WaylandWindowState>>,
@@ -630,6 +649,8 @@ impl WaylandWindowState {
             renderer: Some(renderer),
             bounds,
             scale: 1.0,
+            // HOB PATCH: see `rescale`.
+            platform_scale: 1.0,
             input_handler: None,
             decorations: WindowDecorations::Client,
             background_appearance: WindowBackgroundAppearance::Opaque,
@@ -1588,6 +1609,24 @@ impl WaylandWindowStatePtr {
     }
 
     pub fn rescale(&self, scale: f32) {
+        // HOB PATCH: a simulated scale stands in for the compositor's.
+        let scale = {
+            let mut state = self.state.borrow_mut();
+            state.platform_scale = scale;
+            simulated_scale(&state).unwrap_or(scale)
+        };
+        self.set_size_and_scale(None, Some(scale));
+    }
+
+    // HOB PATCH: takes the simulated scale (`simulate_wayland_scale_factor`), or the
+    // compositor's again. Only where the window draws through a viewport at a fractional
+    // scale: the compositor fits any buffer to the viewport, where an integer buffer scale
+    // would have to divide the buffer's size.
+    pub(crate) fn simulate_scale(&self) {
+        let scale = {
+            let state = self.state.borrow();
+            simulated_scale(&state).unwrap_or(state.platform_scale)
+        };
         self.set_size_and_scale(None, Some(scale));
     }
 
@@ -2126,6 +2165,16 @@ impl PlatformWindow for WaylandWindow {
             .clone()
     }
 
+    // HOB PATCH: the inspector's screenshots; upstream has it on macOS and Windows only.
+    #[cfg(feature = "test-support")]
+    fn render_to_image(&self, scene: &Scene) -> anyhow::Result<image::RgbaImage> {
+        self.borrow_mut()
+            .renderer
+            .as_mut()
+            .ok_or_else(|| anyhow::anyhow!("render_to_image: the window has no renderer"))?
+            .render_to_image(scene)
+    }
+
     fn show_window_menu(&self, position: Point<Pixels>) {
         let state = self.borrow();
         let serial = state.client.get_serial(SerialKind::MousePress);
@@ -2259,6 +2308,26 @@ impl PlatformWindow for WaylandWindow {
         let mut state = self.borrow_mut();
         if Some(inset) != state.client_inset {
             state.client_inset = Some(inset);
+            // HOB PATCH: the window geometry leaves the inset out. A toplevel's geometry is
+            // set before its first frame (the first configure), so before that frame's
+            // decorations set the inset: without this the shadow counts as part of the
+            // window until the next configure, whose size then grows the window by the
+            // inset again.
+            if state.surface_state.toplevel().is_some() {
+                let geometry = inset_by_tiling(
+                    state.bounds.map_origin(|_| px(0.0)),
+                    state.inset(),
+                    state.tiling,
+                )
+                .map(|v| f32::from(v) as i32)
+                .map_size(|v| if v <= 0 { 1 } else { v });
+                state.surface_state.set_geometry(
+                    geometry.origin.x,
+                    geometry.origin.y,
+                    geometry.size.width,
+                    geometry.size.height,
+                );
+            }
             update_window(state);
             self.0.request_redraw();
         }

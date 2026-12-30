@@ -915,6 +915,30 @@ impl Drop for WaylandConnection {
     }
 }
 
+// HOB PATCH: the running client, for `simulate_wayland_scale_factor`.
+thread_local! {
+    static CLIENT: RefCell<Weak<RefCell<WaylandClientState>>> = const { RefCell::new(Weak::new()) };
+}
+
+// HOB PATCH: the client's windows take `scale` (`None`: the compositor's again) as
+// if the compositor had sent it (`hob_nif`'s `window_state.rs`, the inspector's display
+// scale simulation), where the compositor lets a client draw at any scale (fractional
+// scale with a viewport; see `WaylandWindowStatePtr::simulate_scale`). Call it outside any
+// update of the app.
+pub fn simulate_wayland_scale_factor(scale: Option<f32>) {
+    super::window::set_simulated_scale(scale);
+    let Some(client) = CLIENT.with_borrow(Weak::upgrade) else {
+        return;
+    };
+    let windows = match client.try_borrow() {
+        Ok(state) => state.windows.values().cloned().collect::<Vec<_>>(),
+        Err(_) => return,
+    };
+    for window in windows {
+        window.simulate_scale();
+    }
+}
+
 const WL_DATA_DEVICE_MANAGER_VERSION: u32 = 3;
 
 /// Returns the path of the socket that `WAYLAND_DISPLAY` names, as libwayland resolves it.
@@ -1148,6 +1172,8 @@ impl WaylandConnection {
         // From here on, `Drop` removes whatever was registered if a later step fails.
         let client = Self(state);
         let pointer = WaylandClientStatePtr(Rc::downgrade(&client.0));
+        // HOB PATCH: remembered for `simulate_wayland_scale_factor`.
+        CLIENT.with_borrow_mut(|current| *current = Rc::downgrade(&client.0));
 
         client.register_source(
             handle.insert_source(frame_ping_source, {
