@@ -68,6 +68,11 @@ path = "tests/element_ext.rs"
 name = "html_paragraph_ids"
 path = "tests/html_paragraph_ids.rs"
 
+# HOB PATCH: tests of our changes.
+[[test]]
+name = "hob"
+path = "tests/hob.rs"
+
 [[test]]
 name = "selection_focus"
 path = "tests/selection_focus.rs"

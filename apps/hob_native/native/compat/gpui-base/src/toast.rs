@@ -261,6 +261,7 @@ impl<I: Clone + Eq, T> ToastManager<I, T> {
         let mut removed = Vec::new();
         let mut index = 0;
         while index < self.entries.len() {
+            // HOB PATCH: `finished`, as above.
             if self.entries[index].status == ToastTransitionStatus::Ending
                 && (finished || self.entries[index].transition_elapsed >= self.exit_duration)
             {
