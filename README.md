@@ -55,13 +55,14 @@ defmodule Notes.EditorWindow do
     {:noreply, assign(socket, note: %{socket.assigns.note | body: body}, changed?: true)}
   end
 
-  def handle_info({:click, :save}, socket) do
+  def handle_info({:click, :save, _info}, socket) do
     {:noreply, assign(socket, note: Notes.save!(socket.assigns.note), changed?: false)}
   end
 end
 ```
 
-The button and the menu item both send `{:click, :save}`, so one clause handles both. The menu
+The button and the menu item both send `{:click, :save, info}`, so one clause handles both; `info`
+has the keys held, such as Shift. The menu
 greys out when there is nothing to save, because it is described from the same assigns as the
 rest of the window.
 

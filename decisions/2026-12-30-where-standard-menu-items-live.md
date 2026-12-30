@@ -80,8 +80,7 @@ notation either. Turned down: the function to wrap outside text, because forgett
 noticed.
 
 **A menu item sends `{:click, tag, info}`,** as a button does
-([hob#18](https://github.com/GenericJam/hob/issues/18)). `2026-12-30-menus-are-described.md` still
-says `{:click, tag}`.
+(`2026-12-30-a-click-brings-the-keys-held.md`).
 
 **A tag may hold any bytes,** not only text. On Linux a file's path need not be UTF-8, and a file must
 not be missing from Open Recent because of its name. The native side has to hand tags back as they
