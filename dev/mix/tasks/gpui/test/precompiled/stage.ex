@@ -18,6 +18,13 @@ defmodule Mix.Tasks.Gpui.Test.Precompiled.Stage do
     host = Keyword.get(options, :host) || System.fetch_env!("HOST")
     variant = parse_host!(host)
     version = Mix.Project.config() |> Keyword.fetch!(:version)
+
+    if GPUI.Native.Precompiled.dev_version?(version) do
+      Mix.raise(
+        "#{version} never loads a precompiled NIF: build and check a version without -dev"
+      )
+    end
+
     native = GPUI.Maintainer.Paths.app(:gpui_native)
     cache = Path.join(File.cwd!(), ".precompiled-cache")
     File.mkdir_p!(cache)

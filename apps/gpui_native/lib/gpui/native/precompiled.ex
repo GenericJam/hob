@@ -10,6 +10,8 @@ defmodule GPUI.Native.Precompiled do
       `:force_build, gpui_native: true` (`source_requested?/2`);
     * gpui_native isn't a source checkout: a git working tree outside the project's
       `deps/` (the GPUI repository, or an application's path dependency on it);
+    * the version isn't a `-dev` one: RustlerPrecompiled builds those from source, whatever
+      the manifest has;
     * the machine is a published target and the build a published variant (`vanilla`,
       `gpui-component`, each with `-inspect` for development builds; not `headless`,
       `desktop` or `native_test`);
@@ -39,7 +41,13 @@ defmodule GPUI.Native.Precompiled do
 
   @typedoc "Why a build compiles the NIF from source."
   @type source_reason ::
-          :requested | :checkout | :target | :variant | :no_checksum | :sources_changed
+          :requested
+          | :checkout
+          | :dev_version
+          | :target
+          | :variant
+          | :no_checksum
+          | :sources_changed
 
   @doc "The build variants the workflow publishes for every target."
   @spec variants() :: [String.t()]
@@ -162,6 +170,9 @@ defmodule GPUI.Native.Precompiled do
       facts[:checkout?] ->
         {:source, :checkout}
 
+      dev_version?(Keyword.fetch!(facts, :version)) ->
+        {:source, :dev_version}
+
       target == nil ->
         {:source, :target}
 
@@ -179,10 +190,15 @@ defmodule GPUI.Native.Precompiled do
     end
   end
 
+  @doc "Whether `version` is a `-dev` one, which never loads a precompiled NIF."
+  @spec dev_version?(String.t()) :: boolean()
+  def dev_version?(version), do: "dev" in Version.parse!(version).pre
+
   @doc "Why a dependency builds from source, for the build's output; `nil` when expected."
   @spec explain(source_reason(), String.t()) :: String.t() | nil
   def explain(reason, artifact_description)
   def explain(reason, _description) when reason in [:requested, :checkout], do: nil
+  def explain(:dev_version, _description), do: "a -dev version is always built from source"
   def explain(:target, _description), do: "no precompiled NIF is published for this machine"
   def explain(:variant, description), do: "no precompiled NIF is published for #{description}"
 

@@ -46,13 +46,14 @@ compiles from source otherwise. With a precompiled NIF:
 6. No RustQ, Cargo, Rust compiler, Node runtime, or source checkout is required.
 
 `GPUI.Native.NIF` builds from source instead when any of these holds (for the last
-three, a dependency's build prints which):
+four, a dependency's build prints which):
 
 - `GPUI_BUILD_FROM_SOURCE=1` is set, or RustlerPrecompiled's own
   `RUSTLER_PRECOMPILED_FORCE_BUILD_ALL=1`, `config :rustler_precompiled,
   force_build_all: true` or `config :rustler_precompiled, :force_build, gpui_native: true`;
 - `gpui_native` is a source checkout: a git working tree outside the project's `deps/`,
   as the repository itself or an application's path dependency on it (`../gpui`) is;
+- the version is a `-dev` one: RustlerPrecompiled never loads a library for those;
 - nothing is published for the machine (see the targets below) or the build
   (`MIX_TARGET=native_test`, `MIX_ENV=e2e`, and `ZED_HEADLESS=1`, whose variant is
   `headless`);

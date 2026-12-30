@@ -5,9 +5,9 @@ defmodule GPUI.Native.PrecompiledTest do
 
   @moduletag :tmp_dir
 
-  @version "0.2.0-carascan.1"
+  @version "0.3.0"
   @target "x86_64-pc-windows-msvc"
-  @artifact "gpui_nif-v0.2.0-carascan.1-nif-2.15-x86_64-pc-windows-msvc--vanilla-inspect.dll.tar.gz"
+  @artifact "gpui_nif-v0.3.0-nif-2.15-x86_64-pc-windows-msvc--vanilla-inspect.dll.tar.gz"
 
   # A Hex or git dependency of a published release: the manifest has the artifact and
   # the sources are the release's.
@@ -29,6 +29,16 @@ defmodule GPUI.Native.PrecompiledTest do
 
   defp env(vars), do: &Map.get(vars, &1)
 
+  defp rustler_precompiled_builds?(version) do
+    RustlerPrecompiled.Config.new(
+      otp_app: :gpui_native,
+      module: __MODULE__,
+      base_url: "https://example.com",
+      version: version,
+      force_build: false
+    ).force_build?
+  end
+
   describe "select/1" do
     test "a fetched dependency with the artifact in the checksum manifest loads it" do
       assert Precompiled.select(released()) == {:precompiled, @artifact}
@@ -42,11 +52,26 @@ defmodule GPUI.Native.PrecompiledTest do
       assert Precompiled.select(released(build_from_source?: true)) == {:source, :requested}
     end
 
+    test "a -dev version builds from source, though the manifest has its artifact" do
+      for version <- ["0.3.0-dev", "0.3.0-dev.1"] do
+        checksums = %{Precompiled.artifact(version, @target, "vanilla-inspect") => "sha256:abc"}
+
+        facts =
+          released(version: version, checksums: checksums, sources: fn -> flunk("hashed") end)
+
+        assert Precompiled.select(facts) == {:source, :dev_version}
+        # What RustlerPrecompiled does with it, which a different answer would hide.
+        assert rustler_precompiled_builds?(version)
+      end
+
+      refute rustler_precompiled_builds?("0.3.0-rc.1")
+    end
+
     test "without the artifact in the manifest it builds from source" do
       assert Precompiled.select(released(checksums: %{})) == {:source, :no_checksum}
 
       # A manifest of another release (version) doesn't name this one.
-      other = %{String.replace(@artifact, "carascan.1", "carascan.2") => "sha256:abc"}
+      other = %{String.replace(@artifact, "0.3.0", "0.3.1") => "sha256:abc"}
       assert Precompiled.select(released(checksums: other)) == {:source, :no_checksum}
     end
 
@@ -134,7 +159,7 @@ defmodule GPUI.Native.PrecompiledTest do
     assert Precompiled.artifact(@version, @target, "vanilla-inspect") == @artifact
 
     assert Precompiled.artifact(@version, "aarch64-apple-darwin", "gpui-component") ==
-             "libgpui_nif-v0.2.0-carascan.1-nif-2.15-aarch64-apple-darwin--gpui-component.so.tar.gz"
+             "libgpui_nif-v0.3.0-nif-2.15-aarch64-apple-darwin--gpui-component.so.tar.gz"
   end
 
   test "a path dependency on a git checkout is a source checkout; fetched dependencies aren't" do
