@@ -85,6 +85,7 @@ defmodule Hob.MixProject do
         "guides/ui/windows-and-lifecycle.md",
         "guides/ui/commands-and-shortcuts.md",
         "guides/ui/overlays-and-menus.md",
+        "guides/ui/menus.md",
         "guides/remote/remote-displays.md",
         "guides/testing/overview.md",
         "guides/testing/application-tests.md",
@@ -132,6 +133,9 @@ defmodule Hob.MixProject do
           Hob.Debug,
           Hob.Dev.Reload,
           Hob.View
+        ],
+        "Window core": [
+          Hob.Menu
         ],
         "Advanced infrastructure": [Hob.Session],
         Text: [
@@ -235,6 +239,7 @@ defmodule Hob.MixProject do
       Hob.Debug,
       Hob.Dev.Reload,
       Hob.View,
+      Hob.Menu,
       Hob.Text.Buffer,
       Hob.Text.Position,
       Hob.Text.Range,
