@@ -13,6 +13,7 @@ pub(crate) fn render(
 
     let checked = node.checked;
     let change_event = node.change.clone();
+    let accessibility_label = node.accessibility_label.clone();
     let key_host = context.runtime.component_host().clone();
     let window_id = context.window_id;
     let owner = crate::switch_to_owner(node);
@@ -32,7 +33,7 @@ pub(crate) fn render(
 
     crate::element::register_test_target(element, switch_id, Some(focus_handle.clone()), context)
         .role(Role::Switch)
-        .aria_label(rendered.label)
+        .aria_label(accessibility_label.unwrap_or(rendered.label))
         .aria_toggled(if checked {
             gpui::Toggled::True
         } else {

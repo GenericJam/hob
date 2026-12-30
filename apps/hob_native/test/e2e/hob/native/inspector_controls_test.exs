@@ -39,6 +39,25 @@ defmodule Hob.Native.InspectorControlsE2ETest do
           <UI.switch id="alerts-switch" label="Alerts" checked={assigns.alerts} phx-change="alerts_changed" />
         </div>
 
+        <div class="flex flex-row gap-3 items-center">
+          <UI.button id="delete-btn" label="Delete" accessibility_label="Delete invoice 7" />
+          <UI.checkbox
+            id="paid-check"
+            label="Paid"
+            accessibility_label="Invoice 7 is paid"
+            checked={false}
+            phx-change="paid_changed"
+          />
+          <UI.switch
+            id="remind-switch"
+            label="Remind me"
+            accessibility_label="Remind me of invoice 7"
+            checked={false}
+            phx-change="remind_changed"
+          />
+          <UI.sidebar_item id="open-item" label="Open" accessibility_label="Open invoice 7" />
+        </div>
+
         <UI.input
           id="name-input"
           label="Display name"
@@ -156,7 +175,7 @@ defmodule Hob.Native.InspectorControlsE2ETest do
       {:ok,
        [
          window "Hob Inspector Controls E2E #{System.unique_integer([:positive])}" do
-           size(560, 620)
+           size(560, 680)
 
            root(ControlsView,
              section: "general",
@@ -214,6 +233,20 @@ defmodule Hob.Native.InspectorControlsE2ETest do
 
     assert [progress] = Inspector.find(runtime, test_id: "upload-progress")
     refute Map.has_key?(progress, :features)
+  end
+
+  test "names a control by its accessibility_label, not the label it shows", %{runtime: runtime} do
+    controls = [
+      {"delete-btn", "button", "Delete invoice 7", "Delete"},
+      {"paid-check", "checkbox", "Invoice 7 is paid", "Paid"},
+      {"remind-switch", "switch", "Remind me of invoice 7", "Remind me"},
+      {"open-item", "button", "Open invoice 7", "Open"}
+    ]
+
+    for {id, role, name, shown} <- controls do
+      assert [%{id: ^id}] = Inspector.find(runtime, role: role, name: name, exact: true)
+      assert [] == Inspector.find(runtime, role: role, name: shown, exact: true)
+    end
   end
 
   test "chooses tabs and vertical/horizontal radio options by name; disabled options refuse",

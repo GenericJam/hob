@@ -140,6 +140,17 @@ visible box as its bounds and click point.
 />
 ```
 
+A button, checkbox, switch or sidebar item is named for screen readers by the label it
+shows. Give it an `accessibility_label` when that isn't enough on its own, such as a
+"Delete" on every row, and keep the shown words in it, because people who control the
+computer by voice say what they see:
+
+```elixir
+<UI.button id={"delete-#{invoice.id}"} label="Delete" accessibility_label={"Delete invoice #{invoice.number}"} phx-click={"delete:#{invoice.id}"} />
+```
+
+An input, select, slider, list, tree or table doesn't show its `label`: it is only the name.
+
 Switch and radio-group labels are semantic contracts, not decorative captions:
 they provide stable native accessibility names. Switches support Enter and
 Space. Radio groups use roving tab stops and Left/Up/Right/Down navigation,

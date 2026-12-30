@@ -80,10 +80,12 @@ pub(crate) fn render_button_component(
     if node.compact {
         button = button.compact();
     }
+    let name = node.accessibility_label.as_ref().unwrap_or(&node.label);
     button = context
-        .render_inside_control(&node.label, |context| {
+        .render_inside_control(name, |context| {
             button.children(node.children.into_iter().map(|child| child.render(context)))
         })
+        .accessibility_label(name.clone())
         .label(node.label);
     if click_event.is_some()
         || clipboard_event.is_some()
@@ -170,10 +172,12 @@ pub(crate) fn render_checkbox_component(
         _ => checkbox,
     };
 
+    let name = node.accessibility_label.as_ref().unwrap_or(&node.label);
     checkbox = context
-        .render_inside_control(&node.label, |context| {
+        .render_inside_control(name, |context| {
             checkbox.children(node.children.into_iter().map(|child| child.render(context)))
         })
+        .accessibility_label(name.clone())
         .label(node.label);
     if let Some(event) = node.change {
         checkbox = checkbox.on_click(move |checked, _window, _cx| {

@@ -17,6 +17,8 @@ pub struct Checkbox {
     base: Div,
     style: StyleRefinement,
     label: Option<Text>,
+    // HOB PATCH: `Checkbox::accessibility_label`.
+    accessibility_label: Option<SharedString>,
     children: Vec<AnyElement>,
     checked: bool,
     disabled: bool,
@@ -35,6 +37,7 @@ impl Checkbox {
             base: div(),
             style: StyleRefinement::default(),
             label: None,
+            accessibility_label: None,
             children: Vec::new(),
             checked: false,
             disabled: false,
@@ -49,6 +52,12 @@ impl Checkbox {
     /// Set tooltip text for the checkbox.
     pub fn tooltip(mut self, tooltip: impl Into<SharedString>) -> Self {
         self.tooltip.text = Some((tooltip.into(), None));
+        self
+    }
+
+    // HOB PATCH: the accessible name, when the label doesn't say enough by itself.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
         self
     }
 
@@ -230,7 +239,9 @@ impl RenderOnce for Checkbox {
                 Toggled::False
             })
             .when_some(
-                self.label.as_ref().map(|l| l.get_text(cx)),
+                self.accessibility_label
+                    .clone()
+                    .or_else(|| self.label.as_ref().map(|l| l.get_text(cx))),
                 |this, label| this.aria_label(label),
             )
             .when(!self.disabled, |this| {
