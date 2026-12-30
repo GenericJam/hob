@@ -134,14 +134,14 @@ defmodule Hob.Maintainer.Notices.License do
   defp rank(id), do: Enum.find_index(@ids, &(&1 == id))
 
   defp printed(texts, tree, used) do
-    not_used = ids(tree) -- used
+    not_used = tree |> ids() |> Enum.uniq() |> Enum.reject(&(&1 in used))
 
     Enum.reject(texts, fn text ->
       Enum.any?(not_used, &text_of?(&1, text)) and not Enum.any?(used, &text_of?(&1, text))
     end)
   end
 
-  defp ids({_and_or, left, right}), do: Enum.uniq(ids(left) ++ ids(right))
+  defp ids({_and_or, left, right}), do: Enum.flat_map([left, right], &ids/1)
   defp ids(id), do: [id]
 
   defp text_of?("BSD-2-Clause", text),
