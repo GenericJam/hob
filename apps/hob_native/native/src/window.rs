@@ -1628,6 +1628,7 @@ type OpenTask = gpui::Task<gpui::Result<gpui::WindowHandle<NativeWindowRoot>>>;
 #[cfg(feature = "real-gpui")]
 struct OpeningWindow {
     key: WindowKey,
+    #[cfg(not(target_os = "macos"))]
     title: String,
     view: gpui::Entity<ElixirRoot>,
     state: SharedWindow,
@@ -1734,6 +1735,7 @@ fn handle_window_command(
                 task,
                 OpeningWindow {
                     key,
+                    #[cfg(not(target_os = "macos"))]
                     title,
                     view,
                     state: window_state,
