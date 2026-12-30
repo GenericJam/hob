@@ -73,6 +73,7 @@ defmodule Hob.MixProject do
         "guides/documentation.md",
         "guides/getting-started/first-application.md",
         "guides/concepts/sessions-snapshots-and-displays.md",
+        "guides/concepts/plugins.md",
         "guides/ui/components.md",
         "guides/ui/templates-and-elements.md",
         "guides/ui/forms-and-controls.md",
@@ -136,6 +137,12 @@ defmodule Hob.MixProject do
         ],
         "Window core": [
           Hob.Menu
+        ],
+        Plugins: [
+          Hob.Plugin,
+          Hob.Plugin.Manifest,
+          Hob.Plugin.Packaging,
+          Hob.Plugin.SelfTest
         ],
         "Advanced infrastructure": [Hob.Session],
         Text: [
@@ -240,6 +247,10 @@ defmodule Hob.MixProject do
       Hob.Dev.Reload,
       Hob.View,
       Hob.Menu,
+      Hob.Plugin,
+      Hob.Plugin.Manifest,
+      Hob.Plugin.Packaging,
+      Hob.Plugin.SelfTest,
       Hob.Text.Buffer,
       Hob.Text.Position,
       Hob.Text.Range,
