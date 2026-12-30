@@ -34,13 +34,19 @@ defmodule GPUI.TestSupport.Generators do
   @doc "Text, or bytes that aren't UTF-8."
   def any_string, do: one_of([text(), binary(max_length: 40)])
 
-  @doc "Any term a peer can send: improper lists and binaries that aren't text included."
+  # Values with a meaning in Elixir that a peer can put anywhere: a struct may lack fields,
+  # and a function that exists here decodes to itself (with three arguments, `put_in/3`
+  # calls it).
+  @structs [GPUI.Event, GPUI.Transfer.Event, GPUI.Transfer.Payload]
+
+  @doc "Any term a peer can send: improper lists, partial structs and functions included."
   def wire_term do
     leaf =
       one_of([
         integer(),
         float(),
         member_of([nil, true, false, :text, :type, :value, :display_v1, ~D[2026-12-30]]),
+        member_of([(&Map.put/3) | Enum.map(@structs, &%{__struct__: &1})]),
         any_string()
       ])
 
@@ -58,11 +64,11 @@ defmodule GPUI.TestSupport.Generators do
   end
 
   @doc """
-  An event as a display or a remote peer sends it: often valid, else with a field missing,
-  replaced or added.
+  An event of one of `types` as a display or a remote peer sends it: often valid, else with
+  a field missing, replaced or added, or marked as a struct.
   """
-  def event do
-    gen all type <- member_of(GPUI.Event.routed_types() ++ lifecycle_types()),
+  def event(types \\ GPUI.Event.routed_types() ++ lifecycle_types()) do
+    gen all type <- member_of(types),
             value <- event_value(type),
             fields <-
               fixed_map(%{
@@ -79,10 +85,11 @@ defmodule GPUI.TestSupport.Generators do
     end
   end
 
-  @doc "`map` with one field dropped, replaced or added."
+  @doc "`map` with one field dropped, replaced or added, or marked as a struct it may not be."
   def damaged(map) do
     one_of([
       map(member_of(Map.keys(map)), &Map.delete(map, &1)),
+      map(member_of(@structs), &Map.put(map, :__struct__, &1)),
       gen all key <- member_of([:bogus, "text" | Map.keys(map)]), value <- wire_term() do
         Map.put(map, key, value)
       end

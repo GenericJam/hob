@@ -7,6 +7,7 @@ defmodule GPUI.EventPropertyTest do
   alias GPUI.Event
   alias GPUI.TestSupport.Generators
   alias GPUI.Transfer.Event, as: TransferEvent
+  alias GPUI.Transfer.Payload
 
   # A remote event is normalized by the server and again by the session it is for.
   property "any event is refused with an error, or normalizes to an event that stays as it is" do
@@ -64,9 +65,37 @@ defmodule GPUI.EventPropertyTest do
     end
   end
 
+  test "a struct with fields missing is read as the map it is" do
+    event = %{type: :clipboard, window_id: 1, event: "e", value: %{text: "hi"}}
+
+    assert {:ok, normalized} = Event.normalize(event)
+    assert Event.normalize(Map.put(event, :__struct__, Event)) == {:ok, normalized}
+    assert Event.normalize(Map.put(event, :__struct__, TransferEvent)) == {:ok, normalized}
+
+    drop = %{type: :drop, window_id: 1, event: "e", value: %{__struct__: TransferEvent}}
+    assert {:error, {:invalid_transfer_event, _field}} = Event.normalize(drop)
+
+    value = %TransferEvent{
+      session_id: 1,
+      target_id: "zone",
+      position: {0, 0},
+      coordinate_space: :template_points,
+      payload: %{__struct__: Payload}
+    }
+
+    assert {:ok, %{value: %{payload: %Payload{text: nil, external_paths: []}}}} =
+             Event.normalize(%{drop | value: value})
+  end
+
+  test "attributes that aren't a map are refused" do
+    event = %Event{type: :click, window_id: 1, event: "e", attrs: nil}
+    assert Event.normalize(event) == {:error, {:invalid_event, :shape}}
+  end
+
   # What a remote display sends for a normalized event.
-  defp wire_form(%{value: %TransferEvent{} = value} = event),
-    do: %{event | value: TransferEvent.to_payload(value)}
+  defp wire_form(%{type: type, value: value} = event)
+       when type in [:drag_enter, :drag_move, :drag_leave, :drop],
+       do: %{event | value: TransferEvent.to_payload(value)}
 
   defp wire_form(event), do: event
 end

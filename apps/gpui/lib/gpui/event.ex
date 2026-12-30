@@ -130,7 +130,18 @@ defmodule GPUI.Event do
   def injectable_types, do: @injectable_types
 
   @spec normalize(t() | map() | keyword()) :: {:ok, payload()} | {:error, term()}
-  def normalize(%__MODULE__{} = event), do: event |> to_map() |> normalize()
+  # A struct is read as the map it is: one a remote peer sent may lack fields.
+  def normalize(%__MODULE__{} = event) do
+    case Map.get(event, :attrs, %{}) do
+      attrs when is_map(attrs) ->
+        event |> Map.put(:attrs, Map.delete(attrs, :__struct__)) |> to_map() |> normalize()
+
+      _invalid ->
+        invalid(:shape)
+    end
+  end
+
+  def normalize(event) when is_struct(event), do: event |> Map.from_struct() |> normalize()
 
   def normalize(event) when is_list(event) do
     if Keyword.keyword?(event), do: event |> Map.new() |> normalize(), else: invalid(:shape)

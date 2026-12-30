@@ -10,9 +10,12 @@ defmodule GPUI.Remote.Session.Registry do
   def put(registry, session_id, session, route, monitor, mount_request) do
     entry = %{pid: session, route: route, monitor: monitor, mount_request: mount_request}
 
-    registry
-    |> put_in([:sessions, session_id], entry)
-    |> put_in([:monitors, monitor], session_id)
+    # Not `put_in/3`, which would call a session id that is a function: a peer chooses it.
+    %{
+      registry
+      | sessions: Map.put(registry.sessions, session_id, entry),
+        monitors: Map.put(registry.monitors, monitor, session_id)
+    }
   end
 
   @spec fetch(map(), term()) :: {:ok, map()} | {:error, :session_expired | :unknown_session}

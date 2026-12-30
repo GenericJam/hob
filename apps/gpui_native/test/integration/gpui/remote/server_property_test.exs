@@ -41,13 +41,16 @@ defmodule GPUI.Remote.ServerPropertyTest do
     {:ok, _hello} = SafeRPC.call(context.client, :hello, Protocol.hello().payload)
     {:ok, _mounted} = SafeRPC.call(context.client, :mount, %{session_id: "kept"})
 
-    check all frames <- list_of(frame(), min_length: 1, max_length: 4) do
+    check all greeting <- frequency([{4, constant([hello()])}, {1, constant([])}]),
+              frames <- list_of(frame(), min_length: 1, max_length: 4) do
       {:ok, peer} = TCP.connect(host: "127.0.0.1", port: context.port)
-      calls = for {:call, _cap, _op, _payload} = call <- frames, do: call
 
-      for frame <- frames, do: :ok = TCP.send(peer, encode(frame), 1_000)
-      # Every request is answered, so the server has handled them all here.
-      for _call <- calls, do: assert({:ok, _reply} = TCP.recv(peer, 2_000))
+      for frame <- greeting ++ frames do
+        :ok = TCP.send(peer, encode(frame), 1_000)
+        # Every request is answered: the server has handled it before the next one.
+        if match?({:call, _cap, _op, _payload}, frame),
+          do: assert({:ok, _reply} = TCP.recv(peer, 2_000))
+      end
 
       assert {:ok, %{snapshot: _}} =
                SafeRPC.call(context.client, :snapshot, %{session_id: "kept"})
@@ -105,13 +108,51 @@ defmodule GPUI.Remote.ServerPropertyTest do
     assert {:ok, _hello} = SafeRPC.call(client, :hello, Protocol.hello().payload)
   end
 
+  test "structs with fields missing don't end another client's session", context do
+    {:ok, coordinator} = Server.coordinator(context.server)
+    peer = client(context.port)
+    {:ok, _hello} = SafeRPC.call(peer, :hello, Protocol.hello().payload)
+    event = %{session_id: "other", window_id: 1, event: "e"}
+
+    drop = %GPUI.Transfer.Event{
+      session_id: 1,
+      target_id: "zone",
+      position: {0, 0},
+      coordinate_space: :template_points,
+      payload: %{__struct__: GPUI.Transfer.Payload}
+    }
+
+    for event <- [
+          Map.merge(event, %{type: :drop, value: %{__struct__: GPUI.Transfer.Event}}),
+          Map.merge(event, %{type: :drop, value: drop}),
+          Map.merge(event, %{type: :clipboard, value: %{}, __struct__: GPUI.Event})
+        ] do
+      assert {:error, reason} = SafeRPC.call(peer, :event, event)
+      refute match?({:session_unavailable, _}, reason)
+    end
+
+    assert Server.coordinator(context.server) == {:ok, coordinator}
+  end
+
+  test "a function can name a session", %{client: client} do
+    {:ok, _hello} = SafeRPC.call(client, :hello, Protocol.hello().payload)
+    # With three arguments, `put_in/3` takes it for an accessor and calls it.
+    name = &Map.put/3
+
+    assert {:ok, %{session_id: ^name}} = SafeRPC.call(client, :mount, %{session_id: name})
+    assert {:ok, %{snapshot: _}} = SafeRPC.call(client, :snapshot, %{session_id: name})
+  end
+
+  defp hello, do: {:call, Protocol.capability(), :hello, Protocol.hello().payload}
+
   # A request of any shape, often a hello, or bytes that are no request.
   defp frame do
     request =
       gen all op <-
                 one_of([
                   constant(:hello),
-                  member_of([:mount, :event, :snapshot, :resume_session, :other])
+                  constant(:event),
+                  member_of([:mount, :snapshot, :resume_session, :other])
                 ]),
               cap <- member_of([Protocol.capability(), nil]),
               payload <- payload(op) do
@@ -130,8 +171,10 @@ defmodule GPUI.Remote.ServerPropertyTest do
   defp payload(:hello) do
     support = %{id: :frost, version: 1, capabilities: [:solid_fallback]}
 
+    capabilities = Protocol.hello().payload.capabilities
+
     hello =
-      gen all capabilities <- mostly([:display_v1]),
+      gen all capabilities <- mostly(capabilities),
               presentation <- one_of([mostly([support]), list_of(Generators.damaged(support))]) do
         %{version: 2, capabilities: capabilities, presentation: presentation}
       end
@@ -139,7 +182,14 @@ defmodule GPUI.Remote.ServerPropertyTest do
     one_of([hello, bind(hello, &Generators.damaged/1), Generators.wire_term()])
   end
 
-  defp payload(:event), do: map(Generators.event(), &Map.put(&1, :session_id, "other"))
+  # Half of them of the types the server validates itself, for all its clients.
+  defp payload(:event) do
+    validated = [:drag_enter, :drag_move, :drag_leave, :drop, :clipboard, :file_read]
+
+    [Generators.event(), Generators.event(validated)]
+    |> one_of()
+    |> map(&Map.put(&1, :session_id, "other"))
+  end
 
   defp payload(_op) do
     one_of([constant(%{session_id: "other"}), map(Generators.wire_term(), &%{session_id: &1})])
