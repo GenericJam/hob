@@ -1,7 +1,8 @@
 # Plugins and surfaces
 
 - Date: 2026-12-30
-- Status: accepted; not built yet, and not yet proven (roadmap step 7)
+- Status: accepted; `Hob.Plugin` and `Hob.Surface.Program` are built in Elixir. The `<surface>`
+  element isn't, and nothing is proven in an app yet (roadmap step 7)
 - Source: GenericJam/gpui#150, "Decided" 15, "Ways to fill a surface", step 7
 
 ## Context

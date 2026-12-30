@@ -1,0 +1,30 @@
+# A surface's program never outlives it, and sends one picture at a time
+
+- Date: 2026-12-30
+- Status: accepted; tested on Linux only
+- Extends: 2026-12-30-plugins-and-surfaces.md
+
+## Context
+
+`Hob.Surface.Program` runs an outside program, often a Python script, that fills a region of a
+window. A program doesn't notice when the BEAM is killed: without help it went on running. And the
+BEAM doesn't slow a program down: it takes in whatever is written. One that wrote without end
+took 480 MB, and one that logged without end 1.26 GB.
+
+## Decision
+
+- **A guard goes with each program:** a small shell script that waits for its own input to end and
+  then kills the program and its children. That input ends when the window closes or crashes, and
+  when the BEAM is killed. Every kill goes this way, so nothing is left that only runs in an
+  emergency. On a normal close the program is asked first and has a second.
+- **One picture at a time.** The program sends one only when told to, after the last was taken. One
+  that wasn't asked for is refused, and the program is started again.
+- Everything else a program can send has a limit too, checked before it is kept.
+
+Turned down: trusting the program to end when its input does. One that hangs never reads it.
+
+## Consequences
+
+- A slow display slows the program down, and nothing queues.
+- Between a program's start and the guard hearing of it is a gap of well under a millisecond.
+- On Windows the guard uses `cmd` and `taskkill`. That is written and not yet run.

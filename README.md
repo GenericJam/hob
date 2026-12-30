@@ -21,7 +21,12 @@ The plan and its order are in
 | | |
 | --- | --- |
 | **Works today** | Windows, layout, text, controls, tables and trees, themes, accessibility, live video, an inspector agents can drive, recorded test flows |
-| **Being built** | Everything described below, `Hob.Window` included |
+| **Written in Elixir, not yet shown by anything native** | The new core: a process for each window (`Hob.Window`, `Hob.Windows`), menus described from its state, back and forward, plugins, and regions drawn by a Python program |
+| **Being built** | The native half of that, and the rest described below |
+
+The new window core has only met a stand-in for the native side, in hob's own tests. No window
+of it has been on a screen. Until it can be, apps use `Hob.Application`, `Hob.View` and
+`Hob.Runtime`, which stay as they are.
 
 ## A window
 
@@ -61,10 +66,9 @@ defmodule Notes.EditorWindow do
 end
 ```
 
-The button and the menu item both send `{:click, :save, info}`, so one clause handles both; `info`
-has the keys held, such as Shift. The menu
-greys out when there is nothing to save, because it is described from the same assigns as the
-rest of the window.
+The button and the menu item both send `{:click, :save, info}`, so one clause handles both.
+`info` has the keys held, such as Shift. The menu greys out when there is nothing to save,
+because it is described from the same assigns as the rest of the window.
 
 ## What it will feel like
 
@@ -113,7 +117,7 @@ mix setup
 mix ci
 ```
 
-`mix ci` needs Rust and the system's build tools; `mix hob.doctor` says what is missing. Read
+`mix ci` needs Rust, Python 3 and the system's build tools; `mix hob.doctor` says what is missing. Read
 [AGENTS.md](AGENTS.md) before changing anything: it has the rules, for people and agents alike.
 
 ## Thanks
