@@ -108,6 +108,9 @@ defmodule GPUI.Remote.Transport.TCP do
   defp raw_send(%Connection{socket: socket, mode: :tcp}, frame), do: :gen_tcp.send(socket, frame)
   defp raw_send(%Connection{socket: socket, mode: :ssl}, frame), do: :ssl.send(socket, frame)
 
+  # A socket asked for 0 bytes returns whatever has arrived: the next frames.
+  defp raw_recv(_connection, 0, _timeout), do: {:ok, ""}
+
   defp raw_recv(%Connection{socket: socket, mode: :tcp}, size, timeout),
     do: :gen_tcp.recv(socket, size, timeout)
 

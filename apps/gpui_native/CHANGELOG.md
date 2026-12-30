@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Changed
+
+- `GPUI.Display.Native.set_menus/2` refuses a name, label, command or shortcut with a tab
+  or line break in it, or that isn't UTF-8, with `{:error, {:invalid_menu_text, text}}`.
+  Tabs and line breaks became spaces, so choosing such an item sent another command; text
+  that isn't UTF-8 stopped the display.
+
 ### Added
 
 - Optional small application icon support (`priv/branding/icon-small.png`) (#76):

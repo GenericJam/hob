@@ -14,7 +14,7 @@ its modules are still called `GPUI.*`. To see it run, or to use it now, start wi
 [the GPUI documentation](apps/gpui/guides/documentation.md).
 
 The plan and its order are in
-[the roadmap](https://github.com/GenericJam/gpui/issues/150), and the reasons behind it in
+[the roadmap](https://github.com/GenericJam/hob/issues/1), and the reasons behind it in
 [`decisions/`](decisions/README.md).
 
 | | |

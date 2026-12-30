@@ -21,6 +21,10 @@ defmodule GPUI.Tailwind do
   @cache_table __MODULE__.Cache
   @cache_limit 4_096
   @spacing_unit 4.0
+  # The native code holds lengths as 32-bit floats: one above the largest of those (about
+  # 3.4e38) would be infinite there.
+  @max_length (2 - 2 ** -23) * 2 ** 127
+  @max_spacing @max_length / @spacing_unit
 
   @text_sizes %{
     "xs" => 12.0,
@@ -325,16 +329,26 @@ defmodule GPUI.Tailwind do
   defp normalize_class("left-auto", acc), do: put_style(acc, :left, :auto)
 
   defp normalize_class("-inset-x-" <> value, acc),
-    do: position_length(acc, :inset_x, "-" <> value)
+    do: negative_length(acc, :inset_x, value, "-" <> class_name(:inset_x, value))
 
   defp normalize_class("-inset-y-" <> value, acc),
-    do: position_length(acc, :inset_y, "-" <> value)
+    do: negative_length(acc, :inset_y, value, "-" <> class_name(:inset_y, value))
 
-  defp normalize_class("-inset-" <> value, acc), do: position_length(acc, :inset, "-" <> value)
-  defp normalize_class("-top-" <> value, acc), do: position_length(acc, :top, "-" <> value)
-  defp normalize_class("-right-" <> value, acc), do: position_length(acc, :right, "-" <> value)
-  defp normalize_class("-bottom-" <> value, acc), do: position_length(acc, :bottom, "-" <> value)
-  defp normalize_class("-left-" <> value, acc), do: position_length(acc, :left, "-" <> value)
+  defp normalize_class("-inset-" <> value, acc),
+    do: negative_length(acc, :inset, value, "-" <> class_name(:inset, value))
+
+  defp normalize_class("-top-" <> value, acc),
+    do: negative_length(acc, :top, value, "-" <> class_name(:top, value))
+
+  defp normalize_class("-right-" <> value, acc),
+    do: negative_length(acc, :right, value, "-" <> class_name(:right, value))
+
+  defp normalize_class("-bottom-" <> value, acc),
+    do: negative_length(acc, :bottom, value, "-" <> class_name(:bottom, value))
+
+  defp normalize_class("-left-" <> value, acc),
+    do: negative_length(acc, :left, value, "-" <> class_name(:left, value))
+
   defp normalize_class("inset-x-" <> value, acc), do: position_length(acc, :inset_x, value)
   defp normalize_class("inset-y-" <> value, acc), do: position_length(acc, :inset_y, value)
   defp normalize_class("inset-" <> value, acc), do: position_length(acc, :inset, value)
@@ -466,9 +480,9 @@ defmodule GPUI.Tailwind do
         _long_form -> hex
       end
 
-    case Integer.parse(expanded, 16) do
-      {value, ""} when byte_size(expanded) == 6 -> {:ok, {:rgb, value}}
-      {value, ""} when byte_size(expanded) == 8 -> {:ok, {:rgba, value}}
+    case Base.decode16(expanded, case: :mixed) do
+      {:ok, <<rgb::24>>} -> {:ok, {:rgb, rgb}}
+      {:ok, <<rgba::32>>} -> {:ok, {:rgba, rgba}}
       _other -> :error
     end
   end
@@ -493,18 +507,22 @@ defmodule GPUI.Tailwind do
     end
   end
 
-  defp position_length(acc, key, "-" <> value) do
-    case parse_position_length(value) do
-      {:ok, {:px, px}} -> put_style(acc, key, {:px, -px})
-      {:ok, {:fraction, fraction}} -> put_style(acc, key, {:fraction, -fraction})
-      _other -> unknown(acc, class_name(key, "-#{value}"))
-    end
-  end
+  defp position_length(acc, key, "-" <> value),
+    do: negative_length(acc, key, value, class_name(key, "-" <> value))
 
   defp position_length(acc, key, value) do
     case parse_position_length(value) do
       {:ok, length} -> put_style(acc, key, length)
       :error -> unknown(acc, class_name(key, value))
+    end
+  end
+
+  # `class` is the whole class as written, for reporting.
+  defp negative_length(acc, key, value, class) do
+    case parse_position_length(value) do
+      {:ok, {:px, px}} -> put_style(acc, key, {:px, -px})
+      {:ok, {:fraction, fraction}} -> put_style(acc, key, {:fraction, -fraction})
+      _other -> unknown(acc, class)
     end
   end
 
@@ -589,7 +607,7 @@ defmodule GPUI.Tailwind do
 
   defp parse_spacing(value) do
     case Float.parse(value) do
-      {number, ""} when number >= 0.0 -> {:ok, number * @spacing_unit}
+      {number, ""} when number >= 0.0 and number <= @max_spacing -> {:ok, number * @spacing_unit}
       _other -> parse_arbitrary_px(value)
     end
   end
@@ -599,8 +617,8 @@ defmodule GPUI.Tailwind do
       [numerator, denominator] ->
         with {numerator, ""} <- Float.parse(numerator),
              {denominator, ""} when denominator > 0.0 <- Float.parse(denominator),
-             fraction when fraction >= 0.0 and fraction <= 1.0 <- numerator / denominator do
-          {:ok, fraction}
+             true <- numerator >= 0.0 and numerator <= denominator do
+          {:ok, numerator / denominator}
         else
           _other -> :error
         end
@@ -648,7 +666,7 @@ defmodule GPUI.Tailwind do
     value = String.trim_trailing(value, suffix)
 
     case Float.parse(value) do
-      {number, ""} -> {:ok, {unit, number}}
+      {number, ""} when abs(number) <= @max_length -> {:ok, {unit, number}}
       _other -> :error
     end
   end

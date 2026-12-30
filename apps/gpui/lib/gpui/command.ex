@@ -141,13 +141,11 @@ defmodule GPUI.Command do
     raise ArgumentError, "window commands must be GPUI.Command values; got: #{inspect(command)}"
   end
 
-  defp validate_id!(id)
-       when is_binary(id) and id != "" and byte_size(id) <= @max_id_bytes,
-       do: :ok
-
   defp validate_id!(id) do
-    raise ArgumentError,
-          "command id must be a non-empty string of at most #{@max_id_bytes} bytes; got: #{inspect(id)}"
+    unless is_binary(id) and id != "" and byte_size(id) <= @max_id_bytes and String.valid?(id) do
+      raise ArgumentError,
+            "command id must be a non-empty string of at most #{@max_id_bytes} bytes; got: #{inspect(id)}"
+    end
   end
 
   defp validate_shortcut!(shortcut)
@@ -176,7 +174,7 @@ defmodule GPUI.Command do
   end
 
   defp valid_key?(key),
-    do: is_binary(key) and (key in @named_keys or Regex.match?(~r/^[a-z0-9]$/, key))
+    do: is_binary(key) and (key in @named_keys or Regex.match?(~r/\A[a-z0-9]\z/, key))
 
   defp reject_duplicates!(commands, key, description) do
     values = Enum.map(commands, key)

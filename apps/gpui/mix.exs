@@ -25,7 +25,9 @@ defmodule GPUI.MixProject do
         "Renderer-independent application, session, snapshot, and declarative UI contracts for GPUI.",
       source_url: @source_url,
       homepage_url: @source_url,
-      docs: docs()
+      docs: docs(),
+      # Shared generators, required by the tests that use them.
+      test_ignore_filters: [&String.starts_with?(&1, "test/support/")]
     ]
   end
 
@@ -53,6 +55,7 @@ defmodule GPUI.MixProject do
       {:req, "~> 0.5", optional: true},
       {:phoenix_live_view, "~> 1.2.8"},
       {:safe_rpc, "~> 0.1.14"},
+      {:stream_data, "~> 1.4", only: [:dev, :test], runtime: false},
       {:ex_doc, "~> 0.40.3", only: :dev, runtime: false}
     ]
   end
