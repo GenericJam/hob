@@ -1,5 +1,3 @@
-Code.require_file("../support/generators.ex", __DIR__)
-
 defmodule Hob.CommandPropertyTest do
   use ExUnit.Case, async: true
   use ExUnitProperties

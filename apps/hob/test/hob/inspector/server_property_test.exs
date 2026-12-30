@@ -1,5 +1,3 @@
-Code.require_file("../../support/generators.ex", __DIR__)
-
 defmodule Hob.Inspector.ServerPropertyTest do
   # The endpoint installs its log handler for the whole VM.
   use ExUnit.Case, async: false

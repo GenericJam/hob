@@ -1,5 +1,3 @@
-Code.require_file("../support/generators.ex", __DIR__)
-
 defmodule Hob.TailwindPropertyTest do
   use ExUnit.Case, async: true
   use ExUnitProperties

@@ -1,7 +1,7 @@
 # Native input arrives in handle_info/2
 
 - Date: 2026-12-30
-- Status: accepted; how held keys are carried is still open
+- Status: accepted; built in Elixir, no native code sends these events yet
 - Source: GenericJam/gpui#150, "Decided" 6; GenericJam/mob#322
 
 ## Context
@@ -21,7 +21,8 @@ time. A new source then needs a new message shape, not a new callback.
 Do as mob does. Everything native tells a window's process arrives in `handle_info/2`, in
 one message shape:
 
-- `{:click, tag}`, so `on_click={:save}` arrives as `{:click, :save}`;
+- `{:click, tag, info}`, so `on_click={:save}` arrives as `{:click, :save, info}`. `info` has the
+  keys held (`2026-12-30-a-click-brings-the-keys-held.md`; this record first said `{:click, tag}`);
 - `{:change, tag, value}`;
 - menu commands, file drops, and window and system events.
 
@@ -36,7 +37,6 @@ Turned down: LiveView's `handle_event/3`, for mob's reason above.
 - It differs from LiveView, so people and agents coming from there will expect
   `handle_event/3` and propose changing it back. This record is the answer.
 - Native events share `handle_info/2` with ordinary messages, such as a task's result.
-- **Still to settle:** how held keys, such as Shift-click, are carried.
 - mob has since added callbacks where that fitted better: `handle_async/3`, and
   `handle_back/1`, which its router calls because it needs an answer. The rule is about what
   native code tells a window, not a ban on other callbacks.

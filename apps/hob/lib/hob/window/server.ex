@@ -1,0 +1,694 @@
+defmodule Hob.Window.Server do
+  @moduledoc """
+  The process behind one open window. It owns the window's `Hob.Socket` and drains its
+  native events.
+
+  `Hob.Native` counts a tree as drawn after every event drained so far. So everything drained
+  is handled before a tree is sent, and nothing else runs in between.
+
+  A drained batch renders once, with what all its events changed. If that can't be rendered,
+  the window goes back to the newest state in the batch that can: one bad click doesn't take
+  the typing before it along.
+
+  An unchanged tree isn't sent, except after a `{:change, tag, value}`. A native input keeps
+  what the user typed until a tree answers it, so a handler that refuses an edit by changing
+  nothing still has to be heard.
+
+  A tree the native side didn't take is sent again by itself, for about three seconds. What is
+  sent is always the newest one, and nothing is drained for it, so it claims no event that
+  wasn't handled.
+
+  Unlike `Mob.Screen.Server`, a callback that raises doesn't end the process, because that
+  would lose unsaved assigns. `mount/3` runs after `start_link/1` has returned, so a slow one
+  holds up nobody else.
+  """
+
+  use GenServer, restart: :temporary
+
+  require Logger
+
+  alias Hob.Socket
+  alias Hob.Window.Async
+  alias Hob.Window.CrashReport
+
+  defstruct [
+    :module,
+    :window_id,
+    :name,
+    :coordinator,
+    :native,
+    :socket,
+    :read_menus,
+    :dev_warnings,
+    # The last description from menus/1 and what was read from it, `{described, menus, problems}`:
+    # reading takes far longer than comparing.
+    :menus_read,
+    # What the current state looks like; nil until the window is open.
+    :frame,
+    # The native side must be sent `frame` even if it hasn't changed.
+    send_due?: false,
+    # The next try to send it, as `{ref, delays after it}`.
+    retry: nil,
+    # The tries have run out and that was logged. Forgotten once an update works.
+    gave_up?: false,
+    # The native side doesn't know this window any more.
+    gone?: false,
+    # The problems with the menus that were logged.
+    menu_problems: MapSet.new(),
+    open?: false,
+    tasks: %{}
+  ]
+
+  # How long to wait before each new try of an update that failed.
+  @retry_delays_ms [50, 100, 200, 400, 800, 1_600]
+
+  @doc """
+  Starts a window's process, linked to its coordinator, which is the caller.
+
+  It reports to the coordinator, always before it exits:
+
+    * `{:hob_window_opened, id, pid}` or `{:hob_window_failed, id, pid, reason}`, once;
+    * `{:hob_window_request, request}` for what a callback asked of other windows;
+    * `{:hob_close_asked, id, pid, ref}` when the close button asks it to close;
+    * `{:hob_close_refused, id, pid, ref}`, if it won't, for the button and `ask_to_close/2`;
+    * `{:hob_window_closed, id, pid}` once it is certain to end for good;
+    * `{:hob_window_crashed, id, pid, reason}` before its `terminate/2` runs after a crash.
+  """
+  @spec start_link(keyword()) :: GenServer.on_start()
+  def start_link(opts), do: GenServer.start_link(__MODULE__, opts)
+
+  @doc """
+  Asks for the window's assigns, tree, menus and number of running tasks. The answer comes
+  to `:gen_server.receive_response/2`, so several windows can be asked at once.
+  """
+  @spec request_info(pid()) :: :gen_server.request_id()
+  def request_info(pid), do: :gen_server.send_request(pid, :info)
+
+  @doc """
+  Asks the window to close, through its `handle_close/1`.
+
+  Native events already queued are handled first: what the user typed before the request
+  may be why the window refuses.
+  """
+  @spec ask_to_close(pid(), reference()) :: :ok
+  def ask_to_close(pid, ref), do: GenServer.cast(pid, {:close_request, ref})
+
+  # ── GenServer callbacks ───────────────────────────────────────────────────
+
+  # As in mob, every callback that can run app code redacts its failure here, before it
+  # becomes the exit reason that OTP and the coordinator log.
+
+  @impl GenServer
+  def init(opts) do
+    # Without this the coordinator's exit would kill the window before terminate/2.
+    Process.flag(:trap_exit, true)
+
+    {mount, opts} = Keyword.split(opts, [:args, :session, :options])
+    state = struct!(__MODULE__, opts)
+    socket = Socket.new(state.module, window_id: state.window_id, name: state.name)
+
+    {:ok, %{state | socket: socket}, {:continue, {:open, Map.new(mount)}}}
+  end
+
+  @impl GenServer
+  def handle_continue({:open, mount}, state) do
+    case open(mount, state) do
+      {:ok, requests, state} ->
+        send(state.coordinator, {:hob_window_opened, state.window_id, self()})
+        {:noreply, perform(requests, state)}
+
+      {:closed, requests, state} ->
+        {:stop, :normal, perform(requests, state)}
+
+      # The coordinator tells whoever opened the window. A shutdown reason keeps OTP from
+      # logging it a second time.
+      {:error, reason} ->
+        send(state.coordinator, {:hob_window_failed, state.window_id, self(), reason})
+        {:stop, {:shutdown, :open_failed}, state}
+    end
+  end
+
+  @impl GenServer
+  def handle_call(:info, _from, state) do
+    frame = state.frame || %{tree: nil, menus: nil}
+
+    {:reply,
+     %{
+       assigns: state.socket.assigns,
+       tree: frame.tree,
+       menus: frame.menus,
+       async_count: map_size(state.tasks)
+     }, state}
+  end
+
+  def handle_call(request, _from, state), do: unknown_request("call", request, state)
+
+  @impl GenServer
+  def handle_cast({:close_request, ref}, state) do
+    with {:ok, events} <- state.native.drain(state.window_id),
+         {:noreply, state} <-
+           handle_inputs(native_inputs(events) ++ [:close], events, state) do
+      send(state.coordinator, {:hob_close_refused, state.window_id, self(), ref})
+      {:noreply, state}
+    else
+      {:error, reason} -> drain_failed(reason, state)
+      {:stop, reason, state} -> {:stop, reason, state}
+    end
+  catch
+    kind, reason -> CrashReport.reraise(kind, reason, __STACKTRACE__)
+  end
+
+  def handle_cast(request, state), do: unknown_request("cast", request, state)
+
+  # Crashing on it would cost the window its unsaved assigns.
+  defp unknown_request(kind, request, state) do
+    Logger.error(
+      "[hob] window #{inspect(state.name)} was sent a #{kind} it doesn't know, " <>
+        "#{inspect(CrashReport.message(request))}; send it a message instead"
+    )
+
+    {:noreply, state}
+  end
+
+  @impl GenServer
+  def handle_info({:hob_events, id}, %{window_id: id} = state) do
+    case state.native.drain(id) do
+      # A close request got to them first.
+      {:ok, []} -> {:noreply, state}
+      {:ok, events} -> events |> native_inputs() |> handle_inputs(events, state)
+      {:error, reason} -> drain_failed(reason, state)
+    end
+  catch
+    kind, reason -> CrashReport.reraise(kind, reason, __STACKTRACE__)
+  end
+
+  def handle_info({:hob_retry_update, ref}, state) do
+    case state.retry do
+      {^ref, delays} -> shown(send_frame(state.frame, %{state | retry: nil}, delays))
+      # An update has worked since.
+      _other -> {:noreply, state}
+    end
+  catch
+    kind, reason -> CrashReport.reraise(kind, reason, __STACKTRACE__)
+  end
+
+  def handle_info(message, state) do
+    case Async.handle_message(message, state.tasks) do
+      :unknown -> handle_message(message, state)
+      :dropped -> {:noreply, state}
+      {:deliver, name, outcome, tasks} -> handle_async(name, outcome, %{state | tasks: tasks})
+    end
+  catch
+    kind, reason -> CrashReport.reraise(kind, reason, __STACKTRACE__)
+  end
+
+  @impl GenServer
+  def terminate(reason, state) do
+    if state.open? do
+      # The app's terminate/2 may take its time. The coordinator sees to it that it ends, and
+      # has to know the reason by then: OTP only logs it afterwards.
+      reason = CrashReport.reason(reason)
+
+      if CrashReport.stopped?(reason),
+        do: send(state.coordinator, {:hob_window_closed, state.window_id, self()}),
+        else: send(state.coordinator, {:hob_window_crashed, state.window_id, self(), reason})
+
+      close_native(state)
+    end
+  catch
+    kind, crash -> CrashReport.reraise(kind, crash, __STACKTRACE__)
+  after
+    # Before the app cleans up, or a task could still write what terminate/2 is saving.
+    Async.stop_all(state.tasks)
+    if state.frame, do: run_terminate(CrashReport.reason(reason), state)
+    CrashReport.scrub_process()
+  end
+
+  @impl GenServer
+  def format_status(status), do: CrashReport.format_status(status, summary(status[:state]))
+
+  defp summary(%__MODULE__{} = state) do
+    state
+    |> Map.take([:module, :window_id, :name, :open?])
+    |> Map.put(:assigns, Map.new(state.socket.assigns, fn {key, _value} -> {key, :redacted} end))
+  end
+
+  defp summary(_state), do: %{}
+
+  # ── Opening and ending ────────────────────────────────────────────────────
+
+  defp open(%{args: args, session: session, options: options}, state) do
+    with {:ok, socket} <- mount(state, args, session) do
+      {requests, socket} = Socket.take_requests(socket)
+      state = %{state | socket: socket}
+
+      if closes_self?(requests, state) do
+        # It closed itself in mount/3, so it is never shown.
+        {:closed, without_tasks(requests), state}
+      else
+        open_native(requests, options, state)
+      end
+    end
+    |> CrashReport.error()
+  catch
+    kind, reason -> {:error, CrashReport.caught(kind, reason, __STACKTRACE__)}
+  end
+
+  defp open_native(requests, options, state) do
+    {frame, menus_read} = frame(state.socket.assigns, state)
+
+    with :ok <- state.native.open(state.window_id, options, frame, self()) do
+      state = warn_of_menus(%{state | menus_read: menus_read})
+      {:ok, requests, %{state | open?: true, frame: frame}}
+    end
+  end
+
+  defp mount(state, args, session) do
+    if Code.ensure_loaded?(state.module) and function_exported?(state.module, :mount, 3) do
+      case state.module.mount(args, session, state.socket) do
+        {:ok, %Socket{} = socket} -> {:ok, socket}
+        {:error, reason} -> {:error, reason}
+        _other -> {:error, {:bad_return_value, :mount}}
+      end
+    else
+      {:ok, Socket.assign(state.socket, args)}
+    end
+  end
+
+  # The notice is used up and the queue isn't empty, so no other would come and the window
+  # would be deaf for good. The coordinator opens it again.
+  defp drain_failed(reason, state) do
+    {:stop, {:drain_failed, CrashReport.reason(reason)}, state}
+  end
+
+  defp close_native(state) do
+    with {:error, reason} when reason != :unknown_window <- state.native.close(state.window_id) do
+      Logger.warning(
+        "[hob] window #{inspect(state.name)} (#{state.window_id}) did not close: " <>
+          CrashReport.format(reason)
+      )
+    end
+  end
+
+  defp run_terminate(reason, state) do
+    if function_exported?(state.module, :terminate, 2),
+      do: state.module.terminate(reason, state.socket)
+  catch
+    kind, crash ->
+      Logger.error(
+        "[hob] window #{inspect(state.module)} terminate/2 failed: " <>
+          CrashReport.format_caught(kind, crash, __STACKTRACE__)
+      )
+  end
+
+  # ── Messages ──────────────────────────────────────────────────────────────
+
+  # This process traps exits, so a linked process that ends is a message here.
+  defp handle_message({:EXIT, _pid, :normal}, state), do: {:noreply, state}
+
+  defp handle_message({:EXIT, pid, reason} = message, state) do
+    Logger.warning(
+      "[hob] window #{inspect(state.module)}: linked process #{inspect(pid)} exited: " <>
+        CrashReport.format(reason)
+    )
+
+    handle_inputs([{:message, message}], [], state)
+  end
+
+  defp handle_message(message, state), do: handle_inputs([{:message, message}], [], state)
+
+  defp handle_async(name, outcome, state) do
+    handle_inputs([{:async, name, outcome}], [], state)
+  end
+
+  # ── Handling and rendering ────────────────────────────────────────────────
+
+  defp native_inputs(events) do
+    Enum.map(events, fn
+      {:window, :close_request} -> :close_button
+      event -> {:message, event}
+    end)
+  end
+
+  # Handles every input, then renders once. `events` are the native events among them.
+  defp handle_inputs(inputs, events, state) do
+    state = %{state | send_due?: state.send_due? or Enum.any?(events, &edit?/1)}
+
+    case run(inputs, [], state) do
+      {:open, steps} -> shown(show(steps, state))
+      {:closing, steps, unhandled} -> {:stop, :normal, close(steps, unhandled, state)}
+    end
+  end
+
+  # A window that is gone stops at once: what is still in its mailbox would run for nothing.
+  defp shown(%{gone?: true} = state), do: {:stop, {:update_failed, :unknown_window}, state}
+  defp shown(state), do: {:noreply, state}
+
+  defp edit?({:change, _tag, _value}), do: true
+  defp edit?(_event), do: false
+
+  # Runs one callback per input. `steps` are the sockets they returned with the requests in
+  # them, newest first; an input that failed or went unhandled leaves no step.
+  defp run([], steps, _state), do: {:open, steps}
+
+  # The answer may rest on the state, so it has to be one the window really is in.
+  defp run([:close | rest], steps, state) do
+    run_one(:close, rest, drawable(steps, state), state)
+  end
+
+  # The coordinator knows while the window is being asked: if its process dies of that, the
+  # user has still asked for it to close.
+  defp run([:close_button | rest], steps, state) do
+    ref = make_ref()
+    send(state.coordinator, {:hob_close_asked, state.window_id, self(), ref})
+    run_one(:close, [{:close_refused, ref} | rest], drawable(steps, state), state)
+  end
+
+  defp run([{:close_refused, ref} | rest], steps, state) do
+    send(state.coordinator, {:hob_close_refused, state.window_id, self(), ref})
+    run(rest, steps, state)
+  end
+
+  defp run([input | rest], steps, state), do: run_one(input, rest, steps, state)
+
+  defp run_one(input, rest, steps, state) do
+    socket = newest_socket(steps, state)
+
+    case call(input, socket, state) do
+      {:keep, socket} ->
+        {requests, socket} = Socket.take_requests(socket)
+        steps = [{socket, requests} | steps]
+
+        if closes_self?(requests, state),
+          do: {:closing, steps, rest},
+          else: run(rest, steps, state)
+
+      {:close, socket} ->
+        {requests, socket} = Socket.take_requests(socket)
+        {:closing, [{socket, [{:close_window, :self} | requests]} | steps], rest}
+
+      :ignore ->
+        run(rest, steps, state)
+    end
+  end
+
+  defp newest_socket([{socket, _requests} | _older], _state), do: socket
+  defp newest_socket([], state), do: state.socket
+
+  # Only what a kept step asked for is carried out: a discarded one leaves nothing behind.
+  defp show(steps, state) do
+    case newest_drawable(steps, state) do
+      {{frame, menus_read}, [{socket, _requests} | _older] = kept} ->
+        state = warn_of_menus(%{state | socket: socket, menus_read: menus_read})
+        perform(requests(kept), send_frame(frame, state))
+
+      {nil, []} ->
+        send_frame(state.frame, state)
+    end
+  end
+
+  defp drawable(steps, state) do
+    {_frame, kept} = newest_drawable(steps, state)
+    kept
+  end
+
+  defp newest_drawable([], _state), do: {nil, []}
+
+  defp newest_drawable([{socket, _requests} | older] = steps, state) do
+    case render(socket.assigns, state) do
+      {:ok, frame} ->
+        {frame, steps}
+
+      {:error, failure} ->
+        Logger.error(
+          "[hob] window #{inspect(state.module)} render/1 or menus/1 failed; " <>
+            "keeping the state before it: " <> failure
+        )
+
+        newest_drawable(older, state)
+    end
+  end
+
+  defp render(assigns, state) do
+    {:ok, frame(assigns, state)}
+  catch
+    kind, reason -> {:error, CrashReport.format_caught(kind, reason, __STACKTRACE__)}
+  end
+
+  defp frame(assigns, %{module: module} = state) do
+    described = if function_exported?(module, :menus, 1), do: module.menus(assigns), else: []
+    {_described, menus, _problems} = read = read_menus(described, state)
+    {%{tree: module.render(assigns), menus: menus}, read}
+  end
+
+  defp read_menus(described, %{menus_read: {described, _menus, _problems} = read}), do: read
+
+  defp read_menus(described, state) do
+    {menus, problems} = state.read_menus.(described)
+    {described, menus, problems}
+  end
+
+  defp warn_of_menus(%{dev_warnings: true, menus_read: {_described, _menus, problems}} = state) do
+    problems =
+      if proper_list?(problems),
+        do: problems |> Enum.map(&menu_problem/1) |> Enum.uniq(),
+        else: [menu_problem(problems)]
+
+    for problem <- problems, problem not in state.menu_problems do
+      Logger.warning(
+        "[hob] window #{inspect(state.module)} (#{inspect(state.name)}) has a problem in " <>
+          "menus/1: #{problem}"
+      )
+    end
+
+    %{state | menu_problems: MapSet.union(state.menu_problems, MapSet.new(problems))}
+  end
+
+  defp warn_of_menus(state), do: state
+
+  # Where it is and what kind, never the text: a label comes from the assigns. A problem that is
+  # told wrongly must not cost the window its menus.
+  defp menu_problem({path, kind}) when is_atom(kind) do
+    place =
+      if path != [] and proper_list?(path) and Enum.all?(path, &is_integer/1),
+        do: ", at #{Enum.join(path, " > ")} counted from 0"
+
+    case Hob.Menu.explain(kind) do
+      nil -> "#{kind}#{place}"
+      sentence -> "#{kind}#{place}. #{sentence}"
+    end
+  end
+
+  defp menu_problem(_other), do: "one that is not told as {path, kind}"
+
+  defp proper_list?(term), do: is_list(term) and not List.improper?(term)
+
+  defp send_frame(frame, state, delays \\ @retry_delays_ms)
+
+  defp send_frame(frame, %{frame: current, send_due?: false} = state, _delays)
+       when frame === current,
+       do: state
+
+  defp send_frame(frame, state, delays) do
+    case state.native.update(state.window_id, frame) do
+      :ok ->
+        %{state | frame: frame, send_due?: false, retry: nil, gave_up?: false}
+
+      {:error, :unknown_window} ->
+        %{state | frame: frame, gone?: true}
+
+      {:error, reason} ->
+        retry_update(%{state | frame: frame, send_due?: true}, delays, reason)
+    end
+  end
+
+  # A try that is planned already will send this frame.
+  defp retry_update(%{retry: {_ref, _delays}} = state, _again, _reason), do: state
+
+  defp retry_update(state, [delay | later], _reason) do
+    ref = make_ref()
+    Process.send_after(self(), {:hob_retry_update, ref}, delay)
+    %{state | retry: {ref, later}}
+  end
+
+  defp retry_update(state, [], reason) do
+    unless state.gave_up? do
+      Logger.error(
+        "[hob] window #{inspect(state.name)} (#{state.window_id}) could not be updated and " <>
+          "shows an old state until its next change: " <> CrashReport.format(reason)
+      )
+    end
+
+    %{state | gave_up?: true}
+  end
+
+  # ── Requests ──────────────────────────────────────────────────────────────
+
+  defp requests(steps) do
+    steps |> Enum.reverse() |> Enum.flat_map(fn {_socket, requests} -> requests end)
+  end
+
+  defp closes_self?(requests, state) do
+    Enum.any?(requests, fn
+      {:close_window, target} -> self?(target, state)
+      _request -> false
+    end)
+  end
+
+  defp self?(target, state), do: target in [:self, state.window_id, state.name]
+
+  # Nothing is rendered: the window goes. Requests made after closing it follow the news of
+  # it, so `close_window(socket) |> open_window(own_name, ...)` opens a new window.
+  defp close(steps, unhandled, state) do
+    with [_ | _] = events <- Enum.filter(unhandled, &match?({:message, _event}, &1)) do
+      Logger.debug(
+        "[hob] window #{inspect(state.name)} (#{state.window_id}) closed with " <>
+          "#{length(events)} drained events unhandled"
+      )
+    end
+
+    # The closing step needn't be drawable, but what it rests on must. If that isn't, the
+    # window still closes, but in the newest state before it that can be drawn, and nothing the
+    # closing step changed or asked for besides counts. That it closes the window is only known
+    # once it has run, so it can't be started from that state, and running it again would handle
+    # its event twice.
+    [closing | older] = steps
+    kept = drawable(older, state)
+
+    [{socket, _requests} | _older] =
+      steps =
+      if length(kept) == length(older),
+        do: [closing | kept],
+        else: [{newest_socket(kept, state), [{:close_window, :self}]} | kept]
+
+    steps |> requests() |> without_tasks() |> perform(%{state | socket: socket})
+  end
+
+  # They would be stopped before they had done anything.
+  defp without_tasks(requests) do
+    Enum.reject(requests, &(elem(&1, 0) in [:start_async, :cancel_async]))
+  end
+
+  defp perform(requests, state), do: Enum.reduce(requests, state, &perform_one/2)
+
+  defp perform_one({:start_async, name, fun}, state) do
+    %{state | tasks: Async.start(state.tasks, name, fun)}
+  end
+
+  defp perform_one({:cancel_async, name, reason}, state) do
+    %{state | tasks: Async.cancel(state.tasks, name, reason)}
+  end
+
+  defp perform_one({:close_window, target} = request, state) do
+    if self?(target, state) do
+      # First the news: if closing the native window fails, the window has still decided to go.
+      send(state.coordinator, {:hob_window_closed, state.window_id, self()})
+      if state.open?, do: close_native(state)
+      %{state | open?: false}
+    else
+      ask_coordinator(request, state)
+    end
+  end
+
+  defp perform_one({:focus_window, :self}, state) do
+    ask_coordinator({:focus_window, state.window_id}, state)
+  end
+
+  defp perform_one(request, state), do: ask_coordinator(request, state)
+
+  defp ask_coordinator(request, state) do
+    send(state.coordinator, {:hob_window_request, request})
+    state
+  end
+
+  # ── App callbacks ─────────────────────────────────────────────────────────
+
+  defp call({:async, name, outcome}, socket, state) do
+    guarded(:handle_async, [name, outcome, socket], state)
+  end
+
+  defp call(:close, socket, state) do
+    if function_exported?(state.module, :handle_close, 1),
+      do: guarded(:handle_close, [socket], state),
+      else: {:close, socket}
+  end
+
+  defp call({:message, message}, socket, state) do
+    if function_exported?(state.module, :handle_info, 2) do
+      guarded(:handle_info, [message, socket], state)
+    else
+      unhandled(message, state)
+      :ignore
+    end
+  end
+
+  # A window that can't answer whether it may close stays open: `:ignore` here too.
+  defp guarded(callback, args, state) do
+    case {callback, apply(state.module, callback, args)} do
+      {:handle_close, {:close, %Socket{} = socket}} ->
+        {:close, socket}
+
+      {:handle_close, {:stay, %Socket{} = socket}} ->
+        {:keep, socket}
+
+      {callback, {:noreply, %Socket{} = socket}} when callback != :handle_close ->
+        {:keep, socket}
+
+      _other ->
+        log_failure(state, callback, args, "it returned something else than the callback allows")
+        :ignore
+    end
+  catch
+    kind, reason ->
+      if no_clause?(kind, reason, __STACKTRACE__, state.module, args) and expected?(hd(args)) do
+        unhandled(hd(args), state)
+      else
+        failure = CrashReport.format_caught(kind, reason, __STACKTRACE__)
+        log_failure(state, callback, args, failure)
+      end
+
+      :ignore
+  end
+
+  # No clause of handle_info/2 for this very message, as opposed to a function it called,
+  # itself included, having none for something else.
+  defp no_clause?(:error, :function_clause, [{module, :handle_info, args, _} | _], module, args),
+    do: true
+
+  defp no_clause?(_kind, _reason, _stacktrace, _module, _args), do: false
+
+  # Messages a window may leave out. A linked process's exit has been logged already.
+  defp expected?({:EXIT, _pid, _reason}), do: true
+  defp expected?(message), do: CrashReport.ui_event?(message)
+
+  # Every window is told, whether the app cares or not.
+  defp unhandled({:window, :focus}, _state), do: :ok
+
+  defp unhandled(message, %{dev_warnings: true} = state) do
+    if CrashReport.ui_event?(message) do
+      Logger.warning(
+        "[hob] window #{inspect(state.module)} (#{inspect(state.name)}) has no handle_info/2 " <>
+          "clause for the UI event #{clause(message)}"
+      )
+    end
+  end
+
+  defp unhandled(_message, _state), do: :ok
+
+  # The pattern to write. For a clause of the wrong shape, as `{:click, :save}` without the
+  # info, the shape is what the author has to see.
+  defp clause(message) do
+    case CrashReport.message(message) do
+      {:click, tag, _info} -> "{:click, #{inspect(tag)}, info}"
+      {event, tag, _value} -> "{#{inspect(event)}, #{inspect(tag)}, value}"
+      other -> inspect(other)
+    end
+  end
+
+  defp log_failure(state, callback, args, failure) do
+    Logger.error(
+      "[hob] window #{inspect(state.module)} #{callback}/#{length(args)} failed; " <>
+        "keeping the state before it: " <> failure
+    )
+  end
+end
