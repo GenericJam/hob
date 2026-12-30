@@ -47,7 +47,7 @@
   `HOB_SECRET_<FIELD>`, or `--secret FIELD=VALUE`, on `mix hob.inspect run_flow`);
   `Flow.Codegen` emits `System.fetch_env!/1`. `Locator.generated_id?/1` also treats
   synthetic `hob-input-` ids as generated. (#127)
-- `Hob.Inspector.Model` and `Hob.Inspector.dialogs/2` no longer guess open dialogs or
+- The inspector and `Hob.Inspector.dialogs/2` no longer guess open dialogs or
   dialog base offsets from template `open` attributes when layout is available; they
   derive open dialogs in paint order from laid-out `ui_dialog` elements so nested
   dialogs, `dialogs/2`, `modal`, `tab_order`, `covering/3`, and `dialog_close` stay
