@@ -20,6 +20,7 @@ on:
       - "Cargo.lock"
       - "rust-toolchain.toml"
       - ".github/workflows/windows-agent.yml"
+      - ".github/scripts/**"
   workflow_dispatch:
 
 permissions:
@@ -98,6 +99,9 @@ jobs:
           done
 
           inspect windows
+          # The tests run inside erl.exe, which says nothing about DPI: the library must.
+          handle=$(mix hob.inspect windows | grep -o '"handle": *"0x[0-9A-F]*"' | grep -o '0x[0-9A-F]*' | head -1)
+          powershell -NoProfile -ExecutionPolicy Bypass -File .github/scripts/window-dpi-awareness.ps1 "$handle"
           inspect capabilities
           inspect aria_snapshot
           inspect os_a11y
@@ -145,6 +149,45 @@ jobs:
           # A process whose windows are all hidden has no main window.
           beam=$(mix hob.inspect eval 'System.pid()' | grep -o '[0-9][0-9]*' | head -1)
           powershell -NoProfile -Command "\$h = (Get-Process -Id $beam).MainWindowHandle; Write-Output \"main window handle: \$h\"; if (\$h -ne 0) { exit 1 }"
+          handle=$(mix hob.inspect windows | grep -o '"handle": *"0x[0-9A-F]*"' | grep -o '0x[0-9A-F]*' | head -1)
+          powershell -NoProfile -ExecutionPolicy Bypass -File .github/scripts/window-dpi-awareness.ps1 "$handle"
+          inspect close
+      - name: Drive it on a display at 150 %
+        if: always()
+        run: |
+          set -euo pipefail
+          # A small display has no 150 %.
+          powershell -NoProfile -Command "Set-DisplayResolution -Width 1920 -Height 1080 -Force; Get-DisplayResolution"
+          scale() { powershell -NoProfile -ExecutionPolicy Bypass -File .github/scripts/display-scale.ps1 "$1"; }
+          scale 150
+          HOB_INSPECT=1 mix run --no-halt apps/hob/examples/getting_started/04_controlled_form.exs \
+            > artifacts/scaled-app.log 2>&1 &
+
+          inspect() { echo "+ hob.inspect $*"; mix hob.inspect "$@"; echo; }
+
+          for _ in $(seq 1 180); do
+            if mix hob.inspect windows > /dev/null 2>&1; then break; fi
+            sleep 2
+          done
+
+          # The window draws at the display's scale and follows it, keeping its size.
+          drawn_at() {
+            for _ in $(seq 1 20); do
+              mix hob.inspect windows > artifacts/scaled-windows.json
+              if grep -q "\"dpi\": $1," artifacts/scaled-windows.json; then break; fi
+              sleep 1
+            done
+            cat artifacts/scaled-windows.json
+            grep -q "\"dpi\": $1," artifacts/scaled-windows.json
+          }
+
+          drawn_at 144
+          inspect screenshot "$PWD/artifacts/form-150-percent.png"
+          inspect click notifications
+          scale 100
+          drawn_at 96
+          inspect screenshot "$PWD/artifacts/form-100-percent.png"
+          inspect click save
           inspect close
       - name: Replay the recorded flow with mix hob.smoke (headless)
         run: |
