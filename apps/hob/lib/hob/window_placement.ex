@@ -82,7 +82,7 @@ defmodule Hob.WindowPlacement do
   `remember: {:note, id}`, calls this when a note is deleted. Close its window first: a window saves
   its place as it closes.
   """
-  @spec forget(term()) :: :ok | {:error, term()}
+  @spec forget(term()) :: :ok
   def forget(name), do: Settings.delete(key(name))
 
   @doc """
