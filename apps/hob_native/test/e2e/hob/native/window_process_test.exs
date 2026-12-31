@@ -52,6 +52,11 @@ defmodule Hob.Native.WindowProcessE2ETest do
           value={assigns.text}
           on_change={assigns.tag}
         />
+        <Hob.UI.virtual_list :if={assigns.field == :row} id="rows" label="Rows" item_height={40} class="h-[80px]">
+          <Hob.UI.virtual_list_item id="row">
+            <text_input id="field" focus_request={1} value={assigns.text} on_change={assigns.tag} />
+          </Hob.UI.virtual_list_item>
+        </Hob.UI.virtual_list>
         <text>{String.length(assigns.text)}</text>
       </div>
       """
@@ -144,7 +149,7 @@ defmodule Hob.Native.WindowProcessE2ETest do
   end
 
   describe "fast typing in a controlled field" do
-    for field <- [:component, :primitive] do
+    for field <- [:component, :primitive, :row] do
       @tag @x11
       test "ends as it was typed, beside a busy window: #{field}", %{windows: windows} do
         store = start_supervised!({Agent, fn -> "" end})
