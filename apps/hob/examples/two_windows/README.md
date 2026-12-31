@@ -18,5 +18,6 @@ What to try:
   "Handled" is what the window's process has got to: it falls behind and catches up later, and the
   field doesn't jump. The counter waits as well, because it is in the same process. The Busy window
   goes on.
-- Click "Crash this window". It is opened again, and empty: its text was only in its assigns.
+- Type something and click "Crash this window". The window stays, with the focus, and is empty: its
+  text was only in the assigns of the process that died. Go on typing.
 - Close it. That ends the example.

@@ -121,10 +121,11 @@ Start one `Hob.Windows` under your supervisor and open windows by name:
 | A callback raises, throws or returns something odd | The window keeps the state it had before it. An error is logged |
 | `render/1` or `menus/1` raises | It goes back to the newest state that can be drawn, and forgets what later events changed and asked for |
 | `handle_close/1` raises | The window stays open |
-| `mount/3` raises or returns `{:error, reason}` | `Hob.Windows.open/5` returns an error. After a crash, the window is given up on |
-| The process dies | The window is opened again with its name, ID and arguments. **Its assigns are lost.** What is typed until it is back goes to no window of it. If it was being asked to close, it stays closed |
+| `mount/3` raises or returns `{:error, reason}` | `Hob.Windows.open/5` returns an error. After a crash, the window is given up on and closes |
+| The process dies | The window stays where it is, with the focus and its last picture. A new process takes it over with the window's name, ID and arguments. **Its assigns are lost,** and so are events it hadn't handled. If it was being asked to close, the window closes |
+| The user acts before the new process shows something | Nothing hears of it. The close button closes the window at once |
 | The native side doesn't take a tree | The newest one is sent again, six times over about 3 seconds. Then one error is logged, and the window shows an old state until its next change |
-| It dies again and again | After 5 restarts in 10 seconds it is closed for good, and the log says so |
+| It dies again and again | After 5 restarts in 10 seconds the window is closed for good, and the log says so |
 
 Logs name the exception and the line, never its message, the arguments or the assigns.
 

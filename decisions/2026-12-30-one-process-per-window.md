@@ -2,7 +2,8 @@
 
 - Date: 2026-12-30
 - Status: accepted; built (`Hob.Window`, `Hob.Windows`), and on the screen through
-  `Hob.Native.GPUI`
+  `Hob.Native.GPUI`. A window whose process dies isn't closed any more:
+  `2026-12-30-a-window-outlives-its-process.md`
 - Source: GenericJam/gpui#150, "Decided" 9 and 10; GenericJam/gpui#147 and its comment
 
 ## Context

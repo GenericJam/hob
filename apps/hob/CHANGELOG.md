@@ -66,7 +66,7 @@
 - hob's new core. What an app uses today is unchanged. Its windows are on the screen; menus,
   plugins and surfaces have nothing native yet.
   - `Hob.Window`, `Hob.Windows` and `Hob.Socket`: one process for each window, opened by name
-    and restarted if it dies. Native input arrives in `handle_info/2`; a click is always
+    and restarted if it dies. The window stays on the screen meanwhile. Native input arrives in `handle_info/2`; a click is always
     `{:click, tag, info}`, with the keys held in `info`. `Hob.Native.GPUI` in `hob_native` shows
     them. (#12)
   - `on_click={tag}` and `on_change={tag}` in `~HOB`, with any term as the tag.
