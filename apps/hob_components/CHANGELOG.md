@@ -10,13 +10,14 @@
 - An `id` may be an integer; it becomes its text. So do `selected`, `reveal`, `expanded`, `parent_id`,
   `selected_column` and `sort_column`, which name one.
 - A control that shows nothing of what stands between its tags raises if something does. It was ignored.
-
-## 0.1.0-rc.1 - 2026-12-31
-
-### Changed
-
 - `on_click` or `on_change` on a slot of a tooltip, dialog, popover or dropdown menu raises. A slot
   sends no events, so it did nothing.
+
+## 0.1.0-rc.2 - 2026-12-31
+
+Nothing changed here. The packages have one version.
+
+## 0.1.0-rc.1 - 2026-12-31
 
 ### Added
 

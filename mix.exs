@@ -3,7 +3,7 @@ defmodule Hob.Umbrella.MixProject do
 
   # The coordinated version of every app here (release tag `v<version>`; see
   # apps/hob/guides/deployment/native-builds.md, "Publishing a release").
-  @version "0.1.0-rc.1"
+  @version "0.1.0-rc.2"
 
   def project do
     [

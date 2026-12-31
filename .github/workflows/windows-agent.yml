@@ -50,7 +50,7 @@ jobs:
         with:
           otp-version: "29.0.2"
           elixir-version: "1.20.2"
-          cache-prefix: windows-suites-v1
+          cache-prefix: windows-suites-${{ hashFiles('mix.exs', 'apps/*/mix.exs') }}
           restore-plt-cache: "false"
       - run: mix compile
       - name: Elixir tests
@@ -83,7 +83,7 @@ jobs:
         with:
           otp-version: "29.0.2"
           elixir-version: "1.20.2"
-          cache-prefix: windows-agent-v1
+          cache-prefix: windows-agent-${{ hashFiles('mix.exs', 'apps/*/mix.exs') }}
           restore-plt-cache: "false"
       - run: mix compile
       - name: Drive the controlled form example
