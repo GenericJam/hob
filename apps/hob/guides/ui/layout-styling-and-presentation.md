@@ -26,8 +26,8 @@ dismissal, focus, or menu behavior. It is not a replacement for `relative`,
   id="completion-popup"
   anchor="bottom_left"
   position_mode="window"
-  position_x={assigns.anchor_x}
-  position_y={assigns.anchor_y}
+  position_x={@anchor_x}
+  position_y={@anchor_y}
   offset_y={6}
   fit="snap_with_margin"
   margin={8}
@@ -61,7 +61,7 @@ monotonic request token:
 ```heex
 <div
   id="saved-notice"
-  motion_request={assigns.saved_notice_motion}
+  motion_request={@saved_notice_motion}
   motion_duration={180}
   motion_easing="ease_out"
   motion_from_opacity={0.0}
@@ -190,8 +190,8 @@ of the text's colour, unless the app gives a `scrollbar_thumb` of its own.
   id="pages"
   class="flex flex-col w-full h-[400px]"
   phx-scroll="pages_scrolled"
-  scroll_request={assigns.scroll_request}
-  scroll_to={assigns.scroll_to}
+  scroll_request={@scroll_request}
+  scroll_to={@scroll_to}
 >
   ...
 </scroll>
@@ -334,7 +334,7 @@ without the row changing size, as Zed's row actions do:
 
 ```elixir
 <div class="group/row flex items-center gap-2 px-2 h-[32px] hover:bg-slate-100">
-  <text class="flex-1 truncate">{assigns.name}</text>
+  <text class="flex-1 truncate">{@name}</text>
   <button class="invisible group-hover/row:visible hover:bg-slate-200 active:bg-slate-300"
           phx-click="remove">Remove</button>
 </div>

@@ -17,12 +17,12 @@ measures and renders the visible region with bounded pixel `overdraw`.
   label="Conversation"
   alignment="bottom"
   follow="tail"
-  follow_request={assigns.follow_request}
+  follow_request={@follow_request}
   overdraw={320}
   phx-range="messages_visible"
   class="h-[560px]"
 >
-  {Enum.map(assigns.messages, fn message ->
+  {Enum.map(@messages, fn message ->
     UI.virtual_item(%{
       id: message.id,
       revision: message.revision,
@@ -59,14 +59,14 @@ range is constructed and laid out natively.
 <UI.virtual_list
   id="processes"
   label="BEAM processes"
-  selected={assigns.selected_pid}
-  reveal={assigns.selected_pid}
+  selected={@selected_pid}
+  reveal={@selected_pid}
   reveal_strategy="nearest"
   item_height={48}
   phx-change="process_selected"
   class="h-[480px]"
 >
-  {Enum.map(assigns.processes, fn process ->
+  {Enum.map(@processes, fn process ->
     UI.virtual_list_item(%{
       id: process.pid,
       children: [process.label]
@@ -112,19 +112,19 @@ are passed to a component.
 <UI.virtual_list
   id="records"
   label="Records"
-  total_count={assigns.total_count}
-  offset={assigns.loaded_offset}
+  total_count={@total_count}
+  offset={@loaded_offset}
   overscan={8}
-  selected={assigns.selected_id}
-  selected_index={assigns.selected_index}
-  reveal={assigns.selected_id}
-  reveal_index={assigns.selected_index}
+  selected={@selected_id}
+  selected_index={@selected_index}
+  reveal={@selected_id}
+  reveal_index={@selected_index}
   item_height={40}
   phx-change="record_selected"
   phx-range="records_range"
   class="h-[480px]"
 >
-  {Enum.map(assigns.loaded_rows, &row/1)}
+  {Enum.map(@loaded_rows, &row/1)}
 </UI.virtual_list>
 ```
 
@@ -153,15 +153,15 @@ every row contains one child per column:
 <UI.data_table
   id="processes"
   label="BEAM processes"
-  total_count={assigns.total_count}
-  offset={assigns.loaded_offset}
-  selected={assigns.selected_id}
-  selected_index={assigns.selected_index}
-  selected_column={assigns.selected_column}
-  reveal={assigns.selected_id}
-  reveal_index={assigns.selected_index}
-  sort_column={assigns.sort_column}
-  sort_direction={assigns.sort_direction}
+  total_count={@total_count}
+  offset={@loaded_offset}
+  selected={@selected_id}
+  selected_index={@selected_index}
+  selected_column={@selected_column}
+  reveal={@selected_id}
+  reveal_index={@selected_index}
+  sort_column={@sort_column}
+  sort_direction={@sort_direction}
   phx-change="process_selected"
   phx-cell-change="cell_selected"
   phx-sort="process_sorted"
@@ -170,7 +170,7 @@ every row contains one child per column:
 >
   <UI.table_column id="pid" label="Process" width={140} />
   <UI.table_column id="memory" label="Memory" width={120} align="right" sortable={true} />
-  {Enum.map(assigns.loaded_rows, fn row ->
+  {Enum.map(@loaded_rows, fn row ->
     UI.table_row(%{id: row.id, children: [row.pid, row.memory]})
   end)}
 </UI.data_table>
@@ -222,18 +222,18 @@ metadata:
 <UI.tree
   id="files"
   label="Repository files"
-  total_count={assigns.total_count}
-  offset={assigns.loaded_offset}
-  selected={assigns.selected_id}
-  selected_index={assigns.selected_index}
-  reveal={assigns.selected_id}
-  reveal_index={assigns.selected_index}
+  total_count={@total_count}
+  offset={@loaded_offset}
+  selected={@selected_id}
+  selected_index={@selected_index}
+  reveal={@selected_id}
+  reveal_index={@selected_index}
   phx-change="file_selected"
   phx-toggle="directory_toggled"
   phx-range="file_range"
   class="h-[480px]"
 >
-  {Enum.map(assigns.loaded_entries, fn entry ->
+  {Enum.map(@loaded_entries, fn entry ->
     UI.tree_item(%{
       id: entry.id,
       parent_id: entry.parent_id,
@@ -273,20 +273,20 @@ loaded slice, while `tab_width` controls deterministic tab expansion.
   id="preview"
   label="File preview"
   mode="diff"
-  total_count={assigns.total_count}
-  offset={assigns.loaded_offset}
-  selected={assigns.selected_id}
-  selected_index={assigns.selected_index}
-  reveal={assigns.selected_id}
-  reveal_index={assigns.selected_index}
-  max_columns={assigns.max_columns}
+  total_count={@total_count}
+  offset={@loaded_offset}
+  selected={@selected_id}
+  selected_index={@selected_index}
+  reveal={@selected_id}
+  reveal_index={@selected_index}
+  max_columns={@max_columns}
   tab_width={4}
   phx-change="line_selected"
   phx-range="preview_range"
   phx-copy="line_copied"
   class="h-[480px]"
 >
-  {Enum.map(assigns.loaded_lines, fn line ->
+  {Enum.map(@loaded_lines, fn line ->
     UI.code_line(%{
       id: line.id,
       number: line.number,

@@ -12,14 +12,14 @@ defmodule Examples.PipelineMonitor.View do
     <div class="flex w-full h-full min-h-0 flex-col bg-white">
       <div class="flex items-center justify-between px-4 py-3 border-b border-slate-200 bg-slate-50">
         <div class="flex flex-col"><text class="text-lg font-semibold text-slate-900">Pipeline Monitor</text><text class="text-sm text-slate-500">Bounded queue · deterministic retries · supervised workers</text></div>
-        <div class="flex gap-2"><UI.button id="add-job" label="Add job" phx-click="add_job" /><UI.button id="add-burst" label="Add burst" phx-click="add_burst" /><UI.button id="toggle-pause" label={if(assigns.paused, do: "Resume", else: "Pause")} variant={if(assigns.paused, do: "primary", else: "default")} phx-click="toggle_pause" /></div>
+        <div class="flex gap-2"><UI.button id="add-job" label="Add job" phx-click="add_job" /><UI.button id="add-burst" label="Add burst" phx-click="add_burst" /><UI.button id="toggle-pause" label={if(@paused, do: "Resume", else: "Pause")} variant={if(@paused, do: "primary", else: "default")} phx-click="toggle_pause" /></div>
       </div>
-      <div class="flex items-center gap-5 px-4 py-2 border-b border-slate-200">{stat("Queue", "#{assigns.queue_depth}/#{assigns.capacity}")}{stat("Active", assigns.active_count)}{stat("Completed", assigns.completed)}{stat("Failed", assigns.failed)}{stat("Throughput", "#{assigns.throughput} jobs/s")}<div class="flex grow" /><text class={if(assigns.paused, do: "text-sm text-amber-700", else: "text-sm text-green-700")}>{if(assigns.paused, do: "PAUSED", else: "RUNNING")}</text></div>
+      <div class="flex items-center gap-5 px-4 py-2 border-b border-slate-200">{stat("Queue", "#{@queue_depth}/#{@capacity}")}{stat("Active", @active_count)}{stat("Completed", @completed)}{stat("Failed", @failed)}{stat("Throughput", "#{@throughput} jobs/s")}<div class="flex grow" /><text class={if(@paused, do: "text-sm text-amber-700", else: "text-sm text-green-700")}>{if(@paused, do: "PAUSED", else: "RUNNING")}</text></div>
       <div class="flex grow min-h-0">
-        <div class="flex grow min-w-0 min-h-0 flex-col border-r border-slate-200"><div class="flex items-center justify-between px-4 py-3"><text class="font-semibold text-slate-900">Jobs</text><div class="flex gap-2"><UI.button id="retry-failed" label="Retry failed" disabled={assigns.failed == 0} phx-click="retry_failed" /><UI.button id="crash-worker" label="Crash worker" disabled={assigns.active_count == 0} variant="danger" phx-click="crash_worker" /></div></div>{job_table(assigns.jobs, assigns.selected_id)}</div>
+        <div class="flex grow min-w-0 min-h-0 flex-col border-r border-slate-200"><div class="flex items-center justify-between px-4 py-3"><text class="font-semibold text-slate-900">Jobs</text><div class="flex gap-2"><UI.button id="retry-failed" label="Retry failed" disabled={@failed == 0} phx-click="retry_failed" /><UI.button id="crash-worker" label="Crash worker" disabled={@active_count == 0} variant="danger" phx-click="crash_worker" /></div></div>{job_table(@jobs, @selected_id)}</div>
         <scroll class="flex w-[340px] min-h-0 bg-slate-50 p-4"><div class="flex flex-col w-full gap-5">{job_inspector(selected)}{worker_pool(assigns)}{policy(assigns)}</div></scroll>
       </div>
-      <UI.status_bar id="pipeline-status"><UI.status_item id="pipeline-status-left" side="left"><text class="text-sm text-slate-500">Generation {assigns.worker_generation}</text><UI.separator id="pipeline-separator" orientation="vertical" /><text class="text-sm text-slate-500">{assigns.workers} workers</text></UI.status_item><UI.status_item id="pipeline-status-right" side="right"><text class="text-sm text-slate-500">Retry limit {assigns.retry_limit}</text></UI.status_item></UI.status_bar>
+      <UI.status_bar id="pipeline-status"><UI.status_item id="pipeline-status-left" side="left"><text class="text-sm text-slate-500">Generation {@worker_generation}</text><UI.separator id="pipeline-separator" orientation="vertical" /><text class="text-sm text-slate-500">{@workers} workers</text></UI.status_item><UI.status_item id="pipeline-status-right" side="right"><text class="text-sm text-slate-500">Retry limit {@retry_limit}</text></UI.status_item></UI.status_bar>
     </div>
     """
   end
@@ -103,7 +103,7 @@ defmodule Examples.PipelineMonitor.View do
     assigns = %{job: job}
 
     ~HOB"""
-    <div class="flex flex-col gap-3"><text class="font-semibold text-slate-900">{assigns.job.id}</text>{detail("Kind", humanize(assigns.job.kind))}{detail("Status", humanize(assigns.job.status))}{detail("Attempt", assigns.job.attempt)}{detail("Worker", assigns.job.worker || "—")}{detail("Duration", duration(assigns.job.duration_ms))}{detail("Reason", assigns.job.reason || "—")}</div>
+    <div class="flex flex-col gap-3"><text class="font-semibold text-slate-900">{@job.id}</text>{detail("Kind", humanize(@job.kind))}{detail("Status", humanize(@job.status))}{detail("Attempt", @job.attempt)}{detail("Worker", @job.worker || "—")}{detail("Duration", duration(@job.duration_ms))}{detail("Reason", @job.reason || "—")}</div>
     """
   end
 
@@ -125,7 +125,7 @@ defmodule Examples.PipelineMonitor.View do
     assigns = %{title: title, content: content}
 
     ~HOB"""
-    <div class="flex flex-col gap-2 border-t border-slate-200 pt-4"><text class="font-semibold text-slate-900">{assigns.title}</text><text class="text-sm text-slate-600">{assigns.content}</text></div>
+    <div class="flex flex-col gap-2 border-t border-slate-200 pt-4"><text class="font-semibold text-slate-900">{@title}</text><text class="text-sm text-slate-600">{@content}</text></div>
     """
   end
 
@@ -133,7 +133,7 @@ defmodule Examples.PipelineMonitor.View do
     assigns = %{label: label, value: value}
 
     ~HOB"""
-    <div class="flex items-baseline gap-2"><text class="text-sm text-slate-500">{assigns.label}</text><text class="font-semibold text-slate-900">{assigns.value}</text></div>
+    <div class="flex items-baseline gap-2"><text class="text-sm text-slate-500">{@label}</text><text class="font-semibold text-slate-900">{@value}</text></div>
     """
   end
 
@@ -141,7 +141,7 @@ defmodule Examples.PipelineMonitor.View do
     assigns = %{label: label, value: value}
 
     ~HOB"""
-    <div class="flex flex-col gap-1"><text class="text-sm text-slate-500">{assigns.label}</text><text class="text-sm text-slate-900">{assigns.value}</text></div>
+    <div class="flex flex-col gap-1"><text class="text-sm text-slate-500">{@label}</text><text class="text-sm text-slate-900">{@value}</text></div>
     """
   end
 

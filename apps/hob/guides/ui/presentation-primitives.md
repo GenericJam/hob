@@ -51,7 +51,7 @@ A frost surface requires an explicit fallback policy:
   id="summary-frost"
   fallback="translucent"
   opacity={0.86}
-  reduced_transparency={assigns.reduced_transparency}
+  reduced_transparency={@reduced_transparency}
   class="p-4 rounded-lg border border-slate-700"
 >
   <text class="font-semibold">Summary</text>

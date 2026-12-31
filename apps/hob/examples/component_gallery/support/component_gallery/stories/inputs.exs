@@ -21,7 +21,7 @@ defmodule Examples.ComponentGallery.Stories.Input do
     assigns = %{state: state}
 
     child = ~HOB"""
-    <UI.input id="gallery-name" label="Display name" value={assigns.state.name} cleanable={true} phx-change="story:input:changed" />
+    <UI.input id="gallery-name" label="Display name" value={@state.name} cleanable={true} phx-change="story:input:changed" />
     """
 
     Components.canvas("Profile", child)
@@ -54,7 +54,7 @@ defmodule Examples.ComponentGallery.Stories.Select do
     assigns = %{state: state}
 
     child = ~HOB"""
-    <div class="flex flex-col gap-4"><UI.select id="gallery-language" label="Language" value={assigns.state.language} options={[{"Elixir", "elixir"}, {"Rust", "rust"}]} phx-change="story:select:language" /><UI.combobox id="gallery-framework" label="Framework" value={assigns.state.framework} options={["Phoenix", "LiveView", "Ash"]} phx-change="story:select:framework" /></div>
+    <div class="flex flex-col gap-4"><UI.select id="gallery-language" label="Language" value={@state.language} options={[{"Elixir", "elixir"}, {"Rust", "rust"}]} phx-change="story:select:language" /><UI.combobox id="gallery-framework" label="Framework" value={@state.framework} options={["Phoenix", "LiveView", "Ash"]} phx-change="story:select:framework" /></div>
     """
 
     Components.canvas("Runtime", child)

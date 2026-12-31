@@ -45,7 +45,7 @@ defmodule CounterView do
   def render(assigns) do
     ~HOB"""
     <div class="flex grow flex-col items-center justify-center w-full gap-4 bg-slate-950">
-      <text class="text-3xl font-semibold text-white">Count: {assigns.count}</text>
+      <text class="text-3xl font-semibold text-white">Count: {@count}</text>
       <UI.button id="increment" label="Increment" variant="primary" phx-click="increment" />
     </div>
     """

@@ -6,6 +6,12 @@ defmodule Hob.Template do
   HEEx-compatible tokenizer/tree builder, then compiles the parsed tree into
   `%Hob.Element{}` values instead of `%Phoenix.LiveView.Rendered{}`.
 
+  In every expression `@name` is `assigns.name`, as in HEEx, and never a module attribute.
+  The template needs a variable `assigns`, which is the argument of `render/1` and of a
+  function component. A name that isn't in it raises `Hob.Template.MissingAssignError`,
+  which lists the names that are. To use a constant of the module, call a function that
+  returns it.
+
   Lowercase tags are renderer primitives. Native components use `Hob.UI` or
   `Hob.UI.Overlay`; their internal `ui_*` element tags are intentionally not a
   public template surface.
@@ -45,6 +51,9 @@ defmodule Hob.Template do
                         |> Enum.reject(&String.starts_with?(Atom.to_string(&1.tag), "ui_"))
                         |> Map.new(&{Atom.to_string(&1.tag), &1.tag})
 
+  # The caller's variable `assigns`.
+  @assigns Macro.var(:assigns, nil)
+
   @doc "Compiles a HEEx-style Hob template into an element tree."
   defmacro sigil_HOB({:<<>>, meta, [source]}, _modifiers) when is_binary(source) do
     compile(source, __CALLER__, meta)
@@ -58,7 +67,8 @@ defmodule Hob.Template do
         file: caller.file || "nofile",
         line: source_line(meta, caller),
         indentation: Keyword.get(meta, :indentation, 0),
-        tag_handler: Hob.Template.Engine
+        tag_handler: Hob.Template.Engine,
+        strip_eex_comments: true
       )
 
     ast =
@@ -69,7 +79,85 @@ defmodule Hob.Template do
       end
 
     record_bindings(nodes, caller)
-    ast
+
+    if assigns?(caller), do: use_assigns(ast), else: ast
+  end
+
+  # So that a template that reads no assign causes no warning of an unused variable.
+  defp use_assigns(ast) do
+    quote do
+      _ = unquote(@assigns)
+      unquote(ast)
+    end
+  end
+
+  # Every expression of a template is parsed here.
+  defp expression!(source, meta, caller) do
+    source
+    |> Code.string_to_quoted!(
+      file: caller.file || "nofile",
+      line: meta.line,
+      column: meta.column
+    )
+    |> Macro.prewalk(&read_assign/1)
+  end
+
+  # `@name`, but not `@name value`, as in HEEx.
+  defp read_assign({:@, meta, [{name, _meta, context}]}) when is_atom(name) and is_atom(context),
+    do: quote(line: meta[:line], do: Hob.Template.__assign__(unquote(name)))
+
+  defp read_assign(ast), do: ast
+
+  @doc false
+  # `@name`. A macro, because only where it is expanded is it known whether there is a
+  # variable `assigns` and whether this is a guard, where no function can be called.
+  defmacro __assign__(name) do
+    unless assigns?(__CALLER__), do: no_assigns!(name, __CALLER__)
+
+    case __CALLER__.context do
+      nil ->
+        quote line: __CALLER__.line,
+              do: Hob.Template.__fetch__(unquote(@assigns), unquote(name))
+
+      :guard ->
+        quote(do: unquote(@assigns).unquote(name))
+
+      :match ->
+        in_a_pattern!(name, __CALLER__)
+    end
+  end
+
+  @doc false
+  @spec __fetch__(term(), atom()) :: term()
+  def __fetch__(assigns, name) do
+    case assigns do
+      %{^name => value} -> value
+      _missing -> raise Hob.Template.MissingAssignError, name: name, assigns: assigns
+    end
+  end
+
+  @spec in_a_pattern!(atom(), Macro.Env.t()) :: no_return()
+  defp in_a_pattern!(name, caller) do
+    directive_error!(
+      [],
+      caller,
+      "@#{name} can't stand in a pattern. Bind it to a variable before the template, " <>
+        "#{name} = assigns.#{name}, and write ^#{name} in the pattern"
+    )
+  end
+
+  defp assigns?(caller), do: Macro.Env.has_var?(caller, {:assigns, nil})
+
+  @spec no_assigns!(atom(), Macro.Env.t()) :: no_return()
+  defp no_assigns!(name, caller) do
+    directive_error!(
+      [],
+      caller,
+      "@#{name} in ~HOB is assigns.#{name}, and there is no variable assigns here. Name the " <>
+        "function's argument assigns, as in def render(assigns), or set it before the template: " <>
+        "assigns = %{#{name}: ...}. ~HOB can't read a module attribute with @; call a function " <>
+        "that returns it"
+    )
   end
 
   @bindings_attribute :__hob_template_bindings__
@@ -197,6 +285,7 @@ defmodule Hob.Template do
   # become one conditional; everything else compiles on its own.
   defp compile_children(nodes, caller) do
     nodes
+    |> join_texts()
     |> Enum.reject(&blank_text?/1)
     |> Enum.map(&compile_child(&1, caller))
     |> chain_else(caller)
@@ -217,12 +306,22 @@ defmodule Hob.Template do
 
   defp compile_child({:text, text, _meta}, _caller), do: {%{}, text}
 
-  defp compile_child({:body_expr, expr, meta}, _caller) do
-    {%{}, Code.string_to_quoted!(expr, line: meta.line, column: meta.column)}
-  end
+  defp compile_child({:body_expr, expr, meta}, caller),
+    do: {%{}, expression!(expr, meta, caller)}
 
-  defp compile_child({:eex, _type, expr, meta}, _caller) do
-    {%{}, Code.string_to_quoted!(expr, line: meta.line, column: meta.column)}
+  defp compile_child({:eex, expr, %{opt: ~c"="} = meta}, caller),
+    do: {%{}, expression!(expr, meta, caller)}
+
+  defp compile_child({:eex, _expr, meta}, caller), do: eex_error!(meta, caller)
+  defp compile_child({:eex_block, _expr, _blocks, meta}, caller), do: eex_error!(meta, caller)
+
+  @spec eex_error!(map(), Macro.Env.t()) :: no_return()
+  defp eex_error!(meta, caller) do
+    directive_error!(
+      meta,
+      caller,
+      "of EEx, ~HOB takes <%= expression %> only; use :if and :for on an element, or {...}"
+    )
   end
 
   # Folds `{directives, ast}` siblings: an `:if` without `:for` opens a chain, each
@@ -376,7 +475,7 @@ defmodule Hob.Template do
   defp compile_directives(directives, caller) do
     Enum.reduce(directives, %{}, fn
       {":if", {{:expr, expr, meta}, _attr_meta}}, acc ->
-        Map.put(acc, :if, Code.string_to_quoted!(expr, line: meta.line, column: meta.column))
+        Map.put(acc, :if, expression!(expr, meta, caller))
 
       {":for", {{:expr, expr, meta}, attr_meta}}, acc ->
         Map.put(acc, :for, generator!(expr, meta, attr_meta, caller))
@@ -385,15 +484,18 @@ defmodule Hob.Template do
         Map.put(acc, :else, attr_meta)
 
       {":key", {{:expr, expr, meta}, attr_meta}}, acc ->
-        key = Code.string_to_quoted!(expr, line: meta.line, column: meta.column)
-        location = "#{Path.relative_to_cwd(caller.file)}:#{meta_line(attr_meta, caller.line)}"
+        key = expression!(expr, meta, caller)
+
+        location =
+          "#{Path.relative_to_cwd(caller.file || "nofile")}:#{meta_line(attr_meta, caller.line)}"
+
         Map.put(acc, :key, {key, location})
     end)
   end
 
   # `:for` takes exactly one generator: `pattern <- enumerable`.
   defp generator!(expr, meta, attr_meta, caller) do
-    case Code.string_to_quoted!("[#{expr}]", line: meta.line, column: max(meta.column - 1, 1)) do
+    case expression!("[#{expr}]", %{meta | column: max(meta.column - 1, 1)}, caller) do
       [{:<-, _meta, [_pattern, _enumerable]} = generator] ->
         generator
 
@@ -716,7 +818,7 @@ defmodule Hob.Template do
 
     attrs
     |> Enum.map(fn {name, value, _meta} ->
-      {attr_atom(to_string(name)), compile_attr_value(value)}
+      {attr_atom(to_string(name)), compile_attr_value(value, caller)}
     end)
     |> normalize_class_attr()
   end
@@ -783,12 +885,16 @@ defmodule Hob.Template do
   defp put_unknown_class_attr(attrs, unknown),
     do: Keyword.put(attrs, :class, Enum.join(unknown, " "))
 
-  defp compile_attr_value({:string, value, _meta}), do: value
-  defp compile_attr_value({:quoted, ast}), do: ast
+  defp compile_attr_value({:string, value, _meta}, _caller), do: value
+  defp compile_attr_value({:quoted, ast}, _caller), do: ast
+  defp compile_attr_value({:expr, expr, meta}, caller), do: expression!(expr, meta, caller)
 
-  defp compile_attr_value({:expr, expr, meta}) do
-    Code.string_to_quoted!(expr, line: meta.line, column: meta.column)
-  end
+  # A comment leaves two texts where it stood. In a `<div>` they would be drawn apart.
+  defp join_texts([{:text, left, meta}, {:text, right, _meta} | rest]),
+    do: join_texts([{:text, left <> right, meta} | rest])
+
+  defp join_texts([node | rest]), do: [node | join_texts(rest)]
+  defp join_texts([]), do: []
 
   defp blank_text?({:text, text, _meta}), do: String.trim(text) == ""
   defp blank_text?(_node), do: false
