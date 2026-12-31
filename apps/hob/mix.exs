@@ -31,7 +31,7 @@ defmodule Hob.MixProject do
   end
 
   def application do
-    [extra_applications: [:logger, :ssl]]
+    [mod: {Hob.OTPApplication, []}, extra_applications: [:logger, :ssl]]
   end
 
   defp project_path(umbrella_path, package_path) do
@@ -55,6 +55,8 @@ defmodule Hob.MixProject do
     [
       {:file_system, "~> 1.0", optional: true},
       {:req, "~> 0.5", optional: true},
+      # Hob.Storage and Hob.Settings, for an app that keeps data.
+      {:ecto_sqlite3, "~> 0.27", optional: true},
       {:phoenix_live_view, "~> 1.2.8"},
       # 0.1.15 to 0.1.17 hold plug at 1.20, which has CVE-2026-155471.
       {:safe_rpc, "~> 0.1.14 and < 0.1.15"},
@@ -75,6 +77,7 @@ defmodule Hob.MixProject do
         "guides/getting-started/first-application.md",
         "guides/concepts/sessions-snapshots-and-displays.md",
         "guides/concepts/processes.md",
+        "guides/concepts/storage.md",
         "guides/concepts/plugins.md",
         "guides/ui/components.md",
         "guides/ui/templates-and-elements.md",
@@ -159,6 +162,13 @@ defmodule Hob.MixProject do
         Surfaces: [
           Hob.Surface,
           Hob.Surface.Program
+        ],
+        Storage: [
+          Hob.Storage,
+          Hob.Storage.Problem,
+          Hob.Settings,
+          Hob.WindowPlacement,
+          Hob.Paths
         ],
         "Advanced infrastructure": [Hob.Session],
         Text: [
@@ -276,6 +286,11 @@ defmodule Hob.MixProject do
       Hob.History.Shortcuts,
       Hob.Surface,
       Hob.Surface.Program,
+      Hob.Storage,
+      Hob.Storage.Problem,
+      Hob.Settings,
+      Hob.WindowPlacement,
+      Hob.Paths,
       Hob.Text.Buffer,
       Hob.Text.Position,
       Hob.Text.Range,

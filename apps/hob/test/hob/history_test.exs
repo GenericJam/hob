@@ -297,6 +297,23 @@ defmodule Hob.HistoryTest do
       assert History.entries(typed, :back) == ["ca"]
     end
 
+    test "removing the current place keeps an earlier visit to the one it lands on" do
+      # From a sequence the model property found. Lands on the second visit to :b, which
+      # hides the first until it is replaced.
+      visited = Enum.reduce([:a, :b, :a], History.new(:b), &History.go(&2, &1))
+
+      landed = History.remove(visited, :a)
+      assert History.current(landed) == :b
+      refute History.back?(landed)
+      assert landed |> History.replace(:c) |> History.entries(:back) == [:b]
+
+      ahead = Enum.reduce([:b, :a, :b], History.new(:a), &History.go(&2, &1))
+      landed = ahead |> History.jump(-3) |> History.remove(:a)
+      assert History.current(landed) == :b
+      refute History.forward?(landed)
+      assert landed |> History.replace(:c) |> History.entries(:forward) == [:b]
+    end
+
     test "remove uses strict equality so removing 1 keeps 1.0" do
       h = History.new(1) |> History.go(1.0) |> History.remove(1)
 
@@ -426,9 +443,15 @@ defmodule Hob.HistoryTest do
 
         Enum.reduce(cmds, {initial_history, initial_model}, fn cmd, {h, m} ->
           next_h = apply_cmd(h, cmd)
-          next_m = model_apply(m, cmd)
+          seen = observe_model(shown(m))
+          next_m = model_apply(m, Gen.resolve(cmd, seen.current, seen.back))
 
           assert observe_history(next_h) === observe_model(shown(next_m))
+
+          # What an equal current place hides shows once that is replaced.
+          assert next_h |> History.replace(:elsewhere) |> observe_history() ===
+                   next_m |> model_apply({:replace, :elsewhere}) |> shown() |> observe_model()
+
           {next_h, next_m}
         end)
       end
@@ -439,13 +462,17 @@ defmodule Hob.HistoryTest do
     Enum.reduce(cmds, history, &apply_cmd(&2, &1))
   end
 
-  defp apply_cmd(h, {:go, p}), do: History.go(h, p)
-  defp apply_cmd(h, :back), do: History.back(h)
-  defp apply_cmd(h, :forward), do: History.forward(h)
-  defp apply_cmd(h, {:jump, n}), do: History.jump(h, n)
-  defp apply_cmd(h, {:replace, p}), do: History.replace(h, p)
-  defp apply_cmd(h, {:remove, p}), do: History.remove(h, p)
-  defp apply_cmd(h, {:reject_kind, kind}), do: History.reject(h, Gen.predicate(kind))
+  defp apply_cmd(h, cmd) do
+    case Gen.resolve(cmd, History.current(h), History.entries(h, :back)) do
+      {:go, p} -> History.go(h, p)
+      :back -> History.back(h)
+      :forward -> History.forward(h)
+      {:jump, n} -> History.jump(h, n)
+      {:replace, p} -> History.replace(h, p)
+      {:remove, p} -> History.remove(h, p)
+      {:reject_kind, kind} -> History.reject(h, Gen.predicate(kind))
+    end
+  end
 
   defp step_times(h, 0), do: h
   defp step_times(h, n) when n < 0, do: Enum.reduce(1..-n, h, fn _, acc -> History.back(acc) end)
