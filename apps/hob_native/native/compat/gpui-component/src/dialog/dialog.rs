@@ -248,6 +248,8 @@ pub(crate) struct DialogProps {
     pub(crate) overlay_visible: bool,
     keyboard: bool,
     entrance: DialogEntrance,
+    // HOB PATCH: `Dialog::exit_transition`.
+    exit_transition: bool,
 }
 
 impl Default for DialogProps {
@@ -263,6 +265,7 @@ impl Default for DialogProps {
             close_button: true,
             overlay_closable: true,
             entrance: DialogEntrance::default(),
+            exit_transition: true,
         }
     }
 }
@@ -689,11 +692,29 @@ impl Dialog {
         self
     }
 
+    // HOB PATCH: a dialog that closes at once, whatever its entrance. While upstream's fades,
+    // it still takes the clicks on the spot where it was.
+    /// Sets whether the dialog animates out when it closes, `true` by default.
+    pub fn exit_transition(mut self, exit_transition: bool) -> Self {
+        self.props.exit_transition = exit_transition;
+        self
+    }
+
     /// How long the exit transition runs; `Duration::ZERO` closes in one frame.
     ///
     /// Mirrors the entrance: [`DialogEntrance::None`], reduced motion, and a
     /// zero theme duration leave nothing to animate out.
     pub(crate) fn exit_duration(&self, cx: &App) -> Duration {
+        // HOB PATCH: `Dialog::exit_transition`; the rest is `entrance_duration`.
+        if self.props.exit_transition {
+            self.entrance_duration(cx)
+        } else {
+            Duration::ZERO
+        }
+    }
+
+    // HOB PATCH: upstream's `exit_duration`, which was the entrance's too.
+    fn entrance_duration(&self, cx: &App) -> Duration {
         if cx.reduce_motion() {
             return Duration::ZERO;
         }
@@ -706,7 +727,8 @@ impl Dialog {
     }
 
     pub(crate) fn motion_transition(&self, cx: &App) -> Transition {
-        let transition = Transition::new(self.exit_duration(cx));
+        // HOB PATCH: `Dialog::exit_transition`.
+        let transition = Transition::new(self.entrance_duration(cx));
         // Use the same curve in both directions: changing the curve at the
         // reversal would resample the entrance at a different position.
         if self.props.entrance == DialogEntrance::SlideDown {

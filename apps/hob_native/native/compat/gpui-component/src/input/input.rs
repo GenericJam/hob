@@ -237,6 +237,8 @@ pub struct Input {
     focus_bordered: bool,
     tab_index: isize,
     selected: bool,
+    // HOB PATCH: `Input::value_exposed`.
+    value_exposed: bool,
     content_type: Option<InputContentType>,
     role: RoleOverride,
     accessibility_id: Option<SharedString>,
@@ -353,6 +355,7 @@ impl Input {
             focus_bordered: true,
             tab_index: 0,
             selected: false,
+            value_exposed: true,
             content_type: None,
             role: RoleOverride::default(),
             accessibility_id: None,
@@ -479,6 +482,14 @@ impl Input {
     /// Override the accessible role for the input.
     ///
     /// If unset, the role is inferred from multi-line mode and content type.
+    // HOB PATCH: upstream hides the value only of a password `content_type`, which on macOS
+    // also asks for saved passwords, or while it is masked.
+    /// Sets whether assistive technology gets the text, `true` by default.
+    pub fn value_exposed(mut self, exposed: bool) -> Self {
+        self.value_exposed = exposed;
+        self
+    }
+
     pub fn role(mut self, role: impl Into<RoleOverride>) -> Self {
         self.role = role.into();
         self
@@ -901,7 +912,10 @@ impl RenderOnce for Input {
                 .with_placeholder(placeholder)
                 .with_accessibility_id(self.accessibility_id)
                 .with_expanded(list_expanded)
-                .with_value_exposed(exposes_accessibility_value(content_type)),
+                // HOB PATCH: `Input::value_exposed`.
+                .with_value_exposed(
+                    self.value_exposed && exposes_accessibility_value(content_type),
+                ),
             cx,
         );
         let id = self

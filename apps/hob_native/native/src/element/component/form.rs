@@ -234,7 +234,7 @@ fn selected_choice_label(value: Option<&str>, options: &[NativeSelectOption]) ->
 #[cfg(feature = "components")]
 pub(crate) fn render_input_component(
     _element_id: usize,
-    node: InputComponentNode,
+    mut node: InputComponentNode,
     context: &mut ElementRenderContext<'_, '_>,
 ) -> gpui::AnyElement {
     use gpui::{prelude::FluentBuilder, InteractiveElement, IntoElement, ParentElement, Styled};
@@ -252,6 +252,11 @@ pub(crate) fn render_input_component(
         submit_on_enter: !node.newlines || node.submit_policy.as_deref() != Some("newline"),
         newlines: node.newlines,
     });
+    // gpui-base takes these out of a single line's text. Compared with what the field shows,
+    // the view's own value would never be there: setting it again would be an edit.
+    if lines.is_none() {
+        node.value.retain(|c| !matches!(c, '\n' | '\r' | '\t'));
+    }
     // An input's line mode is fixed when its state is made: a change makes it anew (and
     // its focus observers with it), keeping its focus without telling the view.
     let previous = context
@@ -497,7 +502,11 @@ pub(crate) fn render_input_component(
         TextInput::Line(state) => {
             let mut element = control!(Input::new(state)).cleanable(node.cleanable);
             if node.masked {
-                element = element.mask_toggle();
+                // Shown by its eye button, it is still a password to assistive technology.
+                element = element
+                    .mask_toggle()
+                    .role(gpui::Role::PasswordInput)
+                    .value_exposed(false);
             }
             field.child(apply_component_styles(element, style))
         }

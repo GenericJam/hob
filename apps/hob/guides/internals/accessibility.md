@@ -223,7 +223,8 @@ approximating them. At minimum:
 - `expanded` is restricted to disclosures and expandable composite items;
 - orientation is restricted to roles such as slider, splitter, radio group,
   tab list, and applicable collections;
-- masked input values must never be serialized as accessible values;
+- masked input values must never be serialized as accessible values, also not while the
+  field's eye button shows them;
 - disabled, read-only, modal, focus restoration, and hidden/decorative behavior
   must not be claimed until the pinned GPUI API and component action paths can
   represent them truthfully.

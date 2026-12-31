@@ -212,7 +212,7 @@ pub(crate) fn render_dialog(
         .map(|open| *open)
         .unwrap_or(node.open);
     let was_open = dialog.opened.lock().map(|opened| *opened).unwrap_or(false);
-    // Closed, it keeps the content it fades out with.
+    // Closed, it is still in this frame, and goes with the next.
     if open {
         dialog.content_state.set_tree(
             content_tree,
@@ -298,6 +298,8 @@ pub(crate) fn render_dialog(
                     .overlay_closable(config.closable)
                     .keyboard(config.keyboard && config.closable)
                     .close_button(config.close_button)
+                    // Fading out, it would take the clicks on what is under it.
+                    .exit_transition(false)
                     .when(config.centered, |dialog| dialog.centered())
                     .close_button_identity(close_button_id(&config.id), close_focus.clone())
                     .observers(panel_observer, close_observer)

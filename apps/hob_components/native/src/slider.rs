@@ -131,8 +131,9 @@ pub fn render<T: 'static>(
             binding.reconcile(&node.value, acknowledged_events)
         })
         .unwrap_or(true);
-    let current = number(slider.state.read(cx).value());
-    if apply && (current - node.value).abs() > f64::from(f32::EPSILON) {
+    // The slider holds an f32: compared with the view's f64 it could differ in every frame.
+    let current = number(slider.state.read(cx).value()) as f32;
+    if apply && current != node.value as f32 {
         slider.state.update(cx, |state, cx| {
             state.set_value(node.value as f32, window, cx)
         });

@@ -22,10 +22,17 @@ the Zed revision, so every change to a patch entry meant repairing the cargo cac
 - **The accessible text field is gpui-base's.** Our own wrapper, with the text runs, selection
   and value actions written for #108, is gone: gpui-base now has them on the editor itself. Keeping
   ours would have meant patching its private text code to reach the same result. What we still
-  add is one word, that a disabled field says so.
+  add: a disabled field says so, and a masked one stays a password field that gives no text
+  also while its eye button shows it. gpui-base would make it a plain text field then, read
+  aloud by a screen reader.
+- **What a view renders is never an edit.** The new crates hold less than any value (a single
+  line drops line breaks and tabs), so hob gives a control its value in the form the control
+  keeps before comparing the two. Otherwise the control reports a change nobody made.
 - **An open dialog is gpui-component's own node,** with its title and its close button in it.
   hob's content inside it, which has the focus, is a plain group: a node without a role isn't
   in the tree. The macOS focus forwarder stays; gpui_platform_macos 0.3.0 has none.
+- **A dialog closes at once.** gpui-component's fades out for 250 ms and takes the clicks on
+  its place meanwhile: quick users, recorded flows and tests lost them. It still slides in.
 - Switches and selects have the role, name, focus and Tab stop gpui-component gives them. Our
   wrappers gave them a second time.
 - On Linux hob makes the platform with `linux_platform(WindowingModes::all())`.

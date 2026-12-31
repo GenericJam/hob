@@ -128,12 +128,12 @@ defmodule Hob.Test.Native.NavigationTest do
            """
   end
 
-  test "a dialog opened again while it fades out is there once, with the focus in it", %{ui: ui} do
+  test "a dialog closed and opened again is there once, with the focus in it", %{ui: ui} do
     render(ui, DialogView, open: true)
     opened = aria_snapshot(ui)
 
     render(ui, DialogView, open: false)
-    advance(ui, 50)
+    refute aria_snapshot(ui) =~ "- dialog"
     render(ui, DialogView, open: true)
     settle(ui)
     click(ui, "dialog-action")
@@ -430,8 +430,6 @@ defmodule Hob.Test.Native.DialogEnterTest do
 
       press(ui, :tab)
       assert %{id: "page"} = accessible(ui, :focused)
-      # The dialog fades out over the page for a quarter of a second.
-      advance(ui, 300)
       click(ui, "page")
       settle(ui)
       assert_receive {:hob, ^ui, {:event, %{event: "page_pressed"}}}

@@ -6,12 +6,13 @@
 
 - gpui 0.3.0 and gpui-component 1.2.0, the official crates. Building from source needs
   Rust 1.100. (#6) With them:
-  - a dialog that closes fades out for a quarter of a second, no longer taking part; the
-    focus moves at once;
   - screen readers get a single-line `UI.input`'s text with the place of each character;
   - in an app with colours of its own, text typed in a combobox's search field always has
     the popover's text colour. Without a `popover_foreground` it took the colour of the text
     around the combobox;
+  - a single-line `UI.input` shows a value without its line breaks and tabs. The app's value
+    keeps them until the user edits the field;
+  - in a multi-line field, Ctrl+Alt+Up and Down (or Shift+Alt) add a cursor above or below;
   - sliders, tabs and accordion headers can be reached with Tab;
   - components look a little different: the labels of buttons, checkboxes, switches and radios
     are 14 px (were 16), fields and buttons have no shadow, an accordion is one card, and the

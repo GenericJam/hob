@@ -20,13 +20,17 @@ in `../gpui-base`. Seeing the changes: `diff -r` against the published crate.
     the dialog does. A press on the title or the padding focuses it, and so does losing the
     focus, or closing a dialog above it that was opened from a control no longer there.
     Upstream would focus the dialog's own container.
-  - Closing one dialog or all of them without an exit transition (reduced motion,
+  - `Dialog::exit_transition(false)` closes at once, whatever the entrance. While a dialog
+    fades out it takes the clicks where it was; `hob_nif` has none fade.
+  - Closing one dialog or all of them without an exit transition (that, reduced motion,
     `DialogEntrance::None`) lets go of a focus inside, as upstream does with one. Left on what
     is no longer drawn, it stopped Tab from moving.
   - The style's own minimum and maximum size count as far as the window holds them. Upstream
     lets a minimum height (its own 6rem too) run off a small window and ignores `max_h`.
 - **Buttons** (`src/button/button.rs`): `Button::observer` draws an element over the button that
   isn't its content, so an icon button stays one. The dialog's close button uses it.
+- **Inputs** (`src/input/input.rs`): `Input::value_exposed(false)` keeps the text out of the
+  accessibility tree. Upstream gives a masked field's once the eye button shows it.
 - **Radio** (`src/radio.rs`): `Radio::focus_handle` tracks a handle its group owns, so the group
   can move the focus with the check.
 - **Switch** (`src/switch.rs`): `Switch::track_focus` tracks a handle the app keeps, as
@@ -69,7 +73,8 @@ list timers, the carousel, settings pages and speech.
 
 ## Tests
 
-`tests/hob.rs` has tests of these changes, except the search field's colour, which
-`theme_colors_test.exs` checks. How to run them: `../gpui-base/PATCHES.md`, with
+`tests/hob.rs` has tests of these changes. Three are tested in `hob_native`: the search field's
+colour (`theme_colors_test.exs`), `Dialog::exit_transition` (`navigation_test.exs`) and
+`Input::value_exposed` (`text_input_test.exs`). How to run them: `../gpui-base/PATCHES.md`, with
 `-p gpui-component`. The crate's own unit tests read files of the gpui-kit repository: `themes/`
 and `examples/fixtures/` two levels above this directory, `assets/` and `base/` beside it.

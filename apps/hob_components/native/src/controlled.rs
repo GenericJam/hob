@@ -71,24 +71,33 @@ pub type SharedBinding<T> = Arc<Mutex<ControlledBinding<T>>>;
 /// text to put there, and `selection` (byte offsets into `old`) carried over to `new`.
 /// Text before the edit keeps its offsets and text after it moves with it. An offset
 /// inside it stays put when the replacement is as long (a rewrite, say of case), else
-/// goes to the replacement's end (new text).
+/// goes to the replacement's end (new text). A CRLF is replaced whole: an editor that takes
+/// it for one character can't select half of it.
 pub fn text_edit<'a>(
     old: &str,
     new: &'a str,
     selection: Range<usize>,
 ) -> (Range<usize>, &'a str, Range<usize>) {
-    let prefix = old
+    let splits_crlf =
+        |offset: usize| old[..offset].ends_with('\r') && old[offset..].starts_with('\n');
+    let mut prefix = old
         .char_indices()
         .zip(new.chars())
         .find(|((_offset, old), new)| old != new)
         .map_or_else(|| old.len().min(new.len()), |((offset, _old), _new)| offset);
-    let suffix = old[prefix..]
+    if splits_crlf(prefix) {
+        prefix -= 1;
+    }
+    let mut suffix = old[prefix..]
         .chars()
         .rev()
         .zip(new[prefix..].chars().rev())
         .take_while(|(old, new)| old == new)
         .map(|(old, _new)| old.len_utf8())
         .sum::<usize>();
+    if splits_crlf(old.len() - suffix) {
+        suffix -= 1;
+    }
     let replaced = prefix..old.len() - suffix;
     let replacement = &new[prefix..new.len() - suffix];
     let carry = |offset: usize| {
@@ -162,6 +171,16 @@ mod tests {
         assert_eq!(text_edit("abc", "xabc", 1..2), (0..0, "x", 2..3));
         assert_eq!(text_edit("same", "same", 2..2), (4..4, "", 2..2));
         assert_eq!(text_edit("long text", "lo", 9..9), (2..9, "", 2..2));
+    }
+
+    #[test]
+    fn text_edit_replaces_a_crlf_whole() {
+        assert_eq!(text_edit("\r\n", "\n", 2..2), (0..2, "\n", 1..1));
+        assert_eq!(text_edit("a\r\n", "a\r", 0..0), (1..3, "\r", 0..0));
+        assert_eq!(text_edit("a\r\nb", "a\rb", 4..4), (1..3, "\r", 3..3));
+        // One that stays, or is new, is no edit of the text beside it.
+        assert_eq!(text_edit("a\r\nb", "a\r\nc", 0..0), (3..4, "c", 0..0));
+        assert_eq!(text_edit("ab", "a\r\nb", 0..0), (1..1, "\r\n", 0..0));
     }
 
     #[test]
