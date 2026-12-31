@@ -413,6 +413,18 @@ the variable nothing is recorded or opened. `HOB_INSPECT_FILE=<path>` writes the
 for a test harness that started the app and needs to find it. Inside the app's node, `Hob.Inspector`
 works either way: the first layout request turns recording on.
 
+## On another screen
+
+`HOB_DISPLAY=2` opens the windows on the second display, counted as `displays` lists them, so
+they stay out of the way of someone working on the first:
+
+```sh
+HOB_DISPLAY=2 HOB_INSPECT=1 mix run --no-halt
+```
+
+It is read in development builds, and ignored when there are fewer displays and on Wayland,
+where the compositor places windows. The windows still take the focus when they open; `HOB_HEADLESS=1` below doesn't.
+
 ## Headless
 
 To drive an app without its windows ever appearing on your screen, add `HOB_HEADLESS=1`

@@ -411,15 +411,31 @@ fn same_size(a: (f32, f32), b: (f32, f32)) -> bool {
     (a.0 - b.0).abs() <= 2.0 && (a.1 - b.1).abs() <= 2.0
 }
 
+/// The display windows open on when it isn't the primary one: in builds with the inspector,
+/// `HOB_DISPLAY=2` is the second one, counted as the inspector lists them. `None` too when
+/// there are fewer, and on Wayland, which has no primary one and places windows itself.
+pub(crate) fn chosen_display(
+    cx: &crate::gpui::App,
+) -> Option<std::rc::Rc<dyn crate::gpui::PlatformDisplay>> {
+    if !cfg!(feature = "inspect") {
+        return None;
+    }
+    let number: usize = std::env::var("HOB_DISPLAY").ok()?.parse().ok()?;
+    let primary = cx.primary_display()?.id();
+    let others = cx.displays().into_iter().filter(|it| it.id() != primary);
+    others.into_iter().nth(number.checked_sub(2)?)
+}
+
 /// Where windows open: the work area of the screen they open on, in window points (the
-/// primary display's visible bounds; on X11 the window manager's `_NET_WORKAREA`, which
-/// GPUI doesn't read), as `[x, y, width, height]`, and where a system title bar of
+/// `chosen` display's visible bounds, else the primary one's; on X11 the window manager's
+/// `_NET_WORKAREA`, which GPUI doesn't read), as `[x, y, width, height]`, and where a system title bar of
 /// `title_bar` points goes around the origin a window opens at there.
 pub(crate) fn opening_area(
     cx: &crate::gpui::App,
+    chosen: Option<&std::rc::Rc<dyn crate::gpui::PlatformDisplay>>,
     title_bar: f32,
 ) -> Option<([f32; 4], TitleBarPlacement)> {
-    let display = cx.primary_display()?;
+    let display = chosen.cloned().or_else(|| cx.primary_display())?;
     let area = |work: crate::gpui::Bounds<crate::gpui::Pixels>| {
         [
             f32::from(work.origin.x),
@@ -429,10 +445,11 @@ pub(crate) fn opening_area(
         ]
     };
     #[cfg(target_os = "linux")]
-    if let Some((work, title_bar)) =
-        native::x11_opening_area(f32::from(display.bounds().size.width), title_bar)
-    {
-        return Some((area(work), title_bar));
+    if chosen.is_none() {
+        let width = f32::from(display.bounds().size.width);
+        if let Some((work, title_bar)) = native::x11_opening_area(width, title_bar) {
+            return Some((area(work), title_bar));
+        }
     }
     Some((area(display.visible_bounds()), native::title_bar(title_bar)))
 }

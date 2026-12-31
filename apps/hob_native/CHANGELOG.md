@@ -27,6 +27,7 @@
 
 ### Added
 
+- `HOB_DISPLAY=2` opens the windows of a development build on the second display.
 - macOS no longer slows the Erlang VM down while the app's windows are covered or hidden
   (App Nap): a process that wakes up every second was up to 28 seconds late. The Mac still
   goes to sleep by itself. `config :hob, app_nap: true` allows it again
@@ -78,6 +79,9 @@
 
 - Building from source says which Rust it needs, 1.100, instead of failing inside a crate of
   gpui's. With rustup, the package makes it use the right one by itself.
+- `Hob.Inspector.windows/1` and `displays/1` on a Mac with several displays give places in the
+  points all displays share. They were counted from the corner of each display, so
+  `move_window/3` couldn't reach another one.
 - Screen readers get an open dialog, by its title, with the keyboard focus in it, and its
   close button has a name. On macOS the dialog wasn't there and the focus was on nothing.
 - macOS gives screen readers the element with the keyboard focus. It gave them the window.
