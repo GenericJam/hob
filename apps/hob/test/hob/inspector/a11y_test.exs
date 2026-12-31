@@ -276,6 +276,42 @@ defmodule Hob.Inspector.A11yTest do
     end
   end
 
+  test "an input's contrast is that of the text or placeholder in it; an empty one has none" do
+    # A faint border around white, or faint text on white: the capture looks the same.
+    pixels =
+      IO.iodata_to_binary([<<229, 229, 229, 255>> | List.duplicate(<<255, 255, 255, 255>>, 7)])
+
+    image = fn -> {:ok, %{image: %{width: 4, height: 2, pixels: pixels}, scale: 1.0}} end
+
+    audit = fn attrs, drawn ->
+      attrs = Map.merge(%{id: "name", label: "Name"}, attrs)
+      tree = tree([node(:ui_input, attrs)])
+      extra = [id: "name", label: "Name", role: "textbox"] ++ drawn
+      model = model(tree, [element(1, "ui_input", {0, 0, 4, 2}, 0, extra)], {4, 2})
+      audit(model, rules: ["contrast"], image: image)
+    end
+
+    for {attrs, drawn} <- [
+          {%{value: ""}, []},
+          {%{value: "", placeholder: ""}, [value: ""]},
+          # Cleared, and not in the view's tree yet.
+          {%{value: "Ann"}, [value: ""]},
+          {%{value: "", masked: true}, []}
+        ] do
+      assert %{findings: [], contrast: %{pixels: 0, unchecked: []}} = audit.(attrs, drawn)
+    end
+
+    for {attrs, drawn} <- [
+          {%{value: "Ann"}, []},
+          # Typed, and not in the view's tree yet.
+          {%{value: ""}, [value: "Ann"]},
+          {%{value: "", placeholder: "Your name"}, []},
+          {%{value: "secret", masked: true}, []}
+        ] do
+      assert %{findings: [%{rule: "contrast", foreground: "#e5e5e5"}]} = audit.(attrs, drawn)
+    end
+  end
+
   describe "contrast exemptions and a text run's own background" do
     test "disabled controls, and text inside them, are exempt" do
       model =
