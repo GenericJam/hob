@@ -281,7 +281,8 @@ defmodule Hob.Window.ServerTest do
       Fake.click(id, &count/1)
       await_reopened(id)
       Fake.click(id, &count/1)
-      assert_receive {:hob_fake, :update, ^id, %{tree: %{count: 1}}, 1}
+      # The first click is lost with the process, and still counts as drained.
+      assert_receive {:hob_fake, :update, ^id, %{tree: %{count: 1}}, 2}
     end
   end
 
@@ -1009,7 +1010,9 @@ defmodule Hob.Window.ServerTest do
   end
 
   defp await_reopened(id) do
-    await(fn -> Enum.count(Fake.log(id), &match?({:open, _frame}, &1)) == 2 end)
+    await(fn ->
+      Enum.count(Fake.log(id), &(is_tuple(&1) and elem(&1, 0) in [:open, :take_over])) == 2
+    end)
   end
 
   defp await(condition, tries \\ 100_000) do

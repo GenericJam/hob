@@ -7,6 +7,7 @@ defmodule Hob.WindowsTest do
   alias Hob.Socket
   alias Hob.TestSupport.FakeNative, as: Fake
   alias Hob.TestSupport.Gate
+  alias Hob.TestSupport.TestWindows.Forwarding
   alias Hob.TestSupport.TestWindows.Minimal
   alias Hob.TestSupport.TestWindows.Recorded
   alias Hob.TestSupport.TestWindows.Scripted
@@ -281,7 +282,27 @@ defmodule Hob.WindowsTest do
       end
     end
 
-    test "is given back to a window that crashed with it, and to no other", %{windows: windows} do
+    test "stays with a window that crashes with it, and its new process hears so", %{
+      windows: windows
+    } do
+      {:ok, a, _pid} = Windows.open(windows, :a, Forwarding, %{to: self()})
+      {:ok, b, pid} = Windows.open(windows, :b, Forwarding, %{to: self()})
+      assert_receive {^pid, {:window, :focus}}
+      assert_receive {:hob_fake, :focus, ^b}
+      flush()
+
+      crash(windows, b, pid)
+      new = Windows.whereis(windows, :b)
+      assert_receive {^new, {:window, :focus}}
+      crash(windows, a, Windows.whereis(windows, :a))
+      assert focused(windows) == :b
+      assert Fake.focused() == b
+      # Nobody had to ask for it, and nobody else heard of it.
+      assert messages() |> Enum.filter(&match?({:hob_fake, :focus, _id}, &1)) == []
+      refute_received {_pid, {:window, :focus}}
+    end
+
+    test "is taken from no other by a crash", %{windows: windows} do
       {:ok, a, _pid} = Windows.open(windows, :a, Scripted)
       {:ok, b, _pid} = Windows.open(windows, :b, Scripted)
       assert_receive {:hob_fake, :focus, ^b}
@@ -289,22 +310,7 @@ defmodule Hob.WindowsTest do
 
       crash(windows, a, Windows.whereis(windows, :a))
       assert focused(windows) == :b
-      crash(windows, b, Windows.whereis(windows, :b))
-      assert focused(windows) == :b
-      assert [^b] = for({:hob_fake, :focus, id} <- messages(), do: id)
-    end
-
-    test "is given back to a window that crashed and closed its native window itself", %{
-      windows: windows
-    } do
-      {:ok, a, _pid} = Windows.open(windows, :a, Scripted)
-      {:ok, b, pid} = Windows.open(windows, :b, Scripted)
-      Fake.fail_next(b, :drain, :lock_failed)
-      Fake.click(b, :any)
-      await(fn -> match?(%{status: :ok, pid: new} when new != pid, state(windows, :b)) end)
-      # :a had it in between, by the system.
-      assert Fake.focused() == b
-      assert Fake.windows()[a].open?
+      assert [] = for({:hob_fake, :focus, id} <- messages(), do: id)
     end
 
     test "goes to a window that is asked for while it is being restarted", %{windows: windows} do
@@ -341,7 +347,7 @@ defmodule Hob.WindowsTest do
       crash_beside(windows, b, b_pid)
       assert Fake.focused() == a
 
-      # And a busy window gets it back.
+      # And a busy window keeps it.
       crash(windows, a, a_pid)
       assert Fake.focused() == a
     end
@@ -420,7 +426,7 @@ defmodule Hob.WindowsTest do
       crash(windows, a, pid)
       assert Fake.focused() == nil
 
-      # But the only window that was in use gets it back.
+      # The only window that was in use keeps it.
       Fake.user_focus(a)
       crash(windows, a, Windows.whereis(windows, :a))
       assert Fake.focused() == a
@@ -491,7 +497,7 @@ defmodule Hob.WindowsTest do
       test = self()
 
       {:ok, _a, pid} =
-        Windows.open(windows, :a, Hob.TestSupport.TestWindows.Forwarding, %{to: test})
+        Windows.open(windows, :a, Forwarding, %{to: test})
 
       assert_receive {^pid, {:window, :focus}}
     end
@@ -513,6 +519,74 @@ defmodule Hob.WindowsTest do
       Fake.fail_next(a, :focus, :refused)
       :ok = Windows.focus(windows, :a)
       assert focused(windows) == :b
+    end
+  end
+
+  describe "the close button of a window that has no process" do
+    setup %{windows: windows} do
+      test = self()
+      {:ok, agent} = Agent.start_link(fn -> false end)
+
+      mount = fn _session, socket ->
+        if Agent.get_and_update(agent, &{&1, true}), do: block(test, socket)
+        {:ok, socket}
+      end
+
+      close = fn socket -> send(test, :asked) && {:close, socket} end
+      {:ok, id, pid} = Windows.open(windows, :a, Scripted, %{mount: mount, close: close})
+      %{id: id, pid: pid}
+    end
+
+    test "closes it at once, though the next one is stuck in mount/3", %{
+      windows: windows,
+      id: id,
+      pid: pid
+    } do
+      Process.exit(pid, :kill)
+      assert_receive {:blocked, stuck}
+      monitor = Process.monitor(stuck)
+      assert Fake.windows()[id].open?
+
+      # A click on the old picture is nobody's.
+      Fake.click(id, :old)
+      Fake.push(id, {:window, :close_request})
+      assert_receive {:hob_fake, :close, ^id, []}
+      assert_receive {:DOWN, ^monitor, :process, ^stuck, :killed}
+      await(fn -> :sys.get_state(windows).windows == %{} end)
+      refute_received :asked
+
+      # The name is free.
+      assert {:ok, _new_id, _pid} = Windows.open(windows, :a, Scripted)
+    end
+
+    test "counts if it was pressed just before the process died", %{
+      windows: windows,
+      id: id,
+      pid: pid
+    } do
+      :sys.suspend(pid)
+      Fake.push(id, {:window, :close_request})
+      Process.exit(pid, :kill)
+      assert_receive {:hob_fake, :close, ^id, []}
+      await(fn -> :sys.get_state(windows).windows == %{} end)
+    end
+
+    test "asks the next one if that has taken over meanwhile", %{
+      windows: windows,
+      id: id,
+      pid: pid
+    } do
+      Process.exit(pid, :kill)
+      assert_receive {:blocked, new}
+      # The request is on its way as the new process takes the window over.
+      :sys.suspend(windows)
+      Fake.push(id, {:window, :close_request})
+      send(new, :go)
+      assert_receive {:hob_fake, :take_over, ^id, _frame, _drained}
+      send(windows, {:hob_window_opened, id, new})
+      :sys.resume(windows)
+      await(fn -> Windows.whereis(windows, :a) == nil end)
+      refute Fake.windows()[id].open?
     end
   end
 
@@ -663,6 +737,9 @@ defmodule Hob.WindowsTest do
       assert log =~ "its assigns are lost"
       assert %{id: ^a, pid: new_pid, assigns: %{count: 7}} = state(windows, :a)
       assert new_pid != a_pid
+      # The window was there all the time.
+      assert Enum.any?(Fake.log(a), &match?({:take_over, %{tree: %{count: 7}}}, &1))
+      refute Enum.any?(Fake.log(a), &match?({:close, _dropped, _by}, &1))
       assert Fake.windows()[a].options == Options.new!(title: "A", size: {8, 9})
       assert %{pid: ^b_pid, assigns: %{count: 1}} = state(windows, :b)
       # Restarting it doesn't bring it to the front.
@@ -711,8 +788,11 @@ defmodule Hob.WindowsTest do
         end)
 
       assert log =~ "is being given up on"
-      assert Enum.count(Fake.log(id), &match?({:open, _frame}, &1)) == 6
-      refute Fake.windows()[id].open?
+      # One window, which stayed until the end.
+      assert [{:open, _frame} | log] = Fake.log(id)
+      assert Enum.count(log, &match?({:take_over, _frame}, &1)) == 5
+      assert {:close, [], :other} = List.last(log)
+      assert Enum.count(log, &match?({:close, _dropped, _by}, &1)) == 1
       assert [%{name: :b, pid: ^other}] = Windows.list(windows)
 
       # Opened by the app, it starts with a clean record.
@@ -816,10 +896,24 @@ defmodule Hob.WindowsTest do
       assert Windows.whereis(windows, :other) == other
     end
 
-    test "survives a native side that fails to close the window", %{windows: windows} do
+    test "opens the window anew if the native side fails to keep it", %{windows: windows} do
+      {:ok, id, pid} = Windows.open(windows, :a, Scripted, %{count: 1})
+      Fake.fail_next(id, :keep, fn -> raise "failed" end)
+      log = capture_log(fn -> crash(windows, id, pid) end)
+
+      assert log =~ "Hob.Native.keep/1 failed for window #{id}"
+      assert [_, {:close, [], :other}, {:open, _frame} | _] = Fake.log(id) -- [:focus]
+      assert state(windows, :a).assigns == %{count: 1}
+    end
+
+    test "survives a native side that fails to keep and to close the window", %{
+      windows: windows
+    } do
       {:ok, _id, other} = Windows.open(windows, :other, Scripted)
       {:ok, id, pid} = Windows.open(windows, :a, Scripted)
-      Fake.fail_next(id, :close, fn -> raise "failed" end)
+
+      for operation <- [:keep, :close],
+          do: Fake.fail_next(id, operation, fn -> raise "failed" end)
 
       log =
         capture_log(fn ->
@@ -1486,6 +1580,7 @@ defmodule Hob.WindowsTest do
     :hob_close_asked,
     :hob_close_refused,
     :hob_window_crashed,
+    :hob_close_request,
     :hob_focus,
     :EXIT
   ]

@@ -121,6 +121,24 @@ defmodule Hob.Native.WindowProcessE2ETest do
     end
   end
 
+  defmodule Stuck do
+    @moduledoc "Stays in `mount/3` for ever if the agent `:gate` says `:shut`."
+    use Hob.Window
+
+    @impl Hob.Window
+    def mount(args, _session, socket) do
+      if Agent.get(args.gate, & &1) == :shut do
+        send(args.test, {:mounting, self()})
+        Process.sleep(:infinity)
+      end
+
+      {:ok, socket}
+    end
+
+    @impl Hob.Window
+    def render(_assigns), do: ~HOB"<div><text>Ready</text></div>"
+  end
+
   setup do
     %{windows: start_supervised!({Windows, native: GPUI})}
   end
@@ -132,7 +150,7 @@ defmodule Hob.Native.WindowProcessE2ETest do
         store = start_supervised!({Agent, fn -> "" end})
         id = open_field(windows, %{field: unquote(field), slow: 5, store: store})
         busy = open_busy(windows)
-        :ok = Windows.focus(windows, :field)
+        focus_field(windows)
 
         text = numbered(1_000)
         type_with_corrections(text)
@@ -150,7 +168,7 @@ defmodule Hob.Native.WindowProcessE2ETest do
       store = start_supervised!({Agent, fn -> "" end})
       id = open_field(windows, %{field: :component, slow: 200, store: store})
       open_busy(windows)
-      :ok = Windows.focus(windows, :field)
+      focus_field(windows)
 
       text = numbered(60)
       Linux.type_fast!(text, 20)
@@ -170,7 +188,7 @@ defmodule Hob.Native.WindowProcessE2ETest do
         id =
           open_field(windows, %{field: unquote(field), slow: 20, store: store, refuse: true})
 
-        :ok = Windows.focus(windows, :field)
+        focus_field(windows)
         Linux.type_fast!("a1b2c3d4e5f6g7h8i9", 20)
         # The last letter comes in the last edit but one.
         assert_receive {:text, "abcdefghi"}, 10_000
@@ -180,30 +198,75 @@ defmodule Hob.Native.WindowProcessE2ETest do
       end
     end
 
-    # The window goes away with its process, so what is typed until the new one is there goes to
-    # no window. That is all that may be missing.
+    # What was typed and not handled goes with the process, and so does what is typed until the
+    # next one has something on the screen. That is one piece, and all that may be missing.
+    for field <- [:component, :primitive] do
+      @tag @x11
+      test "goes on in the same window when its process is killed: #{field}", %{windows: windows} do
+        store = start_supervised!({Agent, fn -> "" end})
+        id = open_field(windows, %{field: unquote(field), slow: 30, store: store})
+        focus_field(windows)
+        pid = Windows.whereis(windows, :field)
+        window = Linux.window_id!("field")
+        Linux.move_window!(window, 70, 40)
+        Linux.resize!(window, 520, 260)
+        place = Linux.window_info!(window).frame
+
+        text = numbered(400)
+        typing = Task.async(fn -> Linux.type_fast!(text, 20) end)
+        assert_receive {:text, <<_::binary-size(100), _rest::binary>>}, 20_000
+        Process.exit(pid, :kill)
+        Task.await(typing, 60_000)
+
+        got = wait_for_text(String.slice(text, -40, 40))
+        assert Windows.whereis(windows, :field) != pid
+        assert Linux.window_id!("field") == window
+        assert Linux.window_info!(window).frame == place
+        assert shown(windows, id) == got
+        assert assigns(windows, :field).text == got
+
+        kept = String.length(common_start(text, got))
+        assert String.ends_with?(text, String.slice(got, kept..-1//1))
+      end
+    end
+  end
+
+  describe "a window whose process dies" do
     @tag @x11
-    test "loses one piece when its window's process is killed, and mixes nothing up",
-         %{windows: windows} do
-      store = start_supervised!({Agent, fn -> "" end})
-      # This field's caret starts after the text it is given.
-      open_field(windows, %{field: :primitive, slow: 30, store: store})
-      :ok = Windows.focus(windows, :field)
-      pid = Windows.whereis(windows, :field)
+    test "again and again keeps its place until it is given up on", %{windows: windows} do
+      {:ok, _id, _pid} = open(windows, :loop, Told, %{tag: :a, stay: false})
+      window = Linux.window_id!("loop")
 
-      text = numbered(400)
-      typing = Task.async(fn -> Linux.type_fast!(text, 20) end)
-      assert_receive {:text, <<_::binary-size(100), _rest::binary>>}, 20_000
+      for _restart <- 1..5 do
+        pid = Windows.whereis(windows, :loop)
+        Process.exit(pid, :kill)
+        # The new process hears that its window has the focus once it has the window.
+        assert_receive {:told, new, {:window, :focus}} when new != pid, 5_000
+        assert Linux.window_id!("loop") == window
+        flush_told()
+      end
+
+      Process.exit(Windows.whereis(windows, :loop), :kill)
+      assert eventually(fn -> gone?("loop") end)
+      assert Windows.whereis(windows, :loop) == nil
+    end
+
+    @tag @x11
+    test "can be closed while the next one is stuck", %{windows: windows} do
+      gate = start_supervised!({Agent, fn -> :open end})
+      {:ok, _id, pid} = open(windows, :stuck, Stuck, %{gate: gate})
+      window = Linux.window_id!("stuck")
+      Agent.update(gate, fn _open -> :shut end)
       Process.exit(pid, :kill)
-      Task.await(typing, 60_000)
+      assert_receive {:mounting, stuck}, 5_000
+      monitor = Process.monitor(stuck)
+      assert Linux.window_id!("stuck") == window
 
-      last = String.slice(text, -40, 40)
-      got = wait_for_text(last)
-      assert Windows.whereis(windows, :field) != pid
-      assert assigns(windows, :field).text == got
-
-      kept = String.length(common_start(text, got))
-      assert String.ends_with?(text, String.slice(got, kept..-1//1))
+      Linux.close_window!(window)
+      assert_receive {:DOWN, ^monitor, :process, ^stuck, :killed}, 5_000
+      assert eventually(fn -> gone?("stuck") end)
+      Agent.update(gate, fn _shut -> :open end)
+      assert {:ok, _id, _pid} = open(windows, :stuck, Stuck, %{gate: gate})
     end
   end
 
@@ -232,7 +295,7 @@ defmodule Hob.Native.WindowProcessE2ETest do
       monitor = Process.monitor(going)
       Linux.close_window!(Linux.window_id!("goes"))
       assert_receive {:DOWN, ^monitor, :process, ^going, :normal}, 5_000
-      assert gone?("goes")
+      assert eventually(fn -> gone?("goes") end)
       assert Windows.whereis(windows, :goes) == nil
     end
 
@@ -322,31 +385,109 @@ defmodule Hob.Native.WindowProcessE2ETest do
       assert GPUI.update(id, frame(2)) == :ok
     end
 
+    test "only the window of a dead process can be kept, and the next one gets it", %{id: id} do
+      assert GPUI.keep(id) == {:error, :unknown_window}
+      {pid, monitor} = spawn_monitor(fn -> window_for(id, 1) end)
+      {:ok, runtime} = await_window(id)
+      assert GPUI.keep(id) == {:error, :process_is_alive}
+
+      queue(runtime, id, 1..3)
+      before = GPUI.dropped_events()
+      Process.exit(pid, :kill)
+      assert_receive {:DOWN, ^monitor, :process, ^pid, :killed}
+      # Not kept, it is still the dead process's.
+      assert GPUI.open(id, options("kept"), frame(2), self()) == {:error, :already_open}
+
+      assert GPUI.keep(id) == :ok
+      assert GPUI.dropped_events() == before + 3
+      assert {:error, _dropped} = Backend.inject_event(runtime, click(id, 4))
+      assert GPUI.dropped_events() == before + 4
+      assert GPUI.update(id, frame(2)) == {:error, :unknown_window}
+
+      {:ok, _ok} = Backend.inject_event(runtime, %{type: :window_close_request, window_id: id})
+      assert_receive {:hob_close_request, ^id}
+
+      assert GPUI.open(id, options("kept"), frame(2), self()) == :ok
+      assert GPUI.runtime(id) == {:ok, runtime}
+      {:ok, _window_id} = Backend.await_frame(runtime, id, 5_000)
+      queue(runtime, id, 5..5)
+      assert_receive {:hob_events, ^id}
+      assert GPUI.drain(id) == {:ok, [{:click, 5, %{modifiers: []}}]}
+    end
+
+    test "a request to close that waited as the process died is passed on", %{id: id} do
+      {pid, monitor} = spawn_monitor(fn -> window_for(id, 1) end)
+      {:ok, runtime} = await_window(id)
+      {:ok, _ok} = Backend.inject_event(runtime, %{type: :window_close_request, window_id: id})
+      Process.exit(pid, :kill)
+      assert_receive {:DOWN, ^monitor, :process, ^pid, :killed}
+      assert GPUI.keep(id) == :ok
+      assert_receive {:hob_close_request, ^id}
+    end
+
+    @tag @x11
+    test "a new Hob.Windows closes what an earlier one left without a process", %{id: id} do
+      {pid, monitor} = spawn_monitor(fn -> window_for(id, 1) end)
+      {:ok, _runtime} = await_window(id)
+      Process.exit(pid, :kill)
+      assert_receive {:DOWN, ^monitor, :process, ^pid, :killed}
+      :ok = GPUI.keep(id)
+      assert %{window: :on_screen} = Linux.window_presence!(nil, "left")
+      :ok = GPUI.follow_focus(self())
+      assert eventually(fn -> gone?("left") end)
+      assert GPUI.keep(id) == {:error, :unknown_window}
+    end
+
     # What `Hob.Windows` does about a process that dies in open/4: close, and open the same ID
     # again, while the first call may still be running.
     @tag @x11
     test "a process killed while it opens a window leaves nothing behind", %{id: id} do
-      for delay <- Enum.concat(0..20, 25..100//25) do
-        {pid, monitor} =
-          spawn_monitor(fn ->
-            GPUI.open(id, options("killed"), frame(1), self())
-            Process.sleep(:infinity)
-          end)
-
+      for delay <- Enum.concat(0..20, 25..100//25), after_death <- [:close, :keep] do
+        {pid, monitor} = spawn_monitor(fn -> window_for(id, 1) end)
         Process.sleep(delay)
         Process.exit(pid, :kill)
         assert_receive {:DOWN, ^monitor, :process, ^pid, :killed}
-        assert GPUI.close(id) in [:ok, {:error, :unknown_window}]
+        assert apply(GPUI, after_death, [id]) in [:ok, {:error, :unknown_window}]
 
-        assert GPUI.open(id, options("after"), frame(1), self()) == :ok
-        assert GPUI.update(id, frame(2)) == :ok
+        assert GPUI.open(id, options("after"), frame(2), self()) == :ok
+        assert GPUI.update(id, frame(3)) == :ok
         {:ok, runtime} = GPUI.runtime(id)
         assert {:ok, _window_id} = Backend.await_frame(runtime, id, 5_000)
         assert GPUI.close(id) == :ok
       end
 
-      assert gone?("killed")
-      assert gone?("after")
+      assert eventually(fn -> gone?("left") and gone?("after") end)
+    end
+
+    # The tree takes longer to read than the next process needs to get the window.
+    test "a process killed in an update never puts its tree over the next one's", %{id: id} do
+      large = %{frame(1) | tree: %{frame(1).tree | children: List.duplicate(text("old"), 20_000)}}
+      :ok = GPUI.open(id, options("updated"), frame(0), self())
+      {:ok, runtime} = GPUI.runtime(id)
+      {:ok, _layout} = Backend.inspect_layout(runtime, id)
+      :ok = GPUI.close(id)
+
+      for delay <- 0..60//4 do
+        {pid, monitor} =
+          spawn_monitor(fn ->
+            :ok = GPUI.open(id, options("updated"), frame(0), self())
+            for _ <- Stream.cycle([1]), do: GPUI.update(id, large)
+          end)
+
+        {:ok, runtime} = await_window(id)
+        {:ok, _layout} = Backend.inspect_layout(runtime, id)
+        Process.sleep(delay)
+        Process.exit(pid, :kill)
+        assert_receive {:DOWN, ^monitor, :process, ^pid, :killed}
+        assert GPUI.keep(id) == :ok
+        assert GPUI.open(id, options("updated"), frame(delay), self()) == :ok
+        # Long enough for the old call to end.
+        Process.sleep(150)
+        {:ok, _window_id} = Backend.await_frame(runtime, id, 5_000)
+        {:ok, layout} = Backend.inspect_layout(runtime, id)
+        assert "#{delay}" in Enum.map(layout.elements, & &1.text)
+        assert GPUI.close(id) == :ok
+      end
     end
   end
 
@@ -393,6 +534,12 @@ defmodule Hob.Native.WindowProcessE2ETest do
 
   defp focused(windows), do: for(%{focused: true, name: name} <- Windows.list(windows), do: name)
 
+  # The first key must not be faster than the focus.
+  defp focus_field(windows) do
+    :ok = Windows.focus(windows, :field)
+    assert eventually(fn -> focused(windows) == [:field] end)
+  end
+
   # What the field shows once the app's answer to the last edit is drawn. The window's process
   # has sent that when it answers `assigns/2`.
   defp shown(windows, id) do
@@ -413,9 +560,40 @@ defmodule Hob.Native.WindowProcessE2ETest do
   defp options(title),
     do: %{title: title, size: {200, 100}, min_size: nil, resizable: true, chrome: :system}
 
-  defp frame(number) do
-    text = %{type: :text, attrs: %{}, children: ["#{number}"]}
-    %{tree: %{type: :div, attrs: %{}, children: [text]}, menus: []}
+  defp frame(number),
+    do: %{tree: %{type: :div, attrs: %{}, children: [text("#{number}")]}, menus: []}
+
+  defp text(text), do: %{type: :text, attrs: %{}, children: [text]}
+
+  # Run in a process of its own, which has the window until it is killed.
+  defp window_for(id, number) do
+    :ok = GPUI.open(id, options("left"), frame(number), self())
+    Process.sleep(:infinity)
+  end
+
+  defp await_window(id) do
+    assert eventually(fn -> match?({:ok, _runtime}, GPUI.runtime(id)) end)
+    {:ok, runtime} = GPUI.runtime(id)
+    # `GPUI.open/4` hasn't returned yet, but the window is there once it has drawn.
+    {:ok, _window_id} = Backend.await_frame(runtime, id, 30_000)
+    {:ok, runtime}
+  end
+
+  # For what the window system tells nobody.
+  defp eventually(condition, tries \\ 200) do
+    cond do
+      condition.() -> true
+      tries == 0 -> false
+      true -> Process.sleep(25) && eventually(condition, tries - 1)
+    end
+  end
+
+  defp flush_told do
+    receive do
+      {:told, _pid, _message} -> flush_told()
+    after
+      0 -> :ok
+    end
   end
 
   # ── Input ─────────────────────────────────────────────────────────────────

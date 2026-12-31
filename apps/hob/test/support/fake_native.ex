@@ -14,7 +14,9 @@ defmodule Hob.TestSupport.FakeNative do
   `{:hob_fake, :close, window_id, dropped_events}`, where `drained` is the number of events
   drained when the frame was sent: the ones the real native side takes as seen. It also gets
   `{:hob_fake, :focus, window_id}` when a window is asked to take the focus, and
-  `{:hob_fake, :refused, window_id}` when an update is refused.
+  `{:hob_fake, :refused, window_id}` when an update is refused, and
+  `{:hob_fake, :take_over, window_id, frame, drained}` when a process takes over a kept window.
+  A frame is on the screen as soon as it is given.
 
   When the window that has the focus closes, the one that had it before gets it, or else any
   other, as a system would do.
@@ -36,6 +38,9 @@ defmodule Hob.TestSupport.FakeNative do
           | {:update, term(), non_neg_integer()}
           | {:refused, term(), non_neg_integer()}
           | :focus
+          | {:keep, [Hob.Native.event()]}
+          | {:unheard, Hob.Native.event()}
+          | {:take_over, term()}
           | {:close, [Hob.Native.event()], :window | :other}
 
   @spec start_link(keyword()) :: GenServer.on_start()
@@ -80,7 +85,7 @@ defmodule Hob.TestSupport.FakeNative do
   defp checked({:window, :close_request} = event), do: event
 
   @doc """
-  Makes the next `:drain`, `:update`, `:focus` or `:close` of the window return
+  Makes the next `:drain`, `:update`, `:focus`, `:keep` or `:close` of the window return
   `{:error, reason}`, or, if `reason` is a function, call it in the process that asked.
 
   For `open/4` there is `exit_after_next_open/1`.
@@ -128,6 +133,9 @@ defmodule Hob.TestSupport.FakeNative do
            GenServer.call(__MODULE__, {:open, window_id, options, tree, notify}),
          do: exit(reason)
   end
+
+  @impl Hob.Native
+  def keep(window_id), do: call(window_id, :keep)
 
   @impl Hob.Native
   def update(window_id, tree), do: call(window_id, {:update, tree})
@@ -202,15 +210,14 @@ defmodule Hob.TestSupport.FakeNative do
   end
 
   def handle_call({:open, id, options, frame, notify}, _from, state) do
-    case state.windows[id] do
-      %{open?: true} ->
-        {:reply, {:error, :already_open}, state}
+    window = state.windows[id]
 
-      closed ->
-        # Checked where the ID is noted, as the contract says.
-        if Process.alive?(notify),
-          do: open_window(id, options, frame, notify, closed, state),
-          else: {:reply, {:error, :notify_is_dead}, state}
+    # Checked where the ID is noted, as the contract says.
+    cond do
+      match?(%{open?: true, keeper: nil}, window) -> {:reply, {:error, :already_open}, state}
+      not Process.alive?(notify) -> {:reply, {:error, :notify_is_dead}, state}
+      match?(%{open?: true}, window) -> take_over(window, frame, notify, state)
+      true -> open_window(id, options, frame, notify, window, state)
     end
   end
 
@@ -220,7 +227,12 @@ defmodule Hob.TestSupport.FakeNative do
         {:reply, {:error, :unknown_window}, state}
 
       %{open?: true} = window ->
-        request = if request == :close, do: {:close, closed_by(caller, window)}, else: request
+        request =
+          case request do
+            :close -> {:close, closed_by(caller, window)}
+            :keep -> {:keep, caller}
+            other -> other
+          end
 
         case failure(request, window) do
           nil ->
@@ -241,6 +253,8 @@ defmodule Hob.TestSupport.FakeNative do
       id: id,
       options: options,
       notify: notify,
+      # Who keeps the window while it has no process.
+      keeper: nil,
       frame: frame,
       open?: true,
       queue: [],
@@ -253,6 +267,12 @@ defmodule Hob.TestSupport.FakeNative do
     notify(state, {:hob_fake, :open, id, frame, 0})
     reply = if state.exit_after_open, do: {:ok, state.exit_after_open}, else: :ok
     {:reply, reply, put(%{state | exit_after_open: nil}, log(window, {:open, frame}))}
+  end
+
+  defp take_over(window, frame, notify, state) do
+    notify(state, {:hob_fake, :take_over, window.id, frame, window.drained})
+    window = %{window | notify: notify, keeper: nil, frame: frame}
+    {:reply, :ok, put(state, log(window, {:take_over, frame}))}
   end
 
   defp failure(request, window) do
@@ -296,7 +316,22 @@ defmodule Hob.TestSupport.FakeNative do
 
   defp closed_by(caller, window), do: if(caller == window.notify, do: :window, else: :other)
 
+  defp handle_request({:push, {:window, :close_request}}, %{keeper: keeper} = window, _state)
+       when keeper != nil do
+    send(keeper, {:hob_close_request, window.id})
+    {:ok, window}
+  end
+
+  defp handle_request({:push, event}, %{keeper: keeper} = window, _state) when keeper != nil,
+    do: {:ok, log(window, {:unheard, event})}
+
   defp handle_request({:push, event}, window, _state), do: {:ok, enqueue(event, window)}
+
+  defp handle_request({:keep, keeper}, window, _state) do
+    if Process.alive?(window.notify),
+      do: {{:error, :process_is_alive}, window},
+      else: {:ok, keep_window(keeper, window)}
+  end
 
   defp handle_request({:inject, events}, window, _state) do
     {:ok, %{window | inject: window.inject ++ events}}
@@ -337,6 +372,14 @@ defmodule Hob.TestSupport.FakeNative do
     dropped = Enum.reverse(window.queue)
     notify(state, {:hob_fake, :close, window.id, dropped})
     {:ok, log(%{window | open?: false, queue: [], inject: []}, {:close, dropped, by})}
+  end
+
+  defp keep_window(keeper, window) do
+    dropped = Enum.reverse(window.queue)
+    if {:window, :close_request} in dropped, do: send(keeper, {:hob_close_request, window.id})
+    drained = window.drained + length(dropped)
+    window = %{window | keeper: keeper, queue: [], inject: [], drained: drained}
+    log(window, {:keep, dropped})
   end
 
   # The notice goes out only as the queue stops being empty.

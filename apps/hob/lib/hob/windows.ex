@@ -8,6 +8,11 @@ defmodule Hob.Windows do
   come down with it while a crash in one is only a message here. It isn't a `Supervisor`
   because a restarted window has to keep its name and ID.
 
+  A process that dies doesn't take the window off the screen: the window keeps its place, its size,
+  the focus and its last picture, and the restarted process takes it over (`c:Hob.Native.keep/1`).
+  It closes only when it is given up on. If the user closes it before the new process is ready it
+  closes at once: there is no state to ask about.
+
   It hears of what opens, closes and focuses windows, and of nothing else. Clicks, edits, async
   results and renders stay between the window's process and `Hob.Native`.
 
@@ -65,7 +70,8 @@ defmodule Hob.Windows do
     # The windows that are to get the focus once they are open, by ID, the last one asked for
     # first. Once one gets it, those asked for before it have lost their turn.
     wanted: [],
-    # The window that has the focus, as the native side says. `nil` while another app has it.
+    # The window that has the focus, as the native side says. `nil` while another app has it. It
+    # doesn't change when a window's process dies: the window is still there.
     focused: nil
   ]
 
@@ -93,7 +99,8 @@ defmodule Hob.Windows do
   @doc """
   Starts the coordinator.
 
-    * `:native` - the module implementing `Hob.Native`. Required.
+    * `:native` - the module implementing `Hob.Native`: `Hob.Native.GPUI`, or a stand-in in a
+      test. Required.
     * `:name` - the name to register the process under.
     * `:session` - a map given to every window's `mount/3`.
     * `:max_restarts` and `:restart_window_ms` - how many times a window is restarted within
@@ -275,7 +282,8 @@ defmodule Hob.Windows do
   # An entry in `windows`, by window ID:
   #
   #   * `spec`: what to open it with, again after a crash.
-  #   * `status`: `:opening` until its process says it is open, also after a restart;
+  #   * `status`: `:opening` until its process says it is open, also after a restart, when the
+  #     native window is there already;
   #     `:closing` once it is certain to go, `:crashing` once it is to be restarted, while
   #     its terminate/2 runs.
   #   * `opener`: who asked for it, until it is open: `{:call, from}` or `:request`.
@@ -456,11 +464,24 @@ defmodule Hob.Windows do
   end
 
   defp handle_message({:hob_window_crashed, id, pid, reason}, state) do
-    with_entry(state, id, pid, fn entry ->
-      # Before the native side says who gets the focus instead.
-      state = keep_focus(state, id)
-      ends_itself(state, %{entry | crash: reason}, :crashing)
-    end)
+    with_entry(state, id, pid, &ends_itself(state, %{&1 | crash: reason}, :crashing))
+  end
+
+  # The user closed a window whose process had died.
+  defp handle_message({:hob_close_request, id}, state) do
+    case state.windows do
+      # The next one isn't there yet, and may be stuck in mount/3. A window must always close: it
+      # does as soon as that process has ended.
+      %{^id => %{status: :opening} = entry} ->
+        Process.exit(entry.pid, :kill)
+        put(state, %{entry | status: :closing})
+
+      %{^id => entry} ->
+        close_window(state, entry, id, {false, :infinity}, nil)
+
+      _gone ->
+        state
+    end
   end
 
   defp handle_message({:hob_focus, id}, state) do
@@ -564,7 +585,8 @@ defmodule Hob.Windows do
 
   # As in mob, a window that crashed and can't be mounted again is given up on.
   defp open_failed(state, entry, reason) do
-    # `Hob.Native.open/4` may have been cut short with the window already there.
+    # `Hob.Native.open/4` may have been cut short with the window already there, or the window is
+    # still the one of the process before.
     call_native(state.native, :close, entry.id)
 
     if is_nil(entry.opener) do
@@ -641,16 +663,6 @@ defmodule Hob.Windows do
         %{state | wanted: newer}
     end
   end
-
-  # A window that crashes gets the focus back if it had it and nothing newer is asked for until
-  # then. One in the background comes back behind the others. Two things look the same from here
-  # and go wrong: one that crashes before the news of its focus came counts as in the background,
-  # as if the system had refused it. And if the user goes elsewhere while it is being opened
-  # again, that looks like the system passing the focus on, and it takes the focus back.
-  defp keep_focus(%{focused: id} = state, id),
-    do: %{state | focused: nil, wanted: List.delete(state.wanted, id) ++ [id]}
-
-  defp keep_focus(state, _id), do: state
 
   # ── Closing ───────────────────────────────────────────────────────────────
 
@@ -755,16 +767,14 @@ defmodule Hob.Windows do
   # ── Ending and restarting ─────────────────────────────────────────────────
 
   defp ended(state, entry, reason) do
-    # Before the native window closes and another gets the focus.
-    state = keep_focus(state, entry.id)
-    # A process that stopped on purpose has closed its native window in terminate/2.
-    unless CrashReport.stopped?(reason), do: call_native(state.native, :close, entry.id)
-
     cond do
       entry.status == :closing or CrashReport.stopped?(reason) ->
+        call_native(state.native, :close, entry.id)
         gone(state, entry)
 
       entry.asks != %{} ->
+        call_native(state.native, :close, entry.id)
+
         Logger.error(
           "[hob] window #{describe(entry)} crashed while it was asked to close, and stays " <>
             "closed. Reason: " <> CrashReport.format(entry.crash || reason)
@@ -781,19 +791,24 @@ defmodule Hob.Windows do
     end
   end
 
-  # A window that is unknown was closed already: a process that crashed did so in terminate/2,
-  # one that was killed did not. Raising here would end every other window too.
+  # A window that is unknown was closed already, as by a process that stopped on purpose. Raising
+  # here would end every other window too.
   defp call_native(native, function, id) do
-    with {:error, reason} when reason != :unknown_window <- apply(native, function, [id]),
-         do: log_native_failure(function, id, CrashReport.format(reason))
+    case apply(native, function, [id]) do
+      {:error, reason} when reason != :unknown_window ->
+        native_failed(function, id, CrashReport.format(reason))
+
+      _done_or_unknown ->
+        :ok
+    end
   catch
     kind, reason ->
-      failure = CrashReport.format_caught(kind, reason, __STACKTRACE__)
-      log_native_failure(function, id, failure)
+      native_failed(function, id, CrashReport.format_caught(kind, reason, __STACKTRACE__))
   end
 
-  defp log_native_failure(function, id, failure) do
+  defp native_failed(function, id, failure) do
     Logger.error("[hob] Hob.Native.#{function}/1 failed for window #{id}: " <> failure)
+    :failed
   end
 
   defp restart(state, entry, reason) do
@@ -810,9 +825,17 @@ defmodule Hob.Windows do
           "Reason: " <> CrashReport.format(reason)
       )
 
+      # One that can't be kept is opened anew.
+      with :failed <- call_native(state.native, :keep, entry.id),
+           do: call_native(state.native, :close, entry.id)
+
+      pid = start_window(state, entry.id, entry.spec)
+      # It has the focus all along, and its new process doesn't know.
+      if state.focused == entry.id, do: send(pid, {:window, :focus})
+
       put(state, %{
         entry
-        | pid: start_window(state, entry.id, entry.spec),
+        | pid: pid,
           status: :opening,
           restarts: restarts,
           kill_timer: nil,
@@ -825,6 +848,7 @@ defmodule Hob.Windows do
           CrashReport.format(reason)
       )
 
+      call_native(state.native, :close, entry.id)
       gone(state, entry)
     end
   end
@@ -833,9 +857,9 @@ defmodule Hob.Windows do
 
   defp await_windows(monitors, native) do
     receive do
-      {:DOWN, monitor, :process, _pid, reason} when is_map_key(monitors, monitor) ->
+      {:DOWN, monitor, :process, _pid, _reason} when is_map_key(monitors, monitor) ->
         {entry, monitors} = Map.pop!(monitors, monitor)
-        unless CrashReport.stopped?(reason), do: call_native(native, :close, entry.id)
+        call_native(native, :close, entry.id)
         await_windows(monitors, native)
 
       :stop_windows_timeout ->

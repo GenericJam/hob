@@ -25,7 +25,8 @@ defmodule Hob.Window do
 
   @doc """
   Prepares the window, in its own process, before it is shown. Without it the window's
-  arguments become its assigns. Runs again if the window's process has to be restarted.
+  arguments become its assigns. Runs again if the window's process has to be restarted; the window
+  shows its last picture until then.
   """
   @callback mount(args :: map(), session :: map(), socket()) :: {:ok, socket()} | {:error, term()}
 

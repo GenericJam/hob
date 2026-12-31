@@ -209,12 +209,14 @@ defmodule Hob.Window.Server do
       # The app's terminate/2 may take its time. The coordinator sees to it that it ends, and
       # has to know the reason by then: OTP only logs it afterwards.
       reason = CrashReport.reason(reason)
+      stopped? = CrashReport.stopped?(reason)
 
-      if CrashReport.stopped?(reason),
+      if stopped?,
         do: send(state.coordinator, {:hob_window_closed, state.window_id, self()}),
         else: send(state.coordinator, {:hob_window_crashed, state.window_id, self(), reason})
 
-      close_native(state)
+      # After a crash the coordinator keeps the window for the next process, or closes it.
+      if stopped? or not Process.alive?(state.coordinator), do: close_native(state)
     end
   catch
     kind, crash -> CrashReport.reraise(kind, crash, __STACKTRACE__)

@@ -53,6 +53,9 @@ defmodule Hob.Native.GPUI do
   end
 
   @impl Hob.Native
+  def keep(window_id), do: Backend.window_process_keep(window_id)
+
+  @impl Hob.Native
   def update(window_id, frame), do: Backend.window_process_update(window_id, frame.tree)
 
   @impl Hob.Native
@@ -78,9 +81,9 @@ defmodule Hob.Native.GPUI do
   end
 
   @doc """
-  How many events nobody saw, over all windows since the VM started: those still waiting when
-  their window closed, and those that came after. A window that is opened again after a crash
-  never gets the events of the one before it.
+  How many events nobody saw, over all windows since the VM started: those that were waiting when
+  their window closed or its process died, and those that came after, until the next process had
+  something on the screen.
   """
   @spec dropped_events() :: non_neg_integer()
   def dropped_events do
