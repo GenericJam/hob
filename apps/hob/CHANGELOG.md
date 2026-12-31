@@ -2,8 +2,29 @@
 
 ## Unreleased
 
+### Added
+
+- `use Hob.Window, title: "To-do", size: {420, 560}`: the options of `Hob.Window.Options` are the
+  window's own, and what it is opened with wins. They were ignored. Any other option is a compile
+  error that names the right ones. (#83)
+- `use Hob.Window` imports what `Hob.Socket` has for a socket: `assign`, `update`, `assign_new`,
+  `start_async`, `cancel_async`, `open_window`, `focus_window` and `close_window`. (#83)
+- A window's name is any term, such as `{:details, id}`, but no integer, which is a window's ID. (#83)
+
+### Changed
+
+- `handle_event/3` in a `Hob.Window` is a compile error that shows the right form, and so are
+  `handle_window_event/3`, `handle_params/3`, `handle_call/3`, `handle_cast/2` and
+  `handle_continue/2`. Nothing ever called them. (#83)
+- Outside production a window's failure is told in full, in the log and by `Hob.Windows.open/5`,
+  where it was `:redacted` or "message withheld". In production as before, and a window's name is
+  now reduced to its atoms there. `:dev_warnings` decides. (#83)
+
 ### Fixed
 
+- A file that doesn't answer, as a pipe or one on a lost network drive, no longer stops all file
+  access of the app when `Hob.Image.load/1` reads it or `Hob.Surface` starts a program in such a
+  folder. The guide's example has it right now too. (#83)
 - `Hob.Settings.get/2` and `all/0` no longer raise at the start of an app on a slow disk or a busy
   machine. They did when a `put/2` came first and the settings took over 200 ms to read, and
   `Hob.WindowPlacement.load/1` then said that no placement was saved.

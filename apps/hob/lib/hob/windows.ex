@@ -113,9 +113,11 @@ defmodule Hob.Windows do
       native side, and says what was wrong with it: `term -> {[map], [menu_problem]}`. By
       default `Hob.Menu.normalize/2` with the `:app_name`. It is called again only when what
       `menus/1` returned has changed, so its answer must depend on nothing else.
-    * `:dev_warnings` - whether to log what only the developer can act on: a UI event no clause
-      matches, and each problem with the menus, once until the window is opened again. By
-      default only where Mix is running, and not in its `:prod` environment.
+    * `:dev_warnings` - whether to tell what is only for the developer. By default only where Mix is
+      running, and not in its `:prod` environment. It logs a UI event no clause matches, and each
+      problem with the menus, once until the window is opened again. And an error is given as it
+      is, in the log and by `open/5`. Without it, a message, an argument or a window's name that
+      isn't an atom is `:redacted`: it can hold what a person typed.
   """
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(opts) do
@@ -153,16 +155,21 @@ defmodule Hob.Windows do
 
   @doc """
   Opens a window named `name`, showing `module` mounted with `args`, and returns once it is
-  open. `opts` are those of `Hob.Window.Options`; a wrong one raises `ArgumentError`.
+  open. The name is any term, such as `{:details, id}` (`t:Hob.Socket.window_name/0`). `opts` are
+  those of `Hob.Window.Options`, and win over what follows the module's `use Hob.Window`; a wrong
+  one raises `ArgumentError`.
 
   If a window with that name is open already it is focused instead, and `module`, `args` and
   `opts` are ignored. `{:error, :closed}` means that it was closed before it was open, by
   itself in `mount/3` or by someone else.
+
+  Other reasons are for people. In production they keep only their atoms (`:dev_warnings` of
+  `start_link/1`), so don't match on text or numbers in them.
   """
   @spec open(GenServer.server(), Socket.window_name(), module(), map() | keyword(), keyword()) ::
           {:ok, Hob.Native.window_id(), pid()} | {:error, term()}
   def open(server, name, module, args \\ %{}, opts \\ []) do
-    options = Options.new!(opts)
+    options = Options.new!(module, opts)
 
     cond do
       not Socket.valid_name?(name) ->
@@ -301,9 +308,11 @@ defmodule Hob.Windows do
   def init(opts) do
     Process.flag(:trap_exit, true)
     native = Keyword.fetch!(opts, :native)
+    state = new(native, opts)
+    CrashReport.show_reasons(state.dev_warnings)
 
     case native.follow_focus(self()) do
-      :ok -> {:ok, new(native, opts)}
+      :ok -> {:ok, state}
       {:error, reason} -> {:stop, reason}
     end
   end
@@ -373,7 +382,8 @@ defmodule Hob.Windows do
   defp summary(%__MODULE__{} = state) do
     windows =
       Map.new(state.windows, fn {id, entry} ->
-        {id, %{name: entry.spec.name, module: entry.spec.module, status: entry.status}}
+        name = CrashReport.name(entry.spec.name)
+        {id, %{name: name, module: entry.spec.module, status: entry.status}}
       end)
 
     %{windows: windows}
@@ -613,7 +623,7 @@ defmodule Hob.Windows do
 
   defp answer(:request, spec, {:error, reason}) do
     Logger.error(
-      "[hob] window #{inspect(spec.name)} (#{inspect(spec.module)}) did not open: " <>
+      "[hob] window #{inspect(CrashReport.name(spec.name))} (#{inspect(spec.module)}) did not open: " <>
         CrashReport.format(reason)
     )
   end
@@ -907,7 +917,8 @@ defmodule Hob.Windows do
   end
 
   defp describe(entry),
-    do: "#{inspect(entry.spec.name)} (#{entry.id}, #{inspect(entry.spec.module)})"
+    do:
+      "#{inspect(CrashReport.name(entry.spec.name))} (#{entry.id}, #{inspect(entry.spec.module)})"
 
   defp start_timer(_message, :infinity), do: nil
   defp start_timer(message, timeout), do: Process.send_after(self(), message, timeout)

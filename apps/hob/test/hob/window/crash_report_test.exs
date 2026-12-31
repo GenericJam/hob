@@ -79,6 +79,42 @@ defmodule Hob.Window.CrashReportTest do
     end
   end
 
+  property "outside production no reason, whatever its shape, makes the report itself fail" do
+    CrashReport.show_reasons(true)
+
+    check all(
+            secret <- WindowGenerators.secret(),
+            reason <- WindowGenerators.holding(secret),
+            kind <- member_of([:error, :exit, :throw])
+          ) do
+      assert CrashReport.reason(reason) == reason
+      assert is_binary(CrashReport.format(reason))
+
+      # The arguments end up in a stacktrace, and what can't be printed there falls back.
+      stacktrace = [{Mod, :fun, [reason], [file: ~c"mod.ex", line: 1]}]
+      assert is_binary(CrashReport.format({reason, stacktrace}))
+      assert is_binary(CrashReport.format_caught(kind, reason, stacktrace))
+      assert is_binary(CrashReport.format(CrashReport.caught(kind, reason, stacktrace)))
+      assert CrashReport.reasons_shown?()
+    end
+  end
+
+  property "a window's name keeps nothing in production that a person can have typed" do
+    check all(
+            secret <- WindowGenerators.secret(),
+            name <- one_of([constant(secret), WindowGenerators.holding(secret)])
+          ) do
+      refute inspect(CrashReport.name(name), limit: :infinity) =~ secret
+    end
+
+    assert CrashReport.name(:main) == :main
+    assert CrashReport.name({:details, 7}) == {:details, :redacted}
+
+    CrashReport.show_reasons(true)
+    assert CrashReport.name({:details, 7}) == {:details, 7}
+    assert CrashReport.message({:click, {:delete, 7}, %{}}) == {:click, {:delete, 7}, :redacted}
+  end
+
   property "a message keeps its tag and never its payload" do
     check all(
             secret <- WindowGenerators.secret(),

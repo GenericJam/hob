@@ -10,8 +10,8 @@ defmodule Hob.Window.Async do
 
   Two things differ from mob. The running tasks are the window's own state, not part of the
   socket, so going back to an older socket after a failed render can't bring back a task
-  that has ended. And a failing function is caught and logged here without its message or
-  arguments: `Task` would log both, and they can hold assigns.
+  that has ended. And a failing function is caught and logged here, in production without its
+  message or arguments: `Task` would log both, and they can hold assigns.
   """
 
   require Logger
@@ -29,7 +29,8 @@ defmodule Hob.Window.Async do
 
     owner = self()
     token = make_ref()
-    {:ok, pid} = Task.start_link(fn -> run(owner, token, fun) end)
+    shown? = CrashReport.reasons_shown?()
+    {:ok, pid} = Task.start_link(fn -> run(owner, token, fun, shown?) end)
 
     Map.put(tasks, name, %{pid: pid, monitor: Process.monitor(pid), token: token})
   end
@@ -101,7 +102,7 @@ defmodule Hob.Window.Async do
     end
   end
 
-  defp run(owner, token, fun) do
+  defp run(owner, token, fun, shown?) do
     Process.flag(:trap_exit, true)
 
     # A :normal exit by the window before the line above was ignored, not queued, and the
@@ -109,7 +110,12 @@ defmodule Hob.Window.Async do
     unless Process.alive?(owner), do: exit(:normal)
 
     runner = self()
-    {:ok, worker} = Task.start_link(fn -> send(runner, {:outcome, call(fun)}) end)
+
+    {:ok, worker} =
+      Task.start_link(fn ->
+        CrashReport.show_reasons(shown?)
+        send(runner, {:outcome, call(fun)})
+      end)
 
     receive do
       {:outcome, outcome} -> send(owner, {__MODULE__, token, outcome})

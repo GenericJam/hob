@@ -2,6 +2,12 @@ defmodule Hob.Window.CrashReport do
   @moduledoc """
   Reduces crashes, messages and OTP's status reports to what can't hold assigns.
 
+  In production, that is. In development and tests nobody is protected by it, and whoever looks for
+  the mistake needs the words. So a process that has called `show_reasons/1` with `true` reports
+  failures, tags and windows' names as they are. The switch is the `:dev_warnings` of
+  `Hob.Windows.start_link/1`. Assigns, messages and the values of events stay out of logs either way,
+  unless an exception quotes them.
+
   Adapted from `Mob.CrashReport`. Exceptions carry the terms they failed on: a `KeyError`'s
   message prints the map it searched, and a `FunctionClauseError`'s top stack frame holds
   the arguments. So of a crash the exception's module, the arities and the lines survive, not
@@ -50,6 +56,24 @@ defmodule Hob.Window.CrashReport do
     :ui_scale
   ]
 
+  # `$` keeps it in `scrub_process/0`.
+  @shown :"$hob_reasons_shown"
+
+  @doc "Whether the calling process reports failures as they are. It doesn't until it is told to."
+  @spec show_reasons(boolean()) :: :ok
+  def show_reasons(show?) do
+    Process.put(@shown, show? == true)
+    :ok
+  end
+
+  @doc "What `show_reasons/1` was last given in this process."
+  @spec reasons_shown?() :: boolean()
+  def reasons_shown?, do: Process.get(@shown, false)
+
+  @doc "A window's name for a log. In production its atoms only: the rest can be what a person typed."
+  @spec name(term()) :: term()
+  def name(name), do: if(reasons_shown?(), do: name, else: keep_atoms(name))
+
   @doc "Re-raises a callback's failure redacted, before it becomes the process's exit reason."
   @spec reraise(:error | :exit | :throw, term(), Exception.stacktrace()) :: no_return()
   def reraise(:error, error, stacktrace) do
@@ -76,9 +100,11 @@ defmodule Hob.Window.CrashReport do
 
   @doc "Reduces an exit reason to terms that cannot carry assigns or call arguments."
   @spec reason(term()) :: term()
-  def reason(exception) when is_exception(exception), do: redact_exception(exception, [])
+  def reason(raw), do: if(reasons_shown?(), do: raw, else: reduce(raw))
 
-  def reason({error, [_ | _] = stacktrace} = raw) do
+  defp reduce(exception) when is_exception(exception), do: redact_exception(exception, [])
+
+  defp reduce({error, [_ | _] = stacktrace} = raw) do
     if stacktrace?(stacktrace) do
       {redact_exception(error, stacktrace), strip(stacktrace)}
     else
@@ -86,22 +112,22 @@ defmodule Hob.Window.CrashReport do
     end
   end
 
-  def reason({inner, {module, function, args}} = raw)
-      when is_atom(module) and is_atom(function) do
+  defp reduce({inner, {module, function, args}} = raw)
+       when is_atom(module) and is_atom(function) do
     cond do
       proper_list?(args) ->
-        {reason(inner), {module, function, length(args)}}
+        {reduce(inner), {module, function, length(args)}}
 
       # Reduced before, by the process that crashed. A name that is no function is data.
       args in 0..255 and function_exported?(module, function, args) ->
-        {reason(inner), {module, function, args}}
+        {reduce(inner), {module, function, args}}
 
       true ->
         keep_atoms(raw)
     end
   end
 
-  def reason(raw), do: keep_atoms(raw)
+  defp reduce(raw), do: keep_atoms(raw)
 
   @doc "Reduces a caught failure to a reason `format/1` can log and a caller can be given."
   @spec caught(:error | :exit | :throw, term(), Exception.stacktrace()) :: term()
@@ -124,28 +150,50 @@ defmodule Hob.Window.CrashReport do
 
   @doc "Formats a failure as a safe log string without leaking assigns or payloads."
   @spec format(term()) :: String.t()
-  def format(exit_reason) do
-    case reason(exit_reason) do
-      {%RedactedError{} = exception, stacktrace} when is_list(stacktrace) ->
-        Exception.format(:error, exception, stacktrace)
+  def format(exit_reason), do: formatted(fn -> exit_reason |> reason() |> text() end)
 
-      other ->
-        inspect(other)
+  defp text({%RedactedError{} = exception, stacktrace}) when is_list(stacktrace),
+    do: Exception.format(:error, exception, stacktrace)
+
+  defp text({error, [_ | _] = stacktrace} = other) do
+    if stacktrace?(stacktrace),
+      do: Exception.format(:error, error, stacktrace),
+      else: inspect(other)
+  end
+
+  defp text(other), do: inspect(other)
+
+  # An unreduced term can be anything, and what looks like a stacktrace can fail to print.
+  defp formatted(fun) do
+    if reasons_shown?() do
+      try do
+        fun.()
+      catch
+        _kind, _reason ->
+          show_reasons(false)
+          text = fun.()
+          show_reasons(true)
+          text
+      end
+    else
+      fun.()
     end
   end
 
   @doc "Formats a caught `{kind, raw_reason, stacktrace}` failure safely for logging."
   @spec format_caught(:error | :exit | :throw, term(), Exception.stacktrace()) :: String.t()
   def format_caught(:error, error, stacktrace) do
-    Exception.format(:error, redact_exception(error, stacktrace), strip(stacktrace))
+    formatted(fn ->
+      Exception.format(:error, redact_exception(error, stacktrace), strip(stacktrace))
+    end)
   end
 
   def format_caught(:exit, exit_reason, stacktrace) do
-    Exception.format(:exit, reason(exit_reason), strip(stacktrace))
+    formatted(fn -> Exception.format(:exit, reason(exit_reason), strip(stacktrace)) end)
   end
 
   def format_caught(:throw, value, stacktrace) do
-    Exception.format(:throw, thrown(value), strip(stacktrace))
+    formatted(fn -> Exception.format(:throw, thrown(value), strip(stacktrace)) end)
   end
 
   @doc "Redacts a message for logs, keeping only framework tags and atom UI event tags."
@@ -159,11 +207,11 @@ defmodule Hob.Window.CrashReport do
   def message({event, _key}) when event in [:keydown, :keyup], do: {event, :redacted}
 
   def message({event, tag}) when event in @ui_events do
-    {event, name(tag)}
+    {event, tag(tag)}
   end
 
   def message({event, tag, _payload}) when event in @ui_events do
-    {event, name(tag), :redacted}
+    {event, tag(tag), :redacted}
   end
 
   def message(msg) when is_tuple(msg) and tuple_size(msg) > 0 and is_atom(elem(msg, 0)) do
@@ -207,13 +255,15 @@ defmodule Hob.Window.CrashReport do
   defp reserved_key?(key) when is_atom(key), do: String.starts_with?(Atom.to_string(key), "$")
   defp reserved_key?(_key), do: false
 
-  defp thrown(value) when is_tuple(value) and tuple_size(value) > 0 and is_atom(elem(value, 0)),
-    do: tag_only(value)
+  defp thrown(value) do
+    cond do
+      reasons_shown?() -> value
+      is_tuple(value) and tuple_size(value) > 0 and is_atom(elem(value, 0)) -> tag_only(value)
+      true -> :redacted
+    end
+  end
 
-  defp thrown(_value), do: :redacted
-
-  defp name(tag) when is_atom(tag), do: tag
-  defp name(_tag), do: :redacted
+  defp tag(tag), do: if(is_atom(tag) or reasons_shown?(), do: tag, else: :redacted)
 
   defp tag_only(msg) do
     [tag | rest] = Tuple.to_list(msg)
@@ -231,12 +281,15 @@ defmodule Hob.Window.CrashReport do
   defp redact_exception(%RedactedError{} = redacted, _stacktrace), do: redacted
 
   # Its own words are safe.
-  defp redact_exception(%RefusedError{message: message}, _stacktrace),
-    do: %RedactedError{exception: RefusedError, message: message}
+  defp redact_exception(%RefusedError{message: message} = refused, _stacktrace) do
+    if reasons_shown?(),
+      do: refused,
+      else: %RedactedError{exception: RefusedError, message: message}
+  end
 
   defp redact_exception(error, stacktrace) do
     exception = Exception.normalize(:error, error, stacktrace)
-    %RedactedError{exception: exception.__struct__}
+    if reasons_shown?(), do: exception, else: %RedactedError{exception: exception.__struct__}
   end
 
   defp stacktrace?([]), do: true
@@ -256,7 +309,9 @@ defmodule Hob.Window.CrashReport do
 
   defp proper_list?(term), do: is_list(term) and not List.improper?(term)
 
-  defp strip(stacktrace), do: Enum.map(stacktrace, &strip_frame/1)
+  defp strip(stacktrace) do
+    if reasons_shown?(), do: stacktrace, else: Enum.map(stacktrace, &strip_frame/1)
+  end
 
   defp strip_frame({module, function, arity_or_args, location}) do
     {module, function, arity(arity_or_args), location(location)}

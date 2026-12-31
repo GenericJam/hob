@@ -3,7 +3,8 @@ defmodule Hob.Window.Options do
   The options a window is opened with, as the app gives them and as `c:Hob.Native.open/4` gets
   them.
 
-  The one place where they are put together. The names and meanings are those of
+  The one place where they are put together: what `Hob.Windows.open/5` gets wins over what follows
+  `use Hob.Window`, and that over the defaults here. The names and meanings are those of
   `Hob.WindowSpec`. They hold from when the window is opened, again after a crash too.
   """
 
@@ -38,6 +39,22 @@ defmodule Hob.Window.Options do
     options
   end
 
+  @doc "As `new!/1`, with the options after `module`'s `use Hob.Window` for defaults."
+  @spec new!(module(), keyword()) :: Hob.Native.options()
+  def new!(module, opts) do
+    # What the app got wrong is told first, and by itself.
+    _valid = new!(opts)
+    new!(Keyword.merge(given(module), opts))
+  end
+
+  # A window need not `use Hob.Window`. What isn't a module at all is refused elsewhere.
+  defp given(module) do
+    if is_atom(module) and Code.ensure_loaded?(module) and
+         function_exported?(module, :__hob_window_options__, 0),
+       do: module.__hob_window_options__(),
+       else: []
+  end
+
   @doc """
   Raises `ArgumentError` unless `opts` is a keyword list with only `allowed` names, each once.
 
@@ -51,7 +68,11 @@ defmodule Hob.Window.Options do
 
     with [_ | _] = unknown <- names |> Enum.uniq() |> Enum.reject(&(&1 in allowed)) do
       raise ArgumentError,
-            "unknown options #{inspect(unknown)}; the options are #{inspect(allowed)}"
+            "unknown options #{inspect(unknown)}; the options are #{inspect(allowed)}" <>
+              if(:size in allowed and Enum.any?(unknown, &(&1 in [:width, :height])),
+                do: ". Width and height are one option: size: {480, 600}",
+                else: ""
+              )
     end
 
     with [_ | _] = repeated <- Enum.uniq(names -- Enum.uniq(names)) do

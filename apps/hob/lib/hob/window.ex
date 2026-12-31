@@ -5,11 +5,28 @@ defmodule Hob.Window do
   `Hob.Windows` opens it, and `Hob.Native.GPUI` shows it; its docs say what is still missing there
   that a `Hob.View` in `Hob.Runtime` has. The menus of `c:menus/1` are the largest piece.
 
+      defmodule MyApp.Todo do
+        use Hob.Window, title: "To-do", size: {420, 560}
+
+        def mount(_args, _session, socket), do: {:ok, assign(socket, done: false)}
+
+        def render(assigns) do
+          ~HOB|<Hob.UI.button id="done" label="Done" disabled={assigns.done} on_click={:done} />|
+        end
+
+        def handle_info({:click, :done, _info}, socket), do: {:noreply, assign(socket, done: true)}
+      end
+
+  The options after `use Hob.Window` are those of `Hob.Window.Options`. They hold unless the window
+  is opened with others. It also imports `~HOB` and what `Hob.Socket` has for a socket: `assign`,
+  `update`, `assign_new`, `start_async`, `cancel_async`, `open_window`, `focus_window` and
+  `close_window`.
+
   Only `render/1` is required. Three things differ from LiveView:
 
     * Native input arrives in `handle_info/2`, as `{:click, tag, info}`,
       `{:change, tag, value}` and so on, beside ordinary messages. There is no
-      `handle_event/3`. `info` is always a map, with the keys held in `:modifiers`:
+      `handle_event/3`, and defining one is a compile error. `info` is always a map, with the keys held in `:modifiers`:
       `%{modifiers: []}` for a plain click, `%{modifiers: [:shift]}` with Shift held. The
       others are `:primary` (Command on a Mac, Ctrl elsewhere), `:alt`, and `:ctrl` on a Mac.
     * A callback that raises doesn't stop the window. It keeps the state it had before the
@@ -79,12 +96,76 @@ defmodule Hob.Window do
                       handle_close: 1,
                       terminate: 2
 
+  # Callbacks of LiveView, GenServer and Hob.View. A window that defines one would wait for ever.
+  @never_called [
+    {{:handle_event, 3},
+     """
+     A window hears of clicks, edits and all else in handle_info/2, by the tag in the template:
+
+         def handle_info({:click, :save, _info}, socket)
+         def handle_info({:change, :name, value}, socket)
+     """},
+    {{:handle_window_event, 3},
+     """
+     The close button asks handle_close/1, and the focus comes to handle_info/2:
+
+         def handle_close(socket)
+         def handle_info({:window, :focus}, socket)
+     """},
+    {{:handle_params, 3},
+     "A window has no URL. What it is opened with comes to mount/3 as its first argument.\n"},
+    {{:handle_call, 3},
+     """
+     Send the window a message with send/2. It comes to handle_info/2, with the pid to answer if
+     you put it in:
+
+         def handle_info({:tasks, from}, socket)
+     """},
+    {{:handle_cast, 2},
+     """
+     Send the window a message with send/2. It comes to handle_info/2:
+
+         def handle_info(:refresh, socket)
+     """},
+    {{:handle_continue, 2},
+     """
+     Send the window a message from mount/3, with send(self(), :load). It comes to handle_info/2
+     once the window is shown:
+
+         def handle_info(:load, socket)
+     """}
+  ]
+
   @doc false
-  defmacro __using__(_opts) do
+  defmacro __using__(opts) do
     quote do
       @behaviour Hob.Window
+      @before_compile Hob.Window
 
+      import Hob.Socket, except: [new: 1, new: 2, take_requests: 1, valid_name?: 1]
       import Hob.Template, only: [sigil_HOB: 2]
+
+      @hob_window_options unquote(opts)
+      _valid = Hob.Window.Options.new!(@hob_window_options)
+
+      @doc false
+      def __hob_window_options__, do: @hob_window_options
     end
+  end
+
+  @doc false
+  defmacro __before_compile__(env) do
+    # A private function is the author's own, whatever its name.
+    for {{name, arity} = callback, instead} <- @never_called,
+        Module.defines?(env.module, callback, :def) do
+      {:v1, :def, meta, _clauses} = Module.get_definition(env.module, callback)
+
+      raise CompileError,
+        file: env.file,
+        line: meta[:line],
+        description: "a Hob.Window has no #{name}/#{arity}, so nothing would call it. " <> instead
+    end
+
+    nil
   end
 end
