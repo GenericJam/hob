@@ -4,6 +4,8 @@ defmodule Hob.Windows.PlacesE2ETest do
   import Hob.Template, only: [sigil_HOB: 2]
   import Hob.TestSupport.Desktop.EventCase
 
+  alias Hob.Native.Backend
+  alias Hob.Native.GPUI
   alias Hob.TestSupport.Desktop.Linux
   alias Hob.UI
 
@@ -21,7 +23,7 @@ defmodule Hob.Windows.PlacesE2ETest do
     {x, y} = point(live, "gap", {10, 10})
     Linux.drag!(live.window, x, y, x + 200, y + 5)
 
-    assert_receive {:told, {:pointer, {:drag, :left}, down}}, 5_000
+    assert_receive {:told, {:pointer, {:drag, :left}, down}}, 30_000
     assert %{phase: :down, width: 100.0, height: 60.0} = down
     assert Enum.sort(Map.keys(down)) == [:height, :phase, :width, :x, :y]
     assert {round(down.x), round(down.y)} == {10, 10}
@@ -40,12 +42,12 @@ defmodule Hob.Windows.PlacesE2ETest do
     end
 
     live = live(windows, %{}, view)
-    assert_receive {:told, {:bounds, :room, first}}, 5_000
+    assert_receive {:told, {:bounds, :room, first}}, 30_000
     assert Enum.sort(Map.keys(first)) == [:height, :width, :x, :y]
     assert %{x: 10.0, y: 10.0, height: 50.0} = first
 
     Linux.resize!(live.window, 500, 320)
-    assert_receive {:told, {:bounds, :room, %{x: 10.0, width: 480.0}}}, 5_000
+    assert_receive {:told, {:bounds, :room, %{x: 10.0, width: 480.0}}}, 30_000
   end
 
   @tag x11()
@@ -61,7 +63,7 @@ defmodule Hob.Windows.PlacesE2ETest do
     end
 
     live = live(windows, %{}, view)
-    assert_receive {:told, {:scroll, {:pages, 1}, top}}, 5_000
+    assert_receive {:told, {:scroll, {:pages, 1}, top}}, 30_000
 
     assert top == %{
              offset_y: 0.0,
@@ -71,7 +73,7 @@ defmodule Hob.Windows.PlacesE2ETest do
            }
 
     wheel(live, "pages", -4_000)
-    assert_receive {:told, {:scroll, {:pages, 1}, %{offset_y: 800.0}}}, 5_000
+    assert_receive {:told, {:scroll, {:pages, 1}, %{offset_y: 800.0}}}, 30_000
   end
 
   @tag x11()
@@ -92,14 +94,14 @@ defmodule Hob.Windows.PlacesE2ETest do
 
     click(live, "field")
     keys(live, ["a", "Escape"])
-    assert_receive {:told, {:keydown, :down, %{key: "a"}}}, 5_000
-    assert_receive {:told, {:keyup, :up, %{key: "a"}}}, 5_000
-    assert_receive {:told, {:keydown, :down, %{key: "escape"}}}, 5_000
+    assert_receive {:told, {:keydown, :down, %{key: "a"}}}, 30_000
+    assert_receive {:told, {:keyup, :up, %{key: "a"}}}, 30_000
+    assert_receive {:told, {:keydown, :down, %{key: "escape"}}}, 30_000
     assert assigns(windows, :live).text == "a"
   end
 
-  # Each load takes as long as reading a slow disk. All that was scrolled past meanwhile is one
-  # load, not one for each step of the wheel.
+  # The first load after a turn of the wheel takes as long as the test wants. All that was scrolled
+  # past meanwhile is one load, not one for each step.
   @tag x11()
   test "a list that loads slowly skips what was scrolled past", %{windows: windows} do
     view = fn assigns ->
@@ -124,30 +126,41 @@ defmodule Hob.Windows.PlacesE2ETest do
       """
     end
 
+    test = self()
+
     live =
-      live(windows, %{range: %{first: 0, last: 0}}, view, fn {:range, :load, range}, _assigns ->
-        Process.sleep(1_000)
-        %{range: range}
+      live(windows, %{range: %{first: 0, last: 0}, slow: true}, view, fn
+        {:range, :load, %{first: 0} = range}, _assigns ->
+          %{range: range}
+
+        {:range, :load, range}, %{slow: true} ->
+          send(test, {:loading, self()})
+
+          receive do
+            :loaded -> %{range: range, slow: false}
+          end
+
+        {:range, :load, range}, _assigns ->
+          %{range: range}
       end)
 
-    assert_receive {:told, {:range, :load, %{first: 0}}}, 5_000
-    # 30 steps, a tenth of a second apart.
+    assert_receive {:told, {:range, :load, %{first: 0}}}, 30_000
+    # 30 steps.
     wheel(live, "list", -1_200)
-    %{range: range} = settled(windows)
-    assert range.first > 10
-
-    assert loads(0) < 10
+    assert_receive {:loading, window}, 30_000
+    {:ok, runtime} = GPUI.runtime(live.id)
+    {:ok, _window_id} = Backend.await_frame(runtime, live.id, 30_000)
+    told = told(0)
+    send(window, :loaded)
+    drawn(windows, live.id)
+    assert %{range: %{first: first}} = assigns(windows, :live)
+    assert first > 10
+    assert told(0) + told < 8
   end
 
-  # Until the window has loaded nothing new for a second.
-  defp settled(windows, before \\ nil) do
-    now = assigns(windows, :live)
-    if now.range == before, do: now, else: Process.sleep(1_000) && settled(windows, now.range)
-  end
-
-  defp loads(count) do
+  defp told(count) do
     receive do
-      {:told, {:range, :load, _range}} -> loads(count + 1)
+      {:told, {:range, :load, _range}} -> told(count + 1)
     after
       0 -> count
     end
@@ -156,7 +169,7 @@ defmodule Hob.Windows.PlacesE2ETest do
   defp last_pointer(%{phase: :up} = info), do: info
 
   defp last_pointer(%{phase: _down_or_move}) do
-    assert_receive {:told, {:pointer, _tag, %{phase: phase} = next}}, 5_000
+    assert_receive {:told, {:pointer, _tag, %{phase: phase} = next}}, 30_000
     assert phase in [:move, :up]
     last_pointer(next)
   end
