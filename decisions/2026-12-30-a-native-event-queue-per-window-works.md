@@ -31,7 +31,11 @@ native side of `Hob.Native`.
   table of tags in the native code. An event may come from a tree that has been replaced, so each
   table would have to live until nobody can click in its tree any more.
 - **`<text_input>` counts edits too.** It compared values, and lost letters when the same text came
-  twice. That was wrong on the old path as well.
+  twice. That was wrong on the old path as well. In a `Hob.Window` the same value again refuses an
+  edit in it, as in `UI.input`. Under `Hob.Runtime` it keeps what was typed, as it always has, or
+  apps that keep the text elsewhere would lose it.
+- **A row of a list knows which tree it came from.** Rows are drawn after the tree, and by then the
+  window may have a newer one, since the process no longer waits for the thread that draws.
 
 ## What was measured
 
@@ -43,11 +47,11 @@ For the times, a key was given to the native window directly, 300 times, without
 | --- | --- | --- |
 | 3,000 characters at 94 a second | nothing lost, doubled or moved | the same |
 | 200 ms for each edit, 53 a second | the same | the same |
-| the same, beside a window in a tight loop | the same; the other window handles 710 to 750 messages a second | the same; the other window handles 3 or 4 a second |
+| the same, beside a window in a tight loop | the same; the other window handles 710 to 820 messages a second | the same; the other window handles 3 or 4 a second |
 | a wrong letter taken back after every seventh, 20 ms for each edit | the same | `UI.input` the same; `<text_input>` lost 20 of 400 and doubled 14 |
 | from the key to the handler, median and 95 % | 0.4 and 0.8 ms | 9 and 17 ms |
 | from the key to the frame with the app's answer | 24 and 32 ms | 73 and 107 ms |
-| two idle windows, of one core | 0.45 % | 4.7 and 6.6 % (two runs) |
+| two idle windows, of one core, the processor below 1 GHz | 1.5 to 1.8 % | 11.4 to 11.9 % |
 
 The model of a field, its queue and a slow app runs 2,000 random orders of typing, erasing,
 draining, handling, rendering and drawing in every test run. It fails when the empty check leaves
