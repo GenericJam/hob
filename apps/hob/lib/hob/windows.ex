@@ -134,9 +134,11 @@ defmodule Hob.Windows do
       native side, and says what was wrong with it: `term -> {[map], [menu_problem]}`. By
       default `Hob.Menu.normalize/2` with the `:app_name`. It is called again only when what
       `menus/1` returned has changed, so its answer must depend on nothing else.
-    * `:dev_warnings` - whether to log what only the developer can act on: a UI event no clause
-      matches, and each problem with the menus, once until the window is opened again. By
-      default only where Mix is running, and not in its `:prod` environment.
+    * `:dev_warnings` - whether to tell what is only for the developer. By default only where Mix is
+      running, and not in its `:prod` environment. It logs a UI event no clause matches, and each
+      problem with the menus, once until the window is opened again. And the
+      log says in full why something failed. Without it, a message, an argument or a window's name
+      that isn't an atom is `:redacted`: it can hold what a person typed.
   """
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(opts) do
@@ -174,8 +176,13 @@ defmodule Hob.Windows do
 
   defp close_timeout!(opts) do
     :ok = Options.check_names!(opts, @options)
+    with {:ok, warn?} <- Keyword.fetch(opts, :dev_warnings), do: boolean!(warn?)
     timeout!(:close_timeout, Keyword.get(opts, :close_timeout, @default_close_timeout_ms))
   end
+
+  # The value isn't told: it can be anything.
+  defp boolean!(warn?) when is_boolean(warn?), do: warn?
+  defp boolean!(_other), do: raise(ArgumentError, "the option :dev_warnings must be a boolean")
 
   defp timeout!(_option, :infinity), do: :infinity
 
@@ -188,16 +195,24 @@ defmodule Hob.Windows do
 
   @doc """
   Opens a window named `name`, showing `module` mounted with `args`, and returns once it is
-  open. `opts` are those of `Hob.Window.Options`; a wrong one raises `ArgumentError`.
+  open. The name is any term, such as `{:details, id}` (`t:Hob.Socket.window_name/0`). `opts` are
+  those of `Hob.Window.Options`, and win over what follows the module's `use Hob.Window`. A wrong
+  one raises `ArgumentError`, and so do `args` that aren't a map.
 
   If a window with that name is open already it is focused instead, and `module`, `args` and
   `opts` are ignored. `{:error, :closed}` means that it was closed before it was open, by
   itself in `mount/3` or by someone else.
+
+  What else can go wrong comes back in the same shape in development and in production: of an error of
+  the app's or the system's only the atoms, as in `{:enoent, :redacted}`, and of an exception a
+  `Hob.Window.CrashReport.RedactedError` with its module and the stacktrace. Its `:message` is `nil`
+  in production. In development the reason in full is in the log (`:dev_warnings` of `start_link/1`).
   """
-  @spec open(GenServer.server(), Socket.window_name(), module(), map() | keyword(), keyword()) ::
+  @spec open(GenServer.server(), Socket.window_name(), module(), map(), keyword()) ::
           {:ok, Hob.Native.window_id(), pid()} | {:error, term()}
   def open(server, name, module, args \\ %{}, opts \\ []) do
-    options = Options.new!(opts)
+    :ok = Options.check_args!(args)
+    options = Options.new!(module, opts)
 
     cond do
       not Socket.valid_name?(name) ->
@@ -206,11 +221,7 @@ defmodule Hob.Windows do
       not is_atom(module) ->
         {:error, :invalid_module}
 
-      not (is_map(args) or Keyword.keyword?(args)) ->
-        {:error, :invalid_args}
-
       true ->
-        args = if is_map(args), do: args, else: Map.new(args)
         GenServer.call(server, {:open, spec(name, module, args, options)}, :infinity)
     end
   end
@@ -352,11 +363,22 @@ defmodule Hob.Windows do
   def init(opts) do
     Process.flag(:trap_exit, true)
     native = Keyword.fetch!(opts, :native)
+    state = new(native, opts)
+    CrashReport.show_reasons(state.dev_warnings)
 
     case native.follow_focus(self()) do
-      :ok -> {:ok, new(native, opts)}
-      {:error, reason} -> {:stop, reason}
+      :ok -> {:ok, state}
+      {:error, reason} -> {:stop, not_followed(reason)}
     end
+  end
+
+  defp not_followed(reason) do
+    returned = CrashReport.returned(reason)
+
+    if CrashReport.reasons_shown?() and returned != reason,
+      do: Logger.error("[hob] Hob.Windows did not start: " <> CrashReport.format(reason))
+
+    returned
   end
 
   defp new(native, opts) do
@@ -425,7 +447,8 @@ defmodule Hob.Windows do
   defp summary(%__MODULE__{} = state) do
     windows =
       Map.new(state.windows, fn {id, entry} ->
-        {id, %{name: entry.spec.name, module: entry.spec.module, status: entry.status}}
+        name = CrashReport.name(entry.spec.name)
+        {id, %{name: name, module: entry.spec.module, status: entry.status}}
       end)
 
     %{windows: windows}
@@ -625,7 +648,7 @@ defmodule Hob.Windows do
       # Dead, with its exit still in the mailbox: it is about to be restarted.
       settled?(entry) and Process.alive?(entry.pid) ->
         state = give_wanted(state, id, entry.id)
-        answer(opener, entry.spec, {:ok, entry.id, entry.pid})
+        answer(opener, entry, {:ok, entry.id, entry.pid})
         state
 
       true ->
@@ -657,7 +680,7 @@ defmodule Hob.Windows do
     status = if entry.status == :opening, do: :open, else: entry.status
     # One that was closed meanwhile takes no other window's turn.
     state = if status == :open, do: give_wanted(state, entry.id, entry.id), else: state
-    answer(entry.opener, entry.spec, {:ok, entry.id, entry.pid})
+    answer(entry.opener, entry, {:ok, entry.id, entry.pid})
     run_waiting(state, %{entry | status: status, opener: nil})
   end
 
@@ -673,21 +696,27 @@ defmodule Hob.Windows do
       )
     end
 
-    answer(entry.opener, entry.spec, {:error, reason})
+    answer(entry.opener, entry, {:error, reason})
     gone(state, %{entry | opener: nil})
   end
 
-  defp answer(nil, _spec, _result), do: :ok
-  defp answer({:call, from}, _spec, result), do: GenServer.reply(from, result)
-  defp answer(:request, _spec, {:ok, _id, _pid}), do: :ok
-  # That was someone's decision, not a failure.
-  defp answer(:request, _spec, {:error, :closed}), do: :ok
+  defp answer(nil, _entry, _result), do: :ok
 
-  defp answer(:request, spec, {:error, reason}) do
-    Logger.error(
-      "[hob] window #{inspect(spec.name)} (#{inspect(spec.module)}) did not open: " <>
-        CrashReport.format(reason)
-    )
+  defp answer({:call, from}, entry, {:error, reason}) do
+    returned = CrashReport.returned(reason)
+    # The caller isn't told all, and in development whoever looks for the mistake should be.
+    if CrashReport.reasons_shown?() and returned != reason, do: log_not_opened(entry, reason)
+    GenServer.reply(from, {:error, returned})
+  end
+
+  defp answer({:call, from}, _entry, result), do: GenServer.reply(from, result)
+  defp answer(:request, _entry, {:ok, _id, _pid}), do: :ok
+  # That was someone's decision, not a failure.
+  defp answer(:request, _entry, {:error, :closed}), do: :ok
+  defp answer(:request, entry, {:error, reason}), do: log_not_opened(entry, reason)
+
+  defp log_not_opened(entry, reason) do
+    Logger.error("[hob] window #{describe(entry)} did not open: " <> CrashReport.format(reason))
   end
 
   # Opens that waited for the window to settle: they focus it now, or, once it is gone, the
@@ -921,7 +950,7 @@ defmodule Hob.Windows do
   # For a window whose process has ended, or never opened a native window.
   defp gone(state, entry) do
     cancel_timer(entry.kill_timer)
-    answer(entry.opener, entry.spec, {:error, :closed})
+    answer(entry.opener, entry, {:error, :closed})
 
     for {_ref, {from, timer}} <- entry.asks do
       cancel_timer(timer)
@@ -929,7 +958,10 @@ defmodule Hob.Windows do
     end
 
     {given_up, waiting} = Enum.split_with(entry.waiting, fn {_, _, _, closes} -> closes != [] end)
-    for {_id, spec, opener, _} <- given_up, do: answer(opener, spec, {:error, :closed})
+
+    for {id, spec, opener, _} <- given_up,
+        do: answer(opener, %{id: id, spec: spec}, {:error, :closed})
+
     ids = [entry.id | Enum.map(given_up, &elem(&1, 0))]
 
     %{
@@ -1079,7 +1111,8 @@ defmodule Hob.Windows do
   end
 
   defp describe(entry),
-    do: "#{inspect(entry.spec.name)} (#{entry.id}, #{inspect(entry.spec.module)})"
+    do:
+      "#{inspect(CrashReport.name(entry.spec.name))} (#{entry.id}, #{inspect(entry.spec.module)})"
 
   defp start_timer(_message, :infinity), do: nil
   defp start_timer(message, timeout), do: Process.send_after(self(), message, timeout)
@@ -1088,10 +1121,10 @@ defmodule Hob.Windows do
   defp cancel_timer(timer), do: Process.cancel_timer(timer)
 
   defp dev_warnings?,
-    do: Application.get_env(:hob, :dev_warnings, mix_env() not in [nil, :prod])
+    do: boolean!(Application.get_env(:hob, :dev_warnings, mix_env() not in [nil, :prod]))
 
-  # Mix is only there in development and tests, never in a release. A plain `elixir` can load it,
-  # but doesn't start it, and then it can't be asked.
+  # Mix runs in development and tests. A release doesn't have it, and a script may have it and not
+  # run it.
   defp mix_env do
     if List.keymember?(Application.started_applications(), :mix, 0), do: Mix.env()
   end

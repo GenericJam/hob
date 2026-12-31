@@ -56,7 +56,7 @@ warn in development:
 
 ```elixir
 def handle_info({:click, :about, _info}, socket) do
-  {:noreply, Hob.Socket.open_window(socket, :about, MyApp.AboutWindow)}
+  {:noreply, open_window(socket, :about, MyApp.AboutWindow)}
 end
 ```
 

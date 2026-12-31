@@ -3,6 +3,7 @@ defmodule Hob.Windows.DarkStartE2ETest do
   use Hob.TestSupport.Desktop.WindowCase, async: false
 
   alias Hob.TestSupport.Desktop.Linux
+  alias Hob.TestSupport.Desktop.OwnVM
 
   @told """
   defmodule First do
@@ -54,11 +55,7 @@ defmodule Hob.Windows.DarkStartE2ETest do
 
   # What the first window of a new VM hears.
   defp appearances(env) do
-    code_path = for path <- :code.get_path(), do: ["-pa", to_string(path)]
-    args = List.flatten(code_path) ++ ["-e", @told]
-    elixir = System.find_executable("elixir")
-    {output, status} = System.cmd(elixir, args, env: env, stderr_to_stdout: true)
-    assert status == 0, output
+    output = OwnVM.run!(@told, env)
     assert [_, told] = Regex.run(~r/^told (.*)$/m, output), output
     String.split(told)
   end

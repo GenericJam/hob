@@ -64,7 +64,7 @@ folder):
 
 ```elixir
 history = History.remove(history, deleted_path)
-history = History.reject(history, &(not File.dir?(&1)))
+history = History.reject(history, &(not File.dir?(&1, [:raw])))
 ```
 
 `History.reject/2` evaluates its predicate once per entry. If the current place is removed, it

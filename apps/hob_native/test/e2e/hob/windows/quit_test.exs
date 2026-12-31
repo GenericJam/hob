@@ -2,6 +2,8 @@ defmodule Hob.Windows.QuitE2ETest do
   # Quitting ends a VM, so it is a VM of its own.
   use Hob.TestSupport.Desktop.WindowCase, async: false
 
+  alias Hob.TestSupport.Desktop.OwnVM
+
   @app """
   defmodule Note do
     use Hob.Window
@@ -68,11 +70,7 @@ defmodule Hob.Windows.QuitE2ETest do
 
   @tag x11()
   test "the app stops once both windows agree, after everything of them has ended" do
-    code_path = for path <- :code.get_path(), do: ["-pa", to_string(path)]
-    args = List.flatten(code_path) ++ ["-e", @app]
-    elixir = System.find_executable("elixir")
-    {output, status} = System.cmd(elixir, args, stderr_to_stdout: true)
-    assert status == 0, output
+    output = OwnVM.run!(@app)
 
     assert ["refused one+two screen one+two", first, second, "stopped screen "] =
              for(
