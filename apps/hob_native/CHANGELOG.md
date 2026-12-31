@@ -29,8 +29,8 @@
 
 - `Hob.Native.GPUI` shows the windows of `Hob.Windows`. Each has a native event queue of its own,
   and its process is told when events wait: hob polls nothing. Two idle windows need about a seventh
-  of the processor time they need under `Hob.Runtime`. Menus, images by reference, streams, file dialogs,
-  announcements, the inspector and the UI scale are missing there. (GenericJam/hob#12)
+  of the processor time they need under `Hob.Runtime`. Its docs list what is still missing there.
+  (GenericJam/hob#12)
 
 - `HOB_DISPLAY=2` opens the windows of a development build on the second display.
 - macOS no longer slows the Erlang VM down while the app's windows are covered or hidden

@@ -1,11 +1,9 @@
 # Windows and their processes
 
 This is hob's new window core. Its windows are on the screen since 30 December 2026, tried on Linux
-(X11) only. They hear of clicks, edits and the close button, which is enough for text fields,
-buttons and most other controls. Menus, shortcuts, images by reference, file dialogs, the inspector
-and every other event are missing. What asks for one of them says so in the log and isn't shown, so
-no control looks alive and does nothing. `Hob.Native.GPUI` has the whole list. An app that needs
-those uses `Hob.Application` and `Hob.Runtime`
+(X11) only. Much is still missing, and `Hob.Native.GPUI` has the list. What asks for something
+missing says so in the log and isn't shown, so no control looks alive and does nothing. An app that
+needs more uses `Hob.Application` and `Hob.Runtime`
 ([Your first application](first-application.md)), which stay as they are.
 
 To see one: `mix run apps/hob/examples/two_windows/run.exs`.

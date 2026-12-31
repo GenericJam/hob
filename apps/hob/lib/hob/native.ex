@@ -27,7 +27,9 @@ defmodule Hob.Native do
 
   ## Events in the queue
 
-  These, exactly:
+  These, exactly.
+
+  ### From an element
 
     * `{:click, tag, %{modifiers: modifiers}}` - a click on an element, or a menu item chosen
       with the mouse, the keyboard or its shortcut. `tag` is the term the frame gave it, a list
@@ -36,6 +38,9 @@ defmodule Hob.Native do
     * `{:change, tag, value}` - the user edited a control. `value` is the new value. A dialog's
       open state is a value like any other: closing one is `{:change, tag, false}`, and it waits
       for the answer.
+
+  ### About the window
+
     * `{:window, :close_request}` - the user asked to close the window: its close button, the menu
       item Close or its shortcut, or the system's own way. The window stays until `c:close/1`.
 
@@ -161,10 +166,13 @@ defmodule Hob.Native do
 
   @type modifier :: :primary | :ctrl | :alt | :shift
 
-  @type event ::
+  @type event :: element_event() | window_event()
+
+  @type element_event ::
           {:click, tag :: term(), %{modifiers: [modifier()]}}
           | {:change, tag :: term(), value :: term()}
-          | {:window, :close_request}
+
+  @type window_event :: {:window, :close_request}
 
   @typedoc "`:unknown_window` means that no window with this ID is open for the caller."
   @type error :: {:error, :unknown_window | term()}
