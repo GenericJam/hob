@@ -1,3 +1,8 @@
+defmodule Hob.Template.AssignsTest.Query do
+  # As Ecto's macros: the pin says where a value comes in.
+  defmacro pinned({:^, _meta, [value]}), do: value
+end
+
 defmodule Hob.Template.AssignsTest do
   use ExUnit.Case, async: true
   use ExUnitProperties
@@ -6,6 +11,8 @@ defmodule Hob.Template.AssignsTest do
 
   alias Hob.Element
   alias Hob.Template.MissingAssignError
+
+  require Hob.Template.AssignsTest.Query, as: Query
 
   defmodule Card do
     use Hob.View
@@ -117,11 +124,9 @@ defmodule Hob.Template.AssignsTest do
                """
     end
 
-    test "quoted code, where it is assigns.name" do
-      assigns = %{name: "Ada"}
-
-      assert [{{:., _, [{:assigns, _, _}, :name]}, _, []}, "Ada"] =
-               ~HOB|<text>{quote(do: @name)}{quote(do: unquote(@name))}</text>|.children
+    test "a pin that a macro reads, which gets it as a pin" do
+      assigns = %{id: 7}
+      assert ~HOB|<text>{Query.pinned(^@id)}</text>|.children == [7]
     end
 
     test "text that isn't an expression stays text" do
@@ -136,6 +141,7 @@ defmodule Hob.Template.AssignsTest do
     assert ~HOB(<text><%!-- @x --%>ok</text>).children == ["ok"]
     assert ~HOB(<text><%!-- @x --%><%= @a %></text>).children == ["a"]
     assert ~HOB(<text><%!-- @x --%></text>).children == []
+    assert ~HOB(<div>one <%!-- @x --%>text</div>).children == ["one text"]
 
     assert %Element{type: :div, children: [%Element{children: ["else"]}]} =
              ~HOB"""
@@ -210,6 +216,14 @@ defmodule Hob.Template.AssignsTest do
       assigns = %{}
       error = assert_raise MissingAssignError, fn -> ~HOB(<text>{@count}</text>) end
       assert Exception.message(error) =~ "There are none."
+    end
+
+    test "raises in quoted code too" do
+      assigns = %{}
+
+      assert_raise MissingAssignError, fn ->
+        ~HOB|<text>{inspect(quote(do: unquote(@gone)))}</text>|
+      end
     end
 
     test "as an atom, but as a string, says so" do
@@ -298,8 +312,7 @@ defmodule Hob.Template.AssignsTest do
     test "for @name in a pattern says to bind it first" do
       for code <- [
             "for @x <- [1], do: 1",
-            "for ^@x <- [1], do: 1",
-            "case 1 do ^@x -> 1 end",
+            "case 1 do @x -> 1 end",
             "(fn {@x, _} -> 1 end).({1, 2})"
           ] do
         error =
@@ -310,12 +323,6 @@ defmodule Hob.Template.AssignsTest do
         assert %{file: "assigns_probe.ex", line: 3} = error
         assert error.description =~ "@x can't stand in a pattern"
         assert error.description =~ "x = assigns.x, and write ^x"
-      end
-    end
-
-    test "for quoted code where there is no variable assigns" do
-      assert_raise CompileError, ~r/no variable assigns/, fn ->
-        compile("def render(_assigns), do: ~HOB|<text>{inspect(quote(do: @x))}</text>|")
       end
     end
 

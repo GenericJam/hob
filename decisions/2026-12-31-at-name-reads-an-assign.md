@@ -21,7 +21,7 @@ the screen was empty. People who know Phoenix write the same.
 - **`@name` becomes a macro call, not `assigns.name` itself.** Where the macro is expanded it is known
   whether there is a variable `assigns`; without one it is a compile error that says what to write, and so
   is `@name` in a pattern. It calls a function that finds the value or raises. In a guard, where no such
-  function can be called, and in quoted code it is `assigns.name`. A guard doesn't match when the name
+  function can be called, it is `assigns.name`. A guard doesn't match when the name
   isn't there; in a `for` it raises `KeyError`, as Elixir does.
 - **A name that isn't there raises `Hob.Template.MissingAssignError`, not `KeyError`.** The log of a
   `Hob.Window` withholds the message of a `KeyError`, which prints every value in the map. This one
@@ -35,6 +35,9 @@ the screen was empty. People who know Phoenix write the same.
   in the assigns.
 - `assigns.name` for a name that isn't there still raises `KeyError`, whose message a window's log
   withholds.
+- In `quote`, `@name` becomes the macro call too, so code that is used elsewhere needs
+  `require Hob.Template`. HEEx puts `assigns.name` there.
+- `^@name` in a pattern gets Elixir's own error, because macros such as Ecto's read the pin.
 - `dbg(@name)` shows the macro call, `Hob.Template.__assign__(:name)`, beside the value.
 - `fn assigns -> @name end` works without a variable `assigns` around the template. HEEx refuses it.
 - `@count -1` is Elixir's way to set an attribute, here as in HEEx. Write `@count - 1`.
