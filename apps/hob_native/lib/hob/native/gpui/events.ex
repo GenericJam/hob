@@ -8,14 +8,16 @@ defmodule Hob.Native.GPUI.Events do
 
   alias Hob.Event.Tag
   alias Hob.Native.GPUI.Gaps
+  alias Hob.Native.GPUI.TextEvents
 
   # Each says how things are now, so an older one that is still waiting says nothing more.
-  @states [:range, :bounds, :scroll]
+  @states [:range, :bounds, :scroll, :selection, :viewport, :caret, :geometry]
+  @of_text TextEvents.kinds()
 
   @doc """
   The events of a window, oldest first. Runs in the window's process.
 
-  Of a range, a place and a scroll position only the newest for each tag is there. A window that
+  Of a range, a selection, a place and a scroll position only the newest for each tag is there. A window that
   takes long to load rows would otherwise load all those that were scrolled past.
   """
   @spec from_native([map()]) :: [Hob.Native.event()]
@@ -96,5 +98,6 @@ defmodule Hob.Native.GPUI.Events do
     end
   end
 
+  defp value(kind, native) when kind in @of_text, do: TextEvents.info(kind, native)
   defp value(_kind, native), do: native[:value]
 end

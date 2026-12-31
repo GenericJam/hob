@@ -16,10 +16,6 @@ defmodule Hob.Native.GPUI do
   What asks for one of these fails to render, and the log says which it was, or a warning says so
   once. No control looks alive and does nothing.
 
-  ### Events
-
-  Of a `<text_surface>` it hears Enter and the focus, not the edits.
-
   ### Pictures
 
   Images by `Hob.ResourceRef`, and with them streams. A tree with one fails to render;

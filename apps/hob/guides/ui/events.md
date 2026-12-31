@@ -47,10 +47,15 @@ is always there, also when it is empty.
 | `on_copy` | `UI.button` with `clipboard_text`, `UI.code_viewer` | `{:copy, tag, info}` | A text was put on the clipboard |
 | `on_paste` | `UI.button` | `{:paste, tag, text}`, or `nil` for the text | It was pressed: here is the text on the clipboard |
 | `on_file` | `UI.button` | `{:file, tag, result}` | It was pressed, and the user picked a file, or didn't |
+| `on_transaction` | `<text_surface>` | `{:transaction, tag, info}`, with `transaction` and `revision` | The user edited the text; the buffer has it already |
+| `on_selection` | `<text_surface>` | `{:selection, tag, info}`, with `selections` and `revision` | Something else is selected, or the caret moved |
+| `on_viewport` | `<text_surface>` | `{:viewport, tag, info}`, with `viewport` and `revision` | Other rows are on the screen |
+| `on_caret` | `<text_surface>` | `{:caret, tag, info}`, with `caret` and `revision` | The caret is at another place in the window |
+| `on_geometry` | `<text_surface>` with `geometry_ranges` | `{:geometry, tag, info}`, with `ranges` and `revision` | Those ranges are at another place in the window |
+| `on_hit` | `<text_surface>` | `{:hit, tag, info}`, with `position` and `revision` | The text was clicked there |
 
 An attribute an element doesn't have, or a control without the event it needs, fails to render, and
-the log names it (`Hob.Element.RefusedError`). What no window hears of yet is listed in the docs of
-`Hob.Native.GPUI`.
+the log names it (`Hob.Element.RefusedError`).
 
 ## What to know
 
@@ -61,7 +66,8 @@ the log names it (`Hob.Element.RefusedError`). What no window hears of yet is li
 - **The change comes first.** A double click on a row sends its `:change` and then its `:activate`, and
   Enter in a field comes after the last edit. The order is the one it happened in.
 - **A slow window skips what is out of date.** Of several `:range`, `:bounds` or `:scroll` with the same
-  tag that waited, only the newest comes. So give two lists two tags. A pointer's `:move` is replaced the
+  tag that waited, only the newest comes, and so for a text's `:selection`, `:viewport`, `:caret` and
+  `:geometry`. So give two lists two tags. A pointer's `:move` is replaced the
   same way, but never its `:down` or `:up`. Every other event always comes.
 - **Places are in template points,** the unit of `w-[100px]`.
 - **`{:window, :focus}` is the window's own**, and has no tag. `on_focus` is a field's.
@@ -265,4 +271,45 @@ A button that reads one file. `file_max_bytes` is 10 MiB, and 25 MiB at most:
 def handle_info({:file, :logo, {:ok, %{name: name, data: data}}}, socket), do: {:noreply, use_logo(socket, name, data)}
 def handle_info({:file, :logo, :cancelled}, socket), do: {:noreply, socket}
 def handle_info({:file, :logo, {:error, reason}}, socket), do: {:noreply, Socket.assign(socket, :hint, reason)}
+```
+
+An editor ([Editable text](editable-text.md) explains buffers). The text changes in the buffer before the
+window hears of it, so there is nothing to assign and nothing to refuse. The values are structs of
+`Hob.Text`:
+
+```elixir
+<text_surface
+  id="note"
+  buffer={assigns.buffer}
+  geometry_ranges={assigns.mistakes}
+  on_transaction={:edited}
+  on_selection={:selected}
+  on_viewport={:rows}
+  on_caret={:caret}
+  on_geometry={:mistakes}
+  on_hit={:clicked}
+/>
+
+# Unsaved from here on.
+def handle_info({:transaction, :edited, %{revision: revision}}, socket),
+  do: {:noreply, Socket.assign(socket, :edited, revision)}
+
+# "Line 3" in a status bar.
+def handle_info({:selection, :selected, %{selections: [selection]}}, socket),
+  do: {:noreply, Socket.assign(socket, :line, selection.head.line + 1)}
+
+# The numbers of the lines beside it.
+def handle_info({:viewport, :rows, %{viewport: viewport}}, socket),
+  do: {:noreply, Socket.assign(socket, :rows, {viewport.first_visible_row, viewport.last_visible_row})}
+
+# A list of completions goes under the caret.
+def handle_info({:caret, :caret, %{caret: caret}}, socket),
+  do: {:noreply, Socket.assign(socket, :popup, {caret.x, caret.y + caret.height})}
+
+# A button beside each mistake.
+def handle_info({:geometry, :mistakes, %{ranges: ranges}}, socket),
+  do: {:noreply, Socket.assign(socket, :places, Enum.map(ranges, & &1.rectangles))}
+
+def handle_info({:hit, :clicked, %{position: position}}, socket),
+  do: {:noreply, show_help(socket, position)}
 ```

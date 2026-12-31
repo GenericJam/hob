@@ -23,8 +23,8 @@ defmodule Hob.Native do
 
   A queue has no limit. A click or an edit that was left out would be lost without a word, so a
   window that is slow gets every one of them, late. Only what says how things are now may take the
-  place of an older one that is still waiting: a `:move` of the pointer, a `:drag_over` of files, and a `:bounds`, `:scroll` or
-  `:range` with the same tag. All others come, and in their order.
+  place of an older one that is still waiting: a `:move` of the pointer, a `:drag_over` of files, and a `:bounds`, `:scroll`,
+  `:range`, `:selection`, `:viewport`, `:caret` or `:geometry` with the same tag. All others come, and in their order.
 
   ## Events in the queue
 
@@ -67,6 +67,17 @@ defmodule Hob.Native do
       another program, over a drop target and dropped on it. `x` and `y` count from the top left of
       the window.
     * `{:copy, tag, %{}}` - a text was put on the clipboard.
+
+  From a `<text_surface>`, all with the `:revision` of its `Hob.Text.Buffer`:
+
+    * `{:transaction, tag, %{transaction: transaction, revision: revision}}` - the user edited the
+      text. It is in the buffer already, and `revision` is the one it made. Nothing waits for an
+      answer, unlike after a `:change`.
+    * `{:selection, tag, %{selections: selections, revision: revision}}` - what is selected.
+    * `{:viewport, tag, %{viewport: viewport, revision: revision}}` - the rows on the screen.
+    * `{:caret, tag, %{caret: caret, revision: revision}}` - where the caret is in the window.
+    * `{:geometry, tag, %{ranges: ranges, revision: revision}}` - where the `geometry_ranges` are.
+    * `{:hit, tag, %{position: position, revision: revision}}` - the place in the text of a click.
 
   Lengths are in the points of the template, the unit of `w-[100px]`.
 
@@ -251,6 +262,17 @@ defmodule Hob.Native do
           | {:drag_enter | :drop, tag :: term(), %{paths: [Path.t()], x: number(), y: number()}}
           | {:drag_over | :drag_leave, tag :: term(), %{x: number(), y: number()}}
           | {:copy, tag :: term(), %{}}
+          | {:transaction, tag :: term(),
+             %{transaction: Hob.Text.Transaction.t(), revision: non_neg_integer()}}
+          | {:selection, tag :: term(),
+             %{selections: [Hob.Text.Selection.t()], revision: non_neg_integer()}}
+          | {:viewport, tag :: term(),
+             %{viewport: Hob.Text.Viewport.t(), revision: non_neg_integer()}}
+          | {:caret, tag :: term(),
+             %{caret: Hob.Text.CaretGeometry.t(), revision: non_neg_integer()}}
+          | {:geometry, tag :: term(),
+             %{ranges: [Hob.Text.RangeGeometry.t()], revision: non_neg_integer()}}
+          | {:hit, tag :: term(), %{position: Hob.Text.Position.t(), revision: non_neg_integer()}}
           | {:paste, tag :: term(), String.t() | nil}
           | {:file, tag :: term(),
              {:ok, %{name: String.t(), data: binary()}} | :cancelled | {:error, String.t()}}

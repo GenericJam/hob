@@ -77,13 +77,9 @@
     and restarted if it dies. The window stays on the screen meanwhile. Native input arrives in
     `handle_info/2`; a click is always `{:click, tag, info}`, with the keys held in `info`.
     `Hob.Native.GPUI` in `hob_native` shows them. What it can't do yet is refused by name. (#12)
-  - `on_click={tag}` in `~HOB`, with any term as the tag, arrives as `{:click, tag, info}`. So do
-    `on_change`, `on_submit`, `on_search`, `on_release`, `on_select`, `on_confirm`, `on_activate`,
-    `on_toggle`, `on_sort`, `on_cell_change`, `on_range`, `on_link`, `on_focus`, `on_blur`,
-    `on_pointer`, `on_bounds`, `on_scroll`, `on_keydown`, `on_keyup`, `on_drag_start`,
-    `on_drag_over`, `on_drag_end`, `on_drag_enter`, `on_drag_leave`, `on_drop`, `on_copy`, `on_paste` and
-    `on_file`, each under its own name. With them trees, dropdown menus, sortable tables, links and lists that load
-    as they scroll work in a `Hob.Window`. The guide "Events of a window" has the table. (#63)
+  - `on_click={tag}` in `~HOB`, with any term as the tag, arrives as `{:click, tag, info}`, and so does
+    every event of every element, each under its own name: `on_change`, `on_submit`, `on_range`,
+    `on_drop`, `on_transaction` and the others. The guide "Events of a window" has the table. (#63)
   - `Hob.Menu`: menus described in `menus/1`, checked, and completed with each system's
     standard items. A menu with a mistake in it is still shown, without what can't work.
   - `Hob.History`: back and forward for a window or each pane, with each system's shortcuts.

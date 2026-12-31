@@ -46,7 +46,13 @@ defmodule Hob.Event.Tag do
     drag_leave: :"phx-drag-leave",
     copy: :"phx-copy",
     paste: :"phx-clipboard-read",
-    file: :"phx-file-read"
+    file: :"phx-file-read",
+    transaction: :"phx-transaction",
+    selection: :"phx-selection-change",
+    viewport: :"phx-viewport-change",
+    caret: :"phx-geometry-change",
+    geometry: :"phx-range-geometry-change",
+    hit: :"phx-hit-test"
   ]
 
   # The same to an author, and another name to the native side: what is dropped on a
@@ -89,7 +95,13 @@ defmodule Hob.Event.Tag do
     :drop,
     :drag_enter,
     :drag_leave,
-    :copy
+    :copy,
+    :transaction,
+    :selection,
+    :viewport,
+    :caret,
+    :geometry,
+    :hit
   ]
 
   @type kind :: atom()

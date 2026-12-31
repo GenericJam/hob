@@ -216,20 +216,11 @@ defmodule Hob.UI.ComponentsTest do
 
   # What an element can send and a window can't hear is refused, so a new event that is missing
   # in `Hob.Event.Tag` would be found out by the first app that asks for it.
-  test "a Hob.Window has an attribute for every event, but for those named here" do
+  test "a Hob.Window has an attribute for every event" do
     components = Hob.Schema.components() ++ Hob.Components.Schema.components()
     native = components |> Enum.flat_map(&Keyword.values(&1.events)) |> Enum.uniq()
 
-    assert Enum.sort(native -- Keyword.values(Tag.names())) == [
-             :"phx-geometry-change",
-             :"phx-hit-test",
-             :"phx-range-geometry-change",
-             :"phx-selection-change",
-             :"phx-transaction",
-             :"phx-viewport-change"
-           ]
-
-    assert Keyword.values(Tag.names()) -- native == []
+    assert Enum.sort(native) == Enum.sort(Keyword.values(Tag.names()))
   end
 
   test "a slot, which sends no events, takes no tag" do
@@ -267,7 +258,7 @@ defmodule Hob.UI.ComponentsTest do
       {fn -> UI.input(Map.put(input, :"phx-scroll", "secret")) end,
        "phx-scroll on a ui_input: that element never sends it"},
       {fn -> UI.button(%{id: "save", label: "Save", on_press: "secret"}) end,
-       "on_press on a ui_button: a Hob.Window has no event of that name yet"},
+       "on_press on a ui_button: a Hob.Window has no event of that name"},
       {fn -> UI.input(Map.delete(input, :on_change)) end,
        "ui_input requires phx-change, or on_change in a Hob.Window"},
       {fn -> UI.tree(%{id: "files", label: "Files", on_change: :file}) end,
