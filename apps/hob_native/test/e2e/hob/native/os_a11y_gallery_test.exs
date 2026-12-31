@@ -75,7 +75,7 @@ defmodule Hob.Native.OSA11yGalleryE2ETest do
 
     case @overlays do
       %{^story => button} ->
-        click_as_shown_to_the_system(wire, button)
+        request!(wire, "click", %{"target" => button})
         opened = report(wire, "#{story}, open")
         request!(wire, "press", %{"key" => "escape"})
         closed ++ opened
@@ -83,13 +83,6 @@ defmodule Hob.Native.OSA11yGalleryE2ETest do
       _no_overlay ->
         closed
     end
-  end
-
-  # The inspector doesn't know the buttons that open a popover or a menu; macOS does.
-  defp click_as_shown_to_the_system(wire, id) do
-    %{"nodes" => nodes} = request!(wire, "os_a11y", %{"format" => "tree"})
-    %{"rect" => [x, y, width, height]} = nodes |> flatten() |> Enum.find(&(&1["id"] == id))
-    request!(wire, "click", %{"target" => [x + width / 2, y + height / 2]})
   end
 
   defp flatten(nodes), do: Enum.flat_map(nodes, &[&1 | flatten(&1["children"] || [])])

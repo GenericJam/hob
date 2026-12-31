@@ -15,6 +15,8 @@
   the content was too large and off to one side until something else drew the window again.
 - The inspector finds a virtual list, a data table or a tree as soon as it is drawn. Now and then it
   recorded one without a size, and `aria_snapshot` and `click` missed it until the next draw. (#33)
+- The inspector finds and clicks a control that is directly in the trigger or the content of a popover,
+  a menu, a tooltip or a dialog, such as the button that opens a menu. (#33)
 
 ## 0.1.0-rc.1 - 2026-12-31
 

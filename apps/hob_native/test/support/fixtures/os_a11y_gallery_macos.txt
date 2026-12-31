@@ -37,11 +37,9 @@ radio | role | radiogroup "Plan" #gallery-plan: NSAccessibility presents it as a
 select | extra | combobox: NSAccessibility exposes it; the inspector has no such node
 select | role | combobox "Framework" #gallery-framework: NSAccessibility presents it as a group
 select | value | combobox "Framework" #gallery-framework: NSAccessibility gives its value as nil
-several pages | extra | button "Actions" #show-menu: NSAccessibility exposes it; the inspector has no such node
 several pages | extra | button "Button" #story-button: NSAccessibility exposes it; the inspector has no such node
 several pages | extra | button "Code viewer" #story-code_viewer: NSAccessibility exposes it; the inspector has no such node
 several pages | extra | button "Data table" #story-data_table: NSAccessibility exposes it; the inspector has no such node
-several pages | extra | button "Inspect process" #show-popover: NSAccessibility exposes it; the inspector has no such node
 several pages | extra | button "Pan and zoom" #story-pan_zoom: NSAccessibility exposes it; the inspector has no such node
 several pages | extra | button "Progress" #story-progress: NSAccessibility exposes it; the inspector has no such node
 several pages | extra | button "Runtime process": NSAccessibility exposes it; the inspector has no such node
@@ -58,4 +56,3 @@ several pages | extra | heading: NSAccessibility exposes it; the inspector has n
 several pages | extra | row: NSAccessibility exposes it; the inspector has no such node
 several pages | extra | text "Healthy": NSAccessibility exposes it; the inspector has no such node
 slider | extra | group "Notification volume": NSAccessibility exposes it; the inspector has no such node
-tooltip | extra | button "Hover for details" #tooltip-trigger: NSAccessibility exposes it; the inspector has no such node
