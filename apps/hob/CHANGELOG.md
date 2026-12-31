@@ -4,6 +4,9 @@
 
 ### Added
 
+- `open_files/3`, `open_folders/3` and `save_file/3` in a `Hob.Window` show the system's dialog. The
+  answer comes as `{:open_files, tag, answer}` with `{:ok, paths}`, `:cancelled` or `{:error, reason}`,
+  and the window goes on meanwhile. `announce/3` has screen readers say a text. (#65)
 - `use Hob.Window, title: "To-do", size: {420, 560}`: the options of `Hob.Window.Options` are the
   window's own, and what it is opened with wins. They were ignored. Any other option is a compile
   error that names the right ones. (#83)

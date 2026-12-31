@@ -46,12 +46,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         [command, delay, names @ ..] if command == "tap-keys" => tap_keys(delay.parse()?, names),
         [command, delay] if command == "dark-portal" => dark_portal(delay.parse()?),
         [command] if command == "file-portal" => file_portal(),
+        [command] if command == "screen-reader" => screen_reader(),
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "usage: hob-e2e-driver close-window WINDOW_ID | minimum-size WINDOW_ID | \
              capture-window WINDOW_ID PATH | window-manager | stale-window-manager | \
              clear-window-manager | keys (down|up KEY)... | watch-keys WINDOW_ID | \
-             tap-keys DELAY_MS KEY... | dark-portal DELAY_MS | file-portal",
+             tap-keys DELAY_MS KEY... | dark-portal DELAY_MS | file-portal | screen-reader",
         )
         .into()),
     }
@@ -93,6 +94,48 @@ impl DarkSettings {
     #[zbus(property)]
     fn version(&self) -> u32 {
         2
+    }
+}
+
+/// Says on the session bus that a screen reader is on, and that the accessibility bus is that same bus.
+/// The desktop's own launcher would say it by a setting of the whole desktop. Prints `ready`, and stays
+/// until it is killed.
+fn screen_reader() -> Result<(), Box<dyn Error>> {
+    let address = env::var("DBUS_SESSION_BUS_ADDRESS")?;
+    let _connection = zbus::blocking::connection::Builder::session()?
+        .serve_at("/org/a11y/bus", AccessibilityBus { address })?
+        .serve_at("/org/a11y/bus", ScreenReaderOn)?
+        .name("org.a11y.Bus")?
+        .build()?;
+    println!("ready");
+    loop {
+        thread::park();
+    }
+}
+
+struct AccessibilityBus {
+    address: String,
+}
+
+#[zbus::interface(name = "org.a11y.Bus")]
+impl AccessibilityBus {
+    fn get_address(&self) -> &str {
+        &self.address
+    }
+}
+
+struct ScreenReaderOn;
+
+#[zbus::interface(name = "org.a11y.Status")]
+impl ScreenReaderOn {
+    #[zbus(property)]
+    fn is_enabled(&self) -> bool {
+        true
+    }
+
+    #[zbus(property)]
+    fn screen_reader_enabled(&self) -> bool {
+        true
     }
 }
 

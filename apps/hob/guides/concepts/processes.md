@@ -86,8 +86,8 @@ one process of Erlang, and one that doesn't come back, as on a pipe or a network
 stops all the others.
 
 `use Hob.Window` takes the options of `Hob.Window.Options` as the window's own, and imports `~HOB`,
-`assign`, `update`, `assign_new`, `start_async`, `cancel_async`, `focus`, `open_window`, `focus_window` and
-`close_window` from `Hob.Socket`.
+`assign`, `update`, `assign_new`, `start_async`, `cancel_async`, `focus`, `open_files`, `open_folders`,
+`save_file`, `announce`, `open_window`, `focus_window` and `close_window` from `Hob.Socket`.
 
 Start one `Hob.Windows` under your supervisor (a second one isn't started) and open windows by name:
 
@@ -128,6 +128,11 @@ where it was when it was last closed, on the displays there are. Opening a name 
   menus is logged once, in development too, by its place and kind.
 - **`focus(socket, "title")` puts the caret in the field with that `id`,** also in one that this very
   change brings to the screen. It is the way in a `Hob.Window`; `focus_request` is for `Hob.Runtime`.
+- **A dialog for files answers with a message.** `open_files(socket, :import)` shows it, and
+  `{:open_files, :import, answer}` comes when the user is done: `{:ok, paths}`, `:cancelled` or
+  `{:error, reason}`. The window goes on meanwhile. `open_folders/3` and `save_file/3` work the same.
+- **`announce(socket, "3 files copied")` has screen readers say it,** for what a user who can't see the
+  window would miss.
 - **`Hob.Windows.quit(MyApp.Windows)` asks every window,** through `handle_close/1`, and closes none
   before all have agreed. Then the app stops. While developing it only says so in the log
   (`:on_quit`).
