@@ -58,6 +58,30 @@ defmodule Hob.Inspector.A11yTest do
     assert [%{role: "button", name: "Save", id: "save"}] = Model.aria(model, 1)
   end
 
+  test "only what is scrolled away counts as out of view: not what is hidden, nor a repeated id" do
+    tree =
+      tree([
+        node(:button, %{id: "seen"}),
+        node(:button, %{id: "below"}),
+        node(:button, %{id: "hidden", style: [visibility: :hidden]}),
+        node(:button, %{id: "twice"}),
+        node(:button, %{id: "twice"}),
+        node(:button, %{id: "flat"})
+      ])
+
+    model =
+      model(tree, [
+        element(1, "div", {0, 0, 80, 24}, 1, id: "seen"),
+        element(2, "div", {0, 900, 80, 24}, 2, id: "below"),
+        element(3, "div", {0, 930, 80, 24}, 3, id: "hidden"),
+        element(4, "div", {0, 30, 80, 24}, 4, id: "twice"),
+        element(5, "div", {0, 960, 80, 24}, 5, id: "twice"),
+        element(6, "div", {0, 990, 0, 0}, 6, id: "flat")
+      ])
+
+    assert Model.out_of_view(model) == MapSet.new(["below"])
+  end
+
   describe "an accordion" do
     @accordion [
       {:ui_accordion, %{id: "settings", expanded: ["account"]},

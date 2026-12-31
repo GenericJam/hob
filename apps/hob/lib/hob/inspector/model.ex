@@ -177,6 +177,24 @@ defmodule Hob.Inspector.Model do
     end
   end
 
+  @doc """
+  The ids of the elements `aria/3` leaves out only because they are scrolled out of view: laid
+  out with a size, not hidden by a style, and with an id no other element has. A platform's tree
+  has them, for a screen reader scrolls to them.
+  """
+  @spec out_of_view(map()) :: MapSet.t(String.t())
+  def out_of_view(model) do
+    states = Map.new(model.elements, &{&1.index, &1[:interaction]})
+    uses = Enum.frequencies_by(model.elements, & &1.id)
+
+    for %{visible: false, id: id} = element when is_binary(id) <- model.elements,
+        uses[id] == 1,
+        element.width > 0 and element.height > 0,
+        not Enum.any?([element.index | element.ancestors], &invisible?(&1, model.nodes, states)),
+        into: MapSet.new(),
+        do: id
+  end
+
   defp offscreen_aria(_element, _inner, _nodes, nil), do: []
 
   defp offscreen_aria(element, inner, nodes, held) do

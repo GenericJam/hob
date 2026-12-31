@@ -707,13 +707,7 @@ defmodule Hob.Inspector do
     {os, model} = same_frame(runtime, window_id, model(runtime, window_id), deadline)
     nodes = Model.aria(model, 0, include_live_regions: true)
 
-    # macOS and others give a screen reader what is scrolled out of view as well.
-    out_of_view =
-      for %{visible: false, id: id} when is_binary(id) <- model.elements,
-          into: MapSet.new(),
-          do: id
-
-    OSA11y.report(os, nodes, Keyword.put(opts, :out_of_view, out_of_view))
+    OSA11y.report(os, nodes, Keyword.put(opts, :out_of_view, Model.out_of_view(model)))
   end
 
   # The system's tree and the layout can't be read at once. A frame drawn between them would
