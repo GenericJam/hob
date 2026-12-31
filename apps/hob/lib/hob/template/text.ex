@@ -67,11 +67,12 @@ defmodule Hob.Template.Text do
   so a space sets it off.
   """
   @spec join([Element.child()]) :: String.t()
-  def join(children), do: children |> parts() |> resolve() |> Enum.join() |> String.trim()
+  def join(children),
+    do: children |> parts() |> List.flatten() |> resolve() |> Enum.join() |> String.trim()
 
   defp parts(children) do
-    Enum.flat_map(children, fn
-      %Element{type: :text, children: inner} -> [@space] ++ parts(inner) ++ [@space]
+    Enum.map(children, fn
+      %Element{type: :text, children: inner} -> [@space, parts(inner), @space]
       text when is_binary(text) -> ends(text)
       other -> [other]
     end)
@@ -81,7 +82,7 @@ defmodule Hob.Template.Text do
   defp ends(text) do
     before = if String.starts_with?(text, " "), do: [@space], else: []
     behind = if String.ends_with?(text, " "), do: [@space], else: []
-    before ++ [String.trim(text, " ") | behind]
+    [before, String.trim(text, " "), behind]
   end
 
   @doc "Whether a child is text and no element, as an expression may give it."

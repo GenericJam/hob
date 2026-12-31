@@ -81,12 +81,18 @@ defmodule Hob.Tailwind do
   def join!(classes, owner), do: classes |> texts(owner) |> Enum.join(" ")
 
   defp texts(text, _owner) when is_binary(text), do: [text]
-  defp texts(nothing, _owner) when nothing in [nil, false, []], do: []
+  defp texts(nothing, _owner) when nothing in [nil, false], do: []
 
-  defp texts([class | rest], owner) when is_list(rest),
-    do: texts(class, owner) ++ texts(rest, owner)
+  defp texts(classes, owner) when is_list(classes) do
+    if List.improper?(classes),
+      do: refuse!(classes, owner),
+      else: Enum.flat_map(classes, &texts(&1, owner))
+  end
 
-  defp texts(other, owner) do
+  defp texts(other, owner), do: refuse!(other, owner)
+
+  @spec refuse!(term(), String.t()) :: no_return()
+  defp refuse!(other, owner) do
     raise ArgumentError,
           "#{owner} must be text, or a list of text in which nil and false are left out, as in " <>
             ~s|class={["p-4", @on && "bg-red-500"]}; it has #{Hob.ValueKind.name(other)}|
