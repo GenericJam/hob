@@ -383,10 +383,10 @@ defmodule Examples.ImageLab.Coordinator do
      %{
        runtime: runtime,
        task_supervisor: Keyword.fetch!(opts, :task_supervisor),
-       read: Keyword.get(opts, :read, &File.read/1),
+       read: Keyword.get(opts, :read, &File.read(&1, [:raw])),
        decode: Keyword.get(opts, :decode, &Hob.Image.decode/1),
        analyze: Keyword.get(opts, :analyze, &Analysis.analyze/2),
-       write: Keyword.get(opts, :write, &File.write/2),
+       write: Keyword.get(opts, :write, &File.write(&1, &2, [:raw])),
        owner: Keyword.get(opts, :owner),
        load_task: nil,
        export_task: nil
