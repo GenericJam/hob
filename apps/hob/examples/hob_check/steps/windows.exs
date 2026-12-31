@@ -2,7 +2,7 @@
 # window when most of them are one line.
 [
   {"accents", "Accents",
-   "In One line, hold Alt and type 0233 on the number pad: é. Then press Win+. and pick an emoji: it should appear once and whole."},
+   "With Num Lock on, hold Alt and type 0233 on the number pad in One line: é. Then press Win+. and pick an emoji: it should appear once and whole."},
   {"japanese", "Japanese",
    "Add it once: Settings, Time & language, Language & region, Japanese. Win+Space switches to it, Alt+` from A to あ. Type nihongo in One line and in Several lines: underlined. Space makes 日本語, Space again lists choices next to the text, Enter takes one."},
   {"screen_reader", "Narrator",
