@@ -3,7 +3,9 @@ defmodule Hob.UI.ComponentsTest do
 
   alias Hob.Element
   alias Hob.Event.Tag
+  alias Hob.Template.Component.Slot
   alias Hob.UI
+  alias Hob.UI.Overlay
   alias Hob.Window.Tree
 
   test "builds progress, file-read, and clipboard controls" do
@@ -209,6 +211,28 @@ defmodule Hob.UI.ComponentsTest do
     }
 
     assert %Element{type: :ui_tree} = UI.tree(tree)
+  end
+
+  test "a slot, which sends no events, takes no tag" do
+    slot = &%Slot{attrs: &1, children: ["Open"]}
+    items = [slot.(value: "open", on_click: :open)]
+    menu = %{id: "menu", label: "Menu", open: false, trigger: [slot.([])], item: items}
+
+    popover = %{
+      id: "more",
+      label: "More",
+      open: false,
+      trigger: [slot.(on_click: :open)],
+      content: [slot.([])]
+    }
+
+    assert_raise Tree.EventError, ~r/on_click on a slot :item: .*never sends it/, fn ->
+      Overlay.dropdown_menu(Map.merge(menu, %{"phx-select": "chosen", "phx-change": "opened"}))
+    end
+
+    assert_raise Tree.EventError, ~r/on_click on a slot :trigger: .*never sends it/, fn ->
+      Overlay.popover(Map.put(popover, :"phx-change", "opened"))
+    end
 
     assert_raise ArgumentError, ~r/ui_progress received unsupported attributes: :on_click/, fn ->
       UI.progress(%{id: "done", label: "Done", on_click: :done})

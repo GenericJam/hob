@@ -5,7 +5,8 @@ defmodule Hob.Window.CrashReport do
   Adapted from `Mob.CrashReport`. Exceptions carry the terms they failed on: a `KeyError`'s
   message prints the map it searched, and a `FunctionClauseError`'s top stack frame holds
   the arguments. So of a crash the exception's module, the arities and the lines survive, not
-  its message or arguments. An exit reason that isn't a crash keeps its atoms, so that
+  its message or arguments. `Hob.Window.Tree.EventError` keeps its message, which only names an
+  attribute and an element. An exit reason that isn't a crash keeps its atoms, so that
   `{:shutdown, :closed}` still says something. A message keeps its tag and loses its payload,
   atoms included: a toggle's `true` is the user's.
 

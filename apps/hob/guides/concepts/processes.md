@@ -127,7 +127,9 @@ Start one `Hob.Windows` under your supervisor and open windows by name:
 | The native side doesn't take a tree | The newest one is sent again, six times over about 3 seconds. Then one error is logged, and the window shows an old state until its next change |
 | It dies again and again | After 5 restarts in 10 seconds the window is closed for good, and the log says so |
 
-Logs name the exception and the line, never its message, the arguments or the assigns.
+Logs name the exception and the line, never its message, the arguments or the assigns. The one
+message they show is that of an event no window gets, such as `on_click` on a `<text>`: it names
+the event and the element.
 
 ## Closing
 
