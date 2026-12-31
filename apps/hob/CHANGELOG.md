@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `os_a11y` compares one frame with itself. A frame drawn between its two readings appeared as
+  differences. (#33)
+
 ## 0.1.0-rc.1 - 2026-12-31
 
 ### Removed
