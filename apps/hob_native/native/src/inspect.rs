@@ -1571,15 +1571,43 @@ pub(crate) struct DisplayInfo {
     pub(crate) primary: bool,
 }
 
-fn rect(bounds: gpui::Bounds<gpui::Pixels>) -> Vec<f64> {
-    [
-        bounds.origin.x,
-        bounds.origin.y,
-        bounds.size.width,
-        bounds.size.height,
+fn rect((x, y): (f64, f64), bounds: gpui::Bounds<gpui::Pixels>) -> Vec<f64> {
+    vec![
+        x + f64::from(f32::from(bounds.origin.x)),
+        y + f64::from(f32::from(bounds.origin.y)),
+        f64::from(f32::from(bounds.size.width)),
+        f64::from(f32::from(bounds.size.height)),
     ]
-    .map(|value| f32::from(value) as f64)
-    .to_vec()
+}
+
+/// What to add to GPUI's positions on `display` for screen points, whose origin is the
+/// primary display's top-left corner. GPUI counts from the display's own corner on macOS.
+#[cfg(target_os = "macos")]
+fn display_origin(display: &dyn gpui::PlatformDisplay) -> (f64, f64) {
+    #[repr(C)]
+    struct CGRect {
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+    }
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGDisplayBounds(display: u32) -> CGRect;
+    }
+
+    let Ok(id) = u32::try_from(u64::from(display.id())) else {
+        return (0.0, 0.0);
+    };
+    // SAFETY: any number may be asked for; one that isn't a display's has no bounds.
+    let bounds = unsafe { CGDisplayBounds(id) };
+    (bounds.x, bounds.y)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn display_origin(_display: &dyn gpui::PlatformDisplay) -> (f64, f64) {
+    (0.0, 0.0)
 }
 
 /// The app's displays, the primary one first.
@@ -1590,8 +1618,8 @@ pub(crate) fn displays(cx: &gpui::App) -> Vec<DisplayInfo> {
         .into_iter()
         .map(|display| DisplayInfo {
             id: u64::from(display.id()),
-            bounds: rect(display.bounds()),
-            visible: rect(display.visible_bounds()),
+            bounds: rect(display_origin(&*display), display.bounds()),
+            visible: rect(display_origin(&*display), display.visible_bounds()),
             primary: Some(display.id()) == primary,
         })
         .collect::<Vec<_>>();
@@ -1650,6 +1678,9 @@ pub(crate) fn window_info(
     let bounds = window.bounds();
     let (x, y) = crate::ui_scale::content_origin(window)
         .unwrap_or((f32::from(bounds.origin.x), f32::from(bounds.origin.y)));
+    let (left, top) = window
+        .display(cx)
+        .map_or((0.0, 0.0), |display| display_origin(&*display));
     let content = window.viewport_size();
     // gpui's inherent `Window::window_handle` returns its own handle type; the platform
     // handle comes from the raw-window-handle trait. A window without one is the
@@ -1672,8 +1703,8 @@ pub(crate) fn window_info(
     let state = crate::window_state::state(window, cx);
     WindowInfo {
         platform,
-        x: x as f64,
-        y: y as f64,
+        x: left + x as f64,
+        y: top + y as f64,
         width: f32::from(bounds.size.width) as f64,
         height: f32::from(bounds.size.height) as f64,
         content_width: f32::from(content.width) as f64,

@@ -346,7 +346,9 @@ mix ci
   shell overrides it, and a newer clippy can report lints CI won't; keep both clean.
 - The macOS desktop E2E suite (`mix hob.test.e2e`) drives the real mouse and keyboard:
   the app hosting the shell needs Accessibility and Screen Recording permission
-  (System Settings › Privacy & Security). The suite says which one is missing.
+  (System Settings › Privacy & Security). The suite says which one is missing. Where a
+  person works on the Mac, wait until it is idle, and with a second display run it there:
+  `HOB_DISPLAY=2 mix hob.test.e2e`. A few faults show only with two displays.
 - The Linux desktop suite runs under Xvfb with Lavapipe (see Test structure); a
   container with the CI packages works on macOS hosts. Its dev-reload tests need
   `inotify-tools`.
