@@ -323,6 +323,8 @@ To publish one:
    It tries the packages in an app without Rust, and then publishes `hob`,
    `hob_components` and `hob_native` with their documentation. It needs the repository
    secret `HEX_API_KEY`, a key from https://hex.pm/dashboard/keys that may write to the API.
+   Hex holds each package until an owner approves it under **Staged releases** on the
+   dashboard, and the workflow waits for that. After 90 minutes it gives up; start it again.
 
 Dependencies on the `main` branch, or on that commit or a later one, load the
 precompiled NIFs until the native sources change again. A dependency pinned to the tag
