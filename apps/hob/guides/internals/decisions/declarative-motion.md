@@ -12,7 +12,7 @@ A motion request requires a stable element `id` and a monotonically increasing
 ```heex
 <div
   id="notice"
-  motion_request={assigns.notice_motion}
+  motion_request={@notice_motion}
   motion_duration={180}
   motion_easing="ease_out"
   motion_from_opacity={0.0}

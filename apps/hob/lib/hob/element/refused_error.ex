@@ -3,7 +3,7 @@ defmodule Hob.Element.RefusedError do
   An element that waits for an event that never comes, or that can't do yet what it seems to.
 
   The message holds names from the template, of elements and attributes, and never a value. So the
-  log of a `Hob.Window` shows it, which withholds the message of every other exception.
+  log of a `Hob.Window` shows it, which withholds the message of nearly every other exception.
   """
 
   defexception [:message]

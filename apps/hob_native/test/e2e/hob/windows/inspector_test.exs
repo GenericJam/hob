@@ -23,20 +23,20 @@ defmodule Hob.Windows.InspectorE2ETest do
     @impl Hob.Window
     def render(assigns) do
       ~HOB"""
-      <div id="form" class={["flex flex-col w-full h-full gap-2 p-2", if(assigns.saved > 0, do: "bg-red-500", else: "bg-white")]}>
-        <Hob.UI.input id="name" label="Name" value={assigns.name} on_change={:name} />
-        <Hob.UI.input id="secret" label="Password" masked={true} value={assigns.secret} on_change={:secret} />
+      <div id="form" class={["flex flex-col w-full h-full gap-2 p-2", if(@saved > 0, do: "bg-red-500", else: "bg-white")]}>
+        <Hob.UI.input id="name" label="Name" value={@name} on_change={:name} />
+        <Hob.UI.input id="secret" label="Password" masked={true} value={@secret} on_change={:secret} />
         <Hob.UI.select
           id="language"
           label="Language"
-          value={assigns.language}
+          value={@language}
           options={[{"Rust", "rust"}, {"Elixir", "elixir"}, {"Zig", "zig"}]}
           on_change={:language}
         />
-        <Hob.UI.checkbox id="on" label="On" checked={assigns.on} on_change={:on} />
-        <Hob.UI.button id="save" label="Save" disabled={assigns.name == ""} on_click={{:save, 1}} />
+        <Hob.UI.checkbox id="on" label="On" checked={@on} on_change={:on} />
+        <Hob.UI.button id="save" label="Save" disabled={@name == ""} on_click={{:save, 1}} />
         <div id="raise" on_click={:raise}><text>Raise</text></div>
-        <text id="saved">Saved {assigns.saved} times</text>
+        <text id="saved">Saved {@saved} times</text>
       </div>
       """
     end
@@ -71,7 +71,7 @@ defmodule Hob.Windows.InspectorE2ETest do
     def render(assigns) do
       ~HOB"""
       <div class="flex flex-col w-full h-full">
-        <text :for={n <- 1..rem(assigns.count, 7)//1} id={"extra-#{n}"}>{"extra #{n}"}</text>
+        <text :for={n <- 1..rem(@count, 7)//1} id={"extra-#{n}"}>{"extra #{n}"}</text>
         <Hob.UI.button id="stop" label="Stop" on_click={:stop} />
       </div>
       """

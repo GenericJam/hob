@@ -19,10 +19,10 @@ defmodule Hob.Test.Native.WindowTest do
     def render(assigns) do
       ~HOB"""
       <div id="notes" class="flex flex-col w-full h-full">
-        <text id="count">Count: {assigns.count}</text>
-        <Hob.UI.input id="title" label="Title" value={assigns.title} on_change={:title} />
+        <text id="count">Count: {@count}</text>
+        <Hob.UI.input id="title" label="Title" value={@title} on_change={:title} />
         <div id="add" class="w-20 h-6" on_click={:add}><text>Add</text></div>
-        <div :if={assigns.count > 1} id="reset" class="w-20 h-6" on_click={:reset}>
+        <div :if={@count > 1} id="reset" class="w-20 h-6" on_click={:reset}>
           <text>Reset</text>
         </div>
         <div id="raise" class="w-20 h-6" on_click={:raise}><text>Raise</text></div>

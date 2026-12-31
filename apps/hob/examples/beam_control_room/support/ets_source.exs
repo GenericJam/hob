@@ -289,7 +289,7 @@ defmodule Examples.BeamControlRoom.EtsView do
         <UI.input
           id="table-filter"
           label="Table filter"
-          value={assigns.query}
+          value={@query}
           placeholder="Filter by table name, owner, type, or protection"
           cleanable={true}
           phx-change="filter_changed"
@@ -301,21 +301,21 @@ defmodule Examples.BeamControlRoom.EtsView do
           <UI.data_table
             id="ets-tables"
             label="ETS tables"
-            total_count={assigns.table_total}
-            offset={assigns.table_offset}
+            total_count={@table_total}
+            offset={@table_offset}
             selected={selected}
-            selected_index={assigns.selected_table_index}
+            selected_index={@selected_table_index}
             reveal={selected}
-            reveal_index={assigns.selected_table_index}
-            sort_column={assigns.sort_column}
-            sort_direction={assigns.sort_direction}
+            reveal_index={@selected_table_index}
+            sort_column={@sort_column}
+            sort_direction={@sort_direction}
             item_height={46}
             phx-change="table_selected"
             phx-sort="table_sorted"
             phx-range="tables_range"
             class="h-[620px]"
           >
-            {table_columns() ++ Enum.map(assigns.tables, &table_row/1)}
+            {table_columns() ++ Enum.map(@tables, &table_row/1)}
           </UI.data_table>
         </div>
 
@@ -434,31 +434,29 @@ defmodule Examples.BeamControlRoom.EtsView do
   end
 
   defp entry_panel(assigns) do
-    panel = %{assigns: assigns, selected: assigns.selected_entry}
-
     ~HOB"""
     <div class="flex flex-col h-[620px]">
       <div class="flex flex-col gap-1 p-3" style={[background: {:rgb, 0x1E293B}]}>
-        <text class="text-white font-semibold">{panel.assigns.selected_table_metadata.name}</text>
-        <text style={[color: {:rgb, 0x94A3B8}]}>{table_details(panel.assigns.selected_table_metadata)}</text>
+        <text class="text-white font-semibold">{@selected_table_metadata.name}</text>
+        <text style={[color: {:rgb, 0x94A3B8}]}>{table_details(@selected_table_metadata)}</text>
       </div>
       <UI.data_table
         id="ets-entries"
         label="ETS objects"
-        total_count={panel.assigns.entry_total}
-        offset={panel.assigns.entry_offset}
-        selected={panel.selected && panel.selected.id}
-        selected_index={panel.assigns.selected_entry_index}
-        reveal={panel.selected && panel.selected.id}
-        reveal_index={panel.assigns.selected_entry_index}
+        total_count={@entry_total}
+        offset={@entry_offset}
+        selected={@selected_entry && @selected_entry.id}
+        selected_index={@selected_entry_index}
+        reveal={@selected_entry && @selected_entry.id}
+        reveal_index={@selected_entry_index}
         item_height={44}
         phx-change="entry_selected"
         phx-range="entries_range"
         class="h-[400px]"
       >
-        {entry_columns() ++ Enum.map(panel.assigns.entries, &entry_row/1)}
+        {entry_columns() ++ Enum.map(@entries, &entry_row/1)}
       </UI.data_table>
-      {entry_details(panel.selected)}
+      {entry_details(@selected_entry)}
     </div>
     """
   end
@@ -490,7 +488,7 @@ defmodule Examples.BeamControlRoom.EtsView do
     ~HOB"""
     <div class="flex flex-col h-[100px] gap-1 p-3">
       <text style={[color: {:rgb, 0x94A3B8}]}>Selected object</text>
-      <text class="text-white">{assigns.entry.object}</text>
+      <text class="text-white">{@entry.object}</text>
     </div>
     """
   end

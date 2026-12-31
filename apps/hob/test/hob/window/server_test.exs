@@ -15,6 +15,18 @@ defmodule Hob.Window.ServerTest do
   @moduletag :capture_log
   @secret "SECRET-ASSIGN"
 
+  defmodule Titled do
+    use Hob.Window
+
+    @impl Hob.Window
+    def render(%{typo?: true} = assigns), do: ~HOB(<text>{@titel}</text>)
+    def render(assigns), do: ~HOB(<text>{@title}</text>)
+
+    @impl Hob.Window
+    def handle_info({:change, :typo?, value}, socket),
+      do: {:noreply, Socket.assign(socket, :typo?, value)}
+  end
+
   setup do
     start_supervised!({Fake, subscriber: self()})
     %{windows: start_supervised!({Windows, native: Fake, session: %{user: :alice}})}
@@ -67,6 +79,23 @@ defmodule Hob.Window.ServerTest do
 
       assert message =~ "phx-scroll on a div"
       refute message =~ @secret
+    end
+
+    test "reads @title from the assigns, and the log names one that isn't there",
+         %{windows: windows} do
+      {id, _pid} = open(windows, Titled, %{title: @secret})
+      assert_received {:hob_fake, :open, ^id, %{tree: %{children: [@secret]}}, 0}
+
+      log =
+        capture_log(fn ->
+          Fake.push(id, {:change, :typo?, true})
+          assert_receive {:hob_fake, :update, ^id, _frame, 1}
+        end)
+
+      assert log =~ "render/1 or menus/1 failed"
+      assert log =~ "@titel"
+      assert log =~ "Did you mean @title?"
+      refute log =~ @secret
     end
 
     defp elements(%{ids: ids}) do

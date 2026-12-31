@@ -28,8 +28,8 @@ defmodule Hob.Test.WindowTest do
     def render(assigns) do
       ~HOB"""
       <div id="notes">
-        <text id="title">Title: {assigns.title}</text>
-        <Hob.UI.input id="input" label="Name" value={assigns.title} on_change={:title} />
+        <text id="title">Title: {@title}</text>
+        <Hob.UI.input id="input" label="Name" value={@title} on_change={:title} />
         <Hob.UI.button id="save" label="Save" on_click={{:save, 1}} />
         <Hob.UI.button id="off" label="Off" disabled={true} on_click={:off} />
         <div id="named" phx-click="named"><text>Named</text></div>

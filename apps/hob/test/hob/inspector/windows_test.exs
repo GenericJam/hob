@@ -26,13 +26,13 @@ defmodule Hob.Inspector.WindowsTest do
     @impl Hob.Window
     def render(assigns) do
       ~HOB"""
-      <div id="login" class={assigns.colour}>
-        <Hob.UI.input id="name" label="Name" value={assigns.name} on_change={:name} />
-        <Hob.UI.input id="secret" label="Password" masked={true} value={assigns.secret} on_change={{:secret, 1}} />
-        <Hob.UI.button id="enter" label="Enter" on_click={{:enter, assigns.name}} />
+      <div id="login" class={@colour}>
+        <Hob.UI.input id="name" label="Name" value={@name} on_change={:name} />
+        <Hob.UI.input id="secret" label="Password" masked={true} value={@secret} on_change={{:secret, 1}} />
+        <Hob.UI.button id="enter" label="Enter" on_click={{:enter, @name}} />
         <div id="raise" on_click={:raise}><text>Raise</text></div>
         <div id="nobody" on_click={:nobody}><text>Nobody</text></div>
-        <text id="tries" accessibility_live="polite">Tries: {assigns.tries}</text>
+        <text id="tries" accessibility_live="polite">Tries: {@tries}</text>
       </div>
       """
     end

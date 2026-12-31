@@ -26,10 +26,10 @@ defmodule MyApp.Counter do
   def render(assigns) do
     ~HOB"""
     <div class="flex flex-col gap-2 p-4">
-      <text id="count">Count: {assigns.count}</text>
+      <text id="count">Count: {@count}</text>
       <Hob.UI.button id="add" label="Add" on_click={:add} />
-      <Hob.UI.input id="name" label="Name" value={assigns.name} on_change={:name} />
-      <Hob.UI.button id="save" label="Save" disabled={assigns.name == ""} on_click={:save} />
+      <Hob.UI.input id="name" label="Name" value={@name} on_change={:name} />
+      <Hob.UI.button id="save" label="Save" disabled={@name == ""} on_click={:save} />
     </div>
     """
   end
