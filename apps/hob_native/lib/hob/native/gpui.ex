@@ -1,0 +1,122 @@
+defmodule Hob.Native.GPUI do
+  @moduledoc """
+  The windows of `Hob.Windows` on the screen, drawn by GPUI: `Hob.Native` for real.
+
+      children = [{Hob.Windows, native: Hob.Native.GPUI, name: MyApp.Windows, app_name: "Notes"}]
+
+  A window's `c:Hob.Window.render/1` returns what `~HOB` makes, with `on_click={tag}` and
+  `on_change={tag}` (`Hob.Event.Tag`). GPUI starts with the first window that opens. It is one per
+  VM, and `Hob.Display.Native` uses the same: started beside the windows, without a window of its
+  own, that sets the app's theme, fonts, name and icon for these windows too. Its `:ui_scale` is
+  for its own windows only.
+
+  `HOB_HEADLESS=1` works as `Hob.Display.Native.headless?/0` says.
+
+  ## What these windows don't have yet
+
+    * Menus. What `c:Hob.Window.menus/1` returns is checked, but not shown, and its shortcuts do
+      nothing. A warning says so as the window opens.
+    * Any event but a click, a change and the request to close. A tree that asks for another,
+      with `phx-submit` or `phx-scroll` for example, fails to render and says why.
+    * Images by `Hob.ResourceRef`, streams, file dialogs, announcements, `Hob.Inspector` and the
+      UI scale, which `Hob.Runtime` has.
+  """
+
+  @behaviour Hob.Native
+
+  require Logger
+
+  alias Hob.Event.Tag
+  alias Hob.Native.Backend
+  alias Hob.Native.Environment
+
+  @default_size {800, 600}
+
+  @impl Hob.Native
+  def open(window_id, options, frame, notify) when notify == self() do
+    :ok = Environment.put()
+
+    window = %{
+      id: window_id,
+      title: options.title,
+      size: Tuple.to_list(options.size || @default_size),
+      min_size: options.min_size && Tuple.to_list(options.min_size),
+      resizable: options.resizable,
+      chrome: options.chrome,
+      lifecycle: [:close_request],
+      commands: [],
+      release_focus: true,
+      root: %{tree: frame.tree}
+    }
+
+    with :ok <- Backend.window_process_open(window), do: warn_of_menus(window_id, frame.menus)
+  end
+
+  @impl Hob.Native
+  def update(window_id, frame), do: Backend.window_process_update(window_id, frame.tree)
+
+  @impl Hob.Native
+  def drain(window_id) do
+    with {:ok, events} <- Backend.window_process_drain(window_id),
+         do: {:ok, Enum.flat_map(events, &event/1)}
+  end
+
+  @impl Hob.Native
+  def focus(window_id), do: Backend.window_process_focus(window_id)
+
+  @impl Hob.Native
+  def follow_focus(pid), do: Backend.window_process_follow_focus(pid)
+
+  @impl Hob.Native
+  def close(window_id) do
+    with {:ok, waiting} <- Backend.window_process_close(window_id) do
+      if waiting > 0,
+        do: Logger.debug("[hob] window #{window_id} closed with #{waiting} events waiting")
+
+      :ok
+    end
+  end
+
+  @doc """
+  How many events nobody saw, over all windows since the VM started: those still waiting when
+  their window closed, and those that came after. A window that is opened again after a crash
+  never gets the events of the one before it.
+  """
+  @spec dropped_events() :: non_neg_integer()
+  def dropped_events do
+    {:ok, dropped} = Backend.window_process_dropped()
+    dropped
+  end
+
+  @doc """
+  The native runtime of an open window, for the functions of `Hob.Native.Backend` that look at
+  one, as `inspect_layout/2` and `capture_window/3`. For tests and tools.
+  """
+  @spec runtime(Hob.Native.window_id()) :: {:ok, reference()} | {:error, :unknown_window}
+  def runtime(window_id), do: Backend.window_process_runtime(window_id)
+
+  # The native side has one shape for its events, the maps `Hob.Runtime` takes. This is the only
+  # place that knows both.
+  defp event(%{type: :click, event: name} = click) do
+    [{:click, Tag.decode(name), Map.get(click, :value, %{modifiers: []})}]
+  end
+
+  defp event(%{type: :change, event: name} = change),
+    do: [{:change, Tag.decode(name), change[:value]}]
+
+  defp event(%{type: :window_close_request}), do: [{:window, :close_request}]
+
+  # Nothing the user did: a tree can't ask for those (`Hob.Window.Tree`).
+  defp event(%{type: type}) do
+    Logger.warning("[hob] a native event #{inspect(type)} has no place in Hob.Native; left out")
+    []
+  end
+
+  defp warn_of_menus(window_id, menus) do
+    # On a Mac hob's own app menu is always there.
+    if Enum.drop(menus, if(match?({:unix, :darwin}, :os.type()), do: 1, else: 0)) != [],
+      do: Logger.warning("[hob] window #{window_id} has menus, which can't be shown yet")
+
+    :ok
+  end
+end

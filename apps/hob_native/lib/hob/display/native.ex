@@ -55,6 +55,7 @@ defmodule Hob.Display.Native do
 
   alias Hob.Display.Native.ThemeColors
   alias Hob.Inspector.NativeUI
+  alias Hob.Native.Environment
 
   @behaviour Hob.Display
 
@@ -78,10 +79,7 @@ defmodule Hob.Display.Native do
   The native application reads this once, when it starts.
   """
   @spec headless?() :: boolean()
-  def headless?,
-    do:
-      System.get_env("HOB_HEADLESS") == "1" or
-        Application.get_env(:hob, :headless, false) == true
+  defdelegate headless?(), to: Environment
 
   @doc """
   Whether macOS may slow the app down while none of its windows can be seen (App Nap):
@@ -93,10 +91,7 @@ defmodule Hob.Display.Native do
   reads this once, when it starts. Other systems have no App Nap.
   """
   @spec app_nap?() :: boolean()
-  def app_nap?,
-    do:
-      System.get_env("HOB_APP_NAP") == "1" or
-        Application.get_env(:hob, :app_nap, false) == true
+  defdelegate app_nap?(), to: Environment
 
   # A sync that opens a window waits (natively, up to 30 s) for it to be created, which
   # software rendering can be slow at; every other native command keeps its own 5 s limit.
@@ -488,9 +483,7 @@ defmodule Hob.Display.Native do
   def init(opts) do
     identity = Keyword.get(opts, :application_identity)
 
-    # The native application reads the environment when the first display starts it.
-    if headless?(), do: System.put_env("HOB_HEADLESS", "1")
-    if app_nap?(), do: System.put_env("HOB_APP_NAP", "1")
+    :ok = Environment.put()
 
     with :ok <- native_compiled(),
          {:ok, theme_colors} <- ThemeColors.parse(Keyword.get(opts, :theme_colors)),

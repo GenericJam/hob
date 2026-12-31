@@ -57,6 +57,21 @@ defmodule Hob.TestSupport.Desktop.Linux do
   def type!(window_id, text),
     do: command!(["type", "--window", window_id, "--delay", "30", text])
 
+  # Through XTest to the focused window, as a keyboard's: `delay` ms between the characters, 10
+  # for about a hundred a second.
+  def type_fast!(text, delay), do: command!(["type", "--delay", to_string(delay), text])
+
+  # The same for keys by name (`"a"`, `"space"`, `"BackSpace"`).
+  def press_fast!(keys, delay) do
+    for some <- Enum.chunk_every(keys, 500),
+        do: command!(["key", "--delay", to_string(delay) | some])
+
+    :ok
+  end
+
+  def move_window!(window_id, x, y),
+    do: command!(["windowmove", "--sync", window_id, to_string(x), to_string(y)])
+
   def key!(window_id, key), do: command!(["key", "--window", window_id, linux_key(key)])
 
   # Through XTest to the focused window (a key sent with --window isn't auto-repeated by
