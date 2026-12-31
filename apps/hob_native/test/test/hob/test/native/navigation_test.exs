@@ -121,10 +121,27 @@ defmodule Hob.Test.Native.NavigationTest do
     assert aria_snapshot(ui) == """
            - button "Settings" [expanded]:
              - button "Open settings" #dialog-trigger
-           - dialog "Settings" [focused]:
-             - button "Apply" #dialog-action
-           - button "Close" #settings-dialog-close
+           - dialog "Settings":
+             - group [focused]:
+               - button "Apply" #dialog-action
+             - button "Close" #settings-dialog-close
            """
+  end
+
+  test "a dialog closed and opened again is there once, with the focus in it", %{ui: ui} do
+    render(ui, DialogView, open: true)
+    opened = aria_snapshot(ui)
+
+    render(ui, DialogView, open: false)
+    refute aria_snapshot(ui) =~ "- dialog"
+    render(ui, DialogView, open: true)
+    settle(ui)
+    click(ui, "dialog-action")
+    assert_receive {:hob, ^ui, {:event, %{type: :click, event: "dialog_action"}}}
+    advance(ui, 1_000)
+    render(ui, DialogView, open: true)
+
+    assert aria_snapshot(ui) == opened
   end
 
   test "dialog routes Escape closure and restores its trigger focus", %{ui: ui} do

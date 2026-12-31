@@ -249,7 +249,8 @@ mix ci
   {"target": ..., "direction": "up"}` (two fingers on a trackpad; the content follows
   them), `long_press {"target": ..., "duration": 800}` (press, hold, release) and `touch
   {"target": ...}` (a finger tap, a click; with `"by": [0, -200]` a pan). GPUI has no
-  rotate event and no touch long press; say so rather than faking one.
+  rotate event, and `long_press` is the mouse's: GPUI's touch long press isn't driven
+  yet. Say so rather than faking one.
 - Test window states with the inspector: `minimize` / `restore`, `maximize` /
   `unmaximize`, `fullscreen` (`{"exit": true}` leaves), `move_window {"x", "y"}` or
   `{"display": ID}` (ids from `displays`); each waits for the window system and returns
@@ -345,7 +346,9 @@ mix ci
   shell overrides it, and a newer clippy can report lints CI won't; keep both clean.
 - The macOS desktop E2E suite (`mix hob.test.e2e`) drives the real mouse and keyboard:
   the app hosting the shell needs Accessibility and Screen Recording permission
-  (System Settings › Privacy & Security). The suite says which one is missing.
+  (System Settings › Privacy & Security). The suite says which one is missing. Where a
+  person works on the Mac, wait until it is idle, and with a second display run it there:
+  `HOB_DISPLAY=2 mix hob.test.e2e`. A few faults show only with two displays.
 - The Linux desktop suite runs under Xvfb with Lavapipe (see Test structure); a
   container with the CI packages works on macOS hosts. Its dev-reload tests need
   `inotify-tools`.
@@ -404,6 +407,6 @@ mix ci
 - Publish coordinated Hex packages in dependency order: `hob`, then
   `hob_components`, then `hob_native`, then `hob_dev`.
 - `mix hex.build`/`mix hex.publish` in `apps/hob_native` copy the workspace
-  `Cargo.lock` into `native/` first (it is git-ignored there). It pins Zed for source
-  builds: the manifests and gpui-component name Zed without a revision, and Cargo
-  can't patch a git source to the same repository, so the lockfile is the pin.
+  `Cargo.lock` into `native/` first (it is git-ignored there), so a source build uses
+  the versions hob is tested with. The gpui crates are also pinned exactly in the
+  manifests; `apps/hob_native/native/compat/README.md` says how to move them.

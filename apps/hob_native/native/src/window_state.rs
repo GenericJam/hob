@@ -19,8 +19,8 @@
 //! window, as when a window moves to a display of another DPI, without touching the
 //! operating system's setting: on macOS the app's `NSScreen`s answer `backingScaleFactor`
 //! with it and each window's view hears `viewDidChangeBackingProperties`; on Windows each
-//! window gets the `WM_DPICHANGED` the system sends; on X11 and Wayland gpui_linux's
-//! windows take it (`gpui_linux::simulate_scale_factor`, a patch in compat/gpui_linux).
+//! window gets the `WM_DPICHANGED` the system sends; on X11 and Wayland the
+//! windows take it from `gpui_platform_linux::simulate_scale_factor`, one of our patches.
 //! GPUI then lays out, rasterises and draws at the new scale, and the window's content
 //! keeps its size in points.
 
@@ -735,14 +735,14 @@ mod platform {
 
     #[cfg(feature = "desktop")]
     pub(super) fn simulate_scale(cx: &mut gpui::App, scale: Option<f32>) {
-        cx.spawn(async move |_cx| gpui_linux::simulate_scale_factor(scale))
+        cx.spawn(async move |_cx| gpui_platform_linux::simulate_scale_factor(scale))
             .detach();
     }
 
     #[cfg(not(feature = "desktop"))]
     pub(super) fn simulate_scale(_cx: &mut gpui::App, _scale: Option<f32>) {}
 
-    /// gpui_linux opens new windows at the scale it simulates.
+    /// gpui_platform_linux opens new windows at the scale it simulates.
     pub(super) fn opened(_window: &gpui::Window, _cx: &mut gpui::App) {}
 }
 

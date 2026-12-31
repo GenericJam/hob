@@ -15,7 +15,7 @@
 use crate::BackgroundExecutor;
 use futures::channel::oneshot;
 use futures::future::{self, Either};
-pub use scheduler::Instant;
+pub use gpui_scheduler::Instant;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;

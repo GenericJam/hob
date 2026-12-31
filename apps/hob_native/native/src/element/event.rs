@@ -139,7 +139,7 @@ pub(crate) fn apply_click_event(
                         &pointer_runtime,
                         window_id,
                         &pointer_event,
-                        crate::event::click_modifiers(&click.modifiers()),
+                        crate::event::click_modifiers(&click.modifiers(), cx),
                     );
                     if release_focus && !click.is_keyboard() {
                         window.blur(cx);

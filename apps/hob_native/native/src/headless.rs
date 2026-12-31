@@ -29,14 +29,15 @@
 use crate::gpui;
 use futures::{channel::mpsc, StreamExt};
 use gpui::{
-    Action, AnyWindowHandle, BackgroundExecutor, Capslock, ClipboardItem, CursorStyle, Decorations,
-    DispatchEventResult, ForegroundExecutor, GpuSpecs, Keymap, Menu, MenuItem, Modifiers,
-    OwnedMenu, PathPromptOptions, Pixels, Platform, PlatformAtlas, PlatformDisplay, PlatformInput,
-    PlatformInputHandler, PlatformKeyboardLayout, PlatformKeyboardMapper, PlatformTextSystem,
-    PlatformWindow, Point, PromptButton, PromptLevel, RequestFrameOptions, Scene, Size,
-    SystemNotification, Task, ThermalState, WindowAppearance, WindowBackgroundAppearance,
-    WindowBounds, WindowButtonLayout, WindowControlArea, WindowControls, WindowDecorations,
-    WindowId, WindowParams,
+    Action, ActivationPolicy, ActivityGuard, AnyWindowHandle, BackgroundExecutor, Capslock,
+    ClipboardItem, CursorStyle, Decorations, DispatchEventResult, ForegroundExecutor, GpuSpecs,
+    Keymap, Menu, MenuItem, Modifiers, OwnedMenu, PathPromptOptions, Pixels, Platform,
+    PlatformAtlas, PlatformDisplay, PlatformInfo, PlatformInput, PlatformInputHandler,
+    PlatformKeyboardLayout, PlatformKeyboardMapper, PlatformTextSystem, PlatformWindow, Point,
+    PowerMode, PromptButton, PromptLevel, RequestFrameOptions, Scene, Size, SystemNotification,
+    Task, ThermalState, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
+    WindowButtonLayout, WindowControlArea, WindowControls, WindowDecorations, WindowId,
+    WindowParams, WindowVisibility,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -74,7 +75,7 @@ pub(crate) fn note_input(window: WindowId, input: &PlatformInput) {
         PlatformInput::MouseUp(event) => (Some(event.position), Some(event.modifiers), None),
         PlatformInput::MouseMove(event) => (Some(event.position), Some(event.modifiers), None),
         PlatformInput::MouseExited(event) => (Some(event.position), Some(event.modifiers), None),
-        PlatformInput::ScrollWheel(event) => (Some(event.position), Some(event.modifiers), None),
+        PlatformInput::Scroll(event) => (Some(event.position), Some(event.modifiers), None),
         PlatformInput::Touch(event) => (Some(event.position), None, None),
         PlatformInput::FileDrop(
             gpui::FileDropEvent::Entered { position, .. }
@@ -159,6 +160,18 @@ fn deactivate_later(executor: &ForegroundExecutor, id: WindowId) {
         .detach();
 }
 
+/// Tells GPUI whether `id` is visible on a later turn of the main loop, as the operating
+/// system reports a window it minimized or restored.
+fn report_visibility_later(executor: &ForegroundExecutor, id: WindowId) {
+    executor
+        .spawn(async move {
+            if let Some(window) = find(id) {
+                window.report_visibility();
+            }
+        })
+        .detach();
+}
+
 /// The window states a headless window simulates.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct SimulatedState {
@@ -183,6 +196,7 @@ pub(crate) fn set_minimized(id: WindowId, minimized: bool) -> Result<(), String>
     }
     state.minimized = minimized;
     window.state.set(state);
+    report_visibility_later(&window.executor, id);
     if minimized {
         deactivate_later(&window.executor, id);
     } else {
@@ -251,6 +265,7 @@ struct WindowShared {
     handle: AnyWindowHandle,
     active: Cell<bool>,
     on_active_status_change: RefCell<Option<ActiveStatusCallback>>,
+    on_visibility_change: RefCell<Option<VisibilityCallback>>,
     mouse: Cell<Point<Pixels>>,
     modifiers: Cell<Modifiers>,
     capslock: Cell<Capslock>,
@@ -284,10 +299,31 @@ impl WindowShared {
                 .get_or_insert(callback);
         }
     }
+
+    /// A headless window counts as visible, though nobody sees it: its frames are drawn
+    /// and captured. A minimized one doesn't.
+    fn visibility(&self) -> WindowVisibility {
+        if self.state.get().minimized {
+            WindowVisibility::Hidden
+        } else {
+            WindowVisibility::Visible
+        }
+    }
+
+    fn report_visibility(&self) {
+        let callback = self.on_visibility_change.borrow_mut().take();
+        if let Some(mut callback) = callback {
+            callback(self.visibility());
+            self.on_visibility_change
+                .borrow_mut()
+                .get_or_insert(callback);
+        }
+    }
 }
 
 type FrameCallback = Rc<RefCell<Option<Box<dyn FnMut(RequestFrameOptions)>>>>;
 type ActiveStatusCallback = Box<dyn FnMut(bool)>;
+type VisibilityCallback = Box<dyn FnMut(WindowVisibility)>;
 
 struct HeadlessPlatform {
     inner: Rc<dyn Platform>,
@@ -307,6 +343,10 @@ fn no_dialog<T: 'static>() -> futures::channel::oneshot::Receiver<gpui::Result<T
 }
 
 impl Platform for HeadlessPlatform {
+    fn platform_info(&self) -> PlatformInfo {
+        self.inner.platform_info()
+    }
+
     fn background_executor(&self) -> BackgroundExecutor {
         self.inner.background_executor()
     }
@@ -319,12 +359,12 @@ impl Platform for HeadlessPlatform {
         self.inner.text_system()
     }
 
+    /// Without a Dock icon (and so without the menu bar or app switcher entry) the app
+    /// can't be brought forward by the person at the machine. Only macOS has the policy.
     fn run(&self, on_finish_launching: Box<dyn 'static + FnOnce()>) {
-        self.inner.run(Box::new(move || {
-            #[cfg(target_os = "macos")]
-            leave_the_dock();
-            on_finish_launching();
-        }));
+        self.inner
+            .set_activation_policy(ActivationPolicy::Accessory);
+        self.inner.run(on_finish_launching);
     }
 
     fn quit(&self) {
@@ -336,6 +376,9 @@ impl Platform for HeadlessPlatform {
     }
 
     fn activate(&self, _ignoring_other_apps: bool) {}
+
+    // The app stays out of the Dock.
+    fn set_activation_policy(&self, _policy: ActivationPolicy) {}
 
     fn hide(&self) {}
 
@@ -349,6 +392,10 @@ impl Platform for HeadlessPlatform {
 
     fn primary_display(&self) -> Option<Rc<dyn PlatformDisplay>> {
         self.inner.primary_display()
+    }
+
+    fn on_displays_changed(&self, callback: Box<dyn FnMut()>) {
+        self.inner.on_displays_changed(callback);
     }
 
     fn active_window(&self) -> Option<AnyWindowHandle> {
@@ -388,7 +435,7 @@ impl Platform for HeadlessPlatform {
         #[cfg(target_os = "windows")]
         let bounds = options.bounds;
         let inner = self.inner.open_window(handle, options)?;
-        // gpui_windows creates windows at `CW_USEDEFAULT` and places them when first shown.
+        // gpui_platform_windows creates windows at `CW_USEDEFAULT` and places them when first shown.
         #[cfg(target_os = "windows")]
         win32::set_client_bounds(
             inner.get_raw_handle(),
@@ -404,6 +451,7 @@ impl Platform for HeadlessPlatform {
             handle,
             active: Cell::new(false),
             on_active_status_change: RefCell::default(),
+            on_visibility_change: RefCell::default(),
             mouse: Cell::new(Point::default()),
             modifiers: Cell::new(Modifiers::default()),
             capslock: Cell::new(Capslock::default()),
@@ -442,6 +490,14 @@ impl Platform for HeadlessPlatform {
 
     fn button_layout(&self) -> Option<WindowButtonLayout> {
         self.inner.button_layout()
+    }
+
+    fn text_scale_factor(&self) -> f32 {
+        self.inner.text_scale_factor()
+    }
+
+    fn on_text_scale_factor_change(&self, callback: Box<dyn FnMut()>) {
+        self.inner.on_text_scale_factor_change(callback);
     }
 
     // A browser, mail client or other handler would open on the person's screen.
@@ -489,6 +545,10 @@ impl Platform for HeadlessPlatform {
         self.inner.on_reopen(callback);
     }
 
+    fn on_system_sleep(&self, callback: Box<dyn FnMut()>) {
+        self.inner.on_system_sleep(callback);
+    }
+
     fn on_system_wake(&self, callback: Box<dyn FnMut()>) {
         self.inner.on_system_wake(callback);
     }
@@ -508,7 +568,9 @@ impl Platform for HeadlessPlatform {
 
     fn show_system_notification(&self, _notification: SystemNotification) {}
 
-    fn dismiss_system_notification(&self, _tag: &str) {}
+    fn dismiss_system_notification(&self, _tag: &str) -> Task<()> {
+        Task::ready(())
+    }
 
     fn on_app_menu_action(&self, callback: Box<dyn FnMut(&dyn Action)>) {
         self.inner.on_app_menu_action(callback);
@@ -530,12 +592,29 @@ impl Platform for HeadlessPlatform {
         self.inner.on_thermal_state_change(callback);
     }
 
+    // The person's computer sleeps when it would without this app.
+    fn prevent_idle_sleep(&self, _reason: &str) -> Task<anyhow::Result<ActivityGuard>> {
+        Task::ready(Ok(ActivityGuard::noop()))
+    }
+
+    fn power_mode(&self) -> PowerMode {
+        self.inner.power_mode()
+    }
+
+    fn on_power_mode_change(&self, callback: Box<dyn FnMut()>) {
+        self.inner.on_power_mode_change(callback);
+    }
+
     fn set_app_identity(&self, identifier: &str, name: &str) {
         self.inner.set_app_identity(identifier, name);
     }
 
     fn compositor_name(&self) -> &'static str {
         self.inner.compositor_name()
+    }
+
+    fn graphical_environment(&self) -> Option<gpui::GraphicalEnvironment> {
+        self.inner.graphical_environment()
     }
 
     fn app_path(&self) -> anyhow::Result<PathBuf> {
@@ -595,6 +674,17 @@ impl Platform for HeadlessPlatform {
         self.inner.write_credentials(url, username, password)
     }
 
+    #[cfg(target_os = "macos")]
+    fn write_credentials_if_not_exists(
+        &self,
+        url: &str,
+        username: &str,
+        password: &[u8],
+    ) -> Task<anyhow::Result<bool>> {
+        self.inner
+            .write_credentials_if_not_exists(url, username, password)
+    }
+
     fn read_credentials(&self, url: &str) -> Task<anyhow::Result<Option<(String, Vec<u8>)>>> {
         self.inner.read_credentials(url)
     }
@@ -613,21 +703,6 @@ impl Platform for HeadlessPlatform {
 
     fn on_keyboard_layout_change(&self, callback: Box<dyn FnMut()>) {
         self.inner.on_keyboard_layout_change(callback);
-    }
-}
-
-/// Without a Dock icon (and so without the menu bar or app switcher entry) the app can't
-/// be brought forward by the person at the machine. GPUI makes the app a regular one as
-/// it finishes launching, just before this runs.
-#[cfg(target_os = "macos")]
-fn leave_the_dock() {
-    use objc::{class, msg_send, runtime::Object, sel, sel_impl};
-
-    /// `NSApplicationActivationPolicyAccessory`.
-    const ACCESSORY: isize = 1;
-    unsafe {
-        let app: *mut Object = msg_send![class!(NSApplication), sharedApplication];
-        let _: objc::runtime::BOOL = msg_send![app, setActivationPolicy: ACCESSORY];
     }
 }
 
@@ -793,12 +868,24 @@ impl PlatformWindow for HeadlessWindow {
         self.inner.content_size()
     }
 
+    fn visual_viewport_bounds(&self) -> gpui::Bounds<Pixels> {
+        self.inner.visual_viewport_bounds()
+    }
+
+    fn on_visual_viewport_changed(&self, callback: Box<dyn FnMut()>) {
+        self.inner.on_visual_viewport_changed(callback);
+    }
+
+    fn prepare_frame(&self) -> bool {
+        self.inner.prepare_frame()
+    }
+
     #[cfg(not(target_os = "windows"))]
     fn resize(&mut self, size: Size<Pixels>) {
         self.inner.resize(size);
     }
 
-    /// gpui_windows resizes with `SetWindowPos` without `SWP_NOACTIVATE`, which may
+    /// gpui_platform_windows resizes with `SetWindowPos` without `SWP_NOACTIVATE`, which may
     /// activate the hidden window; this resizes it the same way without activating it.
     #[cfg(target_os = "windows")]
     fn resize(&mut self, size: Size<Pixels>) {
@@ -865,6 +952,10 @@ impl PlatformWindow for HeadlessWindow {
         self.shared.active.get()
     }
 
+    fn visibility(&self) -> WindowVisibility {
+        self.shared.visibility()
+    }
+
     fn is_hovered(&self) -> bool {
         false
     }
@@ -907,6 +998,10 @@ impl PlatformWindow for HeadlessWindow {
         self.shared.on_active_status_change.replace(Some(callback));
     }
 
+    fn on_visibility_change(&self, callback: Box<dyn FnMut(WindowVisibility)>) {
+        self.shared.on_visibility_change.replace(Some(callback));
+    }
+
     fn on_hover_status_change(&self, _callback: Box<dyn FnMut(bool)>) {}
 
     fn on_resize(&self, callback: Box<dyn FnMut(Size<Pixels>, f32)>) {
@@ -915,6 +1010,10 @@ impl PlatformWindow for HeadlessWindow {
 
     fn on_moved(&self, callback: Box<dyn FnMut()>) {
         self.inner.on_moved(callback);
+    }
+
+    fn on_display_changed(&self, callback: Box<dyn FnMut()>) {
+        self.inner.on_display_changed(callback);
     }
 
     fn on_should_close(&self, callback: Box<dyn FnMut() -> bool>) {
@@ -1005,6 +1104,10 @@ impl PlatformWindow for HeadlessWindow {
 
     fn set_client_inset(&self, inset: Pixels) {
         self.inner.set_client_inset(inset);
+    }
+
+    fn set_client_corner_radii(&self, radii: gpui::Corners<Pixels>) {
+        self.inner.set_client_corner_radii(radii);
     }
 
     fn gpu_specs(&self) -> Option<GpuSpecs> {

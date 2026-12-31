@@ -39,6 +39,10 @@ defmodule Hob.Native.Precompiled do
   # copies in `build-inputs/` (hob_native's `hex.build` alias writes them).
   @workspace_inputs ["Cargo.toml", ".cargo/config.toml", "rust-toolchain.toml"]
 
+  # What only the development of the vendored crates needs: no part of a build, and left
+  # out of the package (hob_native's mix.exs).
+  @vendored_development ~r{^hob_native/native/compat/[^/]+/(?:examples|benches|tests|docs|test_fonts|Cargo\.lock|Cargo\.toml\.orig)(?:/|$)}
+
   @typedoc "Why a build compiles the NIF from source."
   @type source_reason ::
           :requested
@@ -270,8 +274,8 @@ defmodule Hob.Native.Precompiled do
   `workspace/<file>`: the Cargo lockfile, the workspace manifest, `.cargo/config.toml`
   and `rust-toolchain.toml`. In the repository or a git dependency (hob_native in an
   `apps` directory) they are the workspace root's; a Hex package has the lockfile in
-  `native/` and copies of the others in `build-inputs/`. `target` directories are left
-  out.
+  `native/` and copies of the others in `build-inputs/`. `target` directories, and the
+  examples, tests and lockfiles of the crates in `compat/`, are left out.
   """
   @spec source_files(Path.t()) :: [{String.t(), Path.t()}]
   def source_files(root) do
@@ -294,7 +298,9 @@ defmodule Hob.Native.Precompiled do
       for dir <- @source_dirs,
           file <- files_under(Path.expand(dir, root)),
           file != package_lock,
-          do: {Path.relative_to(file, apps), file}
+          name = Path.relative_to(file, apps),
+          not Regex.match?(@vendored_development, name),
+          do: {name, file}
 
     workspace = for {name, file} <- inputs, File.regular?(file), do: {"workspace/" <> name, file}
     Enum.sort(workspace ++ sources)

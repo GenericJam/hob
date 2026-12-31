@@ -349,7 +349,7 @@ minimized window draws nothing, so reading its layout fails saying so until `res
   the display's visible area. A window moved onto a display of another scale takes it.
 - **`display_scale`** simulates the displays' scale factor (DPI / 96) without touching the
   operating system: every window hears the change as from the platform (macOS: its
-  backing scale changes; Windows: the system's `WM_DPICHANGED`; Linux: gpui_linux's
+  backing scale changes; Windows: the system's `WM_DPICHANGED`; Linux: gpui_platform_linux's
   windows take it), keeps its size in points, and lays out, rasterises and draws at it, so
   screenshots come out at that density; views hear `:state` with the new `scale`, and
   `windows` reports it with `dpi` 96 × it. It is the application's, for every window.
@@ -412,6 +412,18 @@ Each runtime then records its windows' layout every frame and opens a local endp
 the variable nothing is recorded or opened. `HOB_INSPECT_FILE=<path>` writes the endpoint file there instead,
 for a test harness that started the app and needs to find it. Inside the app's node, `Hob.Inspector`
 works either way: the first layout request turns recording on.
+
+## On another screen
+
+`HOB_DISPLAY=2` opens the windows on the second display, counted as `displays` lists them, so
+they stay out of the way of someone working on the first:
+
+```sh
+HOB_DISPLAY=2 HOB_INSPECT=1 mix run --no-halt
+```
+
+It is read in development builds, and ignored when there are fewer displays and on Wayland,
+where the compositor places windows. The windows still take the focus when they open; `HOB_HEADLESS=1` below doesn't.
 
 ## Headless
 

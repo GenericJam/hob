@@ -182,7 +182,6 @@ defmodule Hob.Native.DesignOptionsE2ETest do
 
     assert element(app, "cell-1")["x"] == table["x"] + 12
     assert line_under(app, image, "row-4") == [0xFF, 0x00, 0xFF]
-    refute below(app, image, "field") == @white
     for id <- ["table", "list"], do: assert(element(app, id)["scroll"]["thumb"] == nil)
     assert element(app, "over-content")["width"] == 290
 
@@ -244,7 +243,8 @@ defmodule Hob.Native.DesignOptionsE2ETest do
     assert line(app, image, table["y"] - 1) == gray
     assert line_under(app, image, "row-2") == gray
     assert line_under(app, image, "row-4") == gray
-    refute below(app, image, "field") == @white
+    # gpui-component draws no shadow under a field of its own.
+    assert below(app, image, "field") == @white
 
     for id <- ["table", "list"], do: assert(element(app, id)["scroll"]["thumb"] == nil)
     assert element(app, "over-content")["width"] == 290

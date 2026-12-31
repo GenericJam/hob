@@ -3,9 +3,11 @@ use gpui::{
     StyleRefinement, Styled, Window, prelude::FluentBuilder,
 };
 
+use gpui_base::A11yDisabledExt as _;
+
 use crate::{
     ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable, Size, StyleSized, StyledExt,
-    h_flex,
+    h_flex, sizing::DROPDOWN_LIST_PADDING, styled::concentric_radius,
 };
 
 /// A single row element used inside searchable-list dropdowns (Select, ComboBox, MultiComboBox).
@@ -95,23 +97,17 @@ impl Styled for SearchableListItemElement {
 
 impl RenderOnce for SearchableListItemElement {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        // HOB PATCH: the popover's text colour rather than the window's, and the
-        // highlighted option's own (`Theme::option_highlight_foreground`).
-        let foreground = cx.theme().popover_foreground;
-        let highlight_foreground = cx
-            .theme()
-            .option_highlight_foreground
-            .unwrap_or(foreground);
-
         h_flex()
             .id(self.id)
             .relative()
             .gap_x_1()
             .py_1()
             .px_2()
-            .rounded(cx.theme().radius)
+            // Rows sit `DROPDOWN_LIST_PADDING` inside the popup's corners.
+            .rounded(concentric_radius(cx.theme().radius, DROPDOWN_LIST_PADDING))
             .text_base()
-            .text_color(foreground)
+            // HOB PATCH: the popover's text colour rather than the window's.
+            .text_color(cx.theme().popover_foreground)
             .items_center()
             .justify_between()
             .input_text_size(self.size)
@@ -121,13 +117,13 @@ impl RenderOnce for SearchableListItemElement {
                 this.when(!self.selected, |this| {
                     this.hover(|this| {
                         this.bg(cx.theme().accent.opacity(0.7))
-                            .text_color(highlight_foreground)
+                            .text_color(cx.theme().accent_foreground)
                     })
                 })
             })
             .when(self.selected, |this| {
                 this.bg(cx.theme().tokens.accent)
-                    .text_color(highlight_foreground)
+                    .text_color(cx.theme().accent_foreground)
             })
             .when(self.disabled, |this| {
                 this.cursor_not_allowed()
@@ -136,18 +132,77 @@ impl RenderOnce for SearchableListItemElement {
             .child(
                 h_flex()
                     .w_full()
+                    .min_w_0()
                     .items_center()
                     .justify_between()
                     .gap_x_1()
-                    .child(h_flex().w_full().items_center().children(self.children))
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .items_center()
+                            .children(self.children),
+                    )
                     .when_some(self.check_icon, |this, icon| {
+                        // The check inherits the row's text color, so it stays
+                        // legible on the accent fill alongside the label.
                         this.child(
-                            // Otherwise the colour of the text beside it.
                             icon.xsmall()
-                                .when(self.disabled, |this| this.text_color(foreground))
+                                .flex_shrink_0()
                                 .when(!self.checked, |this| this.invisible()),
                         )
                     }),
             )
+            .a11y_disabled(self.disabled)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{Context, Element as _, Render};
+
+    struct AccessibilityProbe {
+        nodes: std::rc::Rc<std::cell::RefCell<Vec<(bool, gpui::accesskit::Node)>>>,
+    }
+
+    impl Render for AccessibilityProbe {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let nodes = self.nodes.clone();
+            gpui::canvas(
+                move |_, window, cx| {
+                    let mut nodes = nodes.borrow_mut();
+                    nodes.clear();
+                    for disabled in [false, true] {
+                        let element = SearchableListItemElement::new(0)
+                            .disabled(disabled)
+                            .render(window, cx)
+                            .into_element();
+                        let mut node = gpui::accesskit::Node::new(gpui::Role::Unknown);
+                        element.write_a11y_info(&mut node);
+                        nodes.push((disabled, node));
+                    }
+                },
+                |_, _, _, _| {},
+            )
+        }
+    }
+
+    #[gpui::test]
+    fn a_disabled_searchable_list_item_marks_its_node_disabled(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| crate::init(cx));
+        let nodes = std::rc::Rc::default();
+        let (_, cx) = cx.add_window_view({
+            let nodes = std::rc::Rc::clone(&nodes);
+            move |_, _| AccessibilityProbe { nodes }
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        let nodes = nodes.borrow();
+        assert_eq!(nodes.len(), 2);
+        for (disabled, node) in nodes.iter() {
+            assert_eq!(node.is_disabled(), *disabled, "disabled {disabled}");
+        }
     }
 }

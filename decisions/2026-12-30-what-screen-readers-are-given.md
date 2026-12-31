@@ -1,7 +1,7 @@
 # hob gives the dialog and the focus to screen readers itself
 
 - Date: 2026-12-30
-- Status: accepted; look again when hob moves to the official GPUI crates (#6)
+- Status: accepted; the dialog's role superseded by 2026-12-30-official-gpui-crates.md
 - Source: #29, found in the first round of #9
 
 ## Context

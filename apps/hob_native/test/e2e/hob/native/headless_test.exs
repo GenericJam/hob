@@ -23,7 +23,11 @@ defmodule Hob.Native.HeadlessE2ETest do
     wire =
       HeadlessProcess.start!(title, Path.join(opener.dir, "app"),
         open: opener.target,
-        env: [{"PATH", opener.bin <> ":" <> System.get_env("PATH")}]
+        env: [
+          {"PATH", opener.bin <> ":" <> System.get_env("PATH")},
+          # GPUI's own switch, which opens no windows at all, is not hob's: these are drawn.
+          {"GPUI_HEADLESS", "1"}
+        ]
       )
 
     {:ok, desktop: desktop} = Desktop.setup(context, [])

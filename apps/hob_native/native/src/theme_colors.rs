@@ -107,22 +107,6 @@ pub(crate) fn apply(
     }
     cx.set_global(app_colors);
     Theme::change(mode, None, cx);
-
-    // Without colours of the application's own, the highlighted option of a select keeps
-    // the text colour of the others, which is not quite `accent_foreground`.
-    let theme = Theme::global_mut(cx);
-    let text_given = given.iter().any(|(name, _rgb)| {
-        matches!(
-            name.as_str(),
-            "popover_foreground" | "secondary" | "secondary_foreground"
-        )
-    });
-    theme.option_highlight_foreground = text_given.then_some(theme.accent_foreground);
-    // Likewise the search field of a combobox keeps the text colour around it.
-    theme.popup_search_foreground = given
-        .iter()
-        .any(|(name, _rgb)| name == "popover_foreground")
-        .then_some(theme.popover_foreground);
     Ok(())
 }
 
@@ -185,8 +169,14 @@ fn release(colors: &mut ThemeConfigColors, name: &str) {
             colors.window_border = None;
         }
         "primary" => {
+            colors.drag_border = None;
+            colors.link = None;
+            colors.link_active = None;
+            colors.link_hover = None;
             colors.primary_active = None;
             colors.primary_hover = None;
+            colors.progress_bar = None;
+            colors.slider_bar = None;
         }
         "secondary" => {
             colors.accent = None;
@@ -448,29 +438,26 @@ mod tests {
     }
 
     #[gpui::test]
-    fn highlighted_options_and_search_text_change_only_with_colours_for_them(
+    fn highlighted_options_take_the_text_colour_given_for_their_background(
         cx: &mut gpui::TestAppContext,
     ) {
         cx.update(|cx| {
             gpui_component::init(cx);
             for mode in [ThemeMode::Light, ThemeMode::Dark] {
-                for (colors, text) in [
-                    (vec![("secondary_foreground", 0xFFFF00)], Some(0xFFFF00)),
-                    (vec![("primary", 0xFF0000)], None),
-                    (vec![], None),
-                ] {
-                    apply(mode, &given(&colors), None, cx).unwrap();
-                    assert_eq!(cx.theme().option_highlight_foreground.map(hex), text);
-                    assert_eq!(cx.theme().popup_search_foreground, None);
-                }
-                // The default text of the default highlight, not the popover's.
+                apply(mode, &[], None, cx).unwrap();
+                let default = cx.theme().accent_foreground;
+                apply(
+                    mode,
+                    &given(&[("secondary_foreground", 0xFFFF00)]),
+                    None,
+                    cx,
+                )
+                .unwrap();
+                assert_eq!(hex(cx.theme().accent_foreground), 0xFFFF00);
+                // The popover's text is the options' at rest: the highlighted one keeps its.
                 apply(mode, &given(&[("popover_foreground", 0x00FF00)]), None, cx).unwrap();
-                let theme = cx.theme();
-                assert_eq!(
-                    theme.option_highlight_foreground,
-                    Some(theme.accent_foreground)
-                );
-                assert_eq!(theme.popup_search_foreground.map(hex), Some(0x00FF00));
+                assert_eq!(cx.theme().accent_foreground, default);
+                assert_eq!(hex(cx.theme().popover_foreground), 0x00FF00);
             }
         });
     }

@@ -198,11 +198,12 @@ defmodule Hob.Test.Native.ControlsTest do
   test "switch supports pointer and keyboard activation with controlled rerenders", %{ui: ui} do
     render_form(ui)
 
-    assert %{width: width, height: height} = bounds(ui, "notifications")
+    assert %{x: x, y: y, width: width, height: height} = bounds(ui, "notifications")
     assert width > 0
     assert height > 0
 
-    click(ui, "notifications")
+    # The form stretches it: its middle is beside the label.
+    click(ui, {x + 10, y + height / 2})
 
     assert_receive {:hob, ^ui,
                     {:event, %{type: :change, event: "notifications_changed", value: true}}}

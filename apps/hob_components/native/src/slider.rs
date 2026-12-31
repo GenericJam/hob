@@ -1,7 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use gpui_component::slider::{Slider, SliderEvent, SliderScale, SliderState, SliderValue};
-use zed_gpui as gpui;
+use gpui_component::slider::{Slider, SliderEvent, SliderState, SliderValue, ValueMapping};
 
 use crate::controlled::{ControlledBinding, SharedBinding};
 use crate::host::ComponentHost;
@@ -80,16 +79,16 @@ pub fn create<T: 'static>(
     use gpui::AppContext;
     let config = config(node);
     let scale = if config.logarithmic {
-        SliderScale::Logarithmic
+        ValueMapping::Logarithmic
     } else {
-        SliderScale::Linear
+        ValueMapping::Linear
     };
     let state = cx.new(|_| {
         SliderState::new()
             .min(config.min)
             .max(config.max)
             .step(config.step)
-            .scale(scale)
+            .mapping(scale)
             .default_value(node.value as f32)
     });
     let binding = Arc::new(Mutex::new(ControlledBinding::new(
@@ -132,13 +131,16 @@ pub fn render<T: 'static>(
             binding.reconcile(&node.value, acknowledged_events)
         })
         .unwrap_or(true);
-    let current = number(slider.state.read(cx).value());
-    if apply && (current - node.value).abs() > f64::from(f32::EPSILON) {
+    // The slider holds an f32: compared with the view's f64 it could differ in every frame.
+    let current = number(slider.state.read(cx).value()) as f32;
+    if apply && current != node.value as f32 {
         slider.state.update(cx, |state, cx| {
             state.set_value(node.value as f32, window, cx)
         });
     }
-    let mut element = Slider::new(&slider.state).disabled(node.disabled);
+    let mut element = Slider::new(&slider.state)
+        .disabled(node.disabled)
+        .accessibility_label(node.label.clone());
     element = if vertical {
         element.vertical()
     } else {

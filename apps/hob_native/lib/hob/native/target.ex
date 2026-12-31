@@ -58,7 +58,7 @@ defmodule Hob.Native.Target do
         """
         Building Hob's native library from source needs Rust, and `cargo` isn't on PATH.
         Install Rust with rustup, https://rustup.rs#{toolchain}, then open a new shell.
-        Hob is built and tested with Rust 1.95.0.
+        Hob is built and tested with Rust 1.100.0.
         """
 
       match?({:win32, _}, os) and env.("VCINSTALLDIR") in [nil, ""] and not vc_tools?.() ->

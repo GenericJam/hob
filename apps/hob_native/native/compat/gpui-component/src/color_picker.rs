@@ -1,38 +1,26 @@
 use gpui::{
-    Anchor, App, AppContext, Context, Div, ElementId, Entity, EventEmitter, FocusHandle, Focusable,
-    Hsla, InteractiveElement as _, IntoElement, KeyBinding, ParentElement, Render, RenderOnce,
-    SharedString, Stateful, StatefulInteractiveElement as _, StyleRefinement, Styled, Subscription,
-    TextAlign, Window, div, hsla, linear_color_stop, linear_gradient, prelude::FluentBuilder as _,
+    Anchor, AnyElement, App, ElementId, Entity, FocusHandle, Focusable, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement, RenderOnce, SharedString,
+    StatefulInteractiveElement as _, StyleRefinement, Styled, TextAlign, Window, div, hsla,
+    linear_color_stop, linear_gradient, prelude::FluentBuilder as _,
 };
 use rust_i18n::t;
 
+use gpui_base::{ColorPicker as BaseColorPicker, ColorSwatch};
+pub use gpui_base::{ColorPickerEvent, ColorPickerState};
+
 use crate::{
-    ActiveTheme as _, Colorize as _, Icon, Selectable, Sizable, Size, StyleSized,
-    actions::Confirm,
-    h_flex,
-    input::{Input, InputEvent, InputState},
+    ActiveTheme as _, Colorize as _, Icon, Selectable, Sizable, Size, StyleSized, StyledExt as _,
+    ThemeStyled as _, h_flex,
+    input::{Input, input_style},
     popover::Popover,
+    select::Caret,
     separator::Separator,
-    slider::{Slider, SliderEvent, SliderState},
+    slider::Slider,
     tab::{Tab, TabBar},
     tooltip::{ManagedTooltipExt as _, Tooltip},
     v_flex,
 };
-
-const CONTEXT: &'static str = "ColorPicker";
-pub(crate) fn init(cx: &mut App) {
-    cx.bind_keys([KeyBinding::new(
-        "enter",
-        Confirm { secondary: false },
-        Some(CONTEXT),
-    )])
-}
-
-/// Events emitted by the [`ColorPicker`].
-#[derive(Clone)]
-pub enum ColorPickerEvent {
-    Change(Option<Hsla>),
-}
 
 fn color_palettes() -> Vec<Vec<Hsla>> {
     use crate::theme::DEFAULT_COLORS;
@@ -62,270 +50,6 @@ fn color_palettes() -> Vec<Vec<Hsla>> {
     ]
 }
 
-#[derive(Clone)]
-struct HslaSliders {
-    hue: Entity<SliderState>,
-    saturation: Entity<SliderState>,
-    lightness: Entity<SliderState>,
-    alpha: Entity<SliderState>,
-}
-
-impl HslaSliders {
-    fn new(cx: &mut App) -> Self {
-        Self {
-            hue: cx.new(|_| {
-                SliderState::new()
-                    .min(0.)
-                    .max(1.)
-                    .step(0.01)
-                    .default_value(0.)
-            }),
-            saturation: cx.new(|_| {
-                SliderState::new()
-                    .min(0.)
-                    .max(1.)
-                    .step(0.01)
-                    .default_value(0.)
-            }),
-            lightness: cx.new(|_| {
-                SliderState::new()
-                    .min(0.)
-                    .max(1.)
-                    .step(0.01)
-                    .default_value(0.)
-            }),
-            alpha: cx.new(|_| {
-                SliderState::new()
-                    .min(0.)
-                    .max(1.)
-                    .step(0.01)
-                    .default_value(0.)
-            }),
-        }
-    }
-
-    fn read(&self, cx: &App) -> Hsla {
-        hsla(
-            self.hue.read(cx).value().start(),
-            self.saturation.read(cx).value().start(),
-            self.lightness.read(cx).value().start(),
-            self.alpha.read(cx).value().start(),
-        )
-    }
-
-    fn update(&self, new_color: Hsla, window: &mut Window, cx: &mut App) {
-        self.hue.update(cx, |slider, cx| {
-            slider.set_value(new_color.h, window, cx);
-        });
-        self.saturation.update(cx, |slider, cx| {
-            slider.set_value(new_color.s, window, cx);
-        });
-        self.lightness.update(cx, |slider, cx| {
-            slider.set_value(new_color.l, window, cx);
-        });
-        self.alpha.update(cx, |slider, cx| {
-            slider.set_value(new_color.a, window, cx);
-        });
-    }
-}
-
-/// State of the [`ColorPicker`].
-pub struct ColorPickerState {
-    focus_handle: FocusHandle,
-    value: Option<Hsla>,
-    hovered_color: Option<Hsla>,
-    state: Entity<InputState>,
-    hsla_sliders: HslaSliders,
-    needs_slider_sync: bool,
-    suppress_input_change: bool,
-    active_tab: usize,
-    open: bool,
-    _subscriptions: Vec<Subscription>,
-}
-
-impl ColorPickerState {
-    /// Create a new [`ColorPickerState`].
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let state = cx.new(|cx| {
-            InputState::new(window, cx).pattern(regex::Regex::new(r"^#[0-9a-fA-F]{0,8}$").unwrap())
-        });
-        let hsla_sliders = HslaSliders::new(cx);
-
-        let mut _subscriptions = vec![
-            cx.subscribe_in(
-                &state,
-                window,
-                |this, state, ev: &InputEvent, window, cx| match ev {
-                    InputEvent::Change => {
-                        if this.suppress_input_change {
-                            this.suppress_input_change = false;
-                            return;
-                        }
-                        let value = state.read(cx).value();
-                        if let Ok(color) = Hsla::parse_hex(value.as_str()) {
-                            this.hovered_color = Some(color);
-                            this.sync_sliders(Some(color), window, cx);
-                        }
-                    }
-                    InputEvent::PressEnter { .. } => {
-                        let val = this.state.read(cx).value();
-                        if let Ok(color) = Hsla::parse_hex(&val) {
-                            this.open = false;
-                            this.update_value(Some(color), true, window, cx);
-                        }
-                    }
-                    _ => {}
-                },
-            ),
-            cx.subscribe_in(
-                &hsla_sliders.hue,
-                window,
-                |this, _, _: &SliderEvent, window, cx| {
-                    let color = this.hsla_sliders.read(cx);
-                    this.update_value_from_slider(color, true, window, cx);
-                },
-            ),
-            cx.subscribe_in(
-                &hsla_sliders.saturation,
-                window,
-                |this, _, _: &SliderEvent, window, cx| {
-                    let color = this.hsla_sliders.read(cx);
-                    this.update_value_from_slider(color, true, window, cx);
-                },
-            ),
-            cx.subscribe_in(
-                &hsla_sliders.lightness,
-                window,
-                |this, _, _: &SliderEvent, window, cx| {
-                    let color = this.hsla_sliders.read(cx);
-                    this.update_value_from_slider(color, true, window, cx);
-                },
-            ),
-            cx.subscribe_in(
-                &hsla_sliders.alpha,
-                window,
-                |this, _, _: &SliderEvent, window, cx| {
-                    let color = this.hsla_sliders.read(cx);
-                    this.update_value_from_slider(color, true, window, cx);
-                },
-            ),
-        ];
-
-        Self {
-            focus_handle: cx.focus_handle(),
-            value: None,
-            hovered_color: None,
-            state,
-            hsla_sliders,
-            needs_slider_sync: false,
-            suppress_input_change: false,
-            active_tab: 0,
-            open: false,
-            _subscriptions,
-        }
-    }
-
-    /// Set default color value.
-    pub fn default_value(mut self, value: impl Into<Hsla>) -> Self {
-        let value = value.into();
-        self.value = Some(value);
-        self.hovered_color = Some(value);
-        self.needs_slider_sync = true;
-        self
-    }
-
-    /// Set current color value.
-    pub fn set_value(
-        &mut self,
-        value: impl Into<Hsla>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.update_value(Some(value.into()), false, window, cx)
-    }
-
-    /// Get current color value.
-    pub fn value(&self) -> Option<Hsla> {
-        self.value
-    }
-
-    fn on_confirm(&mut self, _: &Confirm, _: &mut Window, cx: &mut Context<Self>) {
-        self.open = !self.open;
-        cx.notify();
-    }
-
-    fn update_value(
-        &mut self,
-        value: Option<Hsla>,
-        emit: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.needs_slider_sync = false;
-        self.value = value;
-        self.hovered_color = value;
-        // Suppress the InputEvent::Change that set_value will trigger, to avoid
-        // the Hsla→hex→Hsla precision loss from feeding back into sync_sliders.
-        self.suppress_input_change = true;
-        self.state.update(cx, |view, cx| {
-            if let Some(value) = value {
-                view.set_value(value.to_hex(), window, cx);
-            } else {
-                view.set_value("", window, cx);
-            }
-        });
-        // Sync sliders directly with the full-precision value instead of relying
-        // on the InputEvent::Change → parse_hex round-trip.
-        self.sync_sliders(value, window, cx);
-        if emit {
-            cx.emit(ColorPickerEvent::Change(value));
-        }
-        cx.notify();
-    }
-
-    fn update_value_from_slider(
-        &mut self,
-        value: Hsla,
-        emit: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.needs_slider_sync = false;
-        self.value = Some(value);
-        self.hovered_color = Some(value);
-        // Keep the hex input in sync with the slider, but suppress the resulting
-        // InputEvent::Change to avoid the Hsla→hex→Hsla precision loss loop.
-        self.suppress_input_change = true;
-        self.state.update(cx, |view, cx| {
-            view.set_value(value.to_hex(), window, cx);
-        });
-        if emit {
-            cx.emit(ColorPickerEvent::Change(Some(value)));
-        }
-        cx.notify();
-    }
-
-    fn sync_sliders(&mut self, color: Option<Hsla>, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(color) = color {
-            self.hsla_sliders.update(color, window, cx);
-        }
-    }
-}
-
-impl EventEmitter<ColorPickerEvent> for ColorPickerState {}
-
-impl Render for ColorPickerState {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        self.state.clone()
-    }
-}
-
-impl Focusable for ColorPickerState {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
-
 /// A color picker element.
 #[derive(IntoElement)]
 pub struct ColorPicker {
@@ -334,9 +58,15 @@ pub struct ColorPicker {
     state: Entity<ColorPickerState>,
     featured_colors: Option<Vec<Hsla>>,
     label: Option<SharedString>,
+    /// The announced name, when the visible label is not it.
+    accessibility_label: Option<SharedString>,
+    accessibility_id: Option<SharedString>,
     icon: Option<Icon>,
     size: Size,
     anchor: Anchor,
+    /// Draws the trigger as a framed field, see [`ColorSelect`].
+    field: bool,
+    placeholder: Option<SharedString>,
 }
 
 impl ColorPicker {
@@ -349,8 +79,12 @@ impl ColorPicker {
             featured_colors: None,
             size: Size::Medium,
             label: None,
+            accessibility_label: None,
+            accessibility_id: None,
             icon: None,
             anchor: Anchor::TopLeft,
+            field: false,
+            placeholder: None,
         }
     }
 
@@ -380,6 +114,23 @@ impl ColorPicker {
         self
     }
 
+    /// Set the name a screen reader announces, when the visible label is not
+    /// it.
+    ///
+    /// A color picker's name comes from its [`label`](Self::label) by default.
+    /// Setting this replaces the announced name without changing the visible
+    /// label.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
+        self
+    }
+
+    /// Sets the author-provided identifier exposed to accessibility clients (AXIdentifier on macOS, AutomationId on Windows, AT-SPI id on Linux).
+    pub fn accessibility_id(mut self, id: impl Into<SharedString>) -> Self {
+        self.accessibility_id = Some(id.into());
+        self
+    }
+
     /// Set the anchor corner of the color picker.
     ///
     /// Default is `Anchor::TopLeft`.
@@ -388,83 +139,62 @@ impl ColorPicker {
         self
     }
 
-    fn render_item(
-        &self,
-        color: Hsla,
-        clickable: bool,
-        window: &mut Window,
-        _: &mut App,
-    ) -> Stateful<Div> {
-        let state = self.state.clone();
-        div()
-            .id(SharedString::from(format!("color-{}", color.to_hex())))
+    fn render_item(&self, id: impl Into<ElementId>, color: Hsla, cx: &mut App) -> ColorSwatch {
+        let selected = self.state.read(cx).value() == Some(color);
+        let hover_state = self.state.clone();
+        let click_state = self.state.clone();
+
+        ColorSwatch::new(id, color)
+            .selected(selected)
             .h_5()
             .w_5()
             .bg(color)
             .border_1()
             .border_color(color.darken(0.1))
-            .when(clickable, |this| {
-                this.hover(|this| {
-                    this.border_color(color.darken(0.3))
-                        .bg(color.lighten(0.1))
-                        .shadow_xs()
-                })
-                .active(|this| this.border_color(color.darken(0.5)).bg(color.darken(0.2)))
-                .on_mouse_move(window.listener_for(&state, move |state, _, window, cx| {
-                    state.hovered_color = Some(color);
-                    state.state.update(cx, |input, cx| {
-                        input.set_value(color.to_hex(), window, cx);
-                    });
-                    cx.notify();
-                }))
-                .on_click(window.listener_for(
-                    &state,
-                    move |state, _, window, cx| {
-                        state.open = false;
-                        state.update_value(Some(color), true, window, cx);
-                        cx.notify();
-                    },
-                ))
+            .hover(|this| this.border_color(color.darken(0.3)).bg(color.lighten(0.1)))
+            .active(|this| this.border_color(color.darken(0.5)).bg(color.darken(0.2)))
+            .on_hover(move |color, entered, window, cx| {
+                if entered {
+                    hover_state.update(cx, |state, cx| state.preview_color(color, window, cx));
+                }
+            })
+            .on_click(move |color, _, window, cx| {
+                click_state.update(cx, |state, cx| state.select_color(color, window, cx));
             })
     }
 
     fn render_colors(&self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        self.state.update(cx, |state, cx| {
-            if state.needs_slider_sync {
-                let value = state.value;
-                state.update_value(value, false, window, cx);
-            }
-        });
+        self.state
+            .update(cx, |state, cx| state.sync_pending_value(window, cx));
 
-        let active_tab = self.state.read(cx).active_tab;
-
+        let active_tab = self.state.read(cx).active_tab();
         let (slider_color, hovered_color) = {
             let state = self.state.read(cx);
             let slider_color = state
-                .hovered_color
-                .or(state.value)
+                .displayed_color()
                 .unwrap_or_else(|| hsla(0., 0., 0., 1.));
-            (slider_color, state.hovered_color)
+            (slider_color, state.preview())
         };
+        let tab_state = self.state.clone();
 
         v_flex()
+            .when(cfg!(test), |this| {
+                this.debug_selector(|| "color-picker-panel".into())
+            })
             .p_0p5()
             .gap_3()
             .child(
                 TabBar::new("mode")
                     .segmented()
                     .selected_index(active_tab)
-                    .on_click(
-                        window.listener_for(&self.state, |state, ix: &usize, _, cx| {
-                            state.active_tab = *ix;
-                            cx.notify();
-                        }),
-                    )
+                    .on_click(move |ix: &usize, _, cx| {
+                        tab_state.update(cx, |state, cx| state.set_active_tab(*ix, cx));
+                    })
                     .child(Tab::new().flex_1().label(t!("ColorPicker.Palette")))
                     .child(Tab::new().flex_1().label(t!("ColorPicker.HSLA"))),
             )
             .child(match active_tab {
-                0 => self.render_palette_panel(window, cx).into_any_element(),
+                0 => self.render_palette_panel(cx).into_any_element(),
                 _ => self
                     .render_slider_tab_panel(slider_color, cx)
                     .into_any_element(),
@@ -483,12 +213,12 @@ impl ColorPicker {
                                 .size_5()
                                 .rounded(cx.theme().radius),
                         )
-                        .child(Input::new(&self.state.read(cx).state).small()),
+                        .child(Input::new(self.state.read(cx).hex_input()).small().px_2p5()),
                 )
             })
     }
 
-    fn render_palette_panel(&self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render_palette_panel(&self, cx: &mut App) -> impl IntoElement {
         let featured_colors = self.featured_colors.clone().unwrap_or(vec![
             cx.theme().red,
             cx.theme().red_light,
@@ -507,29 +237,43 @@ impl ColorPicker {
         v_flex()
             .gap_3()
             .child(
-                h_flex().gap_1().children(
+                h_flex().gap_1().flex_wrap().children(
                     featured_colors
                         .iter()
-                        .map(|color| self.render_item(*color, true, window, cx)),
+                        // Featured slots may contain the same color more than once.
+                        .enumerate()
+                        .map(|(ix, color)| {
+                            let last = ix + 1 == featured_colors.len();
+                            self.render_item(("featured-color", ix), *color, cx)
+                                .when(cfg!(test) && ix == 0, |this| {
+                                    this.debug_selector(|| "featured-swatch-first".into())
+                                })
+                                .when(cfg!(test) && last, |this| {
+                                    this.debug_selector(|| "featured-swatch-last".into())
+                                })
+                        }),
                 ),
             )
             .child(Separator::horizontal())
             .child(
                 v_flex()
                     .gap_1()
-                    .children(color_palettes().iter().map(|sub_colors| {
-                        h_flex().gap_1().children(
-                            sub_colors
-                                .iter()
-                                .rev()
-                                .map(|color| self.render_item(*color, true, window, cx)),
+                    .children(color_palettes().iter().enumerate().map(|(ix, sub_colors)| {
+                        h_flex().id(("palette-row", ix)).gap_1().children(
+                            sub_colors.iter().rev().map(|color| {
+                                self.render_item(
+                                    SharedString::from(format!("color-{}", color.to_hex())),
+                                    *color,
+                                    cx,
+                                )
+                            }),
                         )
                     })),
             )
     }
 
     fn render_slider_tab_panel(&self, slider_color: Hsla, cx: &mut App) -> impl IntoElement {
-        let hsla_sliders = self.state.read(cx).hsla_sliders.clone();
+        let sliders = self.state.read(cx).sliders().clone();
         let steps = 96usize;
         let hue_colors = (0..steps)
             .map(|ix| {
@@ -572,7 +316,8 @@ impl ColorPicker {
                             .h_8()
                             .child(self.render_slider_track(hue_colors, cx))
                             .child(
-                                Slider::new(&hsla_sliders.hue)
+                                Slider::new(sliders.hue())
+                                    .accessibility_label(t!("ColorPicker.Hue"))
                                     .flex_1()
                                     .bg(cx.theme().transparent),
                             ),
@@ -610,7 +355,8 @@ impl ColorPicker {
                                 cx,
                             ))
                             .child(
-                                Slider::new(&hsla_sliders.saturation)
+                                Slider::new(sliders.saturation())
+                                    .accessibility_label(t!("ColorPicker.Saturation"))
                                     .flex_1()
                                     .bg(cx.theme().transparent),
                             ),
@@ -644,7 +390,8 @@ impl ColorPicker {
                             .h_8()
                             .child(self.render_slider_track(lightness_colors, cx))
                             .child(
-                                Slider::new(&hsla_sliders.lightness)
+                                Slider::new(sliders.lightness())
+                                    .accessibility_label(t!("ColorPicker.Lightness"))
                                     .flex_1()
                                     .bg(cx.theme().transparent),
                             ),
@@ -678,7 +425,8 @@ impl ColorPicker {
                             .h_8()
                             .child(self.render_slider_track_gradient(alpha_start, alpha_end, cx))
                             .child(
-                                Slider::new(&hsla_sliders.alpha)
+                                Slider::new(sliders.alpha())
+                                    .accessibility_label(t!("ColorPicker.Alpha"))
                                     .flex_1()
                                     .bg(cx.theme().transparent),
                             ),
@@ -732,7 +480,7 @@ impl Sizable for ColorPicker {
 
 impl Focusable for ColorPicker {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        self.state.read(cx).focus_handle.clone()
+        self.state.focus_handle(cx)
     }
 }
 
@@ -745,45 +493,415 @@ impl Styled for ColorPicker {
 impl RenderOnce for ColorPicker {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = self.state.read(cx);
-        let display_title: SharedString = if let Some(value) = state.value {
+        let display_title: SharedString = if let Some(value) = state.value() {
             value.to_hex()
         } else {
             "".to_string()
         }
         .into();
 
-        let focus_handle = state.focus_handle.clone().tab_stop(true);
+        let open = state.is_open();
+        let value = state.value();
+        let focus_handle = self.state.focus_handle(cx);
+        let focused = focus_handle.is_focused(window);
+        let open_state = self.state.clone();
+        let popover_state = self.state.clone();
 
-        div()
-            .id(self.id.clone())
-            .key_context(CONTEXT)
+        BaseColorPicker::new(self.id.clone())
+            .when(self.field, |this| this.w_full())
+            .refine_style(&self.style)
+            .open(open)
             .track_focus(&focus_handle)
-            .on_action(window.listener_for(&self.state, ColorPickerState::on_confirm))
+            .when_some(
+                self.accessibility_label
+                    .clone()
+                    .or_else(|| self.label.clone()),
+                |this, label| this.accessibility_label(label),
+            )
+            .when_some(self.accessibility_id.clone(), |this, id| {
+                this.accessibility_id(id)
+            })
+            .on_open_change(move |open, _, cx| {
+                open_state.update(cx, |state, cx| state.set_open(open, cx));
+            })
             .child(
                 Popover::new("popover")
-                    .open(state.open)
+                    .anchor(self.anchor)
+                    .open(open)
                     .w_72()
-                    .on_open_change(
-                        window.listener_for(&self.state, |this, open: &bool, _, cx| {
-                            this.open = *open;
-                            cx.notify();
-                        }),
-                    )
+                    .on_open_change(move |open: &bool, _, cx| {
+                        popover_state.update(cx, |state, cx| state.set_open(*open, cx));
+                    })
+                    .when(self.field, |this| {
+                        this.trigger_style(StyleRefinement::default().w_full())
+                    })
                     .trigger(ColorPickerButton {
                         id: "trigger".into(),
                         size: self.size,
                         label: self.label.clone(),
-                        value: state.value,
-                        tooltip: if display_title.is_empty() {
+                        value,
+                        tooltip: if display_title.is_empty() || self.field {
                             None
                         } else {
-                            Some(display_title.clone())
+                            Some(display_title)
                         },
                         icon: self.icon.clone(),
                         selected: false,
+                        field: self.field,
+                        focused,
+                        placeholder: self.placeholder.clone(),
                     })
-                    .child(self.render_colors(window, cx)),
+                    // The popover drops its content while closed, so building the
+                    // palette swatches or slider tracks then is wasted work.
+                    .when(open, |this| this.child(self.render_colors(window, cx))),
             )
+    }
+}
+
+/// A color picker drawn as a framed field, like a [`Select`](crate::select::Select).
+///
+/// The field shows a swatch of the current color and its hex value; clicking
+/// anywhere on it opens the same popover as [`ColorPicker`]. Use it in forms,
+/// where a control is expected to share the height and frame of the inputs
+/// around it; use [`ColorPicker`] for a compact swatch in a toolbar.
+#[derive(IntoElement)]
+pub struct ColorSelect {
+    picker: ColorPicker,
+}
+
+impl ColorSelect {
+    /// Create a new color select with the given [`ColorPickerState`].
+    pub fn new(state: &Entity<ColorPickerState>) -> Self {
+        let mut picker = ColorPicker::new(state);
+        picker.id = ("color-select", state.entity_id()).into();
+        picker.field = true;
+        Self { picker }
+    }
+
+    /// Set the featured colors shown at the top of the palette.
+    pub fn featured_colors(mut self, colors: Vec<Hsla>) -> Self {
+        self.picker = self.picker.featured_colors(colors);
+        self
+    }
+
+    /// Set the text shown while no color is selected.
+    ///
+    /// Default is the same placeholder as [`Select`](crate::select::Select).
+    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+        self.picker.placeholder = Some(placeholder.into());
+        self
+    }
+
+    /// Set the name a screen reader announces.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.picker = self.picker.accessibility_label(label);
+        self
+    }
+
+    /// Sets the author-provided identifier exposed to accessibility clients (AXIdentifier on macOS, AutomationId on Windows, AT-SPI id on Linux).
+    pub fn accessibility_id(mut self, id: impl Into<SharedString>) -> Self {
+        self.picker = self.picker.accessibility_id(id);
+        self
+    }
+}
+
+impl Sizable for ColorSelect {
+    fn with_size(mut self, size: impl Into<Size>) -> Self {
+        self.picker = self.picker.with_size(size);
+        self
+    }
+}
+
+impl Focusable for ColorSelect {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.picker.focus_handle(cx)
+    }
+}
+
+impl Styled for ColorSelect {
+    fn style(&mut self) -> &mut StyleRefinement {
+        self.picker.style()
+    }
+}
+
+impl RenderOnce for ColorSelect {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        self.picker.render(window, cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{AppContext as _, Context, Render, TestAppContext, px};
+
+    use super::*;
+
+    struct PaletteHarness {
+        state: Entity<ColorPickerState>,
+    }
+
+    impl Render for PaletteHarness {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let color = color_palettes()[0][0];
+            ColorPicker::new(&self.state)
+                .featured_colors(vec![color, color])
+                .render_palette_panel(cx)
+                .into_any_element()
+        }
+    }
+
+    #[gpui::test]
+    fn repeated_palette_colors_have_independent_focus_stops(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let (_, cx) = cx.add_window_view(|window, cx| PaletteHarness {
+            state: cx.new(|cx| ColorPickerState::new(window, cx)),
+        });
+        cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            let swatch_count = 2 + color_palettes().iter().map(Vec::len).sum::<usize>();
+            let mut focused = Vec::new();
+            for _ in 0..swatch_count {
+                window.focus_next(cx);
+                let handle = window.focused(cx).expect("each swatch is focusable");
+                assert!(
+                    !focused.contains(&handle),
+                    "equal colors must not share element identity or a focus stop"
+                );
+                focused.push(handle);
+            }
+            window.focus_next(cx);
+            assert_eq!(window.focused(cx), focused.first().cloned());
+        });
+    }
+
+    struct OpenPickerHarness {
+        state: Entity<ColorPickerState>,
+    }
+
+    impl Render for OpenPickerHarness {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(
+                div()
+                    .absolute()
+                    .left(px(400.))
+                    .top(px(200.))
+                    .child(ColorPicker::new(&self.state)),
+            )
+        }
+    }
+
+    /// The popover is 72 units wide, which fits the eleven swatches of a
+    /// palette row exactly. The twelve default featured colors are one
+    /// swatch wider than that, and with the row shrinking they came out as
+    /// 18x20 rectangles instead of 20x20 squares.
+    #[gpui::test]
+    fn featured_colors_keep_their_swatch_size_in_the_palette(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let (_view, cx) = cx.add_window_view(|window, cx| {
+            let state =
+                cx.new(|cx| ColorPickerState::new(window, cx).default_value(hsla(0., 1., 0.5, 1.)));
+            state.update(cx, |state, cx| state.set_open(true, cx));
+            OpenPickerHarness { state }
+        });
+        cx.update(|window, cx| crate::test_redraw(window, cx));
+        cx.update(|window, cx| crate::test_redraw(window, cx));
+
+        let first = cx
+            .debug_bounds("featured-swatch-first")
+            .expect("the featured row draws its first swatch");
+        let last = cx
+            .debug_bounds("featured-swatch-last")
+            .expect("the featured row draws its last swatch");
+        assert_eq!(
+            first.size,
+            gpui::size(px(20.), px(20.)),
+            "a featured swatch must keep its 20x20 square, got {first:?}"
+        );
+        assert_eq!(
+            last.size,
+            gpui::size(px(20.), px(20.)),
+            "a featured swatch must keep its 20x20 square, got {last:?}"
+        );
+    }
+
+    /// The labels beside the sliders are plain text, so each slider carries
+    /// its own name for assistive technology.
+    #[gpui::test]
+    fn every_slider_is_named(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            let state =
+                cx.new(|cx| ColorPickerState::new(window, cx).default_value(hsla(0., 1., 0.5, 1.)));
+            state.update(cx, |state, cx| state.set_open(true, cx));
+            OpenPickerHarness { state }
+        });
+        let state = view.read_with(cx, |view, _| view.state.clone());
+        cx.update(|_, cx| state.update(cx, |state, cx| state.set_active_tab(1, cx)));
+        cx.simulate_accessibility_activation();
+        cx.update(|window, cx| crate::test_redraw(window, cx));
+        cx.update(|window, cx| crate::test_redraw(window, cx));
+
+        let json = cx
+            .update(|window, _| window.debug_a11y_tree_json())
+            .expect("accessibility tree");
+        let tree: serde_json::Value = serde_json::from_str(&json).expect("valid tree json");
+        let mut sliders = tree["nodes"]
+            .as_object()
+            .expect("nodes")
+            .values()
+            .map(|node| &node["aria"])
+            .filter(|aria| aria["role"] == "Slider")
+            .map(|aria| aria["label"].as_str().map(str::to_string))
+            .collect::<Vec<_>>();
+        sliders.sort();
+        let mut expected = [
+            t!("ColorPicker.Hue"),
+            t!("ColorPicker.Saturation"),
+            t!("ColorPicker.Lightness"),
+            t!("ColorPicker.Alpha"),
+        ]
+        .map(|label| Some(label.to_string()))
+        .to_vec();
+        expected.sort();
+        assert_eq!(sliders, expected);
+    }
+
+    #[gpui::test]
+    fn an_explicit_accessibility_label_replaces_the_visible_one(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let cx = cx.add_empty_window();
+        cx.update(|window, cx| {
+            let state = cx.new(|cx| ColorPickerState::new(window, cx));
+
+            let plain = ColorPicker::new(&state).label("Color");
+            assert_eq!(plain.accessibility_label, None);
+            assert_eq!(plain.label.as_deref(), Some("Color"));
+
+            let named = ColorPicker::new(&state)
+                .label("Color")
+                .accessibility_label("Text color");
+            assert_eq!(
+                named.accessibility_label.as_deref(),
+                Some("Text color"),
+                "an explicit name must win over the visible label"
+            );
+            assert_eq!(
+                named.label.as_deref(),
+                Some("Color"),
+                "and must not change what is drawn"
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn test_color_select_builder(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let cx = cx.add_empty_window();
+        cx.update(|window, cx| {
+            let state = cx.new(|cx| ColorPickerState::new(window, cx));
+            let select = ColorSelect::new(&state)
+                .large()
+                .placeholder("Pick a color")
+                .accessibility_label("Theme color")
+                .featured_colors(vec![hsla(0., 1., 0.5, 1.)]);
+
+            assert!(select.picker.field);
+            assert_eq!(select.picker.size, Size::Large);
+            assert_eq!(select.picker.placeholder.as_deref(), Some("Pick a color"));
+            assert_eq!(
+                select.picker.accessibility_label.as_deref(),
+                Some("Theme color")
+            );
+            assert_eq!(
+                select.picker.featured_colors.as_ref().map(Vec::len),
+                Some(1)
+            );
+        });
+    }
+
+    struct SelectHarness {
+        state: Entity<ColorPickerState>,
+    }
+
+    impl Render for SelectHarness {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().w(gpui::px(400.)).child(ColorSelect::new(&self.state))
+        }
+    }
+
+    struct AnchorHarness {
+        state: Entity<ColorPickerState>,
+        anchor: Anchor,
+    }
+
+    impl Render for AnchorHarness {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(
+                div()
+                    .absolute()
+                    .left(px(400.))
+                    .top(px(200.))
+                    .child(ColorPicker::new(&self.state).anchor(self.anchor)),
+            )
+        }
+    }
+
+    /// `anchor` is a public builder, so it must place the popover on the named
+    /// corner of the trigger instead of always using the default top-left.
+    #[gpui::test]
+    fn anchor_places_the_popover_on_the_named_corner(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let (view, window) = cx.add_window_view(|window, cx| {
+            let state = cx.new(|cx| ColorPickerState::new(window, cx));
+            state.update(cx, |state, cx| state.set_open(true, cx));
+            AnchorHarness {
+                state,
+                anchor: Anchor::TopLeft,
+            }
+        });
+        window.update(|window, cx| crate::test_redraw(window, cx));
+        window.update(|window, cx| crate::test_redraw(window, cx));
+        let top_left = window
+            .debug_bounds("color-picker-panel")
+            .expect("the open picker draws its panel");
+
+        window.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.anchor = Anchor::BottomRight;
+                cx.notify();
+            });
+            crate::test_redraw(window, cx);
+        });
+        window.update(|window, cx| crate::test_redraw(window, cx));
+        let bottom_right = window
+            .debug_bounds("color-picker-panel")
+            .expect("the open picker draws its panel");
+
+        assert!(
+            bottom_right.left() < top_left.left() - px(50.),
+            "BottomRight anchors the popover to the trigger's right edge while \
+             TopLeft anchors it to the left edge: {top_left:?} vs {bottom_right:?}"
+        );
+    }
+
+    #[gpui::test]
+    fn a_click_anywhere_on_the_color_select_opens_the_picker(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let (view, cx) = cx.add_window_view(|window, cx| SelectHarness {
+            state: cx.new(|cx| ColorPickerState::new(window, cx)),
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let open = cx.update(|_, cx| view.read(cx).state.read(cx).is_open());
+        assert!(!open, "the picker starts closed");
+
+        // Far from the swatch, where only the field frame can take the click.
+        cx.simulate_click(
+            gpui::point(gpui::px(300.), gpui::px(16.)),
+            Default::default(),
+        );
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let open = cx.update(|_, cx| view.read(cx).state.read(cx).is_open());
+        assert!(open, "the whole field is the trigger, like a Select");
     }
 }
 
@@ -796,6 +914,9 @@ struct ColorPickerButton {
     size: Size,
     label: Option<SharedString>,
     tooltip: Option<SharedString>,
+    field: bool,
+    focused: bool,
+    placeholder: Option<SharedString>,
 }
 
 impl Selectable for ColorPickerButton {
@@ -816,8 +937,70 @@ impl Sizable for ColorPickerButton {
     }
 }
 
+impl ColorPickerButton {
+    /// The framed trigger of a [`ColorSelect`]: the swatch, the hex value and
+    /// a caret, laid out like a [`Select`](crate::select::Select) trigger.
+    fn render_field(self, window: &mut Window, cx: &mut App) -> AnyElement {
+        let (bg, fg) = input_style(cx);
+        let outline_visible = self.selected || self.focused;
+
+        h_flex()
+            .id(self.id)
+            .w_full()
+            .gap_2()
+            .bg(bg)
+            .text_color(fg)
+            .border_1()
+            .border_color(cx.theme().input)
+            .rounded(cx.theme().radius)
+            .input_size(self.size)
+            .input_text_size(self.size)
+            .when(outline_visible, |this| {
+                this.border_color(cx.theme().ring)
+                    .focus_ring_style(window, cx)
+            })
+            .child(
+                div()
+                    .id("swatch")
+                    .flex_shrink_0()
+                    .border_1()
+                    .border_color(cx.theme().input)
+                    .rounded(cx.theme().radius / 2.)
+                    .map(|this| match self.size {
+                        Size::XSmall => this.size_3(),
+                        Size::Small => this.size_3p5(),
+                        Size::Large => this.size_5(),
+                        _ => this.size_4(),
+                    })
+                    .when_some(self.value, |this, value| {
+                        this.bg(value).border_color(value.darken(0.3))
+                    }),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .map(|this| match self.value {
+                        Some(value) => this.child(value.to_hex()),
+                        None => this.text_color(cx.theme().muted_foreground).child(
+                            self.placeholder
+                                .unwrap_or_else(|| t!("Select.placeholder").into()),
+                        ),
+                    }),
+            )
+            .child(Caret::new(self.size).text_color(cx.theme().muted_foreground))
+            .into_any_element()
+    }
+}
+
 impl RenderOnce for ColorPickerButton {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        if self.field {
+            return self.render_field(window, cx);
+        }
+
         let has_icon = self.icon.is_some();
         h_flex()
             .id(self.id)
@@ -830,7 +1013,6 @@ impl RenderOnce for ColorPickerButton {
                         .bg(cx.theme().tokens.background)
                         .border_1()
                         .border_color(cx.theme().input)
-                        .when(cx.theme().shadow, |this| this.shadow_xs())
                         .rounded(cx.theme().radius)
                         .overflow_hidden()
                         .size_with(self.size)
@@ -847,5 +1029,6 @@ impl RenderOnce for ColorPickerButton {
                 )
             })
             .when_some(self.label, |this, label| this.child(label))
+            .into_any_element()
     }
 }

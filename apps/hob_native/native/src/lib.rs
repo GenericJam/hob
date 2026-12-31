@@ -3,6 +3,8 @@ use rustler::Atom;
 use rustler::{Binary, Encoder, Env, NifMap, NifResult, ResourceArc, Term};
 
 #[cfg(feature = "real-gpui")]
+pub(crate) use ::gpui;
+#[cfg(feature = "real-gpui")]
 use futures::{channel::mpsc, StreamExt};
 #[cfg(feature = "real-gpui")]
 use gpui::Styled;
@@ -11,8 +13,6 @@ use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
 };
-#[cfg(feature = "real-gpui")]
-use zed_gpui as gpui;
 
 #[cfg(feature = "real-gpui")]
 mod app_icon;

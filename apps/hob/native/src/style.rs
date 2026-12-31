@@ -1,5 +1,4 @@
 use crate::{Length, Style};
-use zed_gpui as gpui;
 
 impl From<Length> for gpui::Length {
     fn from(value: Length) -> Self {
@@ -24,7 +23,7 @@ impl From<Length> for gpui::DefiniteLength {
 }
 
 mod generated {
-    use super::{gpui, Style};
+    use super::Style;
     use gpui::Styled;
 
     include!("generated/style_application.rs");

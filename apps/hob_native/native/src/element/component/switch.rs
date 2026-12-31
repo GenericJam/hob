@@ -9,12 +9,8 @@ pub(crate) fn render(
     node: SwitchComponentNode,
     context: &mut ElementRenderContext<'_, '_>,
 ) -> gpui::AnyElement {
-    use gpui::{InteractiveElement, IntoElement, ParentElement, Role, StatefulInteractiveElement};
+    use gpui::{InteractiveElement, IntoElement, ParentElement};
 
-    let checked = node.checked;
-    let change_event = node.change.clone();
-    let accessibility_label = node.accessibility_label.clone();
-    let key_host = context.runtime.component_host().clone();
     let window_id = context.window_id;
     let owner = crate::switch_to_owner(node);
     let rendered = hob_components::switch::render(
@@ -26,32 +22,14 @@ pub(crate) fn render(
             cx: context.cx,
         },
     );
-    let focus_handle = rendered.focus_handle;
-    let unavailable = rendered.unavailable;
-    let switch_id = rendered.id;
-    let element = gpui::div().id(switch_id.clone()).child(rendered.element);
-
-    crate::element::register_test_target(element, switch_id, Some(focus_handle.clone()), context)
-        .role(Role::Switch)
-        .aria_label(accessibility_label.unwrap_or(rendered.label))
-        .aria_toggled(if checked {
-            gpui::Toggled::True
-        } else {
-            gpui::Toggled::False
-        })
-        .track_focus(&focus_handle.tab_stop(!unavailable))
-        .on_key_down(move |event, _window, cx| {
-            if unavailable || !matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                return;
-            }
-            hob_components::switch::emit_change(
-                &key_host,
-                window_id,
-                change_event.as_ref(),
-                !checked,
-            );
-            cx.stop_propagation();
-        })
+    // Registered under its id, so the inspector can focus it and report whether it is.
+    if let Ok(mut handles) = context.runtime.focus_handles.lock() {
+        handles.insert((window_id, rendered.id.clone()), rendered.focus_handle);
+    }
+    gpui::div()
+        .key_context(crate::element::ACTIVATABLE_CONTEXT)
+        .debug_selector(|| rendered.id)
+        .child(rendered.element)
         .into_any_element()
 }
 

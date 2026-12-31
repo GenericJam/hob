@@ -510,8 +510,9 @@ defmodule Hob.StorageTest do
       before = contents(context.database)
       migration(context.migrations, 2, ~s|execute "DELETE FROM notes"|)
 
-      # No file of this process can grow over 512,000 bytes.
-      app = OtherCopy.start(:migrate, [context.migrations], shell: "trap '' XFSZ; ulimit -f 1000")
+      # No file of this process can grow over 460,800 bytes, or twice that: some shells count
+      # blocks of 1024 bytes. Both are less than what hob tries to write when it asks for room.
+      app = OtherCopy.start(:migrate, [context.migrations], shell: "trap '' XFSZ; ulimit -f 900")
 
       assert {:error, %Problem{kind: :disk_full}} = OtherCopy.next(app)
       assert contents(context.database) == before

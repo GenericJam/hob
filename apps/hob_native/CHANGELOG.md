@@ -4,6 +4,22 @@
 
 ### Changed
 
+- gpui 0.3.0 and gpui-component 1.2.0, the official crates. Building from source needs
+  Rust 1.100. (#6) With them:
+  - screen readers get a single-line `UI.input`'s text with the place of each character;
+  - in an app with colours of its own, text typed in a combobox's search field always has
+    the popover's text colour. Without a `popover_foreground` it took the colour of the text
+    around the combobox;
+  - a single-line `UI.input` shows a value without its line breaks and tabs. The app's value
+    keeps them until the user edits the field;
+  - in a multi-line field, Ctrl+Alt+Up and Down (or Shift+Alt) add a cursor above or below;
+  - sliders, tabs and accordion headers can be reached with Tab;
+  - components look a little different: the labels of buttons, checkboxes, switches and radios
+    are 14 px (were 16), fields and buttons have no shadow, an accordion is one card, and the
+    focus ring, links and the dark theme's progress bar have other colours.
+- On Linux, `GPUI_HEADLESS` in the environment means nothing to an app: `HOB_HEADLESS=1`
+  is the way to run one off the screen.
+
 - `Hob.Display.Native.set_menus/2` refuses a name, label, command or shortcut with a tab
   or line break in it, or that isn't UTF-8, with `{:error, {:invalid_menu_text, text}}`.
   Tabs and line breaks became spaces, so choosing such an item sent another command; text
@@ -11,6 +27,7 @@
 
 ### Added
 
+- `HOB_DISPLAY=2` opens the windows of a development build on the second display.
 - macOS no longer slows the Erlang VM down while the app's windows are covered or hidden
   (App Nap): a process that wakes up every second was up to 28 seconds late. The Mac still
   goes to sleep by itself. `config :hob, app_nap: true` allows it again
@@ -60,6 +77,9 @@
 
 ### Fixed
 
+- `Hob.Inspector.windows/1` and `displays/1` on a Mac with several displays give places in the
+  points all displays share. They were counted from the corner of each display, so
+  `move_window/3` couldn't reach another one.
 - Screen readers get an open dialog, by its title, with the keyboard focus in it, and its
   close button has a name. On macOS the dialog wasn't there and the focus was on nothing.
 - macOS gives screen readers the element with the keyboard focus. It gave them the window.

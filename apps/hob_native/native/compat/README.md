@@ -1,66 +1,52 @@
 # Patched copies of upstream crates
 
-Each directory but `ztracing` is an upstream crate at the revision `Cargo.lock` pins, with
-a few changes. The workspace `Cargo.toml` and `hob_nif`'s own `Cargo.toml` substitute them for the git
-crates with `[patch."https://github.com/zed-industries/zed"]` and
-`[patch."https://github.com/longbridge/gpui-component"]`, so every crate that names
-`gpui` or `gpui-component` (gpui_platform, gpui_linux, gpui-component itself, our
-crates) builds against these copies. `taffy`, a crates.io crate, is substituted the same
-way through `[patch.crates-io]`. `cargo tree -i gpui` shows `gpui` coming from
-`compat/gpui`, and in `Cargo.lock` the patched packages have no `source` line.
+Each directory is a crate from crates.io, at the version `Cargo.lock` pins, with a few
+changes. The workspace `Cargo.toml`, and `hob_nif`'s `.cargo/config.toml` for builds of the
+Hex package, substitute them through `[patch.crates-io]`, so every crate that names one
+(gpui_platform, gpui-component, our own) builds against these copies. `cargo tree -i gpui`
+shows `gpui` coming from `compat/gpui`, and in `Cargo.lock` the patched packages have no
+`source` line.
 
 | Directory | Upstream | Why |
 | --- | --- | --- |
-| `gpui` | Zed `crates/gpui` at `1662f5f3f6497c5f80830ccdca1edfd1fc0c6c6a` | animation clock, a focus handle tracked twice is one Tab stop (`PATCHES.md`) |
-| `gpui-component` | gpui-component `crates/ui` at `5c5eb1db04dc1146bdec903a8ac74407bd6c2098` | caret and transitions follow the clock (`README.md`) |
-| `gpui_linux` | Zed `crates/gpui_linux` | window capture, headless mode, drawing obscured X11 windows (`README.md`) |
-| `gpui_wgpu` | Zed `crates/gpui_wgpu` | window capture on Linux (`README.md`) |
-| `taffy` | crates.io `taffy` 0.13.0, the version gpui pins | nested `flex-col` layout no longer exponential (`PATCHES.md`) |
-| `ztracing` | stands in for Zed's `crates/ztracing` | a minimal re-export of `tracing` |
+| `gpui` | `gpui` 0.3.0 | animation clock, input and accessibility hooks for the inspector, rounded clips, drawing and focus fixes |
+| `gpui-base` | `gpui-base` 1.2.0 | caret, transitions and scrollbars follow the clock; a disabled text field says so |
+| `gpui-component` | `gpui-component` 1.2.0 | what the inspector needs of dialogs, menus and sidebars, and the clock |
+| `gpui_platform_linux` | `gpui_platform_linux` 0.3.0 | window capture, display scale simulation, X11 focus and key repeat, drawing obscured X11 windows |
+| `gpui_renderer_wgpu` | `gpui_renderer_wgpu` 0.3.0 | window capture on Linux |
 
-Every changed file says so in `HOB PATCH` comments, at each change in a source file and at the
-top of each `Cargo.toml` (Apache-2.0 asks for it); each directory's notes list them. The copies hold what the crate needs to
-build: `src`, `build.rs` and what it reads, a `Cargo.toml` and the license. No examples,
-tests, benches or dev-dependencies (Cargo doesn't resolve a patched crate's
-dev-dependencies, and these crates are not workspace members, so `mix ci` neither formats
-nor tests them).
+Every changed file says so in `HOB PATCH` comments, at each change (Apache-2.0 asks for it).
+Each directory's `PATCHES.md` lists them.
 
-## Re-syncing on a version bump
-
-When `Cargo.lock` moves to a new Zed or gpui-component revision:
-
-1. Save the current changes: `diff -ru <old upstream crate> compat/<crate> > crate.patch`
-   for each copy (the old upstream crate is in `~/.cargo/git/checkouts/` while the old
-   revision is still in the cache).
-2. Copy the new revision's crate in: `src` (and `locales` for gpui-component, `resources`
-   and `README.md` for gpui, which its docs include), `build.rs`, the license file
-   (upstream symlinks it; copy the target).
-3. Write `Cargo.toml` again from the new upstream one: replace every `workspace = true`
-   with the value the upstream workspace root gives (versions, features, `optional`);
-   Zed path crates become `{ git = "https://github.com/zed-industries/zed", package = ... }`
-   and gpui-component's become `{ git = "https://github.com/longbridge/gpui-component",
-   rev = "<the pinned rev>" }`, the source IDs the rest of the build uses. Copy the
-   workspace's `[lints]`, drop examples and dev-dependencies, set `publish = false`.
-4. Apply `crate.patch` to the source files (`patch -p1`) and resolve rejects by hand;
-   every hunk is a `HOB PATCH` site. Then look for new animation timing upstream
-   added (`Instant::now`, `timer(`, `request_animation_frame`) and route it through
-   `gpui::animation_clock` the same way.
-5. Update `Cargo.lock` and check: `cargo metadata --format-version 1` (see below),
-   `cargo tree -i gpui --locked`, `mix rust.clippy`, the clock tests
-   (`cargo test -p hob_nif --all-features --lib clock`, the `clock_test.exs` E2E), and
-   `mix hob.test.packages` (the Hex package carries this directory and `Cargo.lock`).
-6. Run `mix hob.notices`.
-7. If the new gpui requires Taffy 0.14 or later, delete `compat/taffy` and its
-   `[patch.crates-io]` entries (`taffy/PATCHES.md`).
-
-Adding or changing a patch entry makes Cargo resolve the patched git source again at its
-default branch, which may no longer contain the crate (Zed's `main` dropped gpui). Resolve
-offline against the pinned revision, then restore the cache's ref:
+Commit `4b992e9e` has the crates byte for byte as published, so
 
 ```sh
-db=~/.cargo/git/db/zed-*/
-old=$(git -C $db rev-parse refs/remotes/origin/HEAD)
-git -C $db update-ref refs/remotes/origin/HEAD <pinned zed rev>
-cargo metadata --format-version 1 --offline > /dev/null
-git -C $db update-ref refs/remotes/origin/HEAD $old
+git diff 4b992e9e -- apps/hob_native/native/compat/gpui/src
 ```
+
+is our patch of one. `.cargo_vcs_info.json` names the upstream commit. The Hex package leaves
+out what only a crate's own development needs (`examples`, `benches`, `tests`, `docs`,
+`test_fonts`, `Cargo.lock`, `Cargo.toml.orig`): half its size.
+
+The copies are not workspace members, so `mix ci` neither formats nor tests them. What our
+patches do is tested in `hob_nif` and the E2E tests; the tests kept with a crate
+(`tests/hob.rs`, `tests/animation_clock.rs`, `src/hob_patch_tests.rs`) are run by hand after
+changing it, as its `PATCHES.md` says.
+
+## Moving to a new version
+
+1. Save the current changes: `git diff <commit as published> --
+   compat/<crate> > crate.patch`, for each crate.
+2. Set the new exact versions in the three `apps/*/native/Cargo.toml`. gpui-component names
+   one exact gpui: they move together. Compare `rust-toolchain.toml` with gpui's.
+3. Replace each directory with the published crate
+   (`https://static.crates.io/crates/<name>/<name>-<version>.crate`), nothing changed, and
+   commit that alone; put its hash in this file.
+4. Apply `crate.patch` and resolve rejects by hand: every hunk
+   is a `HOB PATCH` site. Then look for animation timing upstream added (`Instant::now`,
+   `executor().now()`, `timer(`, `request_animation_frame`) and route it through
+   `gpui::animation_clock` the same way.
+5. `cargo metadata --format-version 1` updates `Cargo.lock`. Check `cargo tree -i gpui
+   --locked` (one gpui), `mix rust.clippy`, `mix hob.test.native`, `mix hob.test.e2e` and
+   `mix hob.test.packages` (the Hex package carries this directory and `Cargo.lock`).
+6. Run `mix hob.notices`.

@@ -21,11 +21,6 @@ defmodule Hob.Maintainer.Notices.ByHand do
   def all do
     [
       decide(
-        ["gpui_shared_string 0.1.0", "gpui_util 0.1.0"],
-        [license: "Apache-2.0"],
-        "Zed's manifests name no licence for them; each folder has Zed's Apache-2.0 text."
-      ),
-      decide(
         [
           "block2 0.6.2",
           "objc-sys 0.3.5",
@@ -41,10 +36,10 @@ defmodule Hob.Maintainer.Notices.ByHand do
           "LICENSE.txt until 2025 (at 4fc083f) and today's LICENSE-MIT.txt (at ee9a7ad)."
       ),
       decide(
-        ["block 0.1.6", "malloc_buf 0.0.6"],
+        ["malloc_buf 0.0.6"],
         [texts: ["ours:malloc_buf.txt"]],
-        "MIT without a text. This is the one Steven Sheldon, the author of both, added to " <>
-          "github.com/SSheldon/malloc_buf later (d9a3e53); block's repository still has none."
+        "MIT without a text. This is the one its author added to github.com/SSheldon/malloc_buf " <>
+          "later (d9a3e53)."
       ),
       decide(
         ["harfrust 0.5.2"],
@@ -68,9 +63,14 @@ defmodule Hob.Maintainer.Notices.ByHand do
           "copyright holder. The manifest names ticki and Tom Almeida as authors."
       ),
       decide(
-        ["hexf-parse 0.2.1", "workspace-hack 0.1.0"],
-        [texts: ["ours:cc0.txt"]],
-        "CC0-1.0 without a text. This is Creative Commons' own."
+        ["taffy 0.16.1"],
+        [texts: ["ours:taffy.txt"]],
+        "MIT without a text. From github.com/DioxusLabs/taffy at the crate's commit, d0ab9cf."
+      ),
+      decide(
+        ["zed-xim-ctext 0.3.0", "zed-xim-parser 0.3.0"],
+        [texts: ["ours:xim.txt"]],
+        "MIT without a text. From the crate `zed-xim`, which is in the same repository."
       ),
       decide(
         ["freetype-sys 0.20.1"],
@@ -88,19 +88,6 @@ defmodule Hob.Maintainer.Notices.ByHand do
           "the build machine has no FreeType 2.12.1 or newer; the releases' Ubuntu 22.04 has 2.11.1. Of " <>
           "FreeType's two licences this is the FreeType License, not GPL-2.0, with the texts of " <>
           "the parts that have their own."
-      ),
-      decide(
-        ["wayland-protocols-plasma 0.3.12"],
-        [
-          texts: [
-            "plasma-wayland-protocols/src/protocols/blur.xml",
-            "plasma-wayland-protocols/COPYING.LIB"
-          ]
-        ],
-        "The crate says MIT, but the code is generated from KDE's protocol files, and the one " <>
-          "hob uses, blur.xml, is LGPL-2.1-or-later. Kept because only an interface description " <>
-          "(names, numbers and argument types) reaches the library. The file is in the crate's " <>
-          "source."
       ),
       decide(
         ["wayland-client 0.31.15"],
@@ -126,12 +113,10 @@ defmodule Hob.Maintainer.Notices.ByHand do
       decide(
         [
           "accesskit 0.24.1",
-          "accesskit_atspi_common 0.18.1",
-          "accesskit_consumer 0.36.0",
-          "accesskit_consumer 0.37.0",
+          "accesskit_atspi_common 0.19.1",
           "accesskit_consumer 0.38.0",
           "accesskit_macos 0.26.3",
-          "accesskit_windows 0.33.1"
+          "accesskit_windows 0.34.0"
         ],
         [texts: ["ours:chromium.txt"]],
         "Parts come from Chromium under BSD-3-Clause. The source files point to " <>
@@ -149,27 +134,87 @@ defmodule Hob.Maintainer.Notices.ByHand do
         "The JPEG transform comes from the Independent JPEG Group's library, under its terms."
       ),
       decide(
-        ["gpui 0.2.2", "gpui_wgpu 0.1.0", "gpui_windows 0.1.0"],
+        ["gpui 0.3.0", "gpui_renderer_d3d11 0.3.0", "gpui_renderer_wgpu 0.3.0"],
         [texts: ["ours:microsoft-terminal.txt"]],
         "The gamma correction of text comes from Microsoft's Terminal, under MIT. From " <>
           "github.com/microsoft/terminal at 1283c0f, the commit the source files name."
       ),
       decide(
-        ["gpui_linux 0.1.0"],
+        ["gpui_platform_apple 0.3.0", "gpui_renderer_d3d11 0.3.0", "gpui_renderer_wgpu 0.3.0"],
+        [texts: ["ours:slug.txt"]],
+        "The drawing of curves comes from Eric Lengyel's Slug, under MIT. From " <>
+          "github.com/EricLengyel/Slug at be3c13e, the commit the source files name."
+      ),
+      decide(
+        ["gpui_platform_linux 0.3.0"],
         [texts: ["src/linux/x11/clipboard.rs"]],
         "The X11 clipboard comes from arboard, under Apache-2.0 or MIT."
       ),
       decide(
-        ["gpui_macos 0.1.0"],
+        ["gpui_platform_macos 0.3.0"],
         [texts: ["ours:display-link.txt"]],
         "The display link comes from the crate display-link, under MIT. From " <>
           "github.com/BrainiumLLC/display-link at 3278013; it names no copyright holder."
       ),
       decide(
-        ["gpui-component-assets 0.5.1"],
-        [texts: ["ours:lucide.txt"]],
-        "Most of its icons are Lucide's, under ISC and, for those from Feather, MIT. The crate " <>
-          "only says where they come from. From github.com/lucide-icons/lucide at 6f86565."
+        ["gpui_http_client 0.3.0"],
+        [texts: ["ours:isahc.txt"]],
+        "The body of a request comes from isahc, under MIT. From github.com/sagebind/isahc at " <>
+          "5c533f1, the commit the source file names."
+      ),
+      decide(
+        ["gpui-base 1.2.0"],
+        [
+          texts: [
+            "ours:html5minify.txt",
+            "ours:d3-shape.txt",
+            "ours:d3-scale.txt",
+            "ours:d3-sankey.txt"
+          ]
+        ],
+        "It has a copy of the crate html5minify, which is MIT without a text anywhere, and " <>
+          "charts made after d3-shape and d3-scale (ISC) and d3-sankey (BSD-3-Clause), which its " <>
+          "source files name. D3's texts are today's: 4897863, 69056cd and bb7233e."
+      ),
+      decide(
+        ["resvg 0.49.0"],
+        [texts: ["ours:getreuer.txt", "ours:fastblur.txt"]],
+        "One blur comes from Pascal Getreuer, under BSD-2-Clause, says the source file; his page " <>
+          "is gone. The other comes from fastblur, under MIT. From github.com/fschutt/fastblur " <>
+          "at 3c3b9db; it names no copyright holder."
+      ),
+      decide(
+        ["accesskit_unix 0.22.1"],
+        [texts: ["src/executor.rs"]],
+        "A part comes from zbus, under MIT. The text of the licence is with zbus."
+      ),
+      decide(
+        ["color_quant 1.1.0"],
+        [texts: ["src/lib.rs"]],
+        "Anthony Dekker's notice for NeuQuant is in the source file and not in the licence file."
+      ),
+      decide(
+        ["schemars 1.2.2"],
+        [texts: ["src/_private/regex_syntax.rs"]],
+        "A function comes from the crate regex-syntax, with its MIT notice."
+      ),
+      decide(
+        ["uuid 1.26.0"],
+        [texts: ["src/rng.rs"]],
+        "A function comes from the crate getrandom, with its MIT notice."
+      ),
+      decide(
+        ["num-bigint-dig 0.9.1"],
+        [texts: ["ours:go.txt"]],
+        "The greatest common divisor is made after Go's, under BSD-3-Clause. From " <>
+          "github.com/golang/go at 64a77d9."
+      ),
+      decide(
+        ["zbus 6.3.0", "zgvariant 2.0.0", "zvariant 5.15.0"],
+        [],
+        "All MIT. The function that prints a value says it is based on GLib's, which is " <>
+          "LGPL-2.1-or-later. I compared them: it gives the same output format and keeps two of " <>
+          "the comments, in Rust code of its own. Kept as MIT."
       )
     ]
   end

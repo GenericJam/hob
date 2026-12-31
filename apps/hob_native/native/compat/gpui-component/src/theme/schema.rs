@@ -1,6 +1,6 @@
 use std::{rc::Rc, sync::Arc};
 
-use gpui::{Background, Hsla, SharedString, px};
+use gpui::{Background, BoxShadow, FontWeight, Hsla, SharedString, px};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -9,7 +9,7 @@ use crate::highlighter::{HighlightTheme, HighlightThemeStyle};
 use super::color::{
     try_parse_background, try_parse_background_clamped, try_parse_color, try_parse_theme_color,
 };
-use super::{Colorize, Theme, ThemeColor, ThemeMode, ThemeToken, ThemeTokens};
+use super::{Colorize, SemanticThemeTokens, Theme, ThemeColor, ThemeMode, ThemeToken, ThemeTokens};
 
 fn try_parse_theme_token(value: &str) -> anyhow::Result<ThemeToken> {
     Ok(ThemeToken::new(
@@ -21,6 +21,7 @@ fn try_parse_theme_token(value: &str) -> anyhow::Result<ThemeToken> {
 /// Represents a theme configuration.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
+#[non_exhaustive]
 pub struct ThemeSet {
     /// The name of the theme set.
     pub name: SharedString,
@@ -35,6 +36,7 @@ pub struct ThemeSet {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
+#[non_exhaustive]
 pub struct ThemeConfig {
     /// Whether this theme is the default theme.
     pub is_default: bool,
@@ -53,6 +55,10 @@ pub struct ThemeConfig {
     /// - macOS: `Menlo`
     /// - Windows: `Consolas`
     /// - Linux: `DejaVu Sans Mono`
+    ///
+    /// The default falls back to an installed monospace font, then to
+    /// `.SystemUIFont`, when the machine lacks it. A family named here is used
+    /// as-is, so name one that is installed or embedded with `add_fonts`.
     #[serde(rename = "mono_font.family")]
     pub mono_font_family: Option<SharedString>,
     /// The monospace font size, default is 13.
@@ -65,7 +71,10 @@ pub struct ThemeConfig {
     /// The border radius for large elements like Dialogs and Notifications, default is 8.
     #[serde(rename = "radius.lg")]
     pub radius_lg: Option<usize>,
-    /// Set shadows in the theme, for example the Input and Button, default is true.
+    /// The corner radius of client-decorated windows, default is 0.
+    #[serde(rename = "window.radius")]
+    pub window_radius: Option<usize>,
+    /// Draw the shadow of custom buttons that ask for one, default is true. Menus, notifications and other popups keep their own shadow.
     #[serde(rename = "shadow")]
     pub shadow: Option<bool>,
 
@@ -77,7 +86,184 @@ pub struct ThemeConfig {
     pub highlight: Option<HighlightThemeStyle>,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+#[non_exhaustive]
+pub struct SemanticThemeConfig {
+    pub colors: SemanticColorConfig,
+    pub radius: SemanticRadiusConfig,
+    pub spacing: SemanticSpacingConfig,
+    pub typography: SemanticTypographyConfig,
+    pub shadow: SemanticShadowConfig,
+}
+
+/// Standalone semantic theme configuration file.
+///
+/// This wrapper is intentionally separate from [`ThemeConfig`] so adding
+/// semantic tokens does not change the legacy public struct shape.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+#[non_exhaustive]
+pub struct SemanticThemeConfigFile {
+    pub tokens: SemanticThemeConfig,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+#[non_exhaustive]
+pub struct SemanticColorConfig {
+    pub background: Option<SharedString>,
+    pub foreground: Option<SharedString>,
+    pub surface: Option<SharedString>,
+    pub surface_foreground: Option<SharedString>,
+    pub primary: Option<SharedString>,
+    pub primary_foreground: Option<SharedString>,
+    pub secondary: Option<SharedString>,
+    pub secondary_foreground: Option<SharedString>,
+    pub muted: Option<SharedString>,
+    pub muted_foreground: Option<SharedString>,
+    pub accent: Option<SharedString>,
+    pub accent_foreground: Option<SharedString>,
+    pub destructive: Option<SharedString>,
+    pub destructive_foreground: Option<SharedString>,
+    pub border: Option<SharedString>,
+    pub input: Option<SharedString>,
+    pub ring: Option<SharedString>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+#[non_exhaustive]
+pub struct SemanticRadiusConfig {
+    pub none: Option<f32>,
+    pub sm: Option<f32>,
+    pub md: Option<f32>,
+    pub lg: Option<f32>,
+    pub xl: Option<f32>,
+    pub full: Option<f32>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+#[non_exhaustive]
+pub struct SemanticSpacingConfig {
+    pub xxs: Option<f32>,
+    pub xs: Option<f32>,
+    pub sm: Option<f32>,
+    pub md: Option<f32>,
+    pub lg: Option<f32>,
+    pub xl: Option<f32>,
+    pub xxl: Option<f32>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+#[non_exhaustive]
+pub struct SemanticTextStyleConfig {
+    pub size: Option<f32>,
+    pub line_height: Option<f32>,
+    pub weight: Option<FontWeight>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+#[non_exhaustive]
+pub struct SemanticTypographyConfig {
+    pub sans: Option<SharedString>,
+    pub mono: Option<SharedString>,
+    pub xs: SemanticTextStyleConfig,
+    pub sm: SemanticTextStyleConfig,
+    pub md: SemanticTextStyleConfig,
+    pub lg: SemanticTextStyleConfig,
+    pub xl: SemanticTextStyleConfig,
+    pub mono_md: SemanticTextStyleConfig,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+#[non_exhaustive]
+pub struct SemanticShadowConfig {
+    pub sm: Option<Vec<BoxShadow>>,
+    pub md: Option<Vec<BoxShadow>>,
+    pub lg: Option<Vec<BoxShadow>>,
+}
+
+impl SemanticThemeConfig {
+    pub(crate) fn apply_to(&self, tokens: &mut SemanticThemeTokens) {
+        macro_rules! apply_color {
+            ($field:ident) => {
+                if let Some(value) = &self.colors.$field
+                    && let Ok(value) = try_parse_color(value)
+                {
+                    tokens.colors.$field = value;
+                }
+            };
+        }
+        apply_color!(background);
+        apply_color!(foreground);
+        apply_color!(surface);
+        apply_color!(surface_foreground);
+        apply_color!(primary);
+        apply_color!(primary_foreground);
+        apply_color!(secondary);
+        apply_color!(secondary_foreground);
+        apply_color!(muted);
+        apply_color!(muted_foreground);
+        apply_color!(accent);
+        apply_color!(accent_foreground);
+        apply_color!(destructive);
+        apply_color!(destructive_foreground);
+        apply_color!(border);
+        apply_color!(input);
+        apply_color!(ring);
+
+        macro_rules! apply_pixels {
+            ($config:expr, $tokens:expr, $($field:ident),+ $(,)?) => {
+                $(if let Some(value) = $config.$field { $tokens.$field = px(value); })+
+            };
+        }
+        apply_pixels!(self.radius, tokens.radius, none, sm, md, lg, xl, full);
+        apply_pixels!(self.spacing, tokens.spacing, xxs, xs, sm, md, lg, xl, xxl);
+
+        if let Some(value) = &self.typography.sans {
+            tokens.typography.sans = value.clone();
+        }
+        if let Some(value) = &self.typography.mono {
+            tokens.typography.mono = value.clone();
+        }
+        apply_text_style(&self.typography.xs, &mut tokens.typography.xs);
+        apply_text_style(&self.typography.sm, &mut tokens.typography.sm);
+        apply_text_style(&self.typography.md, &mut tokens.typography.md);
+        apply_text_style(&self.typography.lg, &mut tokens.typography.lg);
+        apply_text_style(&self.typography.xl, &mut tokens.typography.xl);
+        apply_text_style(&self.typography.mono_md, &mut tokens.typography.mono_md);
+
+        if let Some(value) = &self.shadow.sm {
+            tokens.shadow.sm = value.clone();
+        }
+        if let Some(value) = &self.shadow.md {
+            tokens.shadow.md = value.clone();
+        }
+        if let Some(value) = &self.shadow.lg {
+            tokens.shadow.lg = value.clone();
+        }
+    }
+}
+
+fn apply_text_style(config: &SemanticTextStyleConfig, token: &mut gpui_base::TextStyleToken) {
+    if let Some(value) = config.size {
+        token.size = px(value);
+    }
+    if let Some(value) = config.line_height {
+        token.line_height = px(value);
+    }
+    if let Some(value) = config.weight {
+        token.weight = value;
+    }
+}
+
 #[derive(Debug, Default, Clone, JsonSchema, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ThemeConfigColors {
     /// Used for accents such as hover background on MenuItem, ListItem, etc.
     #[serde(rename = "accent.background")]
@@ -88,9 +274,6 @@ pub struct ThemeConfigColors {
     /// Accordion background color.
     #[serde(rename = "accordion.background")]
     pub accordion: Option<SharedString>,
-    /// Accordion hover background color.
-    #[serde(rename = "accordion.hover.background")]
-    pub accordion_hover: Option<SharedString>,
     /// Default background color.
     #[serde(rename = "background")]
     pub background: Option<SharedString>,
@@ -209,11 +392,14 @@ pub struct ThemeConfigColors {
     #[serde(rename = "chart.5")]
     pub chart_5: Option<SharedString>,
     /// Bullish color for candlestick charts (upward price movement).
-    #[serde(rename = "chart_bullish")]
+    #[serde(rename = "chart.bullish")]
     pub chart_bullish: Option<SharedString>,
     /// Bearish color for candlestick charts (downward price movement).
-    #[serde(rename = "chart_bearish")]
+    #[serde(rename = "chart.bearish")]
     pub chart_bearish: Option<SharedString>,
+    /// Chart grid line color.
+    #[serde(rename = "chart.grid")]
+    pub chart_grid: Option<SharedString>,
     /// Danger background color.
     #[serde(rename = "danger.background")]
     pub danger: Option<SharedString>,
@@ -283,6 +469,9 @@ pub struct ThemeConfigColors {
     /// Hover background color for ListItem.
     #[serde(rename = "list.hover.background")]
     pub list_hover: Option<SharedString>,
+    /// Text color for the part of a list row that matches the search query.
+    #[serde(rename = "list.highlight.foreground")]
+    pub list_highlight_foreground: Option<SharedString>,
     /// Muted backgrounds such as Skeleton and Switch.
     #[serde(rename = "muted.background")]
     pub muted: Option<SharedString>,
@@ -445,9 +634,6 @@ pub struct ThemeConfigColors {
     /// StatusBar border color.
     #[serde(rename = "status_bar.border")]
     pub status_bar_border: Option<SharedString>,
-    /// Background color for Tiles.
-    #[serde(rename = "tiles.background")]
-    pub tiles: Option<SharedString>,
     /// Warning background color.
     #[serde(rename = "warning.background")]
     pub warning: Option<SharedString>,
@@ -738,7 +924,6 @@ impl ThemeColor {
         apply_background_color!(accent, fallback = tokens.secondary);
         apply_color!(accent_foreground, fallback = self.foreground);
         apply_background_color!(accordion, fallback = tokens.background);
-        apply_background_color!(accordion_hover, fallback = self.accent.opacity(0.8));
         apply_background_color!(
             group_box,
             fallback = self
@@ -757,6 +942,7 @@ impl ThemeColor {
         apply_color!(chart_5, fallback = self.blue.darken(0.4));
         apply_color!(chart_bullish, fallback = self.green);
         apply_color!(chart_bearish, fallback = self.red);
+        apply_color!(chart_grid, fallback = self.border.opacity(0.6));
         apply_background_color!(danger, fallback = self.red);
         apply_background_color!(danger_active, fallback = self.danger.darken(active_darken));
         apply_color!(danger_foreground, fallback = self.primary_foreground);
@@ -802,6 +988,7 @@ impl ThemeColor {
         apply_background_color!(list_even, fallback = tokens.list);
         apply_background_color!(list_head, fallback = tokens.list);
         apply_background_color!(list_hover, fallback = self.accent.opacity(0.6));
+        apply_color!(list_highlight_foreground, fallback = self.blue);
         apply_background_color!(popover, fallback = tokens.background);
         apply_color!(popover_foreground, fallback = self.foreground);
         apply_background_color!(progress_bar, fallback = tokens.primary);
@@ -848,13 +1035,12 @@ impl ThemeColor {
         apply_color!(title_bar_border, fallback = self.border);
         apply_background_color!(status_bar, fallback = tokens.title_bar);
         apply_color!(status_bar_border, fallback = self.title_bar_border);
-        apply_background_color!(tiles, fallback = tokens.background);
         apply_background_color!(overlay);
         apply_color!(window_border, fallback = self.border);
 
         // TODO: Apply default fallback colors to highlight.
 
-        // Ensure opacity for list_active, table_active, selection.
+        // Ensure opacity for list_active, table_active, and a derived selection.
         let clamp_alpha = |raw: Option<&str>, color: Hsla, background: Background, max: f32| {
             let base = color.a;
             let target = base.min(max);
@@ -880,12 +1066,17 @@ impl ThemeColor {
             tokens.table_active.background,
             0.2,
         );
-        (self.selection, tokens.selection) = clamp_alpha(
-            colors.selection.as_deref(),
-            self.selection,
-            tokens.selection.background,
-            0.3,
-        );
+        // Selection is painted under the text, so a theme's own
+        // `selection.background` is used as given. Only the fallback, derived
+        // from `primary`, is kept translucent.
+        let has_selection = colors
+            .selection
+            .as_deref()
+            .is_some_and(|value| try_parse_theme_token(value).is_ok());
+        if !has_selection {
+            (self.selection, tokens.selection) =
+                clamp_alpha(None, self.selection, tokens.selection.background, 0.3);
+        }
 
         tokens
     }
@@ -899,14 +1090,15 @@ impl Theme {
         } else {
             self.light_theme = config.clone();
         }
-        if let Some(style) = &config.highlight {
-            let highlight_theme = Arc::new(HighlightTheme {
+        self.highlight_theme = match &config.highlight {
+            Some(style) => Arc::new(HighlightTheme {
                 name: config.name.to_string(),
                 appearance: config.mode,
                 style: style.clone(),
-            });
-            self.highlight_theme = highlight_theme.clone();
-        }
+            }),
+            None if config.mode.is_dark() => HighlightTheme::default_dark(),
+            None => HighlightTheme::default_light(),
+        };
 
         let default_colors = if config.mode.is_dark() {
             ThemeColor::dark()
@@ -932,6 +1124,9 @@ impl Theme {
         if let Some(radius_lg) = config.radius_lg {
             self.radius_lg = px(radius_lg as f32);
         }
+        if let Some(window_radius) = config.window_radius {
+            self.window_radius = px(window_radius as f32);
+        }
         if let Some(shadow) = config.shadow {
             self.shadow = shadow;
         }
@@ -943,9 +1138,156 @@ impl Theme {
 
 #[cfg(test)]
 mod tests {
-    use gpui::{linear_color_stop, linear_gradient};
+    use gpui::{linear_color_stop, linear_gradient, px};
 
-    use crate::{Theme, ThemeConfig, ThemeMode, ThemeSet, try_parse_color};
+    use crate::{Colorize as _, Theme, ThemeConfig, ThemeMode, ThemeSet, try_parse_color};
+
+    #[test]
+    fn test_semantic_theme_config_parses_and_roundtrips() {
+        let value = serde_json::json!({
+            "name": "Semantic",
+            "mode": "dark",
+            "tokens": {
+                "colors": {
+                    "surface": "#111827",
+                    "surface_foreground": "#f9fafb",
+                    "primary": "#2563eb",
+                    "destructive": "#dc2626"
+                },
+                "radius": { "sm": 2.0, "md": 6.0, "lg": 10.0 },
+                "spacing": { "xs": 4.0, "md": 12.0, "xl": 24.0 },
+                "typography": {
+                    "sans": "Inter",
+                    "md": { "size": 15.0, "line_height": 22.0 }
+                }
+            }
+        });
+        let config: super::SemanticThemeConfigFile = serde_json::from_value(value).unwrap();
+        let serialized = serde_json::to_string(&config).unwrap();
+        let reparsed: super::SemanticThemeConfigFile = serde_json::from_str(&serialized).unwrap();
+        let semantic = reparsed.tokens;
+
+        assert_eq!(semantic.colors.surface.as_deref(), Some("#111827"));
+        assert_eq!(semantic.colors.destructive.as_deref(), Some("#dc2626"));
+        assert_eq!(semantic.radius.lg, Some(10.0));
+        assert_eq!(semantic.spacing.xl, Some(24.0));
+        assert_eq!(semantic.typography.sans.as_deref(), Some("Inter"));
+        assert_eq!(semantic.typography.md.line_height, Some(22.0));
+
+        let mut theme = Theme::default();
+        let resolved = theme.apply_semantic_config_str(&serialized).unwrap();
+        assert_eq!(theme.primary, try_parse_color("#2563eb").unwrap());
+        assert_eq!(resolved.spacing.xl, px(24.));
+        assert_eq!(resolved.typography.md.line_height, px(22.));
+    }
+
+    #[test]
+    fn test_semantic_tokens_override_legacy_generic_fields_only() {
+        let config = serde_json::from_value::<super::SemanticThemeConfigFile>(serde_json::json!({
+            "tokens": {
+                "colors": { "primary": "#2563eb", "destructive": "#b91c1c" },
+                "spacing": { "md": 14.0 },
+                "typography": { "md": { "size": 15.0 } }
+            }
+        }))
+        .unwrap();
+        let mut theme = Theme::default();
+        let component_color = theme.button_primary;
+        let resolved = theme.apply_semantic_config(&config.tokens);
+
+        assert_eq!(theme.primary, try_parse_color("#2563eb").unwrap());
+        assert_eq!(theme.danger, try_parse_color("#b91c1c").unwrap());
+        assert_eq!(theme.button_primary, component_color);
+        assert_eq!(resolved.spacing.md, px(14.));
+        assert_eq!(resolved.typography.md.size, px(15.));
+    }
+
+    #[test]
+    fn test_legacy_config_without_semantic_tokens_is_unchanged() {
+        let config = serde_json::from_value::<ThemeConfig>(serde_json::json!({
+            "name": "Legacy",
+            "mode": "light",
+            "radius": 7,
+            "colors": { "primary.background": "#7c3aed" }
+        }))
+        .unwrap();
+        let mut theme = Theme::default();
+        theme.apply_config(&std::rc::Rc::new(config));
+        assert_eq!(theme.primary, try_parse_color("#7c3aed").unwrap());
+        assert_eq!(theme.radius, px(7.));
+        assert_eq!(theme.semantic_tokens().spacing, Default::default());
+    }
+
+    #[test]
+    fn test_apply_config_reads_the_window_radius() {
+        let config = serde_json::from_value::<ThemeConfig>(serde_json::json!({
+            "name": "Rounded",
+            "mode": "dark",
+            "window.radius": 10
+        }))
+        .unwrap();
+        let mut theme = Theme::default();
+        assert_eq!(theme.window_radius, px(0.));
+        theme.apply_config(&std::rc::Rc::new(config));
+        assert_eq!(theme.window_radius, px(10.));
+    }
+
+    #[test]
+    fn test_apply_config_reads_the_chart_colors() {
+        let config = serde_json::from_value::<ThemeConfig>(serde_json::json!({
+            "name": "Palette",
+            "mode": "light",
+            "colors": {
+                "chart.1": "#111111",
+                "chart.2": "not a color",
+                "chart.3": "#333333",
+                "chart.bullish": "#00ff00",
+                "chart.bearish": "#ff0000",
+                "chart.grid": "#eeeeee"
+            }
+        }))
+        .unwrap();
+
+        let mut theme = Theme::default();
+        theme.apply_config(&std::rc::Rc::new(config));
+
+        // The keys match the fields; an unparsable or missing one falls back
+        // to the ramp of the base blue.
+        assert_eq!(theme.chart_1, try_parse_color("#111111").unwrap());
+        assert_eq!(theme.chart_2, theme.blue.lighten(0.2));
+        assert_eq!(theme.chart_3, try_parse_color("#333333").unwrap());
+        assert_eq!(theme.chart_4, theme.blue.darken(0.2));
+        assert_eq!(theme.chart_5, theme.blue.darken(0.4));
+        assert_eq!(theme.tokens.chart_3.color, theme.chart_3);
+        assert_eq!(theme.chart_bullish, try_parse_color("#00ff00").unwrap());
+        assert_eq!(theme.chart_bearish, try_parse_color("#ff0000").unwrap());
+        assert_eq!(theme.chart_grid, try_parse_color("#eeeeee").unwrap());
+
+        theme.apply_config(&std::rc::Rc::new(ThemeConfig::default()));
+        assert_eq!(theme.chart_grid, theme.border.opacity(0.6));
+    }
+
+    #[test]
+    fn test_apply_config_reads_the_list_highlight_foreground_color() {
+        let config = serde_json::from_value::<ThemeConfig>(serde_json::json!({
+            "name": "Highlight",
+            "mode": "light",
+            "colors": {
+                "list.highlight.foreground": "#ff8800"
+            }
+        }))
+        .unwrap();
+
+        let mut theme = Theme::default();
+        theme.apply_config(&std::rc::Rc::new(config));
+        assert_eq!(
+            theme.list_highlight_foreground,
+            try_parse_color("#ff8800").unwrap()
+        );
+
+        theme.apply_config(&std::rc::Rc::new(ThemeConfig::default()));
+        assert_eq!(theme.list_highlight_foreground, theme.blue);
+    }
 
     #[test]
     fn test_apply_config_preserves_gradient_background_and_solid_color_fallback() {
@@ -1030,6 +1372,32 @@ mod tests {
     }
 
     #[test]
+    fn test_selection_alpha_is_kept_and_only_the_fallback_is_capped() {
+        let apply = |colors: serde_json::Value| {
+            let config = serde_json::from_value::<ThemeConfig>(serde_json::json!({
+                "name": "Selection",
+                "mode": "light",
+                "colors": colors
+            }))
+            .unwrap();
+            let mut theme = Theme::default();
+            theme.apply_config(&std::rc::Rc::new(config));
+            theme
+        };
+        let blue = try_parse_color("#b3d4ff").unwrap();
+
+        // An opaque theme selection is used as given.
+        let theme = apply(serde_json::json!({ "selection.background": "#b3d4ff" }));
+        assert_eq!(theme.selection, blue);
+        assert_eq!(theme.tokens.selection.background, blue.into());
+
+        // Without one, the selection derived from `primary` stays at 0.3.
+        let theme = apply(serde_json::json!({ "primary.background": "#b3d4ff" }));
+        assert_eq!(theme.selection, blue.alpha(0.3));
+        assert_eq!(theme.tokens.selection.background, blue.alpha(0.3).into());
+    }
+
+    #[test]
     fn test_apply_config_clamps_highlight_alpha_per_gradient_stop() {
         let config = serde_json::from_value::<ThemeConfig>(serde_json::json!({
             "name": "Highlight",
@@ -1040,9 +1408,8 @@ mod tests {
                 // Gradient with a faint `from` stop and an opaque `to` stop: the
                 // `to` stop must be clamped independently, not left at full alpha.
                 "table.active.background": "linear-gradient(#bfdbfe33, #3b82f6)",
-                // Gradient with a transparent `from` stop: the opaque `to` stop
-                // must still be clamped (the `base == 0` factor fallback used to
-                // leave it untouched).
+                // A theme's own selection is painted under the text and kept
+                // as given, gradient stops included.
                 "selection.background": "linear-gradient(#3b82f600, #3b82f6)",
             }
         }))
@@ -1067,15 +1434,14 @@ mod tests {
             )
         );
 
-        // Gradient: a transparent `from` stop stays transparent while the opaque
-        // `to` stop is still clamped to 0.3 (selection cap).
+        // Selection: not clamped, the opaque `to` stop stays opaque.
         let clear = try_parse_color("#3b82f600").unwrap();
         assert_eq!(
             theme.tokens.selection.background,
             linear_gradient(
                 180.,
-                linear_color_stop(clear.alpha(clear.a.min(0.3)), 0.),
-                linear_color_stop(blue.alpha(0.3), 1.),
+                linear_color_stop(clear, 0.),
+                linear_color_stop(blue, 1.),
             )
         );
     }

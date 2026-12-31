@@ -82,6 +82,8 @@ defmodule Hob.Native.OSA11yMacOSE2ETest do
       wire = HeadlessProcess.start!(title, tmp, app: "dialog_app.exs", headless: headless)
       # AX reports keyboard focus only in the key window: a headless window never is one.
       focused = if headless, do: nil, else: true
+      # An open dialog's focus is on the group with its content, inside the dialog.
+      focus_in? = fn dialog -> Enum.any?(flatten([dialog]), & &1["focused"]) end
 
       request!(wire, "settle")
       refute Enum.any?(flatten(os_nodes!(wire)), &(&1["role"] == "dialog"))
@@ -94,7 +96,7 @@ defmodule Hob.Native.OSA11yMacOSE2ETest do
       nodes = os_nodes!(wire)
 
       assert %{"name" => "Rename the note"} = dialog = dialog!(nodes)
-      assert dialog["focused"] == focused
+      assert focus_in?.(dialog) == not headless
       assert %{"name" => "Name"} = find!(dialog["children"], "rename-name")
       assert %{"name" => "Close", "role" => "button"} = find!(nodes, "rename-close")
       assert request!(wire, "os_a11y")["differences"] == []
@@ -102,7 +104,7 @@ defmodule Hob.Native.OSA11yMacOSE2ETest do
       request!(wire, "click", %{"target" => "rename-name"})
       nodes = os_nodes!(wire)
       assert find!(nodes, "rename-name")["focused"] == focused
-      assert dialog!(nodes)["focused"] == nil
+      assert focus_in?.(dialog!(nodes)) == not headless
 
       request!(wire, "click", %{"target" => "retitle"})
       assert dialog!(os_nodes!(wire))["name"] == "Rename again"

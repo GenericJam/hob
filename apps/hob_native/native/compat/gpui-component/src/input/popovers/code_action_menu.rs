@@ -2,30 +2,29 @@ use std::rc::Rc;
 
 use gpui::{
     Action, AnyElement, App, AppContext, Context, DismissEvent, Empty, Entity, EventEmitter,
-    Half as _, InteractiveElement as _, IntoElement, ParentElement, Pixels, Point, Render,
-    RenderOnce, SharedString, Styled, StyledText, Subscription, Window, deferred, div,
-    prelude::FluentBuilder, px, relative,
+    Half as _, InteractiveElement as _, IntoElement, ParentElement, Pixels, Render, RenderOnce,
+    Styled, StyledText, Subscription, WeakEntity, Window, deferred, div, prelude::FluentBuilder,
+    px, relative,
 };
-use lsp_types::CodeAction;
+pub(crate) use gpui_base::input::CodeActionItem;
+use gpui_base::{A11yDisabledExt as _, TestSupportExt as _};
 
 const MAX_MENU_WIDTH: Pixels = px(320.);
 const MAX_MENU_HEIGHT: Pixels = px(480.);
 
+use crate::beyond_window::{ExtendBeyondWindow as _, beyond_window_area};
+use crate::window_border::window_frame_bounds;
 use crate::{
     ActiveTheme, IndexPath, Selectable, actions, h_flex,
-    input::{self, InputState, popovers::editor_popover},
+    input::{
+        self, EditorState,
+        popovers::{CaretAnchoredPopup, editor_popover},
+    },
     list::{List, ListDelegate, ListEvent, ListState},
 };
 
-#[derive(Debug, Clone)]
-pub(crate) struct CodeActionItem {
-    /// The `id` of the `CodeActionProvider` that provided this item.
-    pub(crate) provider_id: SharedString,
-    pub(crate) action: CodeAction,
-}
-
 struct MenuDelegate {
-    menu: Entity<CodeActionMenu>,
+    menu: WeakEntity<CodeActionMenu>,
     items: Vec<Rc<CodeActionItem>>,
     selected_ix: usize,
 }
@@ -36,8 +35,19 @@ impl MenuDelegate {
         self.selected_ix = 0;
     }
 
+    /// The selected action, unless it is disabled: a disabled action is never
+    /// performed.
     fn selected_item(&self) -> Option<&Rc<CodeActionItem>> {
-        self.items.get(self.selected_ix)
+        self.items
+            .get(self.selected_ix)
+            .filter(|item| item.action.disabled.is_none())
+    }
+
+    /// The first action that can be performed.
+    fn first_enabled(&self) -> Option<usize> {
+        self.items
+            .iter()
+            .position(|item| item.action.disabled.is_none())
     }
 }
 
@@ -78,6 +88,14 @@ impl ParentElement for MenuItem {
 impl RenderOnce for MenuItem {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let item = self.item;
+        // LSP keeps an action that cannot be performed now in the list, with
+        // the reason, so the user sees why it is not available.
+        let disabled_reason = item
+            .action
+            .disabled
+            .as_ref()
+            .map(|disabled| disabled.reason.clone());
+        let disabled = disabled_reason.is_some();
 
         let highlights = vec![];
 
@@ -88,15 +106,28 @@ impl RenderOnce for MenuItem {
             .text_xs()
             .line_height(relative(1.))
             .rounded(cx.theme().radius.half())
-            .hover(|this| this.bg(cx.theme().accent.opacity(0.8)))
-            .when(self.selected, |this| {
+            .hover(|this| {
+                if disabled {
+                    this
+                } else {
+                    this.bg(cx.theme().accent.opacity(0.8))
+                }
+            })
+            .when(disabled, |this| {
+                this.text_color(cx.theme().muted_foreground)
+            })
+            .when(self.selected && !disabled, |this| {
                 this.bg(cx.theme().tokens.accent)
                     .text_color(cx.theme().accent_foreground)
             })
             .child(
                 div().child(StyledText::new(item.action.title.clone()).with_highlights(highlights)),
             )
+            .when_some(disabled_reason, |this, reason| {
+                this.child(div().italic().child(reason))
+            })
             .children(self.children)
+            .a11y_disabled(disabled)
     }
 }
 
@@ -107,6 +138,12 @@ impl ListDelegate for MenuDelegate {
 
     fn items_count(&self, _: usize, _: &gpui::App) -> usize {
         self.items.len()
+    }
+
+    fn is_item_disabled(&self, ix: IndexPath, _: &App) -> bool {
+        self.items
+            .get(ix.row)
+            .is_some_and(|item| item.action.disabled.is_some())
     }
 
     fn render_item(
@@ -134,7 +171,7 @@ impl ListDelegate for MenuDelegate {
             return;
         };
 
-        self.menu.update(cx, |this, cx| {
+        let _ = self.menu.update(cx, |this, cx| {
             this.select_item(&item, window, cx);
         });
     }
@@ -143,7 +180,7 @@ impl ListDelegate for MenuDelegate {
 /// A context menu for code completions and code actions.
 pub struct CodeActionMenu {
     offset: usize,
-    state: Entity<InputState>,
+    state: WeakEntity<EditorState>,
     list: Entity<ListState<MenuDelegate>>,
     open: bool,
 
@@ -153,16 +190,15 @@ pub struct CodeActionMenu {
 impl CodeActionMenu {
     /// Creates a new `CompletionMenu` with the given offset and completion items.
     ///
-    /// NOTE: This element should not call from InputState::new, unless that will stack overflow.
+    /// NOTE: This element should not call from EditorState::new, unless that will stack overflow.
     pub(crate) fn new(
-        state: Entity<InputState>,
+        state: Entity<EditorState>,
         window: &mut Window,
         cx: &mut App,
     ) -> Entity<Self> {
         cx.new(|cx| {
-            let view = cx.entity();
             let menu = MenuDelegate {
-                menu: view,
+                menu: cx.weak_entity(),
                 items: vec![],
                 selected_ix: 0,
             };
@@ -184,7 +220,7 @@ impl CodeActionMenu {
 
             Self {
                 offset: 0,
-                state,
+                state: state.downgrade(),
                 list,
                 open: false,
                 _subscriptions,
@@ -218,7 +254,6 @@ impl CodeActionMenu {
             return false;
         }
 
-        cx.propagate();
         if input::Enter::is_primary(&*action) {
             self.on_action_enter(window, cx);
         } else if action.partial_eq(&input::Escape) {
@@ -228,6 +263,7 @@ impl CodeActionMenu {
         } else if action.partial_eq(&input::MoveDown) {
             self.on_action_down(window, cx);
         } else {
+            cx.propagate();
             return false;
         }
 
@@ -257,13 +293,14 @@ impl CodeActionMenu {
         });
     }
 
-    pub(crate) fn is_open(&self) -> bool {
-        self.open
-    }
-
     /// Hide the completion menu and reset the trigger start offset.
     pub(crate) fn hide(&mut self, cx: &mut Context<Self>) {
         self.open = false;
+        let state = self.state.clone();
+        cx.spawn(async move |_, cx| {
+            let _ = state.update(cx, |state, cx| state.dismiss_code_action_overlay(cx));
+        })
+        .detach();
         cx.notify();
     }
 
@@ -279,32 +316,16 @@ impl CodeActionMenu {
         self.open = true;
         self.list.update(cx, |this, cx| {
             this.delegate_mut().set_items(items);
-            this.set_selected_index(Some(IndexPath::new(0)), window, cx);
+            let first = this.delegate().first_enabled().map(IndexPath::new);
+            this.set_selected_index(first, window, cx);
         });
 
         cx.notify();
     }
-
-    fn origin(&self, cx: &App) -> Option<Point<Pixels>> {
-        let state = self.state.read(cx);
-        let Some(last_layout) = state.last_layout.as_ref() else {
-            return None;
-        };
-        let Some(cursor_origin) = last_layout.cursor_bounds.map(|b| b.origin) else {
-            return None;
-        };
-
-        let scroll_origin = self.state.read(cx).scroll_handle.offset();
-
-        Some(
-            scroll_origin + cursor_origin - state.input_bounds.origin
-                + Point::new(-px(4.), last_layout.line_height + px(4.)),
-        )
-    }
 }
 
 impl Render for CodeActionMenu {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.open {
             return Empty.into_any_element();
         }
@@ -314,24 +335,43 @@ impl Render for CodeActionMenu {
             return Empty.into_any_element();
         }
 
-        let Some(pos) = self.origin(cx) else {
-            return Empty.into_any_element();
-        };
+        // The anchor is resolved in the popup's deferred prepaint from the
+        // input's current-frame geometry; the content below is built there.
+        let list = self.list.clone();
+        let menu = cx.weak_entity();
 
-        let max_width = MAX_MENU_WIDTH.min(window.bounds().size.width - pos.x);
+        deferred(CaretAnchoredPopup::new(
+            self.state.clone(),
+            move |anchor, window, cx| {
+                let right = beyond_window_area(window)
+                    .unwrap_or_else(|| window_frame_bounds(window))
+                    .right();
+                let max_width = MAX_MENU_WIDTH.min(right - anchor.x);
 
-        deferred(
-            editor_popover("code-action-menu", cx)
-                .absolute()
-                .left(pos.x)
-                .top(pos.y)
-                .max_w(max_width)
-                .min_w(px(120.))
-                .child(List::new(&self.list).max_h(MAX_MENU_HEIGHT))
-                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                    this.hide(cx);
-                })),
-        )
+                // A flex root measures to its contents; a block root would
+                // stretch its outside-click hitbox across the viewport.
+                div()
+                    .flex()
+                    .child(
+                        editor_popover("code-action-menu", cx)
+                            .test_support()
+                            .max_w(max_width)
+                            .min_w(px(120.))
+                            .child(List::new(&list).max_h(MAX_MENU_HEIGHT)),
+                    )
+                    .on_mouse_down_out({
+                        let menu = menu.clone();
+                        move |_, _, cx: &mut App| {
+                            if let Some(menu) = menu.upgrade() {
+                                menu.update(cx, |menu, cx| menu.hide(cx));
+                            }
+                        }
+                    })
+                    .into_any_element()
+            },
+        ))
+        .with_priority(gpui_base::layer_priority(gpui_base::POPUP_PRIORITY))
+        .extend_beyond_window(cx)
         .into_any_element()
     }
 }

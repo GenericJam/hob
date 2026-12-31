@@ -47,3 +47,17 @@ There was no such file (GenericJam/hob#3).
 - `wayland-protocols-plasma` stays, though the protocol file hob's blurred windows on KDE need is
   LGPL-2.1-or-later. If that turns out to be a problem, the way out is to drop that effect from
   `compat/gpui_linux`.
+
+## Later the same day: the official crates
+
+With gpui 0.3.0 and gpui-component 1.2.0 everything comes from crates.io, and the changed copies
+are other ones. Two things above are no longer so:
+
+- `wayland-protocols-plasma` isn't built any more, and no LGPL text is in the file.
+- zbus, zvariant and zgvariant print a value with a function "based on" GLib's, which is
+  LGPL-2.1-or-later. It is Rust code of its own with the same output and two of the comments, so
+  they stay under MIT. That is a reading of the code, not a lawyer's opinion.
+
+Searching the sources with more words found notices the first file lacked, also in crates that
+hadn't changed: Go's in num-bigint-dig, D3's and html5minify's in gpui-component, two blurs in resvg,
+and those in color_quant, schemars and uuid.

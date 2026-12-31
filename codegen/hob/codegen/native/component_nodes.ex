@@ -10,6 +10,7 @@ defmodule Hob.Codegen.Native.ComponentNodes do
           required(:id) => String.t(),
           required(:checked) => boolean(),
           required(:label) => String.t(),
+          required(:accessibility_label) => RustQ.Type.option(String.t()),
           required(:size) => RustQ.Type.option(String.t()),
           required(:disabled) => boolean(),
           required(:loading) => boolean(),

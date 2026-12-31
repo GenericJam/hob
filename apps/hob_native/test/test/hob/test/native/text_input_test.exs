@@ -130,8 +130,44 @@ defmodule Hob.Test.Native.TextInputTest do
     assert secret.role == "passwordinput"
     assert secret.name == "Password"
     refute Map.has_key?(secret, :value)
-    # The only child is the mask-toggle button: no TextRun or secret text is exposed.
-    assert [%{role: "button"}] = secret.children
+    # No TextRun or secret text is exposed. The mask-toggle button is beside the field.
+    refute Map.has_key?(secret, :children)
+    assert aria_snapshot(ui) =~ "- button"
+  end
+
+  test "a password shown with its eye button is still none of a screen reader's", %{ui: ui} do
+    render(ui, AccessibleFieldsView, name: "", notes: "", secret: "hunter2")
+    # What the field lets the user copy, pasted where the test sees it.
+    copy = fn ->
+      focus(ui, "secret")
+      press(ui, "secondary-a")
+      press(ui, "secondary-c")
+      focus(ui, "notes")
+      press(ui, "secondary-v")
+    end
+
+    before = aria_snapshot(ui)
+    assert before =~ ~s(- passwordinput "Password" #secret\n)
+    copy.()
+    refute_receive {:hob, ^ui, {:event, _event}}
+
+    %{x: x, y: y, width: width, height: height} = bounds(ui, "secret")
+    click(ui, {x + width - 19, y + height / 2})
+    settle(ui)
+
+    # It is shown: now it can be copied.
+    copy.()
+    assert_receive {:hob, ^ui, {:event, %{type: :change, event: "notes", value: "hunter2"}}}
+    render(ui, AccessibleFieldsView, name: "", notes: "", secret: "hunter2")
+
+    focus(ui, "secret")
+    settle(ui)
+
+    assert %{role: "passwordinput", name: "Password", focused: true} =
+             secret = accessible(ui, "secret")
+
+    refute Map.has_key?(secret, :value)
+    refute aria_snapshot(ui) =~ "hunter2"
   end
 
   test "disabled fields expose the state and clear it when enabled again", %{ui: ui} do

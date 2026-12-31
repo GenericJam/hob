@@ -20,8 +20,8 @@ pub(crate) fn render_dialog(
     };
     use crate::element::controlled::ControlledBinding;
     use gpui::{
-        AppContext, InteractiveElement, IntoElement, MouseButton, ParentElement, Role,
-        StatefulInteractiveElement,
+        prelude::FluentBuilder, AppContext, InteractiveElement, IntoElement, MouseButton,
+        ParentElement, Role, StatefulInteractiveElement,
     };
     use gpui_component::WindowExt;
 
@@ -144,7 +144,6 @@ pub(crate) fn render_dialog(
         let content_state_for_view = content_state.clone();
         let content_runtime = context.runtime.clone();
         let content_focus_for_view = content_focus.clone();
-        let content_config = config.clone();
         let id_namespace = format!("dialog-{dialog_layer}");
         let content_view = context.cx.new(move |_cx| {
             crate::ElixirRoot::new_dialog(
@@ -156,7 +155,6 @@ pub(crate) fn render_dialog(
                 dialog_layer,
                 id_namespace,
             )
-            .titled_by(content_config)
         });
         context.components.insert_dialog(
             &node.id,
@@ -292,7 +290,9 @@ pub(crate) fn render_dialog(
                     .overlay_closable(config.closable)
                     .keyboard(config.keyboard && config.closable)
                     .close_button(config.close_button)
-                    .centered(config.centered)
+                    // Fading out, it would take the clicks on what is under it.
+                    .exit_transition(false)
+                    .when(config.centered, |dialog| dialog.centered())
                     .close_button_identity(close_button_id(&config.id), close_focus.clone())
                     .observers(panel_observer, close_observer)
                     // A click on the title or the padding, or on a button that lets go of

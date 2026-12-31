@@ -1,53 +1,71 @@
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, DismissEvent, Edges, ElementId, Entity,
-    EventEmitter, FocusHandle, Focusable, Hsla, InteractiveElement, IntoElement, KeyBinding,
-    Length, MouseDownEvent, ParentElement, Pixels, Render, RenderOnce, Role, SharedString,
-    StatefulInteractiveElement, StyleRefinement, Styled, Window, anchored, deferred, div,
+    EventEmitter, FocusHandle, Focusable, Hsla, InteractiveElement, IntoElement, Length,
+    MouseDownEvent, ParentElement, Pixels, Render, RenderOnce, SharedString,
+    StatefulInteractiveElement, StyleRefinement, Styled, Window, deferred, div,
     prelude::FluentBuilder, px, rems,
 };
 
+use gpui_base::LogicalStyledExt as _;
 use rust_i18n::t;
 
+pub use crate::select::Caret;
+
+use crate::ThemeStyled as _;
+use crate::beyond_window::ExtendBeyondWindow as _;
+use crate::styled::DISABLED_OPACITY;
 use crate::{
     ActiveTheme, Disableable, ElementExt as _, Icon, IconName, IndexPath, Sizable, Size,
-    StyleSized, StyledExt,
-    actions::{Cancel, Confirm, SelectDown, SelectUp},
-    global_state::GlobalState,
-    h_flex,
+    StyleSized, StyledExt, h_flex,
     input::{clear_button, input_style},
     list::{List, ListState},
     searchable_list::{
         SearchableListAdapter, SearchableListChange, SearchableListDelegate, SearchableListItem,
         SearchableListState,
+        keyboard::{LeaveMenu, LeaveMenuPrev, focus_to_leave},
+        state::{MenuSide, menu_popup},
     },
+    sizing::DROPDOWN_LIST_PADDING,
     v_flex,
 };
+use gpui_base::{Combobox as BaseCombobox, GlobalState};
 
-const CONTEXT: &str = "Combobox";
-
-pub(crate) fn init(cx: &mut App) {
-    cx.bind_keys([
-        KeyBinding::new("up", SelectUp, Some(CONTEXT)),
-        KeyBinding::new("down", SelectDown, Some(CONTEXT)),
-        KeyBinding::new("enter", Confirm { secondary: false }, Some(CONTEXT)),
-        KeyBinding::new(
-            "secondary-enter",
-            Confirm { secondary: true },
-            Some(CONTEXT),
-        ),
-        KeyBinding::new("escape", Cancel, Some(CONTEXT)),
-    ])
-}
-
-// MARK: ComboboxTriggerCtx
+// MARK: ComboboxTriggerContext
 
 /// Context passed to the `render_trigger` closure on [`Combobox`].
-pub struct ComboboxTriggerCtx<'a, D: SearchableListDelegate + 'static> {
-    pub selection: &'a [(IndexPath, D::Item)],
-    pub placeholder: Option<&'a SharedString>,
-    pub open: bool,
-    pub disabled: bool,
-    pub size: Size,
+///
+/// The fields are private and reached through the methods below, so that a new
+/// one can be added without breaking the trigger renderers.
+pub struct ComboboxTriggerContext<'a, D: SearchableListDelegate + 'static> {
+    selection: &'a [(IndexPath, D::Item)],
+    placeholder: Option<&'a SharedString>,
+    open: bool,
+    disabled: bool,
+    size: Size,
+}
+
+impl<'a, D: SearchableListDelegate + 'static> ComboboxTriggerContext<'a, D> {
+    /// The items currently selected, empty when the combobox has no value.
+    pub fn selection(&self) -> &'a [(IndexPath, D::Item)] {
+        self.selection
+    }
+
+    pub fn placeholder(&self) -> Option<&'a SharedString> {
+        self.placeholder
+    }
+
+    /// Whether the dropdown list is showing.
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    pub fn is_disabled(&self) -> bool {
+        self.disabled
+    }
+
+    pub fn size(&self) -> Size {
+        self.size
+    }
 }
 
 // MARK: ComboboxChange
@@ -63,10 +81,13 @@ struct ComboboxOptions {
     cleanable: bool,
     placeholder: Option<SharedString>,
     search_placeholder: Option<SharedString>,
+    highlight_matches: bool,
+    variable_item_height: bool,
     menu_width: Length,
     menu_max_h: Length,
     disabled: bool,
     appearance: bool,
+    focus_ring_enabled: bool,
     trigger_icon: Option<Icon>,
     check_icon: Option<Icon>,
 }
@@ -79,10 +100,13 @@ impl Default for ComboboxOptions {
             cleanable: false,
             placeholder: None,
             search_placeholder: None,
+            highlight_matches: false,
+            variable_item_height: false,
             menu_width: Length::Auto,
             menu_max_h: rems(20.).into(),
             disabled: false,
             appearance: true,
+            focus_ring_enabled: true,
             trigger_icon: None,
             check_icon: None,
         }
@@ -103,9 +127,11 @@ where
     searchable: bool,
     trigger_icon: Option<Icon>,
     check_icon: Option<Icon>,
-    render_trigger:
-        Option<Box<dyn Fn(&ComboboxTriggerCtx<D>, &mut Window, &mut App) -> AnyElement + 'static>>,
+    render_trigger: Option<
+        Box<dyn Fn(&ComboboxTriggerContext<D>, &mut Window, &mut App) -> AnyElement + 'static>,
+    >,
     footer: Option<Box<dyn Fn(&mut Window, &mut App) -> AnyElement + 'static>>,
+    focus_ring_enabled: bool,
 }
 
 /// Events emitted by [`ComboboxState`].
@@ -164,8 +190,10 @@ where
 
                         let changes = Self::selection_changes(multiple, &selection, ix, &item);
 
-                        let before_indices: Vec<IndexPath> =
-                            selection.iter().map(|(ix, _)| *ix).collect();
+                        let before_values: Vec<_> = selection
+                            .iter()
+                            .map(|(_, item)| item.value().clone())
+                            .collect();
 
                         // on_will_change is called directly — entity-handle access would
                         // re-enter the ListState lock that defer_in holds for this callback.
@@ -174,10 +202,16 @@ where
                             .delegate
                             .on_will_change(&mut selection, &changes);
 
-                        let after_indices: Vec<IndexPath> =
-                            selection.iter().map(|(ix, _)| *ix).collect();
-                        let changed = before_indices != after_indices;
-                        let should_close = changed && !multiple;
+                        let after_values: Vec<_> = selection
+                            .iter()
+                            .map(|(_, item)| item.value().clone())
+                            .collect();
+                        let changed = before_values != after_values;
+                        let should_close = !multiple
+                            && (changed
+                                || selection
+                                    .iter()
+                                    .any(|(_, selected)| selected.value() == item.value()));
 
                         let new_selection = weak_confirm.update(cx, |this, cx| {
                             this.state.selection = selection;
@@ -201,6 +235,7 @@ where
                             list_state
                                 .delegate_mut()
                                 .update_selection_snapshot(new_selection.clone());
+                            list_state.invalidate_item_heights();
 
                             if should_close {
                                 list_state
@@ -218,6 +253,11 @@ where
                     let weak_cancel = weak_cancel.clone();
                     move |_list_state, window, cx| {
                         _ = weak_cancel.update(cx, |this, cx| {
+                            // Cancel propagates to the BaseCombobox, which may already
+                            // have confirmed and closed before this deferred callback.
+                            if !this.state.open {
+                                return;
+                            }
                             cx.emit(ComboboxEvent::Confirm(this.selected_values()));
                             this.set_open(false, cx);
                             this.focus(window, cx);
@@ -234,6 +274,7 @@ where
                     empty
                 } else {
                     h_flex()
+                        .flex_row_dir(cx)
                         .justify_center()
                         .py_6()
                         .text_color(cx.theme().muted_foreground.opacity(0.6))
@@ -254,6 +295,7 @@ where
             check_icon: None,
             render_trigger: None,
             footer: None,
+            focus_ring_enabled: true,
         }
     }
 
@@ -300,6 +342,8 @@ where
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.state.clear_query(window, cx);
+
         let selected_indices = {
             let list = self.state.list.read(cx);
             let delegate = &list.delegate().delegate;
@@ -343,6 +387,7 @@ where
 
         if removed {
             self.state.sync_snapshot(cx);
+            cx.notify();
         }
 
         removed
@@ -357,15 +402,27 @@ where
     }
 
     /// Replace the underlying delegate (item data source).
-    pub fn set_items(&mut self, items: D, _: &mut Window, cx: &mut Context<Self>) {
-        self.state.list.update(cx, |list, _| {
-            list.delegate_mut().delegate = items;
-        });
+    pub fn set_items(&mut self, items: D, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.replace_items(items, window, cx);
+        cx.notify();
     }
 
     /// Focus the trigger.
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         self.state.focus_handle.focus(window, cx);
+    }
+
+    /// Returns the search query.
+    pub fn query(&self, cx: &App) -> SharedString {
+        self.state.list.read(cx).query_input.read(cx).value()
+    }
+
+    /// Sets the search query and updates the filtered items.
+    pub fn set_query(&self, query: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
+        let query = query.into();
+        self.state.list.update(cx, |list, cx| {
+            list.set_query(query.as_ref(), window, cx);
+        });
     }
 
     fn selection_changes(
@@ -419,7 +476,10 @@ where
         let changes = Self::selection_changes(self.multiple, &self.state.selection, ix, &item);
 
         let mut selection = self.state.selection.clone();
-        let before_indices: Vec<IndexPath> = selection.iter().map(|(ix, _)| *ix).collect();
+        let before_values: Vec<_> = selection
+            .iter()
+            .map(|(_, item)| item.value().clone())
+            .collect();
 
         self.state.list.update(cx, |list, _cx| {
             list.delegate_mut()
@@ -427,9 +487,16 @@ where
                 .on_will_change(&mut selection, &changes);
         });
 
-        let after_indices: Vec<IndexPath> = selection.iter().map(|(ix, _)| *ix).collect();
-        let changed = before_indices != after_indices;
-        let should_close = changed && !self.multiple;
+        let after_values: Vec<_> = selection
+            .iter()
+            .map(|(_, item)| item.value().clone())
+            .collect();
+        let changed = before_values != after_values;
+        let should_close = !self.multiple
+            && (changed
+                || selection
+                    .iter()
+                    .any(|(_, selected)| selected.value() == item.value()));
 
         self.state.selection = selection;
         self.state.sync_snapshot(cx);
@@ -458,37 +525,12 @@ where
             return;
         }
 
+        if self.state.open {
+            cx.emit(ComboboxEvent::Confirm(self.selected_values()));
+        }
         self.set_open(false, cx);
-        cx.notify();
-    }
-
-    fn up(&mut self, _: &SelectUp, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.state.open {
-            self.set_open(true, cx);
-        }
-
-        self.state.list.focus_handle(cx).focus(window, cx);
-        cx.propagate();
-    }
-
-    fn down(&mut self, _: &SelectDown, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.state.open {
-            self.set_open(true, cx);
-        }
-
-        self.state.list.focus_handle(cx).focus(window, cx);
-        cx.propagate();
-    }
-
-    fn enter(&mut self, _: &Confirm, window: &mut Window, cx: &mut Context<Self>) {
-        cx.propagate();
-
-        if !self.state.open {
-            self.set_open(true, cx);
-            cx.notify();
-        }
-
-        self.state.list.focus_handle(cx).focus(window, cx);
+        // GPUI reports a blur while it draws, when a notify schedules no frame.
+        cx.defer_in(window, |_, _, cx| cx.notify());
     }
 
     fn toggle_menu(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -498,14 +540,43 @@ where
 
         if self.state.open {
             self.state.list.focus_handle(cx).focus(window, cx);
+        } else {
+            cx.emit(ComboboxEvent::Confirm(self.selected_values()));
+            self.focus(window, cx);
         }
 
         cx.notify();
     }
 
-    fn escape(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.state.open {
-            cx.propagate();
+    /// Close the menu for Tab or Shift-Tab, which then move on from the trigger.
+    fn leave_menu(
+        &mut self,
+        advance: fn(&mut Window, &mut App),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.state.open {
+            cx.emit(ComboboxEvent::Confirm(self.selected_values()));
+            self.set_open(false, cx);
+            focus_to_leave(
+                &self.state.focus_handle,
+                &self.state.popup_focus_handle,
+                advance,
+                window,
+                cx,
+            );
+        }
+
+        cx.propagate();
+    }
+
+    /// Close the menu when a press lands outside the popup.
+    ///
+    /// A press on the trigger is left to propagate: swallowing it here would keep nested
+    /// controls (a tag remove button, the clear button) from ever seeing the press, and
+    /// `toggle_menu` closes the menu on release anyway.
+    fn dismiss(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.state.open || self.state.bounds.contains(&event.position) {
             return;
         }
 
@@ -518,13 +589,19 @@ where
     }
 
     fn set_open(&mut self, open: bool, cx: &mut Context<Self>) {
-        self.state.open = open;
-
-        if self.state.open {
-            GlobalState::global_mut(cx).register_deferred_popover(&self.state.focus_handle)
-        } else {
-            GlobalState::global_mut(cx).unregister_deferred_popover(&self.state.focus_handle)
+        if self.state.open && !open {
+            self.state.menu_side.reset();
+            // Deferred: `set_open` may run inside a list update.
+            let list = self.state.list.downgrade();
+            cx.defer(move |cx| {
+                _ = list.update(cx, |list, _| {
+                    list.reset_held_items_height();
+                    list.invalidate_item_heights();
+                });
+            });
         }
+        self.state.open = open;
+        self.state.deferred_context = open.then(|| GlobalState::register_deferred_popover(cx));
 
         cx.notify();
     }
@@ -592,15 +669,17 @@ where
         let is_focused = self.state.focus_handle.is_focused(window);
         let show_clean = self.state.cleanable && !self.state.selection.is_empty();
         let bounds = self.state.bounds;
-        let allow_open = !(self.state.open || self.state.disabled);
+        let allow_open = !self.state.disabled;
         let outline_visible = self.state.open || (is_focused && !self.state.disabled);
         let disabled = self.state.disabled;
 
-        let (bg, fg) = input_style(disabled, cx);
+        let (bg, fg) = input_style(cx);
 
         self.state.list.update(cx, |list, cx| {
             list.set_searchable(searchable, cx);
             list.delegate_mut().size = self.state.size;
+            list.delegate_mut().highlight_matches = self.state.highlight_matches;
+            list.delegate_mut().variable_item_height = self.state.variable_item_height;
             list.delegate_mut().check_icon = self.check_icon.clone();
         });
 
@@ -610,13 +689,8 @@ where
         let size = self.state.size;
         let has_custom_trigger = self.render_trigger.is_some();
 
-        let trigger_icon = self
-            .trigger_icon
-            .clone()
-            .unwrap_or_else(|| Icon::new(IconName::ChevronDown));
-
         let trigger_body = if let Some(render_trigger) = &self.render_trigger {
-            let ctx = ComboboxTriggerCtx {
+            let trigger = ComboboxTriggerContext {
                 selection,
                 placeholder,
                 open,
@@ -624,7 +698,7 @@ where
                 size,
             };
 
-            render_trigger(&ctx, window, cx)
+            render_trigger(&trigger, window, cx)
         } else {
             self.default_trigger_body(window, cx)
         };
@@ -635,15 +709,19 @@ where
             clear_button(cx)
                 .map(|this| {
                     if disabled {
-                        this.disabled(true)
+                        // The field already fades it.
+                        this.disabled(true).text_color(cx.theme().foreground)
                     } else {
                         this.on_click(cx.listener(Self::clean))
                     }
                 })
                 .into_any_element()
+        } else if let Some(icon) = self.trigger_icon.clone() {
+            icon.xsmall()
+                .text_color(cx.theme().muted_foreground)
+                .into_any_element()
         } else {
-            trigger_icon
-                .xsmall()
+            Caret::new(size)
                 .text_color(cx.theme().muted_foreground)
                 .into_any_element()
         };
@@ -655,50 +733,64 @@ where
                 None
             };
 
-        let prepaint_handler: Box<dyn Fn(Bounds<Pixels>, &mut Window, &mut App) + 'static> = {
-            let state = cx.entity();
-            Box::new(move |bounds, _, cx| state.update(cx, |r, _| r.state.bounds = bounds))
-        };
-
         let footer_el = self.footer.as_ref().map(|f| f(window, cx));
 
         let dismiss_handler: Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static> =
-            Box::new(cx.listener(|this, _, window, cx| this.escape(&Cancel, window, cx)));
+            Box::new(cx.listener(Self::dismiss));
 
-        div()
-            .size_full()
-            .relative()
-            .child(render_trigger_container(
-                disabled,
-                self.state.appearance,
-                self.state.size,
-                &self.state.style,
-                bg,
-                fg,
-                outline_visible,
-                allow_open,
-                trigger_body,
-                trailing,
-                toggle_handler,
-                prepaint_handler,
-                cx,
-            ))
-            .when(self.state.open, |this| {
-                this.child(
-                    deferred(render_popup_shell(
-                        &self.state.list,
-                        self.state.menu_width,
-                        self.state.search_placeholder.clone(),
-                        self.state.size,
-                        self.state.menu_max_h,
-                        bounds,
-                        footer_el,
-                        dismiss_handler,
-                        cx,
-                    ))
-                    .with_priority(1),
-                )
-            })
+        div().size_full().relative().child(
+            div()
+                .relative()
+                .on_action(cx.listener(|this, _: &LeaveMenu, window, cx| {
+                    this.leave_menu(Window::focus_next, window, cx)
+                }))
+                .on_action(cx.listener(|this, _: &LeaveMenuPrev, window, cx| {
+                    this.leave_menu(Window::focus_prev, window, cx)
+                }))
+                .on_prepaint({
+                    let state = cx.entity();
+                    move |bounds, _, cx| state.update(cx, |r, _| r.state.bounds = bounds)
+                })
+                .child(render_trigger_container(
+                    disabled,
+                    self.state.appearance,
+                    self.focus_ring_enabled,
+                    self.state.size,
+                    &self.state.style,
+                    bg,
+                    fg,
+                    outline_visible,
+                    allow_open,
+                    trigger_body,
+                    trailing,
+                    toggle_handler,
+                    window,
+                    cx,
+                ))
+                .when(self.state.open, |this| {
+                    // Has no height, so a click in the popup does not focus it.
+                    this.child(
+                        div().track_focus(&self.state.popup_focus_handle).child(
+                            deferred(render_popup_shell(
+                                ("combobox-popup", cx.entity_id()),
+                                &self.state.list,
+                                self.state.menu_width,
+                                self.state.search_placeholder.clone(),
+                                self.state.size,
+                                self.state.menu_max_h,
+                                &self.state.menu_side,
+                                self.state.variable_item_width(window),
+                                bounds,
+                                footer_el,
+                                dismiss_handler,
+                                cx,
+                            ))
+                            .with_priority(gpui_base::layer_priority(gpui_base::POPUP_PRIORITY))
+                            .extend_beyond_window(cx),
+                        ),
+                    )
+                }),
+        )
     }
 }
 
@@ -743,8 +835,9 @@ where
     id: ElementId,
     state: Entity<ComboboxState<D>>,
     options: ComboboxOptions,
-    render_trigger:
-        Option<Box<dyn Fn(&ComboboxTriggerCtx<D>, &mut Window, &mut App) -> AnyElement + 'static>>,
+    render_trigger: Option<
+        Box<dyn Fn(&ComboboxTriggerContext<D>, &mut Window, &mut App) -> AnyElement + 'static>,
+    >,
     footer: Option<Box<dyn Fn(&mut Window, &mut App) -> AnyElement + 'static>>,
     empty: Option<Box<dyn Fn(&mut Window, &App) -> AnyElement + 'static>>,
 }
@@ -795,6 +888,26 @@ where
         self
     }
 
+    /// Highlight the part of each row that matches the search query, default is `false`.
+    ///
+    /// Rows render with [`SearchableListItem::render_highlighted`]; the default
+    /// highlights the matched text of `title()` in the theme's
+    /// `list_highlight_foreground` color.
+    pub fn highlight_matches(mut self, highlight: bool) -> Self {
+        self.options.highlight_matches = highlight;
+        self
+    }
+
+    /// Sizes each item to its own content instead of the first item's height, default is `false`.
+    ///
+    /// Text that does not fit the menu's width then wraps instead of being truncated.
+    /// In a long list the items out of view are measured over the next frames.
+    /// It needs a [`Self::menu_width`] that is automatic or absolute, not relative.
+    pub fn variable_item_height(mut self, variable: bool) -> Self {
+        self.options.variable_item_height = variable;
+        self
+    }
+
     /// Set the placeholder text for the search input.
     pub fn search_placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
         self.options.search_placeholder = Some(placeholder.into());
@@ -833,10 +946,10 @@ where
     /// Override the entire trigger element.
     pub fn render_trigger<E: IntoElement + 'static>(
         mut self,
-        f: impl Fn(&ComboboxTriggerCtx<D>, &mut Window, &mut App) -> E + 'static,
+        f: impl Fn(&ComboboxTriggerContext<D>, &mut Window, &mut App) -> E + 'static,
     ) -> Self {
-        self.render_trigger = Some(Box::new(move |ctx, window, cx| {
-            f(ctx, window, cx).into_any_element()
+        self.render_trigger = Some(Box::new(move |trigger, window, cx| {
+            f(trigger, window, cx).into_any_element()
         }));
         self
     }
@@ -862,6 +975,21 @@ where
     }
 }
 
+impl<D> crate::FocusableExt for Combobox<D>
+where
+    D: SearchableListDelegate + 'static,
+    <D::Item as SearchableListItem>::Value: PartialEq + Clone,
+{
+    fn focus_ring(mut self, enabled: bool) -> Self {
+        self.options.focus_ring_enabled = enabled;
+        self
+    }
+
+    fn is_focus_ring_enabled(&self) -> bool {
+        self.options.focus_ring_enabled
+    }
+}
+
 impl<D> Styled for Combobox<D>
 where
     D: SearchableListDelegate + 'static,
@@ -877,9 +1005,9 @@ where
     D: SearchableListDelegate + 'static,
     <D::Item as SearchableListItem>::Value: PartialEq + Clone,
 {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let disabled = self.options.disabled;
-        let focus_handle = self.state.focus_handle(cx);
+        let focus_handle = self.state.read(cx).state.focus_handle.clone();
         let render_trigger = self.render_trigger;
         let footer = self.footer;
         let empty = self.empty;
@@ -891,10 +1019,13 @@ where
             this.state.cleanable = opts.cleanable;
             this.state.placeholder = opts.placeholder;
             this.state.search_placeholder = opts.search_placeholder;
+            this.state.highlight_matches = opts.highlight_matches;
+            this.state.variable_item_height = opts.variable_item_height;
             this.state.menu_width = opts.menu_width;
             this.state.menu_max_h = opts.menu_max_h;
             this.state.disabled = opts.disabled;
             this.state.appearance = opts.appearance;
+            this.focus_ring_enabled = opts.focus_ring_enabled;
             this.trigger_icon = opts.trigger_icon;
             this.check_icon = opts.check_icon;
             this.render_trigger = render_trigger;
@@ -906,19 +1037,25 @@ where
         });
 
         let is_open = self.state.read(cx).state.open;
+        let content_focus_handle = self.state.read(cx).state.list.focus_handle(cx);
+        let open_state = self.state.clone();
+        let confirm_state = self.state.clone();
 
-        div()
-            .id(self.id.clone())
-            .role(Role::ComboBox)
-            .aria_expanded(is_open)
-            .key_context(CONTEXT)
-            .when(!disabled, |this| {
-                this.track_focus(&focus_handle.tab_stop(true))
+        BaseCombobox::new(self.id)
+            .open(is_open)
+            .disabled(disabled)
+            .focus_handle(&focus_handle)
+            .content_focus_handle(&content_focus_handle)
+            .on_open_change(move |open, _, cx| {
+                open_state.update(cx, |state, cx| state.set_open(open, cx));
             })
-            .on_action(window.listener_for(&self.state, ComboboxState::up))
-            .on_action(window.listener_for(&self.state, ComboboxState::down))
-            .on_action(window.listener_for(&self.state, ComboboxState::enter))
-            .on_action(window.listener_for(&self.state, ComboboxState::escape))
+            // This combobox commits its pending selection when the popup
+            // closes, so it listens for dismissal rather than Confirm.
+            .on_dismiss(move |_, cx| {
+                confirm_state.update(cx, |state, cx| {
+                    cx.emit(ComboboxEvent::Confirm(state.selected_values()));
+                });
+            })
             .size_full()
             .child(self.state)
     }
@@ -931,6 +1068,7 @@ where
 fn render_trigger_container(
     disabled: bool,
     appearance: bool,
+    focus_ring_enabled: bool,
     size: Size,
     style: &StyleRefinement,
     bg: Hsla,
@@ -940,7 +1078,7 @@ fn render_trigger_container(
     trigger_body: AnyElement,
     trailing: AnyElement,
     toggle_handler: Option<Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>>,
-    prepaint_handler: Box<dyn Fn(Bounds<Pixels>, &mut Window, &mut App) + 'static>,
+    window: &Window,
     cx: &mut App,
 ) -> impl IntoElement {
     div()
@@ -954,94 +1092,100 @@ fn render_trigger_container(
         .when(appearance, |this| {
             this.bg(bg)
                 .text_color(fg)
-                .when(disabled, |this| this.opacity(0.5))
                 .border_color(cx.theme().input)
                 .rounded(cx.theme().radius)
-                .when(cx.theme().shadow, |this| this.shadow_xs())
         })
-        .map(|this| if disabled { this.shadow_none() } else { this })
-        .overflow_hidden()
         .input_size(size)
         .input_text_size(size)
+        .when(disabled, |this| this.opacity(DISABLED_OPACITY))
         .refine_style(style)
-        .when(outline_visible, |this| this.focused_border(cx))
+        .when(outline_visible && appearance, |this| {
+            this.border_1().border_color(cx.theme().ring)
+        })
+        .when(
+            outline_visible && appearance && focus_ring_enabled,
+            |this| this.focus_ring_style(window, cx),
+        )
         .when(allow_open, |this| {
             this.when_some(toggle_handler, |this, handler| this.on_click(handler))
         })
         .child(
             h_flex()
+                .flex_row_dir(cx)
                 .id("inner")
                 .w_full()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
                 .items_center()
                 .justify_between()
                 .gap_1()
-                .child(trigger_body)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .child(trigger_body),
+                )
                 .child(trailing),
         )
-        .on_prepaint(prepaint_handler)
 }
 
 /// Renders the deferred anchored popup shell containing the searchable list and optional footer.
 #[allow(clippy::too_many_arguments)]
 fn render_popup_shell<D: SearchableListDelegate + 'static>(
+    id: impl Into<ElementId>,
     list: &Entity<ListState<SearchableListAdapter<D>>>,
     menu_width: Length,
     search_placeholder: Option<SharedString>,
     size: Size,
     menu_max_h: Length,
+    menu_side: &MenuSide,
+    variable_item_width: Option<Pixels>,
     bounds: Bounds<Pixels>,
     footer_el: Option<AnyElement>,
     dismiss_handler: Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>,
     cx: &mut App,
 ) -> AnyElement {
     let has_footer = footer_el.is_some();
-    let popup_radius = cx.theme().radius.min(px(8.));
 
-    anchored()
-        .snap_to_window_with_margin(px(8.))
-        .child(
-            div()
-                .occlude()
-                .map(|this| match menu_width {
-                    Length::Auto => this.w(bounds.size.width + px(2.)),
-                    Length::Definite(w) => this.w(w),
-                })
-                .child(
-                    v_flex()
-                        .occlude()
-                        .mt_1p5()
-                        .bg(cx.theme().tokens.popover)
-                        // HOB PATCH: the search field's text
-                        // (`Theme::popup_search_foreground`); options set their own.
-                        .when_some(cx.theme().popup_search_foreground, |this, color| {
-                            this.text_color(color)
-                        })
-                        .border_1()
+    menu_popup(
+        menu_side,
+        id,
+        bounds,
+        list.read(cx).items_height(),
+        v_flex()
+            .occlude()
+            .map(|this| match menu_width {
+                Length::Auto => this.w(bounds.size.width),
+                Length::Definite(w) => this.w(w),
+            })
+            .popover_style(cx)
+            .child(
+                List::new(list)
+                    .when_some(search_placeholder, |this, placeholder| {
+                        this.search_placeholder(placeholder)
+                    })
+                    .with_size(size)
+                    .max_h(menu_side.items_max_h(menu_max_h))
+                    .hold_items_height(menu_side.is_above())
+                    .variable_item_width(variable_item_width)
+                    .paddings(Edges::all(DROPDOWN_LIST_PADDING)),
+            )
+            .when(has_footer, |this| {
+                this.child(
+                    div()
+                        .border_t_1()
                         .border_color(cx.theme().border)
-                        .rounded(popup_radius)
-                        .shadow_md()
-                        .child(
-                            List::new(list)
-                                .when_some(search_placeholder, |this, placeholder| {
-                                    this.search_placeholder(placeholder)
-                                })
-                                .with_size(size)
-                                .max_h(menu_max_h)
-                                .paddings(Edges::all(px(4.))),
-                        )
-                        .when(has_footer, |this| {
-                            this.child(
-                                div()
-                                    .border_t_1()
-                                    .border_color(cx.theme().border)
-                                    .p_1()
-                                    .when_some(footer_el, |this, el| this.child(el)),
-                            )
-                        }),
+                        .p_1()
+                        .when_some(footer_el, |this, el| this.child(el)),
                 )
-                .on_mouse_down_out(dismiss_handler),
-        )
-        .into_any_element()
+            })
+            .on_mouse_down_out(dismiss_handler),
+        cx,
+    )
+    .into_any_element()
 }
 
 // MARK: Tests
@@ -1050,7 +1194,10 @@ fn render_popup_shell<D: SearchableListDelegate + 'static>(
 mod tests {
     use std::{cell::Cell, rc::Rc};
 
-    use gpui::{AppContext as _, Context, Entity, Subscription, TestAppContext};
+    use gpui::{
+        AppContext as _, Bounds, Context, Entity, Modifiers, MouseButton, MouseDownEvent, Pixels,
+        Point, Subscription, TestAppContext, point, px, size,
+    };
 
     use crate::{
         IndexPath,
@@ -1106,6 +1253,77 @@ mod tests {
         });
     }
 
+    /// Like Select's, a list that fits on neither side of the combobox is
+    /// shortened to the room on the side with more of it, beside the field.
+    #[gpui::test]
+    fn a_list_without_room_on_either_side_is_shortened_beside_the_field(cx: &mut TestAppContext) {
+        use gpui::{
+            IntoElement, ParentElement as _, Render, Styled as _, Window, WindowBounds,
+            WindowOptions, div,
+        };
+
+        struct Page {
+            state: Entity<ComboboxState<SearchableVec<&'static str>>>,
+        }
+
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .pt(px(130.))
+                    .w(px(240.))
+                    .child(Combobox::new(&self.state))
+            }
+        }
+
+        cx.update(crate::init);
+        let combobox_slot = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let window = cx.update(|cx| {
+            cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        point(px(0.), px(0.)),
+                        size(px(600.), px(300.)),
+                    ))),
+                    ..Default::default()
+                },
+                {
+                    let combobox_slot = combobox_slot.clone();
+                    move |window, cx| {
+                        let items = (0..40)
+                            .map(|ix| &*Box::leak(format!("Item {ix}").into_boxed_str()))
+                            .collect::<Vec<_>>();
+                        let state = cx.new(|cx| {
+                            ComboboxState::new(SearchableVec::new(items), vec![], window, cx)
+                                .searchable(true)
+                        });
+                        *combobox_slot.borrow_mut() = Some(state.clone());
+                        cx.new(|_| Page { state })
+                    }
+                },
+            )
+        });
+        let window = cx.foreground_executor().block_test(window).unwrap();
+        let combobox = combobox_slot.take();
+        let state = combobox.unwrap();
+        let cx = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        state.update(cx, |state, cx| state.set_open(true, cx));
+        for _ in 0..3 {
+            cx.update(|window, cx| window.simulate_next_frame(cx));
+        }
+
+        let (field, placed) = state.read_with(cx, |state, _| {
+            (state.state.bounds, state.state.menu_side.placed())
+        });
+        let placed = placed.expect("the list is shown");
+        assert!(
+            placed.top() >= field.bottom() + px(5.),
+            "below {field:?}: {placed:?}"
+        );
+        assert!(placed.bottom() <= px(300. - 8. + 1.), "{placed:?}");
+    }
+
     #[gpui::test]
     fn test_combo_box_search_filters_items(cx: &mut TestAppContext) {
         cx.update(crate::init);
@@ -1142,6 +1360,31 @@ mod tests {
                 .delegate
                 .items_count(0);
             assert_eq!(count_after, 1);
+        });
+    }
+
+    #[gpui::test]
+    fn test_combo_box_set_query_updates_text_and_filters_items(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let cx = cx.add_empty_window();
+        cx.update(|window, cx| {
+            let items = SearchableVec::new(vec!["Rust", "Go", "C++"]);
+            let state = cx.new(|cx| ComboboxState::new(items, vec![], window, cx).searchable(true));
+
+            state.update(cx, |state, cx| state.set_query(" Rust ", window, cx));
+
+            assert_eq!(state.read(cx).query(cx).as_ref(), " Rust ");
+            assert_eq!(
+                state
+                    .read(cx)
+                    .state
+                    .list
+                    .read(cx)
+                    .delegate()
+                    .delegate
+                    .items_count(0),
+                1,
+            );
         });
     }
 
@@ -1238,6 +1481,44 @@ mod tests {
         });
     }
 
+    /// A value projected in from outside is not a position in the filtered view,
+    /// so an active search must not decide which values can be selected.
+    #[gpui::test]
+    fn test_combo_box_set_selected_values_keeps_values_hidden_by_the_search(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(crate::init);
+        let cx = cx.add_empty_window();
+        cx.update(|window, cx| {
+            let items = SearchableVec::new(vec!["React", "Vue", "Angular"]);
+            let state = cx.new(|cx| ComboboxState::new(items, vec![], window, cx).multiple(true));
+
+            state.update(cx, |state, cx| {
+                state.set_selected_values(&["React", "Vue"], window, cx);
+                state.state.list.update(cx, |list, cx| {
+                    list.set_query("Angular", window, cx);
+                });
+
+                state.set_selected_values(&["React", "Vue", "Angular"], window, cx);
+
+                assert_eq!(
+                    state.selected_values(),
+                    vec!["React", "Vue", "Angular"],
+                    "a value the search had hidden must survive being reapplied"
+                );
+                assert_eq!(
+                    state
+                        .selection()
+                        .iter()
+                        .map(|(index, _)| *index)
+                        .collect::<Vec<_>>(),
+                    vec![IndexPath::new(0), IndexPath::new(1), IndexPath::new(2)],
+                    "clearing the query puts every selected item back in view"
+                );
+            });
+        });
+    }
+
     #[gpui::test]
     fn test_combo_box_set_selected_values_does_not_emit_events(cx: &mut TestAppContext) {
         cx.update(crate::init);
@@ -1299,6 +1580,87 @@ mod tests {
     }
 
     #[gpui::test]
+    fn replacing_items_reconciles_the_selection_and_snapshot(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let cx = cx.add_empty_window();
+        cx.update(|window, cx| {
+            let state = cx.new(|cx| {
+                ComboboxState::new(
+                    SearchableVec::new(vec!["main", "topic", "release"]),
+                    vec![IndexPath::new(1)],
+                    window,
+                    cx,
+                )
+                .multiple(true)
+            });
+            let list = state.read(cx).state.list.clone();
+
+            state.update(cx, |state, cx| {
+                state.set_items(
+                    SearchableVec::new(vec!["release", "main", "topic"]),
+                    window,
+                    cx,
+                );
+            });
+
+            // "topic" moved from row 1 to row 2: cursor and selection follow it.
+            assert_eq!(state.read(cx).selected_values(), vec!["topic"]);
+            assert_eq!(state.read(cx).selection()[0].0, IndexPath::new(2));
+            assert_eq!(list.read(cx).selected_index(), Some(IndexPath::new(2)));
+            assert_eq!(
+                list.read(cx).delegate().selection_snapshot[0].0,
+                IndexPath::new(2)
+            );
+
+            // A selected value the new items no longer have is dropped.
+            state.update(cx, |state, cx| {
+                state.set_items(SearchableVec::new(vec!["other"]), window, cx);
+            });
+            assert!(state.read(cx).selected_values().is_empty());
+            assert!(state.read(cx).selection().is_empty());
+            assert!(list.read(cx).delegate().selection_snapshot.is_empty());
+        });
+    }
+
+    /// Removing a selected index repaints the combobox, so its trigger stops
+    /// showing the removed item.
+    #[gpui::test]
+    fn test_remove_selected_index_notifies(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let cx = cx.add_empty_window();
+        let state = cx.update(|window, cx| {
+            let items = SearchableVec::new(vec!["React", "Vue", "Angular"]);
+            cx.new(|cx| {
+                ComboboxState::new(
+                    items,
+                    vec![IndexPath::new(0), IndexPath::new(1)],
+                    window,
+                    cx,
+                )
+                .multiple(true)
+            })
+        });
+
+        let notified = Rc::new(Cell::new(0));
+        let _subscription = cx.update(|_, cx| {
+            let notified = notified.clone();
+            cx.observe(&state, move |_, _| notified.set(notified.get() + 1))
+        });
+
+        cx.update(|_, cx| {
+            state.update(cx, |state, cx| {
+                assert!(state.remove_selected_index(IndexPath::new(0), cx));
+            });
+        });
+
+        assert_eq!(
+            notified.get(),
+            1,
+            "removing a selected index must repaint the combobox"
+        );
+    }
+
+    #[gpui::test]
     fn test_multi_combo_box_search_selection_uses_value_identity(cx: &mut TestAppContext) {
         cx.update(crate::init);
         let cx = cx.add_empty_window();
@@ -1334,6 +1696,40 @@ mod tests {
 
             state.update(cx, |s, cx| {
                 s.handle_item_select(IndexPath::new(0), window, cx);
+            });
+            assert_eq!(state.read(cx).selected_values(), &["React", "Vue"]);
+        });
+    }
+
+    /// Adding a visible item must not be refused because a *different*
+    /// selected value used to occupy the same row index before the search.
+    #[gpui::test]
+    fn test_add_selected_index_uses_value_identity_after_filtering(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let cx = cx.add_empty_window();
+        cx.update(|window, cx| {
+            let items = SearchableVec::new(vec!["React", "Vue"]);
+            let state = cx.new(|cx| ComboboxState::new(items, vec![], window, cx).multiple(true));
+
+            state.update(cx, |s, cx| {
+                assert!(s.add_selected_index(IndexPath::new(0), cx));
+            });
+            assert_eq!(state.read(cx).selected_values(), &["React"]);
+
+            state.update(cx, |s, cx| {
+                s.state.list.update(cx, |list, cx| {
+                    let _ = list
+                        .delegate_mut()
+                        .delegate
+                        .perform_search("Vue", window, cx);
+                });
+            });
+
+            state.update(cx, |s, cx| {
+                assert!(
+                    s.add_selected_index(IndexPath::new(0), cx),
+                    "row 0 is Vue now, and Vue is not selected",
+                );
             });
             assert_eq!(state.read(cx).selected_values(), &["React", "Vue"]);
         });
@@ -1484,11 +1880,442 @@ mod tests {
         });
     }
 
+    struct RedirectDelegate {
+        items: SearchableVec<&'static str>,
+        confirmations: Rc<Cell<usize>>,
+    }
+
+    impl SearchableListDelegate for RedirectDelegate {
+        type Item = &'static str;
+
+        fn items_count(&self, section: usize) -> usize {
+            self.items.items_count(section)
+        }
+
+        fn item(&self, ix: IndexPath) -> Option<&&'static str> {
+            self.items.item(ix)
+        }
+
+        fn position<V>(&self, value: &V) -> Option<IndexPath>
+        where
+            &'static str: SearchableListItem<Value = V>,
+            V: PartialEq,
+        {
+            self.items.position(value)
+        }
+
+        fn on_will_change(
+            &mut self,
+            selection: &mut Vec<(IndexPath, &'static str)>,
+            _: &[SearchableListChange],
+        ) {
+            *selection = vec![(IndexPath::new(2), "C++")];
+        }
+
+        fn on_confirm(&mut self, selection: &[(IndexPath, &'static str)]) {
+            assert_eq!(selection[0].1, "C++");
+            self.confirmations.set(self.confirmations.get() + 1);
+        }
+    }
+
+    #[gpui::test]
+    fn single_select_confirms_delegate_replacement(cx: &mut TestAppContext) {
+        use crate::list::ListDelegate as _;
+        cx.update(crate::init);
+        let cx = cx.add_empty_window();
+        for through_list in [false, true] {
+            let confirmations = Rc::new(Cell::new(0));
+            let state = cx.update(|window, cx| {
+                cx.new(|cx| {
+                    ComboboxState::new(
+                        RedirectDelegate {
+                            items: SearchableVec::new(vec!["Rust", "Go", "C++"]),
+                            confirmations: confirmations.clone(),
+                        },
+                        vec![IndexPath::new(0)],
+                        window,
+                        cx,
+                    )
+                })
+            });
+            let events = Rc::new(Cell::new(0));
+            let event_count = events.clone();
+            let _subscription = cx.update(|_, cx| {
+                cx.subscribe(&state, move |_, _: &ComboboxEvent<RedirectDelegate>, _| {
+                    event_count.set(event_count.get() + 1);
+                })
+            });
+            cx.update(|window, cx| {
+                state.update(cx, |state, cx| {
+                    state.set_open(true, cx);
+                    if through_list {
+                        state.state.list.update(cx, |list, cx| {
+                            list.set_selected_index(Some(IndexPath::new(1)), window, cx);
+                            list.delegate_mut().confirm(false, window, cx);
+                        });
+                    } else {
+                        state.handle_item_select(IndexPath::new(1), window, cx);
+                    }
+                });
+            });
+            cx.run_until_parked();
+            cx.update(|_, cx| {
+                assert_eq!(state.read(cx).selected_values(), vec!["C++"]);
+                assert!(!state.read(cx).state.open);
+                assert_eq!(confirmations.get(), 1);
+                assert_eq!(events.get(), 2, "one Change and one Confirm");
+            });
+        }
+    }
+
+    fn left_press(position: Point<Pixels>) -> MouseDownEvent {
+        MouseDownEvent {
+            button: MouseButton::Left,
+            position,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            first_mouse: false,
+        }
+    }
+
+    #[gpui::test]
+    fn test_combo_box_dismiss_ignores_press_on_trigger(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let cx = cx.add_empty_window();
+        let state = cx.update(|window, cx| {
+            let items = SearchableVec::new(vec!["React", "Vue", "Angular"]);
+            cx.new(|cx| ComboboxState::new(items, vec![], window, cx).multiple(true))
+        });
+        let collector = cx.update(|_, cx| cx.new(|cx| TestComboboxEventCollector::new(&state, cx)));
+
+        cx.update(|window, cx| {
+            state.update(cx, |state, cx| {
+                state.state.bounds = Bounds {
+                    origin: point(px(10.), px(10.)),
+                    size: size(px(200.), px(32.)),
+                };
+                state.set_open(true, cx);
+                state.dismiss(&left_press(point(px(20.), px(20.))), window, cx);
+            });
+        });
+
+        cx.update(|_, cx| {
+            assert!(
+                state.read(cx).state.open,
+                "a press on the trigger must reach nested controls, so the menu stays open \
+                 and `toggle_menu` closes it on release instead",
+            );
+            assert_eq!(collector.read(cx).event_count.get(), 0);
+        });
+
+        cx.update(|window, cx| {
+            state.update(cx, |state, cx| {
+                state.dismiss(&left_press(point(px(20.), px(200.))), window, cx);
+            });
+        });
+
+        cx.update(|_, cx| {
+            assert!(!state.read(cx).state.open);
+            assert_eq!(
+                collector.read(cx).event_count.get(),
+                1,
+                "dismissing from outside the trigger emits Confirm",
+            );
+        });
+    }
+
+    /// Moving the focus away closes the popup, and closing confirms.
+    #[gpui::test]
+    fn test_combo_box_confirms_when_it_closes_on_blur(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let cx = cx.add_empty_window();
+        let state = cx.update(|window, cx| {
+            let items = SearchableVec::new(vec!["React", "Vue", "Angular"]);
+            cx.new(|cx| {
+                ComboboxState::new(items, vec![IndexPath::new(1)], window, cx).multiple(true)
+            })
+        });
+        let confirmed = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let _subscription = cx.update(|_, cx| {
+            let confirmed = confirmed.clone();
+            cx.subscribe(
+                &state,
+                move |_, event: &ComboboxEvent<SearchableVec<&'static str>>, _| {
+                    if let ComboboxEvent::Confirm(values) = event {
+                        confirmed.borrow_mut().push(values.clone());
+                    }
+                },
+            )
+        });
+
+        cx.update(|window, cx| {
+            state.update(cx, |state, cx| {
+                state.set_open(true, cx);
+                state.on_blur(window, cx);
+                assert!(!state.state.open);
+            });
+        });
+        assert_eq!(*confirmed.borrow(), [vec!["Vue"]]);
+
+        // Leaving a closed combobox closes nothing.
+        cx.update(|window, cx| state.update(cx, |state, cx| state.on_blur(window, cx)));
+        assert_eq!(confirmed.borrow().len(), 1);
+    }
+
+    use gpui::{AnyElement, App, IntoElement, Render, Window, div, prelude::*};
+
+    /// An option that grows by a line while it is checked.
+    struct GrowingDelegate(SearchableVec<&'static str>);
+
+    impl SearchableListDelegate for GrowingDelegate {
+        type Item = &'static str;
+
+        fn items_count(&self, section: usize) -> usize {
+            self.0.items_count(section)
+        }
+
+        fn item(&self, ix: IndexPath) -> Option<&Self::Item> {
+            self.0.item(ix)
+        }
+
+        fn position<V>(&self, value: &V) -> Option<IndexPath>
+        where
+            Self::Item: SearchableListItem<Value = V>,
+            V: PartialEq,
+        {
+            self.0.position(value)
+        }
+
+        fn render_item(
+            &self,
+            _: IndexPath,
+            _: &Self::Item,
+            checked: bool,
+            _: &mut Window,
+            _: &mut App,
+        ) -> Option<AnyElement> {
+            Some(
+                div()
+                    .h(px(if checked { 40. } else { 20. }))
+                    .into_any_element(),
+            )
+        }
+    }
+
+    struct GrowingProbe(Entity<ComboboxState<GrowingDelegate>>);
+
+    impl Render for GrowingProbe {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .w(px(200.))
+                .child(Combobox::new(&self.0).variable_item_height(true))
+        }
+    }
+
+    #[gpui::test]
+    fn variable_item_height_follows_the_selection(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            let items = GrowingDelegate(SearchableVec::new(vec!["React", "Vue", "Svelte"]));
+            GrowingProbe(cx.new(|cx| {
+                ComboboxState::new(items, vec![IndexPath::new(1)], window, cx).multiple(true)
+            }))
+        });
+        let state = view.read_with(cx, |view, _| view.0.clone());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        state.update(cx, |state, cx| state.set_open(true, cx));
+
+        for (row, expected) in [(None, [28., 48., 28.]), (Some(2), [28., 48., 48.])] {
+            if let Some(row) = row {
+                cx.update(|window, cx| {
+                    state.update(cx, |state, cx| {
+                        state.handle_item_select(IndexPath::new(row), window, cx)
+                    });
+                });
+            }
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            let heights = state.read_with(cx, |state, cx| {
+                state.state.list.read(cx).item_heights_for_test()
+            });
+            assert_eq!(heights, expected);
+        }
+    }
+
     // Suppress unused import warning for SearchableListState in test module.
     #[allow(unused)]
     fn _uses_state<D: SearchableListDelegate + 'static>(_: &SearchableListState<D>)
     where
         <D::Item as SearchableListItem>::Value: PartialEq + Clone,
     {
+    }
+    fn assert_filtered_row_replacement(cx: &mut TestAppContext, through_list: bool) {
+        use crate::list::ListDelegate as _;
+
+        cx.update(crate::init);
+        let cx = cx.add_empty_window();
+        let state = cx.update(|window, cx| {
+            cx.new(|cx| {
+                ComboboxState::new(
+                    SearchableVec::new(vec!["React", "Vue"]),
+                    vec![IndexPath::new(0)],
+                    window,
+                    cx,
+                )
+                .searchable(true)
+            })
+        });
+        let collector = cx.update(|_, cx| cx.new(|cx| TestComboboxEventCollector::new(&state, cx)));
+
+        cx.update(|window, cx| {
+            state.update(cx, |state, cx| {
+                state.set_open(true, cx);
+                state.state.list.update(cx, |list, cx| {
+                    let _ = list
+                        .delegate_mut()
+                        .delegate
+                        .perform_search("Vue", window, cx);
+                    list.set_selected_index(Some(IndexPath::new(0)), window, cx);
+                });
+                assert_eq!(state.selected_values(), vec!["React"]);
+                assert_eq!(
+                    state
+                        .state
+                        .list
+                        .read(cx)
+                        .delegate()
+                        .delegate
+                        .item(IndexPath::new(0)),
+                    Some(&"Vue"),
+                );
+                if through_list {
+                    state.state.list.update(cx, |list, cx| {
+                        list.delegate_mut().confirm(false, window, cx);
+                    });
+                } else {
+                    state.handle_item_select(IndexPath::new(0), window, cx);
+                }
+            });
+        });
+
+        cx.update(|_, cx| {
+            assert_eq!(state.read(cx).selected_values(), vec!["Vue"]);
+            assert!(
+                !state.read(cx).state.open,
+                "single selection must close the popover"
+            );
+            assert_eq!(collector.read(cx).event_count.get(), 2);
+        });
+    }
+
+    #[gpui::test]
+    fn test_filtered_row_replacement_direct(cx: &mut TestAppContext) {
+        assert_filtered_row_replacement(cx, false);
+    }
+
+    #[gpui::test]
+    fn test_filtered_row_replacement_list_confirm(cx: &mut TestAppContext) {
+        assert_filtered_row_replacement(cx, true);
+    }
+
+    #[gpui::test]
+    fn current_item_acceptance_closes_without_change(cx: &mut TestAppContext) {
+        use crate::list::ListDelegate as _;
+        cx.update(crate::init);
+        let cx = cx.add_empty_window();
+        for through_list in [false, true] {
+            let state = cx.update(|window, cx| {
+                cx.new(|cx| {
+                    ComboboxState::new(
+                        SearchableVec::new(vec!["React", "Vue"]),
+                        vec![IndexPath::new(0)],
+                        window,
+                        cx,
+                    )
+                })
+            });
+            let collector =
+                cx.update(|_, cx| cx.new(|cx| TestComboboxEventCollector::new(&state, cx)));
+            cx.update(|window, cx| {
+                state.update(cx, |state, cx| {
+                    state.set_open(true, cx);
+                    if through_list {
+                        state.state.list.update(cx, |list, cx| {
+                            list.delegate_mut().confirm(false, window, cx)
+                        });
+                    } else {
+                        state.handle_item_select(IndexPath::new(0), window, cx);
+                    }
+                })
+            });
+            cx.run_until_parked();
+            cx.update(|_, cx| {
+                assert!(!state.read(cx).state.open);
+                assert_eq!(state.read(cx).selected_values(), vec!["React"]);
+                assert_eq!(
+                    collector.read(cx).event_count.get(),
+                    1,
+                    "only Confirm, no Change"
+                );
+            });
+        }
+    }
+
+    /// A page holding a combobox under retained views.
+    #[cfg(feature = "gpui-fast")]
+    mod retained {
+        use std::{cell::Cell, rc::Rc};
+
+        use gpui::{
+            AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
+            TestAppContext, Window, div, px,
+        };
+
+        use crate::{
+            combobox::{Combobox, ComboboxState},
+            searchable_list::SearchableVec,
+        };
+
+        /// A page that shows a combobox and what it selected, counting its
+        /// renders.
+        struct Page {
+            state: Entity<ComboboxState<SearchableVec<&'static str>>>,
+            renders: Rc<Cell<usize>>,
+        }
+
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                self.renders.set(self.renders.get() + 1);
+                let selected = self.state.read(cx).selected_values();
+                div()
+                    .w(px(240.))
+                    .child(Combobox::new(&self.state))
+                    .child(format!("{selected:?}"))
+            }
+        }
+
+        /// Drawing a combobox again changes nothing in it: the page around
+        /// it, which reads its selection, is not built again for it.
+        #[gpui::test]
+        fn drawing_a_combobox_again_leaves_the_page_around_it_retained(cx: &mut TestAppContext) {
+            cx.update(crate::init);
+            let renders = Rc::new(Cell::new(0));
+            let (_, cx) = cx.add_window_view({
+                let renders = renders.clone();
+                move |window, cx| {
+                    let items = SearchableVec::new(vec!["Rust", "Go", "C++"]);
+                    Page {
+                        state: cx.new(|cx| ComboboxState::new(items, vec![], window, cx)),
+                        renders,
+                    }
+                }
+            });
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            let rendered = renders.get();
+            for _ in 0..3 {
+                cx.update(|window, cx| window.draw(cx).clear(cx));
+            }
+            assert_eq!(renders.get(), rendered, "the page was built again");
+        }
     }
 }

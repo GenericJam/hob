@@ -12,14 +12,6 @@ use std::{cell::Cell, panic::Location, rc::Rc};
 /// A leaf that counts how often layout measures it, as text is measured.
 struct Measured(Rc<Cell<usize>>);
 
-impl IntoElement for Measured {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl Element for Measured {
     type RequestLayoutState = ();
     type PrepaintState = ();

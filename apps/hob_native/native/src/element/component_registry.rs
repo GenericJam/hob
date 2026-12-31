@@ -12,7 +12,7 @@ use crate::element::component::text_surface::ComponentTextSurface;
 use crate::{gpui, push_event, EventValue, InputKind, NativeEvent, SharedRuntime};
 use gpui_component::{
     combobox::ComboboxState,
-    input::InputState,
+    input::{InputState, TextareaState},
     menu::PopupMenu,
     searchable_list::{SearchableListDelegate, SearchableListItem},
     select::SelectState,
@@ -280,10 +280,17 @@ impl InputLines {
     }
 }
 
+/// A `UI.input`'s editor: gpui-component has one type for a single line and one for more.
+#[derive(Clone)]
+pub(crate) enum TextInput {
+    Line(gpui::Entity<InputState>),
+    Lines(gpui::Entity<TextareaState>),
+}
+
 pub(crate) struct ComponentInput {
     /// `None` for a single-line input. Its state is made anew when this changes.
     pub(crate) lines: Option<InputLines>,
-    pub(crate) state: gpui::Entity<InputState>,
+    pub(crate) state: TextInput,
     pub(crate) binding: SharedBinding<String>,
     pub(crate) submit_event: SharedEvent,
     pub(crate) focus_request: u64,

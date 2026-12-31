@@ -4,10 +4,10 @@
 //! A window none of which can be seen gets no frames: on macOS AppKit reports one covered
 //! by other windows (the terminal or editor driving the app) or on another Space occluded
 //! (`NSWindow.occlusionState` without `NSWindowOcclusionStateVisible`) and GPUI stops its
-//! display link (`gpui_macos`' `windowDidChangeOcclusionState:` stops it, and
+//! display link (`gpui_platform_macos`' `windowDidChangeOcclusionState:` stops it, and
 //! `start_display_link` doesn't start it for an occluded window); on X11 the server reports
 //! a window that isn't redirected by the Composite extension (a server without it, so
-//! without the 32-bit visual GPUI asks for) fully obscured and `gpui_linux` stops its
+//! without the 32-bit visual GPUI asks for) fully obscured and `gpui_platform_linux` stops its
 //! refresh loop. Nothing the window's tree changes to is drawn until it is uncovered, and
 //! the inspector reads a window as the frame drawing its latest tree drew it
 //! (`Hob.Inspector.Drawn`): every read of a covered window would wait for that frame and
@@ -16,7 +16,7 @@
 //! While a frame of such a window is waited for (`await_frame`, `await_frame_after`, the
 //! clock's frames), [`drive`] asks for its frames here as the system asks for one when the
 //! window must be displayed again (macOS: the view's `displayLayer:`; X11: what an Expose
-//! draws, `gpui_linux::draw_if_obscured_x11`), at most once per frame interval, until no
+//! draws, `gpui_platform_linux::draw_if_obscured_x11`), at most once per frame interval, until no
 //! frame of it is waited for or the wait's deadline passes. Nothing else changes: a window
 //! nobody waits on stays as GPUI leaves it, a window that can be seen draws on its own, and
 //! a minimized or hidden window (macOS: `isMiniaturized` or not `isVisible`; X11: unmapped)
@@ -25,7 +25,7 @@
 //!
 //! Windows needs nothing: its vsync thread invalidates every window on each vsync and the
 //! desktop window manager gives a covered window its `WM_PAINT` (a minimized one draws
-//! nothing: `gpui_windows` sets its frame callback aside until it is restored). Wayland
+//! nothing: `gpui_platform_windows` sets its frame callback aside until it is restored). Wayland
 //! compositors pace a surface's frames themselves; nothing is asked of them here.
 
 use crate::gpui;
@@ -168,7 +168,7 @@ mod platform {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
     /// The window's X11 id; whether the server reports it fully obscured is
-    /// `gpui_linux`'s to know (`draw`). None on Wayland.
+    /// `gpui_platform_linux`'s to know (`draw`). None on Wayland.
     pub(super) fn stopped(window: &gpui::Window) -> Option<u32> {
         match HasWindowHandle::window_handle(window).ok()?.as_raw() {
             RawWindowHandle::Xcb(handle) => Some(handle.window.get()),
@@ -178,6 +178,6 @@ mod platform {
 
     /// Draws the window when it is mapped but fully obscured.
     pub(super) fn draw(x_window: u32) {
-        gpui_linux::draw_if_obscured_x11(x_window);
+        gpui_platform_linux::draw_if_obscured_x11(x_window);
     }
 }

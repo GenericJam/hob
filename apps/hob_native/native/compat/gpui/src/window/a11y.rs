@@ -1,6 +1,8 @@
 //! Accessibility support, provided by [AccessKit][accesskit].
 //!
-//! There are user-facing guide-level docs [here](crate::_accessibility).
+//! For a guide to making your app accessible, see the
+//! [Accessibility chapter](https://gpui.rs/docs/app/accessibility/) of the GPUI
+//! documentation.
 //!
 //! ## Architecture
 //!
@@ -104,7 +106,7 @@ pub(crate) mod debug;
 
 use crate::{App, Bounds, FocusId, Pixels, SharedString, Window};
 use accesskit::{Action, NodeId, TreeUpdate};
-use collections::{FxHashMap, FxHashSet};
+use gpui_util::collections::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 use std::hash::{Hash, Hasher};
 use std::sync::{
@@ -210,7 +212,11 @@ impl A11y {
     /// See the docs for [`Self::active_flag`] and [`Self::active_this_frame`]
     /// for more commentary.
     pub(crate) fn sync_active_flag(&mut self) {
-        self.active_this_frame = !self.force_disabled && self.active_flag.load(Ordering::SeqCst);
+        self.active_this_frame = self.is_enabled() && self.active_flag.load(Ordering::SeqCst);
+    }
+
+    pub(crate) fn is_enabled(&self) -> bool {
+        !self.force_disabled
     }
 
     pub(crate) fn is_active(&self) -> bool {
@@ -377,7 +383,7 @@ pub(crate) struct A11yNodeBuilder {
     ids_stack: SmallVec<[NodeId; 16]>,
     nodes_stack: SmallVec<[accesskit::Node; 16]>,
     /// This is the exact type required by accesskit, so we can't just make it a
-    /// `HashMap<NodeId, Node>` to remove the need for `seen_ids`
+    /// `FxHashMap<NodeId, Node>` to remove the need for `seen_ids`
     all_nodes: Vec<(NodeId, accesskit::Node)>,
     seen_ids: FxHashSet<NodeId>,
     /// The node that GPUI considers focused. Note that this may be different to
@@ -664,6 +670,19 @@ mod tests {
     }
 
     #[test]
+    fn accessibility_enabled_is_independent_of_activation() {
+        for force_disabled in [false, true] {
+            for active in [false, true] {
+                let mut a11y = A11y::new(Arc::new(AtomicBool::new(active)), force_disabled, None);
+                a11y.sync_active_flag();
+
+                assert_eq!(a11y.is_enabled(), !force_disabled);
+                assert_eq!(a11y.is_active(), !force_disabled && active);
+            }
+        }
+    }
+
+    #[test]
     fn active_descendant_honored_when_container_focused() {
         let mut builder = new_builder();
         let container = NodeId(1);
@@ -893,5 +912,42 @@ mod tests {
 
         let update = a11y.end_frame(Default::default());
         assert_eq!(update.focus, a);
+    }
+
+    // HOB PATCH: a focus handle tracked by a wrapper and the control inside it focuses
+    // the inner node; focusing nodes of different handles is still a bug (below).
+    #[test]
+    fn a_handle_tracked_twice_focuses_the_inner_node() {
+        let mut a11y = new_a11y();
+        let (outer, inner) = (NodeId(1), NodeId(2));
+
+        assert!(a11y.nodes.push(outer, test_node()));
+        a11y.set_focusable(outer, FocusId::default());
+        a11y.set_focus(outer);
+        assert!(a11y.nodes.push(inner, test_node()));
+        a11y.set_focusable(inner, FocusId::default());
+        a11y.set_focus(inner);
+        a11y.nodes.pop(); // inner
+        a11y.nodes.pop(); // outer
+
+        let update = a11y.end_frame(Default::default());
+        assert_eq!(update.focus, inner);
+    }
+
+    // HOB PATCH: see `a_handle_tracked_twice_focuses_the_inner_node`.
+    #[test]
+    #[cfg_attr(
+        debug_assertions,
+        should_panic(expected = "set_focus called more than once in a single frame")
+    )]
+    fn two_handles_focused_in_one_frame() {
+        let mut a11y = new_a11y();
+        let mut ids = slotmap::SlotMap::<FocusId, ()>::with_key();
+        for node in [NodeId(1), NodeId(2)] {
+            assert!(a11y.nodes.push(node, test_node()));
+            a11y.set_focusable(node, ids.insert(()));
+            a11y.set_focus(node);
+            a11y.nodes.pop();
+        }
     }
 }

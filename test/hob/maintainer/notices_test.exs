@@ -142,14 +142,18 @@ defmodule Hob.Maintainer.NoticesTest do
       /* Copyright (c) Dee
        * All rights reserved. */
       fn main() {} /* not a notice */
+      // Copyright (c) Eve
+      // MIT
+      /// Copyright of the document
       """)
 
       decision = %{for: ["crate 1.0.0"], license: "Apache-2.0", texts: ["*.rs"], why: ""}
 
-      assert {:ok, %{license: "Apache-2.0", texts: [@apache, comment]}} =
+      assert {:ok, %{license: "Apache-2.0", texts: [@apache, dee, eve]}} =
                resolve(nil, [], dir: dir, decisions: [decision])
 
-      assert License.squeeze(comment) == "Copyright (c) Dee All rights reserved."
+      assert License.squeeze(dee) == "Copyright (c) Dee All rights reserved."
+      assert License.squeeze(eve) == "Copyright (c) Eve MIT"
 
       assert_raise Mix.Error, ~r/no copyright in \*\.txt/, fn ->
         resolve(nil, [], dir: dir, decisions: [%{decision | texts: ["*.txt"]}])
@@ -161,7 +165,13 @@ defmodule Hob.Maintainer.NoticesTest do
 
     @tag :tmp_dir
     test "has the texts of its folder and those below, without its tests'", %{tmp_dir: dir} do
-      for name <- ["LICENSE-MIT", "vendor/COPYING", "tests/LICENSE", "src/copying.rs", "README"] do
+      for name <- [
+            "LICENSE-MIT",
+            "vendor/COPYING",
+            "tests/LICENSE",
+            "src/copying.rs",
+            "copyright.svg"
+          ] do
         path = Path.join(dir, name)
         File.mkdir_p!(Path.dirname(path))
         File.write!(path, name)
@@ -213,7 +223,7 @@ defmodule Hob.Maintainer.NoticesTest do
               "apps/hob/native/Cargo.toml",
               "#{compat}/gpui/Cargo.toml",
               "#{compat}/gpui/NOTICE",
-              "#{compat}/gpui_linux/src/linux/x11/clipboard.rs"
+              "#{compat}/gpui_platform_linux/src/linux/x11/clipboard.rs"
             ],
             do: write.(name, "new")
 

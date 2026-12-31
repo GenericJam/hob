@@ -63,11 +63,10 @@ defmodule Hob.Native.MixProject do
     """)
   end
 
-  # The native crate and gpui-component name Zed by its repository alone, so a source
-  # build without a lockfile resolves Zed's current main branch, whose crates no longer
-  # match. The package carries a copy of the workspace Cargo.lock (generated, ignored by
-  # git; inside the repository Cargo reads only the workspace lockfile), which pins
-  # every Zed crate to the revision Hob is tested against. It also carries copies of the
+  # A source build without a lockfile resolves the newest versions its crates allow, not
+  # the ones hob is tested with. The package carries a copy of the workspace Cargo.lock
+  # (generated, ignored by git; inside the repository Cargo reads only the workspace
+  # lockfile). It also carries copies of the
   # workspace's other build inputs in build-inputs/, the files the native sources' digest
   # (Hob.Native.Precompiled.source_files/1) reads there, so it matches the repository's.
   defp write_native_build_inputs(_args) do
@@ -120,7 +119,12 @@ defmodule Hob.Native.MixProject do
       licenses: ["MIT"],
       links: %{"GitHub" => @source_url},
       files: files,
-      exclude_patterns: [~r{^native/(?:target|hob/target)(?:/|$)}]
+      # What only the development of the vendored crates needs isn't packaged, nor is it in
+      # the sources' digest (Hob.Native.Precompiled.source_files/1): keep the two in step.
+      exclude_patterns: [
+        ~r{^native/(?:target|hob/target)(?:/|$)},
+        ~r{^native/compat/[^/]+/(?:examples|benches|tests|docs|test_fonts|Cargo\.lock|Cargo\.toml\.orig)(?:/|$)}
+      ]
     ]
   end
 

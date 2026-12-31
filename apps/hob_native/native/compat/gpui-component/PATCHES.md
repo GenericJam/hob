@@ -1,0 +1,80 @@
+# gpui-component (patched copy)
+
+[gpui-component 1.2.0](https://crates.io/crates/gpui-component/1.2.0) as published, with the
+changes below, each marked `HOB PATCH:`. Apache-2.0, as upstream. It builds against
+`../gpui` and `../gpui-base`; motion, the caret, scrollbars and text accessibility are patched
+in `../gpui-base`. Seeing the changes: `diff -r` against the published crate.
+
+## Changes
+
+- **Animation clock** (`gpui::animation_clock`, `Hob.Inspector.clock`):
+  - `src/notification.rs`: notifications come, stay and go on the clock's time.
+  - `src/sidebar/mod.rs`: the timer that ends hiding the sidebar.
+  - `src/root.rs`: the timer that gives the focus back after a dialog closes.
+- **Dialogs** (`src/dialog/dialog.rs`, `src/root.rs`):
+  - `Dialog::close_button_identity`: the close button's accessibility id and a focus handle the
+    app keeps.
+  - `Dialog::observers`: elements over the panel and over the close button, where `hob_nif`
+    records them for the inspector.
+  - `Dialog::body_focus`: the content's focus handle, which has the focus while no control in
+    the dialog does. A press on the title or the padding focuses it, and so does losing the
+    focus, or closing a dialog above it that was opened from a control no longer there.
+    Upstream would focus the dialog's own container.
+  - `Dialog::exit_transition(false)` closes at once, whatever the entrance. While a dialog
+    fades out it takes the clicks where it was; `hob_nif` has none fade.
+  - Closing one dialog or all of them without an exit transition (that, reduced motion,
+    `DialogEntrance::None`) lets go of a focus inside, as upstream does with one. Left on what
+    is no longer drawn, it stopped Tab from moving.
+  - The style's own minimum and maximum size count as far as the window holds them. Upstream
+    lets a minimum height (its own 6rem too) run off a small window and ignores `max_h`.
+- **Buttons** (`src/button/button.rs`): `Button::observer` draws an element over the button that
+  isn't its content, so an icon button stays one. The dialog's close button uses it.
+- **Inputs** (`src/input/input.rs`): `Input::value_exposed(false)` keeps the text out of the
+  accessibility tree. Upstream gives a masked field's once the eye button shows it.
+- **Radio** (`src/radio.rs`): `Radio::focus_handle` tracks a handle its group owns, so the group
+  can move the focus with the check.
+- **Switch** (`src/switch.rs`): `Switch::track_focus` tracks a handle the app keeps, as
+  `Button::track_focus` does, so `hob_nif` needs no focusable element of its own around it (a
+  second Tab stop).
+- **Sidebar** (`src/sidebar/mod.rs`): `Sidebar::list_state` takes the state of the list of groups
+  from the caller, to scroll it and read its position; `Sidebar::underlay` draws an element first
+  inside the sidebar, where `hob_nif` records it.
+  `SidebarMenuItem::role` (`src/sidebar/menu.rs`): hob draws an item inside a button of its own,
+  so the row takes `None` and isn't in the accessibility tree a second time.
+- **Menus** (`src/menu/popup_menu.rs`, `src/menu/mod.rs`): `menu::observe_menus` installs an
+  observer that each popup menu calls as it draws itself and its items (`MenuPart`).
+- **Native menus** (`src/native_menu/mod.rs`): `native_menu::set_drawn_menus(true)` draws
+  `NativeMenu` in the window on every platform, as on Linux. The menus of macOS and Windows block
+  the app until a person dismisses them, which a headless window or an agent can't.
+- **Lists** (`src/list/list.rs`): a disabled item's row says so to assistive technology. Upstream
+  marks the element inside it, which has no role and so isn't in the tree.
+- **Text colours on popovers**: menu items (`src/menu/menu_item.rs`), options
+  (`src/searchable_list/item.rs`) and the search field (`src/list/list.rs`) are drawn in the
+  popover's text colour. Upstream draws them in the window's `foreground`.
+- `Cargo.toml`: the test target `hob`.
+
+Not on the clock: hover and tooltip delays, the clipboard button's feedback, type-to-select,
+list timers, the carousel, settings pages and speech.
+
+## Dropped with 1.2.0
+
+- `Button::focus_handle`, `Button::accessibility_id`, `Button::accessibility_label`: now
+  `Button::track_focus`, and the other two under the same names.
+- `Checkbox::accessibility_label`: now upstream's, under the same name.
+- `Dialog::centered(bool)`: now `Dialog::centered()`. A shadow in the dialog's style stays.
+- `ListDelegate::is_item_enabled`: now `is_item_disabled`. The arrow keys pass over disabled items,
+  and Enter doesn't choose one (`SearchableListAdapter::confirm`).
+- `Theme::option_highlight_foreground`: the highlighted option is drawn in `accent_foreground`.
+- `Theme::popup_search_foreground`: the search field takes the popover's colour, see above.
+- The timers of the switch, checkbox and progress bars: they use `gpui_base::motion`.
+- The name of the dialog's close button and the dialog's role and title (hob#32): both are in the
+  accessibility tree without a patch. The content that holds the focus needs a role of its own to
+  be in the tree, `Role::Group`, not a second `Role::Dialog`.
+
+## Tests
+
+`tests/hob.rs` has tests of these changes. Three are tested in `hob_native`: the search field's
+colour (`theme_colors_test.exs`), `Dialog::exit_transition` (`navigation_test.exs`) and
+`Input::value_exposed` (`text_input_test.exs`). How to run them: `../gpui-base/PATCHES.md`, with
+`-p gpui-component`. The crate's own unit tests read files of the gpui-kit repository: `themes/`
+and `examples/fixtures/` two levels above this directory, `assets/` and `base/` beside it.

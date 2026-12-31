@@ -170,9 +170,8 @@ pointer, keyboard, Tab-stop, or explicit AccessKit Click activation. Re-enabling
 the same node restores its normal generated interaction policy.
 
 Controlled dialogs use gpui-component's native `Role::Dialog`, focus trap, and
-selection scope. On macOS gpui-component's panel isn't in the accessibility tree, so the dialog's
-content, which takes the focus, carries the `Dialog` role and the title. Opening focuses the
-dialog content handle once. Every close
+selection scope. The dialog has the title and the close button in it; hob's content inside,
+which takes the focus, is a group. Opening focuses the dialog content handle once. Every close
 path—Escape, overlay/close-button callback, or an application-controlled
 false transition—restores the stable trigger focus handle when that trigger is
 still present. Triggerless dialogs skip restoration safely. Escape requests the
@@ -224,7 +223,8 @@ approximating them. At minimum:
 - `expanded` is restricted to disclosures and expandable composite items;
 - orientation is restricted to roles such as slider, splitter, radio group,
   tab list, and applicable collections;
-- masked input values must never be serialized as accessible values;
+- masked input values must never be serialized as accessible values, also not while the
+  field's eye button shows them;
 - disabled, read-only, modal, focus restoration, and hidden/decorative behavior
   must not be claimed until the pinned GPUI API and component action paths can
   represent them truthfully.

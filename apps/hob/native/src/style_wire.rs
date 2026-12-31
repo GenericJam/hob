@@ -1,5 +1,4 @@
 use crate::{Length, Style};
-use zed_gpui as gpui;
 
 pub fn length(value: gpui::Length) -> Length {
     match value {

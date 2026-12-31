@@ -1,5 +1,3 @@
-use zed_gpui as gpui;
-
 pub fn input_height(size: Option<&str>, styled_height: Option<gpui::DefiniteLength>) -> f32 {
     let styled_height = styled_height.and_then(|height| match height {
         gpui::DefiniteLength::Absolute(gpui::AbsoluteLength::Pixels(height)) => {
