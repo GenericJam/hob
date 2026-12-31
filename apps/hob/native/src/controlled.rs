@@ -8,15 +8,19 @@ use std::sync::{Arc, Mutex};
 /// to it have been seen, and the rendered value is the view's answer to them (taken,
 /// refused or rewritten). Edits after it haven't, so the rendered value is older than
 /// the control's and the control keeps its own.
+#[derive(Clone)]
 pub struct ControlledBinding<T> {
     pub event: Option<String>,
     confirmed_value: T,
     /// Values sent with their event sequence, oldest first.
     pending_values: VecDeque<(T, u64)>,
-    /// The value of the last tree, and whether an edit was sent that no other value has
-    /// answered since (`reconcile_unless_repeated`).
+    /// For `reconcile_unless_repeated`: the value of the last tree, the newest edit the view has
+    /// seen, whether an edit was sent that no other value has answered since, and whether that
+    /// value is the view's own and still has to be shown, because an edit was on its way.
     rendered_value: T,
+    seen_edit: Option<T>,
     unanswered: bool,
+    unshown: bool,
 }
 
 impl<T> ControlledBinding<T>
@@ -29,7 +33,9 @@ where
             confirmed_value: value.clone(),
             pending_values: VecDeque::new(),
             rendered_value: value,
+            seen_edit: None,
             unanswered: false,
+            unshown: false,
         }
     }
 
@@ -56,14 +62,7 @@ where
     /// Takes a rendered `value`, drawn after the view saw the events up to
     /// `acknowledged`. Returns whether it is authoritative: the control must show it.
     pub fn reconcile(&mut self, value: &T, acknowledged: u64) -> bool {
-        while self
-            .pending_values
-            .front()
-            .is_some_and(|(_value, sequence)| *sequence <= acknowledged)
-        {
-            self.pending_values.pop_front();
-        }
-        if !self.pending_values.is_empty() {
+        if !self.acknowledge(acknowledged) {
             return false;
         }
         self.confirmed_value = value.clone();
@@ -72,25 +71,52 @@ where
 
     /// `reconcile` for a control whose view need not answer: rendering the value it rendered
     /// before says nothing about the edits since, and the control keeps them. Any other value is
-    /// the view's answer, once it has seen them all.
+    /// the view's answer to the edits it has seen, and is shown once it has seen them all.
     pub fn reconcile_unless_repeated(&mut self, value: &T, acknowledged: u64) -> bool {
-        let repeated = self.rendered_value == *value;
-        self.rendered_value = value.clone();
         let reported = self.reported().clone();
-        if !self.reconcile(value, acknowledged) {
-            return false;
+        let seen_all = self.acknowledge(acknowledged);
+        let repeated = self.rendered_value == *value;
+        if !repeated {
+            self.rendered_value = value.clone();
+            // The newest edit it has seen is the view following the user, not its own value.
+            self.unshown = self.seen_edit.as_ref() != Some(value);
         }
-        if repeated && self.unanswered {
+        if reported == *value {
+            self.unshown = false;
+        }
+        if repeated && seen_all && self.unanswered && !self.unshown {
             // What the view was last told of, though it doesn't show it.
             self.confirmed_value = reported;
             return false;
         }
+        if !seen_all {
+            return false;
+        }
+        self.confirmed_value = value.clone();
+        self.seen_edit = None;
         self.unanswered = false;
+        self.unshown = false;
         true
+    }
+
+    /// Forgets the edits the view has seen. Returns whether those were all.
+    fn acknowledge(&mut self, acknowledged: u64) -> bool {
+        while self
+            .pending_values
+            .front()
+            .is_some_and(|(_value, sequence)| *sequence <= acknowledged)
+        {
+            self.seen_edit = self.pending_values.pop_front().map(|(value, _)| value);
+        }
+        self.pending_values.is_empty()
     }
 }
 
 pub type SharedBinding<T> = Arc<Mutex<ControlledBinding<T>>>;
+
+#[cfg(test)]
+#[path = "controlled_orders_tests.rs"]
+mod orders_tests;
 
 #[cfg(test)]
 mod tests {
@@ -132,6 +158,36 @@ mod tests {
         // Another value is an answer, and once there is one, the view's value holds.
         assert!(kept.reconcile_unless_repeated(&"cleared".into(), 1));
         assert!(kept.reconcile_unless_repeated(&"cleared".into(), 1));
+    }
+
+    #[test]
+    fn a_value_the_view_sets_while_an_edit_is_on_its_way_is_shown_after_it() {
+        // Drawn before the view has seen the first edit, or the second, or none of three.
+        for (seen_first, edits) in [(0, 1), (1, 2), (0, 3)] {
+            let mut binding = ControlledBinding::new(Some("change".into()), String::new());
+            for sequence in 1..=edits {
+                binding.push_pending("a".repeat(sequence as usize), sequence);
+            }
+            for acknowledged in seen_first..edits {
+                assert!(!binding.reconcile_unless_repeated(&"set".into(), acknowledged));
+            }
+            assert!(binding.reconcile_unless_repeated(&"set".into(), edits));
+            // It was shown: the edits after it are the user's again.
+            binding.push_pending("setb".into(), edits + 1);
+            assert!(!binding.reconcile_unless_repeated(&"set".into(), edits + 1));
+        }
+    }
+
+    #[test]
+    fn a_view_that_shows_an_edit_late_and_then_stops_leaves_the_rest() {
+        let mut binding = ControlledBinding::new(Some("change".into()), String::new());
+        for (value, sequence) in [("a", 1), ("ab", 2)] {
+            binding.push_pending(value.into(), sequence);
+        }
+        // As it would be without the second edit on its way: "a" is no news to the field.
+        assert!(!binding.reconcile_unless_repeated(&"a".into(), 1));
+        assert!(!binding.reconcile_unless_repeated(&"a".into(), 2));
+        assert_eq!(binding.reported(), "ab");
     }
 
     #[test]
