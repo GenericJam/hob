@@ -35,8 +35,9 @@ defmodule Hob.Windows.DarkStartE2ETest do
 
   @tag x11()
   test "on a dark desktop the first window is dark from the start" do
-    env = dark_desktop(100)
-    # On a busy machine the answer can miss the 200 ms a window waits for it.
+    # Drawing takes a while too: an answer after 100 ms comes in time without any wait.
+    env = dark_desktop(200)
+    # On a busy machine it can come too late.
     assert Enum.any?(1..3, fn _ -> appearances(env) == ["dark"] end)
   end
 
