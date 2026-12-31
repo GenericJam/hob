@@ -27,21 +27,21 @@ defmodule Hob.Windows.NewProcessE2ETest do
       ~HOB"""
       <div class="flex flex-col w-full h-full bg-white">
         <div id="room" class="flex-none w-full h-[20px]" on_bounds={:room}></div>
-        <scroll id="pages" class="w-full h-[40px]" on_scroll={:pages}>
+        <scroll id="pages" class="flex-none w-full h-[40px]" on_scroll={:pages}>
           <div class="w-full h-[500px]"></div>
         </scroll>
-        <UI.virtual_list id="list" label="Rows" total_count={1_000} offset={assigns.rows_from} item_height={20} on_range={:load} class="h-[80px]">
-          {assigns.rows}
+        <UI.virtual_list id="list" label="Rows" total_count={1_000} offset={@rows_from} item_height={20} on_range={:load} class="flex-none h-[80px]">
+          {@rows}
         </UI.virtual_list>
-        <UI.virtual_collection id="items" label="Items" on_range={:items} class="h-[60px]">
-          {assigns.items}
+        <UI.virtual_collection id="items" label="Items" on_range={:items} class="flex-none h-[60px]">
+          {@items}
         </UI.virtual_collection>
         <text_surface
           id="text"
-          class="w-full h-[60px]"
-          buffer={assigns.buffer}
+          class="flex-none w-full h-[60px]"
+          buffer={@buffer}
           focus_request={1}
-          geometry_ranges={assigns.ranges}
+          geometry_ranges={@ranges}
           on_viewport={:viewport}
           on_caret={:caret}
           on_geometry={:geometry}
@@ -90,8 +90,8 @@ defmodule Hob.Windows.NewProcessE2ETest do
       ~HOB"""
       <div class="w-full h-full bg-white">
         <button id="next" class="w-[100px] h-[40px]" on_click={:next}><text>Next</text></button>
-        <UI.virtual_list id="list" label="Rows" total_count={1_000} item_height={20} on_range={{:load, assigns.folder}} class="h-[80px]">
-          {assigns.items}
+        <UI.virtual_list id="list" label="Rows" total_count={1_000} item_height={20} on_range={{:load, @folder}} class="h-[80px]">
+          {@items}
         </UI.virtual_list>
       </div>
       """

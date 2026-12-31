@@ -9,7 +9,7 @@ come to `c:Hob.Window.handle_info/2`.
 
 ```elixir
 ~HOB"""
-<Hob.UI.input id="name" label="Name" value={assigns.name} on_change={:name} on_submit={:save} />
+<Hob.UI.input id="name" label="Name" value={@name} on_change={:name} on_submit={:save} />
 """
 
 def handle_info({:change, :name, name}, socket), do: {:noreply, Socket.assign(socket, :name, name)}
@@ -88,7 +88,7 @@ the log names it (`Hob.Element.RefusedError`).
 A field that is saved when the user leaves it:
 
 ```elixir
-<Hob.UI.input id="title" label="Title" value={assigns.title} on_change={:title} on_blur={:save} />
+<Hob.UI.input id="title" label="Title" value={@title} on_change={:title} on_blur={:save} />
 
 def handle_info({:blur, :save, _info}, socket), do: {:noreply, save(socket)}
 ```
@@ -98,7 +98,7 @@ def handle_info({:blur, :save, _info}, socket), do: {:noreply, save(socket)}
 A combobox that searches a database:
 
 ```elixir
-<Hob.UI.combobox id="city" label="City" value={assigns.city} options={assigns.found} on_change={:city} on_search={:find} />
+<Hob.UI.combobox id="city" label="City" value={@city} options={@found} on_change={:city} on_search={:find} />
 
 def handle_info({:search, :find, text}, socket),
   do: {:noreply, Socket.start_async(socket, :found, fn -> Cities.search(text) end)}
@@ -107,7 +107,7 @@ def handle_info({:search, :find, text}, socket),
 A slider that does the slow part once:
 
 ```elixir
-<Hob.UI.slider id="size" label="Size" value={assigns.size} on_change={:size} on_release={:draw} />
+<Hob.UI.slider id="size" label="Size" value={@size} on_change={:size} on_release={:draw} />
 
 def handle_info({:release, :draw, size}, socket), do: {:noreply, make_thumbnails(socket, size)}
 ```
@@ -115,7 +115,7 @@ def handle_info({:release, :draw, size}, socket), do: {:noreply, make_thumbnails
 A dropdown menu. Its open state is a change like any other:
 
 ```elixir
-<Hob.UI.Overlay.dropdown_menu id="more" label="More" open={assigns.open} on_change={:more} on_select={{:file, assigns.path}}>
+<Hob.UI.Overlay.dropdown_menu id="more" label="More" open={@open} on_change={:more} on_select={{:file, @path}}>
   <:trigger><button id="more-button"><text>More</text></button></:trigger>
   <:item value="copy">Copy</:item>
   <:item value="delete">Delete</:item>
@@ -127,7 +127,7 @@ def handle_info({:select, {:file, path}, "delete"}, socket), do: {:noreply, dele
 A dialog that Enter answers:
 
 ```elixir
-<Hob.UI.Overlay.dialog id="sure" title="Delete it?" open={assigns.asking} on_change={:asking} on_confirm={:delete}>
+<Hob.UI.Overlay.dialog id="sure" title="Delete it?" open={@asking} on_change={:asking} on_confirm={:delete}>
   <:content><text>It can't be undone.</text></:content>
 </Hob.UI.Overlay.dialog>
 
@@ -137,8 +137,8 @@ def handle_info({:confirm, :delete, _info}, socket), do: {:noreply, delete(socke
 A tree of folders:
 
 ```elixir
-<Hob.UI.tree id="files" label="Files" selected={assigns.file} on_change={:file} on_toggle={:folder} on_activate={:open}>
-  {assigns.items}
+<Hob.UI.tree id="files" label="Files" selected={@file} on_change={:file} on_toggle={:folder} on_activate={:open}>
+  {@items}
 </Hob.UI.tree>
 
 def handle_info({:toggle, :folder, id}, socket), do: {:noreply, fold_or_unfold(socket, id)}
@@ -149,7 +149,7 @@ A table that sorts:
 
 ```elixir
 <Hob.UI.data_table id="files" label="Files" on_sort={:sort} on_change={:row} on_cell_change={:cell}>
-  {assigns.columns ++ assigns.rows}
+  {@columns ++ @rows}
 </Hob.UI.data_table>
 
 def handle_info({:sort, :sort, column}, socket), do: {:noreply, sort_by(socket, column)}
@@ -163,11 +163,11 @@ from 0, `last` not included. So a list of 100,000 rows costs what its visible on
 <Hob.UI.virtual_list
   id="log"
   label="Log"
-  total_count={assigns.count}
-  offset={assigns.offset}
+  total_count={@count}
+  offset={@offset}
   on_range={:load}
 >
-  {assigns.items}
+  {@items}
 </Hob.UI.virtual_list>
 
 def handle_info({:range, :load, %{first: first, last: last}}, socket),
@@ -177,7 +177,7 @@ def handle_info({:range, :load, %{first: first, last: last}}, socket),
 Text with a link (`Hob.Text.RichRun` says which part, and what its `link` is):
 
 ```elixir
-<Hob.UI.rich_text id="about" label="About" text={assigns.text} runs={assigns.runs} on_link={:follow} />
+<Hob.UI.rich_text id="about" label="About" text={@text} runs={@runs} on_link={:follow} />
 
 def handle_info({:link, :follow, link}, socket), do: {:noreply, follow(socket, link)}
 ```
@@ -217,7 +217,7 @@ A field that Escape empties. `key` is what the key types, or its name. The keys 
 and shortcuts don't belong here. `on_keyup` is written the same way:
 
 ```elixir
-<text_input id="find" value={assigns.find} on_change={:find} on_keydown={:find_key} />
+<text_input id="find" value={@find} on_change={:find} on_keydown={:find_key} />
 
 def handle_info({:keydown, :find_key, %{key: "escape"}}, socket), do: {:noreply, Socket.assign(socket, :find, "")}
 def handle_info({:keydown, :find_key, _info}, socket), do: {:noreply, socket}
@@ -229,7 +229,7 @@ With `on_drop` on the `<list>` around them, what is let go below the last row ar
 
 ```elixir
 <item
-  :for={page <- assigns.pages}
+  :for={page <- @pages}
   id={"page-" <> page.id}
   drag_id={page.id}
   drop_axis="vertical"
@@ -271,7 +271,7 @@ and Windows; macOS may give their names as `text` too. On Linux `paths` is empty
 `text` if the file manager offers them so. Of more than 16 MiB there is only `refused: :too_large`:
 
 ```elixir
-<Hob.UI.button id="copy" label="Copy" clipboard_text={assigns.path} on_copy={:copied} />
+<Hob.UI.button id="copy" label="Copy" clipboard_text={@path} on_copy={:copied} />
 <Hob.UI.button id="paste" label="Paste" on_paste={:pasted} />
 
 def handle_info({:copy, :copied, _info}, socket), do: {:noreply, Socket.assign(socket, :hint, "Copied")}
@@ -296,8 +296,8 @@ window hears of it, so there is nothing to assign and nothing to refuse. The val
 ```elixir
 <text_surface
   id="note"
-  buffer={assigns.buffer}
-  geometry_ranges={assigns.mistakes}
+  buffer={@buffer}
+  geometry_ranges={@mistakes}
   on_transaction={:edited}
   on_selection={:selected}
   on_viewport={:rows}

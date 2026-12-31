@@ -177,9 +177,9 @@ defmodule Hob.Windows.TransfersE2ETest do
       ~HOB"""
       <div class="flex flex-col w-full h-full bg-white">
         <UI.drop_target id="zone" class="w-[200px] h-[100px]" on_drop={:add}>
-          <text id="name">{assigns.name}</text>
+          <text id="name">{@name}</text>
         </UI.drop_target>
-        <UI.input id="field" label={assigns.name} value={assigns.name} on_change={:name} />
+        <UI.input id="field" label={@name} value={@name} on_change={:name} />
       </div>
       """
     end
@@ -220,7 +220,7 @@ defmodule Hob.Windows.TransfersE2ETest do
     view = fn assigns ->
       ~HOB"""
       <div class="flex flex-col gap-4 p-4 w-full h-full bg-white">
-        <UI.button id="copy" label="Copy" clipboard_text={assigns.text} on_copy={{:copied, 1}} />
+        <UI.button id="copy" label="Copy" clipboard_text={@text} on_copy={{:copied, 1}} />
         <UI.button id="paste" label="Paste" on_paste={{:pasted, 1}} />
       </div>
       """
@@ -244,7 +244,7 @@ defmodule Hob.Windows.TransfersE2ETest do
         <UI.code_viewer
           id="code"
           label="Code"
-          selected={assigns.line}
+          selected={@line}
           on_change={:line}
           on_copy={{:copied, :line}}
           class="h-[100px]"

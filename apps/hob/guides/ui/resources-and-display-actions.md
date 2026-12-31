@@ -100,7 +100,7 @@ Write bounded text by pairing `clipboard_text` with
 <UI.button
   id="copy-css"
   label="Copy CSS"
-  clipboard_text={assigns.css}
+  clipboard_text={@css}
   phx-clipboard-write="css-copied"
 />
 ```
@@ -280,7 +280,7 @@ content's own size; the view is the app's, so keep what `phx-change` sends:
 ```elixir
 <UI.pan_zoom id="page" label="Scanned page" class="w-full h-full"
   content_width={raster.width} content_height={raster.height} fit="contain" fit_padding={16}
-  pan_x={assigns.pan_x} pan_y={assigns.pan_y} scale={assigns.scale}
+  pan_x={@pan_x} pan_y={@pan_y} scale={@scale}
   phx-change="page_view">
   <img raster={Hob.ResourceRef.new("page", :raster)} label="Page 1" class="w-full h-full" />
 </UI.pan_zoom>

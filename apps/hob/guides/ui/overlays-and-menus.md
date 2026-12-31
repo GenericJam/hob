@@ -31,7 +31,7 @@ Popovers accept arbitrary Hob trees in both named slots:
 <Overlay.popover
   id="account-popover"
   label="Account"
-  open={assigns.account_open}
+  open={@account_open}
   anchor="top_left"
   phx-change="account_open_changed"
 >
@@ -59,14 +59,14 @@ Dialogs are modal and can be opened by a trigger or entirely through assigns:
 ```elixir
 <Overlay.dialog
   id="settings-dialog"
-  open={assigns.dialog_open}
+  open={@dialog_open}
   title="Settings"
   width={520}
   phx-change="dialog_open_changed"
 >
   <:trigger><UI.button id="settings-trigger" label="Settings" /></:trigger>
   <:content>
-    <UI.input id="display-name" label="Display name" value={assigns.name} phx-change="name_changed" />
+    <UI.input id="display-name" label="Display name" value={@name} phx-change="name_changed" />
   </:content>
 </Overlay.dialog>
 ```
@@ -96,7 +96,7 @@ opened from only otherwise.
 A question whose main button should answer to Enter sets `phx-confirm`:
 
 ```elixir
-<Overlay.dialog id="trash-dialog" open={assigns.asking} title="Move to the Trash"
+<Overlay.dialog id="trash-dialog" open={@asking} title="Move to the Trash"
   phx-change="asking_changed" phx-confirm="trash">
   <:content>
     <text>Put 3 items in the Trash?</text>
@@ -119,13 +119,13 @@ Dropdown menus use an arbitrary trigger and repeated textual item slots:
 <Overlay.dropdown_menu
   id="file-menu"
   label="File menu"
-  open={assigns.file_menu_open}
+  open={@file_menu_open}
   phx-change="file_menu_open_changed"
   phx-select="file_menu_selected"
 >
   <:trigger><UI.button id="file-trigger" label="File" /></:trigger>
   <:item value="new">New file</:item>
-  <:item value="open" checked={assigns.recent}>Open recent</:item>
+  <:item value="open" checked={@recent}>Open recent</:item>
   <:item value="delete" disabled={true}>Delete</:item>
 </Overlay.dropdown_menu>
 ```

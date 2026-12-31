@@ -32,8 +32,8 @@ To see windows of the new core: `mix run apps/hob/examples/two_windows/run.exs`.
 
 ## A window
 
-This is the goal, and it doesn't compile yet: `assign`, `UI`, `item` and `@note` need imports and a
-template language that aren't there. What works today, in the same shape but written out, is in
+This is the goal, and it doesn't compile yet: `assign`, `UI` and `item` need imports that
+aren't there. What works today, in the same shape but written out, is in
 [Windows and their processes](apps/hob/guides/concepts/processes.md).
 
 ```elixir

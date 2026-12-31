@@ -134,7 +134,7 @@ defmodule Examples.ComponentGallery.Stories.Slider do
     assigns = %{state: state}
 
     child = ~HOB"""
-    <div class="flex flex-col gap-3"><text>Notification volume: {round(assigns.state.value)}%</text><UI.slider id="gallery-volume" label="Notification volume" value={assigns.state.value} min={0} max={100} step={5} phx-change="story:slider:changed" /></div>
+    <div class="flex flex-col gap-3"><text>Notification volume: {round(@state.value)}%</text><UI.slider id="gallery-volume" label="Notification volume" value={@state.value} min={0} max={100} step={5} phx-change="story:slider:changed" /></div>
     """
 
     Components.canvas("Volume", child)
