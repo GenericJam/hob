@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-rc.2 - 2026-12-31
+
+Nothing changed here. The packages have one version.
+
 ## 0.1.0-rc.1 - 2026-12-31
 
 ### Added

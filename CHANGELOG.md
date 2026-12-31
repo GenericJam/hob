@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-rc.2 - 2026-12-31
+
+Fixes for 0.1.0-rc.1. An app only changes the version. What 0.1.0-rc.1 says under "What to know" still
+holds, except that a new app no longer needs a setting for buttons and fields: `Hob.Window` isn't
+connected to real windows yet, and names can still change before 0.1.0. The changelogs of `hob` and
+`hob_native` have the rest.
 
 ### Changed
 

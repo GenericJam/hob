@@ -28,9 +28,9 @@ change three files.
 ```elixir
 defp deps do
   [
-    {:hob, "~> 0.1.0-rc.1"},
-    {:hob_components, "~> 0.1.0-rc.1"},
-    {:hob_native, "~> 0.1.0-rc.1"}
+    {:hob, "~> 0.1.0-rc.2"},
+    {:hob_components, "~> 0.1.0-rc.2"},
+    {:hob_native, "~> 0.1.0-rc.2"}
   ]
 end
 ```
@@ -77,9 +77,7 @@ end
 children = [CounterApp]
 ```
 
-`mix deps.get` and then `mix run --no-halt` opens the window. 0.1.0-rc.1 itself also needs this line in
-`config/config.exs`, or it stops with "argument error"; later versions don't:
-`config :hob_native, Hob.Native, host: :gpui_component`.
+`mix deps.get` and then `mix run --no-halt` opens the window.
 
 `assigns` remains authoritative Elixir state. Pointer, keyboard, and accessible
 activation return through the same typed event path; Rust does not become a
