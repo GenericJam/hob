@@ -14,8 +14,9 @@ defmodule Hob.Surface.OSProcess do
   - On macOS and Linux the program is the leader of a process group (ERTS starts it that
     way), and the guard kills the group: the processes the program started go too, unless
     they left the group.
-  - There the guard also carries the program's standard error, through a named pipe that has
-    a name only until the program has opened it. On Windows standard error isn't read here.
+  - There the guard also carries the program's standard error, through a named pipe in a
+    directory of its own in the temporary one, both there only until the program has opened
+    it. On Windows standard error isn't read here.
   - The program's messages come from `port`. Whatever the guard's port sends is standard
     error, and may still come after the program has ended.
   - There the program starts only when its guard knows of it. The process it starts in isn't
@@ -33,8 +34,9 @@ defmodule Hob.Surface.OSProcess do
 
   @type t :: %__MODULE__{port: port(), guard: port() | nil, os_pid: pos_integer() | nil}
 
-  # $0 is the named pipe for standard error. The shell keeps it open for writing (3) until the
-  # program is gone, so `cat` can't find it ended before the program has opened it. $0-guard
+  # $0 is a directory this makes, and nobody else's: `mkdir` fails for one that is there. In it,
+  # `err` is the named pipe for standard error. The shell keeps it open for writing (3) until
+  # the program is gone, so `cat` can't find it ended before the program has opened it. `guard`
   # is one nobody writes to, which ends when this shell does. A line on the input after the
   # program's ID, or the input's end, is the sign to kill. Without the ID nothing was started.
   # The shell doesn't die of a broken pipe, or it would leave the named ones behind. A child
@@ -43,12 +45,17 @@ defmodule Hob.Surface.OSProcess do
   # then it is killed itself, and the group again, in case it came about in between and
   # something was started in it. Not after a line, which says that the program has ended: its
   # number could be another's by then.
+  #
+  # Only what was made here is removed. A program killed while it opened `err` may have made a
+  # file of that name just after the pipe went, so there is a second try.
   @unix_guard """
-  trap 'rm -f "$0" "$0-guard"' EXIT
+  mkdir -m 700 "$0" || exit 1
+  clear() { rm -f "$0/err" "$0/guard"; rmdir "$0"; }
+  trap '[ ! -d "$0" ] || clear || clear' EXIT
   trap 'exit 1' HUP INT TERM
   trap '' PIPE
-  mkfifo -m 600 "$0" "$0-guard" || exit 1
-  exec 2>/dev/null 3<>"$0" 4<"$0" 5<>"$0-guard"
+  mkfifo -m 600 "$0/err" "$0/guard" || exit 1
+  exec 2>/dev/null 3<>"$0/err" 4<"$0/err" 5<>"$0/guard"
   cat <&4 3>&- 5>&- &
   cat=$!
   exec 4<&-
@@ -66,16 +73,17 @@ defmodule Hob.Surface.OSProcess do
   """
 
   # Waits for a line that says the guard is ready; without one the BEAM has gone. The pipes are
-  # opened both ways first, because that never waits for the other side. `rm` and `cat` come
-  # with their paths ($1, $2): the program's own PATH may not have them. The `cat` has the
+  # opened both ways first, because that never waits for the other side. `rm`, `cat` and `rmdir`
+  # come with their paths ($1 to $3): the program's own PATH may not have them. The `cat` has the
   # program's input as 3, and a shell of its own so that the program has no child it doesn't
   # know.
   @unix_program """
   read -r _ || exit
-  exec 2<>"$0" 3<&0 5<>"$0-guard" 4<"$0-guard" 5>&-
-  "$1" -f "$0" "$0-guard"
+  exec 2<>"$0/err" 3<&0 5<>"$0/guard" 4<"$0/guard" 5>&-
+  "$1" -f "$0/err" "$0/guard"
+  "$3" "$0"
   ("$2" <&4 4<&- >/dev/null 2>&1 &)
-  shift 2
+  shift 3
   exec "$@" 3<&- 4<&-
   """
 
@@ -110,13 +118,13 @@ defmodule Hob.Surface.OSProcess do
 
   defp start({:unix, _name}, path, args, options, timeout) do
     name = "hob-surface-" <> Integer.to_string(:rand.uniform(2 ** 64), 36)
-    pipe = System.tmp_dir!() |> Path.expand() |> Path.join(name)
-    tools = Enum.map(["rm", "cat"], &(System.find_executable(&1) || &1))
-    guard = open("/bin/sh", ["-c", @unix_guard, pipe], [])
+    dir = System.tmp_dir!() |> Path.expand() |> Path.join(name)
+    tools = Enum.map(["rm", "cat", "rmdir"], &(System.find_executable(&1) || &1))
+    guard = open("/bin/sh", ["-c", @unix_guard, dir], [])
 
     receive do
       {^guard, {:data, "ready\n"}} ->
-        port = open("/bin/sh", ["-c", @unix_program, pipe] ++ tools ++ [path | args], options)
+        port = open("/bin/sh", ["-c", @unix_program, dir] ++ tools ++ [path | args], options)
         os_pid = os_pid(port)
         send(guard, {self(), {:command, "#{os_pid}\n"}})
         send(port, {self(), {:command, "\n"}})

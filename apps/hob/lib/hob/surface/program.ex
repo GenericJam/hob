@@ -207,6 +207,7 @@ defmodule Hob.Surface.Program do
       wait_step: 0,
       leaving?: false,
       ended_at: [],
+      started?: false,
       # How many guards in a row didn't answer.
       unanswered: 0,
       unread: [],
@@ -305,18 +306,10 @@ defmodule Hob.Surface.Program do
     do: {:noreply, program_ended(state, {:refused, reason})}
 
   def handle_info({reader, {:started, os_pid}}, %{reader: reader} = state),
-    do: {:noreply, %{state | os_pid: os_pid, unanswered: 0}}
+    do: {:noreply, %{state | started?: true, os_pid: os_pid, unanswered: 0}}
 
-  # The computer stood still, or was very busy. That passes, unlike the other reasons. If it
-  # doesn't, the limit of restarts a minute wouldn't notice: these are half a minute apart.
-  def handle_info({reader, {:not_started, :guard_timeout}}, %{reader: reader} = state) do
-    state = %{state | unanswered: state.unanswered + 1}
-    reason = {:not_started, :guard_timeout}
-
-    if state.unanswered > state.opts.max_restarts,
-      do: {:noreply, give_up(state, reason)},
-      else: {:noreply, program_ended(state, reason)}
-  end
+  def handle_info({reader, {:not_started, :guard_timeout}}, %{reader: reader} = state),
+    do: {:noreply, no_answer(state)}
 
   def handle_info({reader, {:not_started, reason}}, %{reader: reader} = state),
     do: {:noreply, give_up(state, {:not_started, reason})}
@@ -350,6 +343,10 @@ defmodule Hob.Surface.Program do
 
   def handle_info({:timeout, timer, {:late, steps}}, %{waiting: timer} = state) when steps > 0,
     do: {:noreply, wait_step(state, steps - 1)}
+
+  # A `:start_timeout` shorter than the time the guard has: it isn't the program that is late.
+  def handle_info({:timeout, timer, {:late, 0}}, %{waiting: timer, started?: false} = state),
+    do: {:noreply, no_answer(state)}
 
   def handle_info({:timeout, timer, {:late, 0}}, %{waiting: timer} = state) do
     reason =
@@ -399,7 +396,7 @@ defmodule Hob.Surface.Program do
     opts = [env: state.opts.env, cd: state.opts.cd]
     reader = Reader.start_link(command(state.opts), opts, limits(state))
 
-    %{state | run: state.run + 1, reader: reader, sync: 0, leaving?: false}
+    %{state | run: state.run + 1, reader: reader, started?: false, sync: 0, leaving?: false}
     |> wait(state.opts.start_timeout)
     |> put_status(:starting)
   end
@@ -488,6 +485,18 @@ defmodule Hob.Surface.Program do
   defp receive_packet(:bye, state) do
     Reader.write(state.reader, Protocol.close())
     wait(%{state | leaving?: true}, state.opts.close_timeout)
+  end
+
+  # The computer stood still, or was very busy. That passes, unlike other reasons not to start.
+  # If it doesn't, the limit of restarts a minute may not notice: these can be half a minute
+  # apart.
+  defp no_answer(state) do
+    state = %{state | unanswered: state.unanswered + 1}
+    reason = {:not_started, :guard_timeout}
+
+    if state.unanswered > state.opts.max_restarts,
+      do: give_up(state, reason),
+      else: program_ended(state, reason)
   end
 
   defp program_ended(state, :finished),
