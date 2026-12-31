@@ -74,6 +74,9 @@ defmodule Hob.StorageTest do
   defp solve(migrations, problem, choice),
     do: Storage.solve(TestRepo, problem, choice, migrations_path: migrations)
 
+  # So that the tests needn't wait 5 seconds each time.
+  defp impatient(_context), do: Application.put_env(:hob, TestRepo, busy_timeout: 200)
+
   defp backups(database), do: Path.join(Path.dirname(database), "backups")
 
   defp copies(database) do
@@ -899,10 +902,11 @@ defmodule Hob.StorageTest do
   describe "a database another program has locked" do
     # IMMEDIATE lets others read, EXCLUSIVE doesn't, but in WAL mode both do. The first time the app
     # updates a file that isn't in that mode, it has to change it, and SQLite refuses that at once.
+    setup :impatient
+
     for lock <- ["IMMEDIATE", "EXCLUSIVE"], mode <- ["DELETE", "WAL"] do
       test "is busy if there is something to migrate, until it is let go: #{lock}, #{mode}",
            context do
-        Application.put_env(:hob, TestRepo, busy_timeout: 300)
         migration(context.migrations, 1, "create table(:notes)")
         {:ok, _} = migrate(context.migrations)
         sql!(context.database, "INSERT INTO notes VALUES (1)")
@@ -930,7 +934,10 @@ defmodule Hob.StorageTest do
         other = lock(context.database, unquote(mode), unquote(lock))
 
         if {unquote(lock), unquote(mode)} == {"EXCLUSIVE", "DELETE"} do
-          assert {:error, %Problem{kind: :busy} = problem} = migrate(context.migrations)
+          {microseconds, result} = :timer.tc(fn -> migrate(context.migrations) end)
+          assert {:error, %Problem{kind: :busy} = problem} = result
+          # As long as the repo's own `:busy_timeout`, and not hob's 5 seconds.
+          assert div(microseconds, 1_000) in 150..4_000
           :ok = Sqlite3.close(other)
           assert {:ok, %{migrated: []}} = solve(context.migrations, problem, :retry)
           start_supervised!(TestRepo)
@@ -946,7 +953,6 @@ defmodule Hob.StorageTest do
     end
 
     test "is busy at the very first start too", context do
-      Application.put_env(:hob, TestRepo, busy_timeout: 300)
       migration(context.migrations, 1, "create table(:notes)")
       other = lock(context.database, "DELETE", "IMMEDIATE")
       assert {:error, %Problem{kind: :busy} = problem} = migrate(context.migrations)
@@ -954,11 +960,13 @@ defmodule Hob.StorageTest do
       assert {:ok, %{migrated: [1]}} = solve(context.migrations, problem, :retry)
     end
 
+    # The one with hob's own 5 seconds.
     test "is waited for", context do
+      Application.delete_env(:hob, TestRepo)
       migration(context.migrations, 1, "create table(:notes)")
       other = lock(context.database, "DELETE", "IMMEDIATE")
       update = Task.async(fn -> migrate(context.migrations) end)
-      assert Task.yield(update, 500) == nil
+      assert Task.yield(update, 1_000) == nil
       :ok = Sqlite3.close(other)
       assert {:ok, %{migrated: [1]}} = Task.await(update, 20_000)
     end
@@ -971,7 +979,7 @@ defmodule Hob.StorageTest do
 
     test "isn't the reason why every connection fails, and the real one is told", context do
       migration(context.migrations, 1, "create table(:notes)")
-      Application.put_env(:hob, TestRepo, journal_size_limit: "1 2")
+      Application.put_env(:hob, TestRepo, busy_timeout: 200, journal_size_limit: "1 2")
       assert {:error, %Problem{kind: :update_failed} = problem} = migrate(context.migrations)
       assert problem.detail =~ "(Exqlite.Error)"
       assert problem.detail =~ "syntax error"
@@ -1005,6 +1013,8 @@ defmodule Hob.StorageTest do
   end
 
   describe "going back to a copy while another program" do
+    setup :impatient
+
     setup context do
       migration(context.migrations, 1, "create table(:notes)")
       {:ok, _} = migrate(context.migrations)

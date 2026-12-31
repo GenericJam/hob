@@ -70,6 +70,8 @@
   reason, that is in the problem's `:detail`. (#90)
 - The text for `:busy` says that another program can have the file open too, and which file. Its title was
   "The app is running a second time" and is "Your data is in use". (#90)
+- `Hob.Storage` waits for a database others use as long as the repo's `:busy_timeout` says. It waited 5
+  seconds whatever that was. (#90)
 - If another program has the copy locked that `:restore` would use, `Hob.Storage` still offers it and says
   `:busy`. It offered to start empty instead. (#90)
 - `Hob.Storage.solve/4` replaces no database another program is writing to. That program lost what it was

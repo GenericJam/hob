@@ -177,7 +177,7 @@ defmodule Hob.Storage do
 
   defp replace_if_needed(place, problem, copy) do
     with true <- still?(problem, place),
-         :ok <- if(copy, do: Files.whole(copy), else: :ok) do
+         :ok <- if(copy, do: Files.whole(copy, place), else: :ok) do
       Files.replace(place, copy)
     else
       false -> :ok
@@ -190,7 +190,7 @@ defmodule Hob.Storage do
     case look(place) do
       {:error, {^kind, _detail}} -> true
       # Damage deep in the file shows only when all of it is read.
-      {:ok, _found} -> kind == :damaged and Files.whole(place.database) != :ok
+      {:ok, _found} -> kind == :damaged and Files.whole(place.database, place) != :ok
       {:error, _other} -> false
     end
   end
@@ -213,7 +213,9 @@ defmodule Hob.Storage do
     # The copy must never be mistaken for the database, nor the other way round.
     own = own_options("the copy")
 
-    if Keyword.take(started_with(repo, own), Keyword.keys(own)) -- own != [] do
+    options = started_with(repo, own)
+
+    if Keyword.take(options, Keyword.keys(own)) -- own != [] do
       raise ArgumentError,
             "#{inspect(repo)}.init/2 changes the options it is given. Have it return " <>
               "{:ok, Hob.Storage.repo_config(__MODULE__, config)}"
@@ -236,6 +238,7 @@ defmodule Hob.Storage do
       folder: folder,
       name: Path.basename(database, Path.extname(database)),
       backups: Path.join(folder, "backups"),
+      busy_timeout: Files.busy_timeout(options),
       table: Keyword.get(config, :migration_source, "schema_migrations"),
       files: Enum.sort(files)
     }
@@ -317,9 +320,9 @@ defmodule Hob.Storage do
          do: {:error, {Files.why(reason, place, :unreadable), reason}}
   end
 
-  defp read_applied(%{database: database, table: table}) do
+  defp read_applied(%{database: database, table: table} = place) do
     case File.stat(database) do
-      {:ok, %{access: :read_write}} -> Files.open(database, &query_applied(&1, table))
+      {:ok, %{access: :read_write}} -> Files.open(database, place, &query_applied(&1, table))
       {:ok, _read_only} -> {:error, :eacces}
       {:error, :enoent} -> {:ok, nil}
       error -> error
@@ -433,7 +436,7 @@ defmodule Hob.Storage do
   # A database that had such rows before can still be updated: they aren't this update's doing.
   defp check_references!(repo, place) do
     with {:ok, %{rows: [_ | _] = rows}} <- repo.query(@dangling_rows, [], log: false),
-         {:ok, before} <- Files.open(place.database, &tables_and_dangling_rows/1),
+         {:ok, before} <- Files.open(place.database, place, &tables_and_dangling_rows/1),
          [_ | _] = worse <- tables_with_more(rows, before) do
       raise Ecto.MigrationError,
             "after the migrations, rows in #{Enum.join(worse, ", ")} belong to rows that don't exist"

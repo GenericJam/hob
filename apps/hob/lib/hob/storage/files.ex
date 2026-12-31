@@ -31,6 +31,7 @@ defmodule Hob.Storage.Files do
           required(:folder) => String.t(),
           required(:name) => String.t(),
           required(:backups) => String.t(),
+          required(:busy_timeout) => non_neg_integer(),
           optional(atom()) => term()
         }
   @typedoc "With `file` if it isn't about the database or its folder."
@@ -40,12 +41,16 @@ defmodule Hob.Storage.Files do
 
   # ── SQLite ────────────────────────────────────────────────────────────────
 
-  @doc "Gives `fun` a connection to the database at `path`, which has to be there."
-  @spec open(String.t(), (term() -> result)) :: result | {:error, term()} when result: term()
-  def open(path, fun) do
+  @doc """
+  Gives `fun` a connection to the database at `path`, which has to be there. It waits for others as
+  long as the app's repo does.
+  """
+  @spec open(String.t(), place(), (term() -> result)) :: result | {:error, term()}
+        when result: term()
+  def open(path, place, fun) do
     with {:ok, db} <- Sqlite3.open(path, mode: :readwrite) do
       try do
-        :ok = Sqlite3.set_busy_timeout(db, @busy_timeout)
+        :ok = Sqlite3.set_busy_timeout(db, place.busy_timeout)
         fun.(db)
       after
         Sqlite3.close(db)
@@ -64,7 +69,7 @@ defmodule Hob.Storage.Files do
   """
   @spec connect(keyword()) :: :ok | {:error, Exception.t()}
   def connect(options) do
-    timeout = Keyword.get(options, :busy_timeout, @busy_timeout)
+    timeout = busy_timeout(options)
     # The first is Ecto's default. The second is for the app's own connections.
     options =
       options |> Keyword.put_new(:journal_mode, :wal) |> Keyword.delete(:before_disconnect)
@@ -86,6 +91,10 @@ defmodule Hob.Storage.Files do
         end
     end
   end
+
+  @doc "How long a repo with these `options` waits for others, in milliseconds."
+  @spec busy_timeout(keyword()) :: non_neg_integer()
+  def busy_timeout(options), do: Keyword.get(options, :busy_timeout, @busy_timeout)
 
   @doc "The rows for `sql`."
   @spec query(term(), String.t(), [term()]) :: {:ok, [[term()]]} | {:error, term()}
@@ -230,7 +239,7 @@ defmodule Hob.Storage.Files do
            :ok <- delete(unfinished_copies(place)),
            :ok <- copy(place.database, unfinished, place),
            {:ok, _result} <- try_out.(unfinished),
-           :ok <- only_user(unfinished),
+           :ok <- only_user(unfinished, place),
            do: file(File.rename(unfinished, path), place)
 
     delete(unfinished_copies(place))
@@ -278,20 +287,20 @@ defmodule Hob.Storage.Files do
   """
   @spec copy_for(place(), integer()) :: Hob.Storage.Problem.copy() | nil
   def copy_for(place, version) do
-    copy = place |> copies() |> Enum.find(&(&1.version <= version and usable?(&1.path)))
+    copy = place |> copies() |> Enum.find(&(&1.version <= version and usable?(&1.path, place)))
     copy && Map.delete(copy, :time)
   end
 
-  defp usable?(path) do
-    case whole(path) do
+  defp usable?(path, place) do
+    case whole(path, place) do
       :ok -> true
       {:error, reason} -> busy?(reason)
     end
   end
 
   defp copy(from, to, place) do
-    with {:ok, _} <- open(from, &query(&1, "VACUUM INTO ?", [to])),
-         :ok <- whole(to) do
+    with {:ok, _} <- open(from, place, &query(&1, "VACUUM INTO ?", [to])),
+         :ok <- whole(to, place) do
       :ok
     else
       {:error, reason} -> {:error, {why(reason, place, :update_failed), reason}}
@@ -304,9 +313,9 @@ defmodule Hob.Storage.Files do
   SQLite's check also names rows that break a rule of their table, such as NOT NULL. That is no
   damage: a copy has them because the database has.
   """
-  @spec whole(String.t()) :: :ok | {:error, term()}
-  def whole(path) do
-    with {:ok, rows} <- open(path, &query(&1, "PRAGMA quick_check")) do
+  @spec whole(String.t(), place()) :: :ok | {:error, term()}
+  def whole(path, place) do
+    with {:ok, rows} <- open(path, place, &query(&1, "PRAGMA quick_check")) do
       case Enum.filter(List.flatten(rows), &(&1 =~ "*** in database")) do
         [] -> :ok
         damage -> {:error, Enum.join(damage, "\n")}
@@ -375,8 +384,8 @@ defmodule Hob.Storage.Files do
 
     with :ok <- file(File.mkdir_p(place.backups), place),
          :ok <- if(copy, do: prepare(place, copy), else: :ok),
-         :ok <- only_user(place.database),
-         :ok <- nobody_writes(place.database),
+         :ok <- only_user(place.database, place),
+         :ok <- nobody_writes(place),
          # On Windows a file that is open can't be moved. Then nothing has changed yet.
          :ok <- file(File.rename(place.database, replaced), place) do
       finish(place, replaced)
@@ -446,8 +455,8 @@ defmodule Hob.Storage.Files do
 
   # Leaving WAL mode is something SQLite does only for the last one that has the file open. It
   # also puts everything into the one file.
-  defp only_user(path, attempts \\ 100) do
-    case open(path, &query(&1, "PRAGMA journal_mode = DELETE")) do
+  defp only_user(path, place, attempts \\ 100) do
+    case open(path, place, &query(&1, "PRAGMA journal_mode = DELETE")) do
       {:error, reason} when is_binary(reason) ->
         cond do
           # SQLite can't open it, and so no one else has it open in earnest either.
@@ -456,7 +465,7 @@ defmodule Hob.Storage.Files do
 
           attempts > 1 ->
             Process.sleep(10)
-            only_user(path, attempts - 1)
+            only_user(path, place, attempts - 1)
 
           true ->
             {:error, {:busy, "#{path} is open in another process"}}
@@ -467,10 +476,10 @@ defmodule Hob.Storage.Files do
     end
   end
 
-  # Outside WAL mode `only_user/1` doesn't see others. One that is in the middle of writing would lose
+  # Outside WAL mode `only_user/2` doesn't see others. One that is in the middle of writing would lose
   # that, because SQLite's notes for it are moved away with the file.
-  defp nobody_writes(path) do
-    with {:error, reason} <- open(path, &Sqlite3.execute(&1, "BEGIN EXCLUSIVE")),
+  defp nobody_writes(place) do
+    with {:error, reason} <- open(place.database, place, &Sqlite3.execute(&1, "BEGIN EXCLUSIVE")),
          true <- busy?(reason) do
       {:error, {:busy, reason}}
     else
