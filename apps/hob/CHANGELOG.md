@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- A secret given to a flow (`secrets:`, `--secret`) is also masked where `inspect/1` or JSON quotes it,
+  and where a text was cut short in the middle of it. With a quote, a backslash or a line break in it, it
+  stayed readable in the flow's errors, its trace, the output of `mix hob.smoke` and the JUnit file. (#78)
 - `os_a11y` compares one frame with itself. A frame drawn between its two readings appeared as
   differences. (#33)
 - The inspector has an accordion's headers, as buttons that are open or closed (`expanded`). An agent

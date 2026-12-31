@@ -495,20 +495,96 @@ defmodule Hob.Inspector.Flow do
   defp redact_secret_values(_other), do: "[masked]"
 
   @doc false
-  # Replaces the secrets a flow was given wherever `term`'s text holds one.
+  # Replaces the secrets a flow was given wherever `term`'s text holds one: as it is, as `inspect/1`
+  # and JSON write it, or the first part of one where a text was cut short.
   @spec scrub_values(term(), [String.t()]) :: term()
   def scrub_values(term, []), do: term
+  def scrub_values(term, secrets), do: scrub(term, spellings(secrets))
 
-  def scrub_values(text, secrets) when is_binary(text),
-    do: Enum.reduce(secrets, text, &String.replace(&2, &1, "[masked]"))
+  defp scrub(text, spellings) when is_binary(text) do
+    whole =
+      for spelling <- spellings,
+          {at, size} <- :binary.matches(text, spelling),
+          do: {at, at + size}
 
-  def scrub_values(map, secrets) when is_map(map),
-    do: Map.new(map, fn {key, value} -> {key, scrub_values(value, secrets)} end)
+    cut =
+      for {at, _size} <- :binary.matches(text, ["…", "..."]),
+          kept <- before_cut(binary_part(text, 0, at)),
+          spelling <- spellings,
+          size = kept_size(kept, spelling),
+          do: {byte_size(kept) - size, byte_size(kept)}
 
-  def scrub_values(list, secrets) when is_list(list),
-    do: Enum.map(list, &scrub_values(&1, secrets))
+    mask(text, Enum.sort(whole ++ cut))
+  end
 
-  def scrub_values(value, _secrets), do: value
+  defp scrub(map, spellings) when is_map(map),
+    do: Map.new(map, fn {key, value} -> {key, scrub(value, spellings)} end)
+
+  defp scrub(list, spellings) when is_list(list), do: Enum.map(list, &scrub(&1, spellings))
+  defp scrub(value, _spellings), do: value
+
+  # An error can quote a text that quotes the secret already, which escapes it once more.
+  @quoted_times 3
+
+  defp spellings(secrets) do
+    quoted =
+      secrets
+      |> Enum.flat_map(&Enum.uniq([&1, String.replace_invalid(&1)]))
+      |> Stream.iterate(fn texts -> texts |> Enum.flat_map(&quoted/1) |> Enum.uniq() end)
+      |> Enum.take(@quoted_times + 1)
+      |> Enum.concat()
+
+    # `inspect/1` writes a text that can't be printed as its bytes, Erlang without the spaces.
+    bytes =
+      for secret <- secrets,
+          between <- [", ", ","],
+          do: Enum.join(:binary.bin_to_list(secret), between)
+
+    Enum.uniq(quoted ++ bytes)
+  end
+
+  defp quoted(text) do
+    inspected = inspect(text, binaries: :as_strings, printable_limit: :infinity)
+    json = if String.valid?(text), do: [JSON.encode!(text)], else: []
+    for quoted <- [inspected | json], do: binary_part(quoted, 1, byte_size(quoted) - 2)
+  end
+
+  # The text up to where it was cut, with and without what may stand between the two: half a
+  # character that was replaced, or the end of a quotation, as in `"hunt" <> ...`.
+  defp before_cut(text) do
+    unquoted = text |> String.replace_suffix(" <> ", "") |> String.replace_suffix("\"", "")
+
+    Enum.uniq([
+      text,
+      String.trim_trailing(text, "\uFFFD"),
+      unquoted,
+      String.trim_trailing(unquoted, "\\")
+    ])
+  end
+
+  # How much of the start of `spelling` is at the end of `text`; nil for nothing.
+  defp kept_size(text, spelling) do
+    Enum.find(byte_size(spelling)..1//-1, fn size ->
+      String.ends_with?(text, binary_part(spelling, 0, size))
+    end)
+  end
+
+  # `ranges` are sorted, and can overlap.
+  defp mask(text, ranges) do
+    {pieces, done} =
+      Enum.reduce(ranges, {[], 0}, fn
+        {_from, to}, {pieces, done} when to <= done ->
+          {pieces, done}
+
+        {from, to}, {[_ | _] = pieces, done} when from <= done ->
+          {pieces, to}
+
+        {from, to}, {pieces, done} ->
+          {[pieces, binary_part(text, done, from - done), "[masked]"], to}
+      end)
+
+    IO.iodata_to_binary([pieces, binary_part(text, done, byte_size(text) - done)])
+  end
 
   defp normalize_secrets(secrets) when is_map(secrets),
     do: Map.new(secrets, fn {k, v} -> {to_string(k), v} end)
