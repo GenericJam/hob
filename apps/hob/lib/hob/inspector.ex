@@ -2587,7 +2587,9 @@ defmodule Hob.Inspector do
     collector = start_collector(runtime)
 
     try do
-      input!(runtime, window_id, kind, point)
+      # `move_window` onto a named display.
+      display = if id = opts[:display], do: [key: Integer.to_string(id)], else: []
+      input!(runtime, window_id, kind, point, display)
       deadline = System.monotonic_time(:millisecond) + Keyword.get(opts, :timeout, 5_000)
       info = await_window_state!(runtime, window_id, what, reached?, deadline)
       if info.minimized != true, do: settle_frame(runtime, window_id, @settle_ms)

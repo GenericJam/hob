@@ -613,8 +613,8 @@ mod native {
         },
         UI::WindowsAndMessaging::{
             CallWindowProcW, DefWindowProcW, GetClientRect, GetWindowRect, SetWindowLongPtrW,
-            SetWindowPos, GWLP_WNDPROC, MINMAXINFO, SWP_NOACTIVATE, SWP_NOZORDER, WM_GETMINMAXINFO,
-            WM_NCDESTROY, WNDPROC,
+            SetWindowPos, GWLP_WNDPROC, MINMAXINFO, SWP_NOACTIVATE, SWP_NOZORDER, WM_DPICHANGED,
+            WM_GETMINMAXINFO, WM_NCDESTROY, WNDPROC,
         },
     };
 
@@ -670,13 +670,14 @@ mod native {
     }
 
     /// A window whose procedure answers `WM_GETMINMAXINFO` with `minimum` (client size in
-    /// device pixels) before handing every message to its `previous` procedure, GPUI's,
-    /// which keeps the minimum the window opened with.
+    /// window points, `scale` device pixels each) before handing every message to its
+    /// `previous` procedure, GPUI's, which keeps the minimum the window opened with.
     #[derive(Clone, Copy)]
     struct Subclassed {
         hwnd: isize,
         previous: isize,
-        minimum: (i32, i32),
+        minimum: (f32, f32),
+        scale: f32,
     }
 
     static SUBCLASSED: Mutex<Vec<Subclassed>> = Mutex::new(Vec::new());
@@ -691,17 +692,16 @@ mod native {
         let Some(hwnd) = hwnd(window) else {
             return;
         };
-        let scale = window.scale_factor();
-        let minimum = (
-            (width * scale).ceil() as i32,
-            (height * scale).ceil() as i32,
-        );
+        enforce_minimum(hwnd, (width, height), window.scale_factor());
+    }
+
+    fn enforce_minimum(hwnd: HWND, minimum: (f32, f32), scale: f32) {
         let mut windows = subclassed();
         match windows
             .iter_mut()
             .find(|window| window.hwnd == hwnd.0 as isize)
         {
-            Some(window) => window.minimum = minimum,
+            Some(window) => (window.minimum, window.scale) = (minimum, scale),
             None => {
                 let previous = unsafe {
                     SetWindowLongPtrW(hwnd, GWLP_WNDPROC, minimum_procedure as *const () as isize)
@@ -710,6 +710,7 @@ mod native {
                     hwnd: hwnd.0 as isize,
                     previous,
                     minimum,
+                    scale,
                 });
             }
         }
@@ -722,12 +723,20 @@ mod native {
         lparam: LPARAM,
     ) -> LRESULT {
         let entry = subclassed()
-            .iter()
+            .iter_mut()
             .find(|window| window.hwnd == hwnd.0 as isize)
-            .copied();
+            .map(|window| {
+                // On a display of another scale now: GPUI resizes the window on hearing it,
+                // and the old minimum would keep it from getting smaller.
+                if message == WM_DPICHANGED {
+                    window.scale = (wparam.0 & 0xFFFF) as f32 / 96.0;
+                }
+                *window
+            });
         let Some(Subclassed {
             previous,
             minimum: (width, height),
+            scale,
             ..
         }) = entry
         else {
@@ -744,10 +753,11 @@ mod native {
                 GetWindowRect(hwnd, &mut frame).is_ok() && GetClientRect(hwnd, &mut client).is_ok()
             } {
                 let info = unsafe { &mut *(lparam.0 as *mut MINMAXINFO) };
+                let points = |length: f32| (length * scale).ceil() as i32;
                 info.ptMinTrackSize.x =
-                    width + (frame.right - frame.left) - (client.right - client.left);
+                    points(width) + (frame.right - frame.left) - (client.right - client.left);
                 info.ptMinTrackSize.y =
-                    height + (frame.bottom - frame.top) - (client.bottom - client.top);
+                    points(height) + (frame.bottom - frame.top) - (client.bottom - client.top);
                 return LRESULT(0);
             }
         }
@@ -786,6 +796,72 @@ mod native {
             }
         })
         .detach();
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use windows::{
+            core::w,
+            Win32::UI::WindowsAndMessaging::{
+                CreateWindowExW, DestroyWindow, SendMessageW, WINDOW_EX_STYLE, WS_OVERLAPPEDWINDOW,
+            },
+        };
+
+        /// The smallest content Windows lets the user give the window.
+        fn smallest(hwnd: HWND) -> (i32, i32) {
+            let (mut frame, mut client) = (RECT::default(), RECT::default());
+            let mut info = MINMAXINFO::default();
+            unsafe {
+                GetWindowRect(hwnd, &mut frame).expect("frame");
+                GetClientRect(hwnd, &mut client).expect("client");
+                let info = LPARAM(&mut info as *mut MINMAXINFO as isize);
+                SendMessageW(hwnd, WM_GETMINMAXINFO, None, Some(info));
+            }
+            (
+                info.ptMinTrackSize.x - (frame.right - frame.left) + client.right,
+                info.ptMinTrackSize.y - (frame.bottom - frame.top) + client.bottom,
+            )
+        }
+
+        #[test]
+        fn a_minimum_size_follows_the_window_to_a_display_of_another_scale() {
+            let hwnd = unsafe {
+                CreateWindowExW(
+                    WINDOW_EX_STYLE(0),
+                    w!("STATIC"),
+                    w!("hob"),
+                    WS_OVERLAPPEDWINDOW,
+                    0,
+                    0,
+                    900,
+                    700,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+            }
+            .expect("window");
+            enforce_minimum(hwnd, (300.0, 200.5), 2.0);
+            assert_eq!(smallest(hwnd), (600, 401));
+
+            for (dpi, minimum) in [(96_usize, (300, 201)), (144, (450, 301))] {
+                let suggested = RECT::default();
+                unsafe {
+                    SendMessageW(
+                        hwnd,
+                        WM_DPICHANGED,
+                        Some(WPARAM(dpi | dpi << 16)),
+                        Some(LPARAM(&suggested as *const RECT as isize)),
+                    );
+                }
+                assert_eq!(smallest(hwnd), minimum, "at {dpi} dpi");
+            }
+
+            unsafe { DestroyWindow(hwnd) }.expect("closed");
+            assert!(!subclassed().iter().any(|it| it.hwnd == hwnd.0 as isize));
+        }
     }
 }
 

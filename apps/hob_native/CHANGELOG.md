@@ -84,6 +84,14 @@
 
 ### Fixed
 
+- Windows: windows are drawn at the scale of the display they are on. On a display at more
+  than 100 % they were drawn at 100 % and stretched, so everything was blurry. An app packaged
+  with a manifest that says something about DPI keeps what it says. (#40) With it:
+  - the minimum size a window got from the UI scale follows it to a display of another scale;
+  - `Hob.Inspector.move_window/3` and headless windows get to the right place on a display
+    whose scale isn't the first one's.
+- Windows: a headless window takes the size it is given by `Hob.Inspector.resize/3`, or by being
+  maximized or made fullscreen. It kept drawing at the old one. (#59)
 - Text in the default themes is readable: at least 4.5 to 1 against its background, as WCAG
   asks. The danger, warning, success and info buttons had 1.5 to 2.9 in the light theme, table
   headings 2.5 in the dark one. Those colours look darker now, or lighter in the dark. (#36)

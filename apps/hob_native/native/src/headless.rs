@@ -433,15 +433,19 @@ impl Platform for HeadlessPlatform {
         options.show = false;
         options.focus = false;
         #[cfg(target_os = "windows")]
-        let bounds = options.bounds;
+        let (bounds, display) = (options.bounds, options.display_id);
         let inner = self.inner.open_window(handle, options)?;
         // gpui_platform_windows creates windows at `CW_USEDEFAULT` and places them when first shown.
+        // The bounds are points of the display they are on, whose scale the window takes there.
+        // GPUI always names it: the primary one when the app didn't.
         #[cfg(target_os = "windows")]
         win32::set_client_bounds(
             inner.get_raw_handle(),
             Some(bounds.origin),
             bounds.size,
-            inner.scale_factor(),
+            display
+                .and_then(|id| crate::dpi::display_scale(u64::from(id)))
+                .unwrap_or_else(|| inner.scale_factor()),
         );
 
         let executor = self.inner.foreground_executor();
@@ -886,15 +890,16 @@ impl PlatformWindow for HeadlessWindow {
     }
 
     /// gpui_platform_windows resizes with `SetWindowPos` without `SWP_NOACTIVATE`, which may
-    /// activate the hidden window; this resizes it the same way without activating it.
+    /// activate the hidden window; this resizes it the same way without activating it. As
+    /// there, once the window update calling it is over: GPUI hears of the new size while
+    /// Windows makes it, and can't take it in an update.
     #[cfg(target_os = "windows")]
     fn resize(&mut self, size: Size<Pixels>) {
-        win32::set_client_bounds(
-            self.inner.get_raw_handle(),
-            None,
-            size,
-            self.inner.scale_factor(),
-        );
+        let hwnd = self.inner.get_raw_handle();
+        let scale_factor = self.inner.scale_factor();
+        self.executor
+            .spawn(async move { win32::set_client_bounds(hwnd, None, size, scale_factor) })
+            .detach();
     }
 
     fn scale_factor(&self) -> f32 {
