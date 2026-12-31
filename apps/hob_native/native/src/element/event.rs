@@ -262,7 +262,7 @@ mod tests {
         let runtime = Arc::new(RuntimeState::new());
         emit_click_event(&runtime, 9, "open-settings");
 
-        let events = runtime.events.lock().expect("event queue");
+        let events = runtime.events.waiting();
         assert!(matches!(
             events.as_slice(),
             [NativeEvent::Click { window_id: 9, event, modifiers }]
@@ -300,7 +300,7 @@ mod tests {
         emit_click_event(&runtime, 7, "toggle");
         emit_click_event(&runtime, 7, "toggle");
 
-        let events = runtime.events.lock().expect("event queue");
+        let events = runtime.events.waiting();
         assert_eq!(events.len(), 2);
         for event in events.iter() {
             assert!(matches!(

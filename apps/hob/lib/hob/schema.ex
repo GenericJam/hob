@@ -1,6 +1,7 @@
 defmodule Hob.Schema do
   @moduledoc "Canonical element, component, event, resource, and style protocol schema."
 
+  alias Hob.Element.RefusedError
   alias Hob.Schema.Component
   alias Hob.Schema.Component.Docs
   alias Hob.Schema.Extension
@@ -554,8 +555,7 @@ defmodule Hob.Schema do
 
   defp validate_text_surface_submit!("submit", event)
        when not (is_binary(event) and event != "") do
-    raise ArgumentError,
-          "text_surface with submit_policy=\"submit\" requires a non-empty phx-submit event"
+    raise RefusedError.required("text_surface with submit_policy=\"submit\"", :"phx-submit")
   end
 
   defp validate_text_surface_submit!(_policy, _event), do: :ok
@@ -571,12 +571,15 @@ defmodule Hob.Schema do
     end)
   end
 
+  # A tag is any term: `Hob.Window.Tree` turns it into the event's string.
   defp validate_required_events!(assigns, component) do
-    Enum.each(component.required_events, fn name ->
-      value = Map.get(assigns, name)
+    tagged = for {on, name} <- Hob.Event.Tag.names(), assigns[on] != nil, do: name
 
-      unless is_binary(value) and value != "" do
-        invalid_attr!(component.tag, name, "a non-empty string", value)
+    Enum.each(component.required_events -- tagged, fn name ->
+      case Map.get(assigns, name) do
+        nil -> raise RefusedError.required(component.tag, name)
+        value when is_binary(value) and value != "" -> :ok
+        value -> invalid_attr!(component.tag, name, "a non-empty string", value)
       end
     end)
   end
@@ -603,16 +606,31 @@ defmodule Hob.Schema do
     allowed =
       component.attrs
       |> Keyword.keys()
-      |> Kernel.++(Keyword.values(component.events))
+      |> Kernel.++(event_attrs(component))
       |> Kernel.++([:children, :class, :style | extra_attrs])
       |> MapSet.new()
 
     unknown = assigns |> Map.keys() |> Enum.reject(&MapSet.member?(allowed, &1))
+    event = Enum.find(unknown, &(is_atom(&1) and Hob.Event.Tag.event?(&1)))
+    if event, do: raise(unheard(event, component.tag))
 
     if unknown != [] do
       names = unknown |> Enum.sort_by(&inspect/1) |> Enum.map_join(", ", &inspect/1)
       raise ArgumentError, "#{component.tag} received unsupported attributes: #{names}"
     end
+  end
+
+  defp unheard(name, tag) do
+    spelled_on? = String.starts_with?(Atom.to_string(name), "on_")
+
+    if spelled_on? and not Keyword.has_key?(Hob.Event.Tag.names(), name),
+      do: RefusedError.not_heard(name, tag),
+      else: RefusedError.never_sent(name, tag)
+  end
+
+  defp event_attrs(component) do
+    names = Keyword.values(component.events)
+    for({on, name} <- Hob.Event.Tag.names(), name in names, do: on) ++ names
   end
 
   defp validate_attr!(tag, name, {:default, type}, value),

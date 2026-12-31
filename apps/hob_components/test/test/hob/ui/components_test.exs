@@ -2,7 +2,12 @@ defmodule Hob.UI.ComponentsTest do
   use ExUnit.Case, async: true
 
   alias Hob.Element
+  alias Hob.Element.RefusedError
+  alias Hob.Event.Tag
+  alias Hob.Template.Component.Slot
   alias Hob.UI
+  alias Hob.UI.Overlay
+  alias Hob.Window.Tree
 
   test "builds progress, file-read, and clipboard controls" do
     assert %Element{type: :ui_progress, attrs: progress} =
@@ -189,6 +194,102 @@ defmodule Hob.UI.ComponentsTest do
     end
   end
 
+  test "a control takes any term as the tag of its events" do
+    input = UI.input(%{id: "name", label: "Name", value: "", on_change: {:name, <<255>>}})
+    assert Tag.decode(Tree.encode(input).attrs[:"phx-change"]) == {:name, <<255>>}
+
+    button = UI.button(%{id: "save", label: "Save", on_click: :save})
+    assert Tag.decode(Tree.encode(button).attrs[:"phx-click"]) == :save
+
+    item = UI.tree_item(%{id: "one", children: [%Element{type: :text, children: ["One"]}]})
+
+    tree = %{
+      id: "tree",
+      label: "Tree",
+      on_change: :pick,
+      "phx-toggle": "toggle",
+      children: [item]
+    }
+
+    assert %Element{type: :ui_tree} = UI.tree(tree)
+  end
+
+  test "a slot, which sends no events, takes no tag" do
+    slot = &%Slot{attrs: &1, children: ["Open"]}
+    items = [slot.(value: "open", on_click: :open)]
+    menu = %{id: "menu", label: "Menu", open: false, trigger: [slot.([])], item: items}
+
+    popover = %{
+      id: "more",
+      label: "More",
+      open: false,
+      trigger: [slot.(on_click: :open)],
+      content: [slot.([])]
+    }
+
+    assert_raise RefusedError, ~r/on_click on a slot :item: .*never sends it/, fn ->
+      Overlay.dropdown_menu(Map.merge(menu, %{"phx-select": "chosen", "phx-change": "opened"}))
+    end
+
+    assert_raise RefusedError, ~r/on_click on a slot :trigger: .*never sends it/, fn ->
+      Overlay.popover(Map.put(popover, :"phx-change", "opened"))
+    end
+
+    assert_raise RefusedError, ~r/on_click on a ui_progress: .*never sends it/, fn ->
+      UI.progress(%{id: "done", label: "Done", on_click: :done})
+    end
+  end
+
+  test "an event a control doesn't have is refused by name" do
+    input = %{id: "name", label: "Name", value: "", on_change: :name}
+
+    refused = [
+      {fn -> UI.input(Map.put(input, :on_submit, "secret")) end,
+       "on_submit on a ui_input: a Hob.Window hears of on_click and on_change only"},
+      {fn -> UI.input(Map.put(input, :"phx-scroll", "secret")) end,
+       "phx-scroll on a ui_input: that element never sends it"},
+      {fn -> UI.button(%{id: "save", label: "Save", on_press: "secret"}) end,
+       "on_press on a ui_button: a Hob.Window hears of on_click and on_change only"},
+      {fn -> UI.input(Map.delete(input, :on_change)) end,
+       "ui_input requires phx-change, or on_change in a Hob.Window"},
+      {fn -> UI.tree(%{id: "files", label: "Files", on_change: :file}) end,
+       "ui_tree requires phx-toggle, which a Hob.Window doesn't hear of yet"},
+      {fn -> UI.virtual_list(%{id: "rows", label: "Rows", total_count: 9}) end,
+       "ui_virtual_list requires phx-range, which a Hob.Window doesn't hear of yet"}
+    ]
+
+    for {build, message} <- refused, do: assert_raise(RefusedError, message, build)
+  end
+
+  test "a Hob.Window refuses a control that would look alive and do nothing" do
+    slot = &%Slot{attrs: &1, children: ["Open"]}
+    menu = %{id: "menu", label: "Menu", open: true, on_change: :open, trigger: [slot.([])]}
+    input = %{id: "note", label: "Note", value: "", on_change: :note, multiline: true}
+
+    refused = [
+      {Overlay.dropdown_menu(Map.put(menu, :item, [slot.(value: "a")])),
+       ~r/an item of a ui_dropdown_menu: .*phx-select/},
+      {UI.drop_target(%{id: "drop"}), ~r/a ui_drop_target: .*phx-drop/},
+      {UI.button(%{id: "copy", label: "Copy", clipboard_text: "secret"}),
+       ~r/^clipboard_text on a ui_button: it is copied with phx-clipboard-write/},
+      {UI.input(input), ~r/multiline on a ui_input: Enter .*submit_policy="newline"/}
+    ]
+
+    for {element, message} <- refused do
+      error = assert_raise RefusedError, message, fn -> Tree.encode(element) end
+      refute error.message =~ "secret"
+    end
+
+    for element <- [
+          Overlay.dropdown_menu(Map.put(menu, :item, [slot.(value: "a", disabled: true)])),
+          UI.input(Map.put(input, :submit_policy, "newline")),
+          UI.input(Map.put(input, :newlines, false)),
+          UI.input(Map.delete(input, :multiline)),
+          UI.button(%{id: "copy", label: "Copy"})
+        ],
+        do: assert(%{type: _type} = Tree.encode(element))
+  end
+
   test "validates schema-backed component attributes before native rendering" do
     assert_raise ArgumentError, ~r/ui_button :label must be a non-empty string; got: 42/, fn ->
       UI.button(%{id: "save", label: 42})
@@ -346,10 +447,14 @@ defmodule Hob.UI.ComponentsTest do
   end
 
   test "requires event handlers for editable controlled components" do
+    assert_raise RefusedError, ~r/ui_input requires phx-change/, fn ->
+      UI.input(%{id: "name", label: "Name", value: "Ada"})
+    end
+
     assert_raise ArgumentError,
-                 ~r/ui_input :phx-change must be a non-empty string; got: nil/,
+                 ~r/ui_input :phx-change must be a non-empty string; got: ""/,
                  fn ->
-                   UI.input(%{id: "name", label: "Name", value: "Ada"})
+                   UI.input(%{"phx-change": "", id: "name", label: "Name", value: "Ada"})
                  end
 
     assert %Element{attrs: attrs} =

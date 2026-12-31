@@ -39,6 +39,7 @@ defmodule Hob.Element do
   defp payload(%__MODULE__{} = element) do
     attrs =
       element
+      |> refuse_tags!()
       |> name_live_region()
       |> validated_primitive_attrs()
       |> normalize_class_attr()
@@ -53,6 +54,15 @@ defmodule Hob.Element do
   end
 
   defp payload(value), do: to_payload(value)
+
+  # `Hob.Window.Tree` has named them by now. A `Hob.View` would get a click it can't read.
+  defp refuse_tags!(%__MODULE__{type: type, attrs: attrs} = element) do
+    for {on, name} <- Hob.Event.Tag.names(), {^on, tag} when tag != nil <- attrs do
+      raise ArgumentError, "#{on} on a #{type} is for a Hob.Window; a Hob.View takes #{name}"
+    end
+
+    element
+  end
 
   # A live region is announced by its accessible name; without an explicit label that
   # name is the text inside it (`Hob.Accessibility.live_region_label/1`).

@@ -189,6 +189,9 @@ mix ci
 - To check a UI change in a real window, drive it with the inspector, not by asking a
   person: run `mix hob.server` (MCP endpoint; `apps/hob_dev/README.md`) or start the
   app with `HOB_INSPECT=1` and use `mix hob.inspect` (`apps/hob/guides/testing/inspector.md`).
+- The inspector doesn't reach the windows of `Hob.Windows` yet. A test looks at one with
+  `Hob.Native.GPUI.runtime/1` and `Hob.Native.Backend` (`inspect_layout`,
+  `capture_window`), as `apps/hob_native/test/e2e/hob/native/window_process_test.exs` does.
 - In an app's own repository (Hob as a dependency): give its `mix.exs` the
   `hob.inspect` alias from the inspector guide ("From a terminal"), or each
   `mix hob.inspect` after a change to a Hob path dependency first rebuilds Hob and its

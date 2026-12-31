@@ -18,6 +18,17 @@ RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/05_multiple_w
 See [`getting_started/README.md`](getting_started/README.md) for the learning
 sequence and live-reload workflow.
 
+## Two windows, each with a process of its own
+
+The first example on the new core (`Hob.Window`, `Hob.Windows`): a text field that keeps up with
+fast typing while its own window is slow and another one is busy.
+
+```bash
+RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/two_windows/run.exs
+```
+
+See [`two_windows/README.md`](two_windows/README.md) for what to try.
+
 ## Component gallery
 
 The canonical native-component reference follows the upstream

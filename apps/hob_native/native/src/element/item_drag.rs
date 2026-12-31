@@ -371,7 +371,7 @@ mod tests {
         });
 
         assert!(runtime.item_drag_hover.lock().unwrap().is_empty());
-        let events = runtime.events.lock().unwrap();
+        let events = runtime.events.waiting();
         assert!(matches!(
             events.as_slice(),
             [NativeEvent::Input {

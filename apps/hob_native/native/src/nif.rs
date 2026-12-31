@@ -300,53 +300,15 @@ pub(crate) fn open_window_impl<'a>(
     runtime: ResourceArc<RuntimeResource>,
     window: Term<'a>,
 ) -> NifResult<Term<'a>> {
-    let decoded = window.decode::<Decoded>()?;
-    let config = normalize(decoded)?;
-    let Config {
-        id: window_id,
-        title,
-        width,
-        height,
-        min_width,
-        min_height,
-        resizable,
-        content_chrome,
-        close_request,
-        focus,
-        blur,
-        appearance,
-        state: state_changes,
-        commands,
-        release_focus,
-        tree,
-    } = config;
-    let tree = ui_scale::decoding(runtime.state.ui_scale(), || decode_tree(tree))?;
-    let min_size = min_width.zip(min_height);
-    let commands = validate_window_commands(commands)?;
+    let mut config = normalize(window.decode::<Decoded>()?)?;
+    let tree = ui_scale::decoding(runtime.state.ui_scale(), || decode_tree(config.tree))?;
+    let commands = validate_window_commands(std::mem::take(&mut config.commands))?;
     let shared_window =
-        Arc::new(WindowState::new(tree, commands).with_release_focus(release_focus));
+        Arc::new(WindowState::new(tree, commands).with_release_focus(config.release_focus));
     // The window opens drawing its first tree, of this generation.
     let generation = shared_window.tree_generation();
     let (reply, receiver) = std::sync::mpsc::sync_channel(1);
-
-    let command = WindowCommand::Open {
-        runtime_id: runtime.id,
-        title,
-        window_id,
-        width,
-        height,
-        min_size,
-        resizable,
-        content_chrome,
-        close_request,
-        focus,
-        blur,
-        appearance,
-        state_changes,
-        window_state: shared_window,
-        runtime: runtime.state.clone(),
-        reply,
-    };
+    let command = open_command(&runtime, config, shared_window, reply);
 
     // Opening a window creates its surface and lays it out, which software rendering (Mesa
     // llvmpipe on a Linux machine without a GPU, CI's Xvfb) can take well over the 5 s other
@@ -357,6 +319,34 @@ pub(crate) fn open_window_impl<'a>(
         execute_window_command_with_timeout(&runtime, command, receiver, OPEN_WINDOW_TIMEOUT)
             .map(|()| generation),
     )
+}
+
+/// The command that opens `config`'s window in `runtime`, showing the tree in `window_state`.
+#[cfg(feature = "real-gpui")]
+pub(crate) fn open_command(
+    runtime: &RuntimeResource,
+    config: Config,
+    window_state: SharedWindow,
+    reply: WindowCommandReply,
+) -> WindowCommand {
+    WindowCommand::Open {
+        runtime_id: runtime.id,
+        title: config.title,
+        window_id: config.id,
+        width: config.width,
+        height: config.height,
+        min_size: config.min_width.zip(config.min_height),
+        resizable: config.resizable,
+        content_chrome: config.content_chrome,
+        close_request: config.close_request,
+        focus: config.focus,
+        blur: config.blur,
+        appearance: config.appearance,
+        state_changes: config.state,
+        window_state,
+        runtime: runtime.state.clone(),
+        reply,
+    }
 }
 
 #[cfg(feature = "real-gpui")]
@@ -393,8 +383,9 @@ pub(crate) fn drain_events_impl<'a>(
 ) -> NifResult<Term<'a>> {
     let drained = runtime
         .state
-        .take_events()
-        .ok_or_else(|| rustler::Error::Term(Box::new("runtime_lock_failed")))?;
+        .events
+        .drain()
+        .map_err(|_closed| rustler::Error::Term(Box::new("hob_runtime_stopped")))?;
     let encoded = drained
         .into_iter()
         .map(|event| encode_native_event(env, event))
@@ -416,7 +407,7 @@ pub(crate) fn update_window_impl<'a>(
         runtime_id: runtime.id,
         window_id,
         tree: Box::new(tree),
-        acknowledged_events: runtime.state.delivered_events(),
+        acknowledged_events: runtime.state.events.drained(),
         reply,
     };
 
@@ -916,56 +907,32 @@ pub(crate) fn inject_event_impl<'a>(
     request: InjectRequest<'a>,
 ) -> NifResult<Term<'a>> {
     let (kind, window_id, event_name, value) = decode_inject(request)?;
+    let event_name = || event_name.ok_or(rustler::Error::BadArg);
 
-    match kind {
-        InjectKind::WindowCloseRequest => {
-            push_event(
-                &runtime.state,
-                NativeEvent::WindowCloseRequest { window_id },
-            )?;
-        }
-        InjectKind::WindowFocus | InjectKind::WindowBlur => {
-            push_event(
-                &runtime.state,
-                NativeEvent::WindowFocus {
-                    focused: kind == InjectKind::WindowFocus,
-                    window_id,
-                },
-            )?;
-        }
-        InjectKind::WindowClosed => {
-            push_event(&runtime.state, NativeEvent::WindowClosed { window_id })?;
-        }
-        InjectKind::Click => {
-            let event_name = event_name.ok_or(rustler::Error::BadArg)?;
-            push_event(
-                &runtime.state,
-                NativeEvent::Click {
-                    window_id,
-                    event: event_name,
-                    modifiers: Vec::new(),
-                },
-            )?;
-        }
-        InjectKind::Command => {
-            let event_name = event_name.ok_or(rustler::Error::BadArg)?;
-            push_event(
-                &runtime.state,
-                NativeEvent::Command {
-                    window_id,
-                    event: event_name,
-                    repeat: false,
-                },
-            )?;
-        }
+    let event = match kind {
+        InjectKind::WindowCloseRequest => NativeEvent::WindowCloseRequest { window_id },
+        InjectKind::WindowFocus | InjectKind::WindowBlur => NativeEvent::WindowFocus {
+            focused: kind == InjectKind::WindowFocus,
+            window_id,
+        },
+        InjectKind::WindowClosed => NativeEvent::WindowClosed { window_id },
+        InjectKind::Click => NativeEvent::Click {
+            window_id,
+            event: event_name()?,
+            modifiers: Vec::new(),
+        },
+        InjectKind::Command => NativeEvent::Command {
+            window_id,
+            event: event_name()?,
+            repeat: false,
+        },
         InjectKind::Change
         | InjectKind::Release
         | InjectKind::Search
         | InjectKind::Submit
         | InjectKind::Keydown
-        | InjectKind::Keyup => {
-            let event_name = event_name.ok_or(rustler::Error::BadArg)?;
-            let kind = match kind {
+        | InjectKind::Keyup => NativeEvent::Input {
+            kind: match kind {
                 InjectKind::Change => InputKind::Change,
                 #[cfg(feature = "components")]
                 InjectKind::Release => InputKind::Release,
@@ -975,19 +942,20 @@ pub(crate) fn inject_event_impl<'a>(
                 InjectKind::Keydown => InputKind::KeyDown,
                 InjectKind::Keyup => InputKind::KeyUp,
                 _other => return Err(rustler::Error::BadArg),
-            };
+            },
+            window_id,
+            event: event_name()?,
+            value,
+            masked: false,
+        },
+    };
 
-            push_event(
-                &runtime.state,
-                NativeEvent::Input {
-                    kind,
-                    window_id,
-                    event: event_name,
-                    value,
-                    masked: false,
-                },
-            )?;
-        }
+    let pushed = queue_event(&runtime.state, event)?;
+    #[cfg(feature = "real-gpui")]
+    if let Some(notice) = crate::window_process::Notice::of(&runtime.state, &pushed) {
+        notice.send_from(env);
     }
+    #[cfg(not(feature = "real-gpui"))]
+    let _ = pushed;
     Ok((atoms::ok(), atoms::ok()).encode(env))
 }

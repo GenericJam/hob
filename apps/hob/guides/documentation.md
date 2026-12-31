@@ -30,11 +30,11 @@ are trying to do.
 
 ## The new window core
 
-Written and tested in Elixir, but nothing native shows such a window or its menus yet, so an app
-can't be built on these today:
+Its windows are on the screen, tried on Linux (X11) only, and lack much of what an app needs:
 
 - [Windows and their processes](processes.html): `Hob.Window`, one process for each window.
-- [Menus](menus.html), described from the window's state.
+  `Hob.Native.GPUI` lists what is missing.
+- [Menus](menus.html), described from the window's state. Nothing shows them yet.
 
 These don't need the window core:
 

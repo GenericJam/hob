@@ -1,7 +1,7 @@
 # A click always brings the keys held
 
 - Date: 2026-12-30
-- Status: accepted; built in Elixir, no native code sends it yet
+- Status: accepted; built (`Hob.Native.GPUI`), for menu items in Elixir only
 - Source: GenericJam/hob#18, decided by Kevin
 - Settles: what `2026-12-30-native-input-arrives-in-handle-info.md` left open
 

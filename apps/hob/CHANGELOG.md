@@ -11,6 +11,12 @@
   log messages too. (#78)
 - A secret that is also a word of the report, like `failure`, no longer makes a flow pass whose
   application logged an error, or its trace unreadable. (#78)
+- `Hob.Settings.get/2` and `all/0` no longer raise at the start of an app on a slow disk or a busy
+  machine. They did when a `put/2` came first and the settings took over 200 ms to read, and
+  `Hob.WindowPlacement.load/1` then said that no placement was saved.
+- `Hob.Settings` waits only once for a database that doesn't answer when an app starts, 5 seconds for
+  all callers together. A slow error, or a value stored while another process asked for it, made the
+  next callers wait again. A setting deleted before anything was read counts as missing at once.
 - `os_a11y` compares one frame with itself. A frame drawn between its two readings appeared as
   differences. (#33)
 - The inspector has an accordion's headers, as buttons that are open or closed (`expanded`). An agent
@@ -80,13 +86,22 @@
   dialogs, `dialogs/2`, `modal`, `tab_order`, `covering/3`, and `dialog_close` stay
   accurate. (#127)
 
+### Changed
+
+- `on_click` and `on_change` on an element of a `Hob.View` raise when it is rendered. They are for
+  a `Hob.Window`; a view got an event it couldn't read, or none.
+- A control given without an event it needs, or with one it doesn't have, raises
+  `Hob.Element.RefusedError`, which names both. It was an `ArgumentError`.
+
 ### Added
 
-- The Elixir half of hob's new core. Nothing native shows it yet: it has only met a stand-in
-  in hob's tests, and what an app uses today is unchanged.
+- hob's new core. What an app uses today is unchanged. Its windows are on the screen; menus,
+  plugins and surfaces have nothing native yet.
   - `Hob.Window`, `Hob.Windows` and `Hob.Socket`: one process for each window, opened by name
-    and restarted if it dies. Native input arrives in `handle_info/2`; a click is always
-    `{:click, tag, info}`, with the keys held in `info`.
+    and restarted if it dies. The window stays on the screen meanwhile. Native input arrives in
+    `handle_info/2`; a click is always `{:click, tag, info}`, with the keys held in `info`.
+    `Hob.Native.GPUI` in `hob_native` shows them. What it can't do yet is refused by name. (#12)
+  - `on_click={tag}` and `on_change={tag}` in `~HOB`, with any term as the tag.
   - `Hob.Menu`: menus described in `menus/1`, checked, and completed with each system's
     standard items. A menu with a mistake in it is still shown, without what can't work.
   - `Hob.History`: back and forward for a window or each pane, with each system's shortcuts.

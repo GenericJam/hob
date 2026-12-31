@@ -281,6 +281,7 @@ surfaces should use `<text_surface>`. A view may leave its `value` alone and kee
 text elsewhere: what the user typed stays until the view renders another `value`. In a
 `<UI.input>` the same value again refuses the edit. Use that one for a field the view
 clears: a `<text_input>` that rendered `""` last may keep its text when the view renders
-`""` again. Give it an `id` so it keeps its focus and caret when elements above it come
-and go. It draws its placeholder in its text colour, faded, and aligns its text with
-`text-center` / `text-right`.
+`""` again. In a `Hob.Window` both refuse
+([Windows and their processes](../concepts/processes.md)). Give it an `id` so it keeps
+its focus and caret when elements above it come and go. It draws its placeholder in its
+text colour, faded, and aligns its text with `text-center` / `text-right`.

@@ -64,7 +64,7 @@ defmodule Hob.Inspector.FlowSecretsTest do
     end
   end
 
-  test "for a secret that doesn't repeat itself letter by letter, twice of both is twice the work" do
+  test "for an ordinary secret the work grows with the text and the secret, not with their product" do
     work = fn times ->
       text = String.duplicate("hunter ..., x...", 100 * times)
       secret = String.duplicate(~S(hunter2"x\y), 5 * times)

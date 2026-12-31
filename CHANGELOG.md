@@ -10,6 +10,11 @@
 
 ### Fixed
 
+- A surface's program is started again when the computer stood still during its start. Before, the
+  surface gave up for good after five seconds. A program that is already running isn't taken for
+  hung because of such a time either.
+- A surface that ended within milliseconds of its start could leave its program running, on Linux
+  and probably on macOS.
 - A control in an app whose library has none is named in the message. It said "argument error". (#71)
 
 ## 0.1.0-rc.1 - 2026-12-31
@@ -104,9 +109,10 @@ The first release of hob on Hex, to try out. Names and behaviour can still chang
 
 ### Added
 
-- The Elixir half of the new core: a process for each window, menus described from its state,
-  back and forward, plugins, and regions drawn by an outside program. Nothing native shows it
-  yet. The changelog of `apps/hob` lists the modules.
+- The new core: a process for each window, on the screen through `Hob.Native.GPUI` and tried on
+  Linux (X11) only. Menus described from a window's state, back and forward, plugins, and regions
+  drawn by an outside program are there in Elixir, and nothing native shows them yet. The
+  changelog of `apps/hob` lists the modules. (#12)
 - Classes `tabular-nums` (digits of one width, inherited, also in rich text and inputs),
   `normal-nums`, and `shadow-none` (a `UI.input` or `UI.Overlay.dialog` without its
   shadow). (#144)
