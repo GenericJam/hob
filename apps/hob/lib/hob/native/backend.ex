@@ -302,6 +302,8 @@ defmodule Hob.Native.Backend do
   @doc "Asks for the focus for a window that has a process."
   def window_process_focus(window_id), do: call(:window_process_focus, [window_id])
 
+  @doc "Gives an element the focus once its window's newest tree is drawn."
+  @spec window_process_focus_element(pos_integer(), String.t()) :: :ok | {:error, term()}
   def window_process_focus_element(window_id, id),
     do: call(:window_process_focus_element, [window_id, id])
 
