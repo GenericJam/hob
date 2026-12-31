@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Changed
+
+- `on_click` or `on_change` on a slot of a tooltip, dialog, popover or dropdown menu raises. A slot
+  sends no events, so it did nothing.
+
 ### Added
 
 - `UI.button`, `UI.checkbox`, `UI.switch` and `UI.sidebar_item` take an

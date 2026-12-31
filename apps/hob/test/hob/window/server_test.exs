@@ -62,7 +62,7 @@ defmodule Hob.Window.ServerTest do
     test "that waits for an event no window gets is refused by name", %{windows: windows} do
       render = fn _assigns -> %Element{type: :div, attrs: ["phx-scroll": @secret]} end
 
-      assert {:error, {%{exception: Hob.Window.Tree.EventError, message: message}, _stacktrace}} =
+      assert {:error, {%{exception: Hob.Element.RefusedError, message: message}, _stacktrace}} =
                Windows.open(windows, :main, Scripted, %{render: render})
 
       assert message =~ "phx-scroll on a div"
@@ -529,6 +529,7 @@ defmodule Hob.Window.ServerTest do
       options =
         [native: Fake, read_menus: fn {menus, problems} -> {menus, problems} end] ++ options
 
+      :ok = stop_supervised(Windows)
       windows = start_supervised!({Windows, options}, id: make_ref())
 
       args = %{
@@ -650,6 +651,7 @@ defmodule Hob.Window.ServerTest do
 
     test "is ignored in silence where warnings are off" do
       options = [native: Fake, dev_warnings: false]
+      :ok = stop_supervised(Windows)
       windows = start_supervised!({Windows, options}, id: :quiet)
       {id, _pid} = open(windows, Scripted)
 

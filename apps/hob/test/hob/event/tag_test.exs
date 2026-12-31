@@ -60,7 +60,9 @@ defmodule Hob.Event.TagTest do
   test "an element can't have both" do
     element = %Element{type: :div, attrs: ["phx-click": "a", on_click: :b]}
 
-    assert_raise ArgumentError, ~r/both on_click and phx-click/, fn -> Tree.encode(element) end
+    assert_raise Element.RefusedError, ~r/both on_click and phx-click/, fn ->
+      Tree.encode(element)
+    end
   end
 
   test "a Hob.View is told that tags aren't for it" do

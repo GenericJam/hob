@@ -3,7 +3,9 @@
 This is hob's new window core. Its windows are on the screen since 30 December 2026, tried on Linux
 (X11) only. They hear of clicks, edits and the close button, which is enough for text fields,
 buttons and most other controls. Menus, shortcuts, images by reference, file dialogs, the inspector
-and every other event are missing. `Hob.Native.GPUI` has the whole list. An app that needs those uses `Hob.Application` and `Hob.Runtime`
+and every other event are missing. What asks for one of them says so in the log and isn't shown, so
+no control looks alive and does nothing. `Hob.Native.GPUI` has the whole list. An app that needs
+those uses `Hob.Application` and `Hob.Runtime`
 ([Your first application](first-application.md)), which stay as they are.
 
 To see one: `mix run apps/hob/examples/two_windows/run.exs`.
@@ -83,7 +85,7 @@ defmodule MyApp.Note do
 end
 ```
 
-Start one `Hob.Windows` under your supervisor and open windows by name:
+Start one `Hob.Windows` under your supervisor (a second one isn't started) and open windows by name:
 
 ```elixir
 {:ok, windows} = Hob.Windows.start_link(native: Hob.Native.GPUI, app_name: "Notes")
@@ -128,8 +130,9 @@ Start one `Hob.Windows` under your supervisor and open windows by name:
 | It dies again and again | After 5 restarts in 10 seconds the window is closed for good, and the log says so |
 
 Logs name the exception and the line, never its message, the arguments or the assigns. The one
-message they show is that of an event no window gets, such as `on_click` on a `<text>`: it names
-the event and the element.
+message they show is that of `Hob.Element.RefusedError`: an element that waits for an event it never
+gets, as `on_click` on a `<text>`, or one that can't work in a window yet, as a dropdown menu. It
+holds names from the template and no value.
 
 ## Closing
 

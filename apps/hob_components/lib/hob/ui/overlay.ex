@@ -9,6 +9,7 @@ defmodule Hob.UI.Overlay do
 
   alias Hob.Components.Schema, as: ComponentsSchema
   alias Hob.Element
+  alias Hob.Element.RefusedError
   alias Hob.Template.Component.Slot
 
   require ComponentsSchema
@@ -332,10 +333,7 @@ defmodule Hob.UI.Overlay do
   # A slot sends no events: a click on one is the overlay's.
   defp without_tags!(%Slot{attrs: attrs} = slot, name) do
     for {on, _event} <- Hob.Event.Tag.names(), Keyword.get(attrs, on) != nil do
-      raise Hob.Window.Tree.EventError,
-        event: on,
-        element: :"slot :#{name}",
-        problem: :not_of_this_element
+      raise RefusedError.never_sent(on, "slot :#{name}")
     end
 
     slot

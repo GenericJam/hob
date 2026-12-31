@@ -20,9 +20,12 @@ native side of `Hob.Native`.
   a window and sends its events is the code `Hob.Runtime` uses. What differs hangs on one field of
   that runtime: whether there is a process to tell.
 - **Queueing and seeing that the queue was empty is one step under its lock,** and so are draining
-  and counting. The process is told once, and nothing runs on a timer.
+  and counting. The process is told once, and hob polls nothing. GPUI on X11 still wakes
+  its thread for each window it shows, at the display's rate.
 - **A queue has no limit.** Leaving out a click or an edit would lose it without a word, and a full
-  queue that blocks would stop the user from typing. Only moves are merged.
+  queue that blocks would stop the user from typing. Only moves are merged. The price is memory:
+  each edit holds the field's whole text, so 300 waiting edits of a text of 216 KB took about
+  100 MB, and draining them held a scheduler for 31 ms. An ordinary field is far below that.
 - **What comes for a window that has closed is counted** (`Hob.Native.GPUI.dropped_events/0`).
 - **A window has at most one new tree waiting to be drawn.** A process that updates in a tight loop
   replaces it.
@@ -66,4 +69,7 @@ with the comparison of values that `<text_input>` had.
   take 200 seconds. The field shows them at once. Merging the edits of one field would catch up
   sooner, but the app would no longer hear of each.
 - Not tried: macOS, Windows, Wayland, a window manager, an input method.
-- `Hob.Native.GPUI` lists what its windows don't have yet, menus first of all.
+- `Hob.Native.GPUI` lists what its windows don't have yet, menus first of all. What asks for one of
+  those is refused by name when it is rendered (`Hob.Element.RefusedError`), or warned of once, as
+  menus are: a control that looks alive and does nothing is worse than one that is missing.
+- The focus is told to one process, so the screen has one `Hob.Windows`. A second one isn't started.

@@ -19,6 +19,10 @@ defmodule Hob.Event.Tag do
   @spec names() :: keyword(atom())
   def names, do: @names
 
+  @doc "Whether an attribute's name is that of an event: `on_click`, `phx-scroll`."
+  @spec event?(atom()) :: boolean()
+  def event?(name), do: String.starts_with?(Atom.to_string(name), ["on_", "phx-"])
+
   @doc "The string that stands for `tag`."
   @spec encode(term()) :: String.t()
   def encode(tag), do: @prefix <> Base.encode64(:erlang.term_to_binary(tag))
@@ -35,7 +39,7 @@ defmodule Hob.Event.Tag do
 
   @doc """
   Puts the tags of an element's attributes where the native side looks for events. Raises
-  `ArgumentError` if one is there already.
+  `Hob.Element.RefusedError` if one is there already.
   """
   @spec put_names(attrs) :: attrs when attrs: map() | keyword()
   def put_names(attrs) do
@@ -49,7 +53,10 @@ defmodule Hob.Event.Tag do
 
   defp put_name(attrs, on, name, encoded) do
     {given, attrs} = Access.get_and_update(attrs, name, &{&1, encoded})
-    if given, do: raise(ArgumentError, "an element has both #{on} and #{name}; give it one")
+
+    if given,
+      do: raise(Hob.Element.RefusedError, "an element has both #{on} and #{name}; give it one")
+
     attrs
   end
 end

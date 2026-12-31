@@ -15,14 +15,17 @@ defmodule Hob.Native.GPUI do
   ## What these windows don't have yet
 
     * Any event but a click, a change and the request to close. A tree that asks for another, with
-      `phx-submit` or `phx-scroll` for example, fails to render, and the log says which. So
-      `Hob.UI.tree/1` can't be used, nor `Hob.UI.Overlay.dropdown_menu/1` for more than showing,
-      lists and tables that load as they scroll, columns that sort, links in rich text, buttons that
-      copy, paste or pick a file, and Enter in a text field does nothing.
+      `phx-submit` or `phx-scroll` for example, fails to render, and the log says which. So does one
+      with a control that would look alive and do nothing: `Hob.UI.tree/1`, a dropdown menu with an
+      item to choose, a drop target or something to drag, a list or table that loads as it scrolls,
+      a column that sorts, a link in rich text, a button that copies, pastes or picks a file, and a
+      multi-line input whose Enter submits.
     * Menus. What `c:Hob.Window.menus/1` returns is checked, but not shown, and its shortcuts do
       nothing. A warning says so as the window opens.
-    * Images by `Hob.ResourceRef`, streams, file dialogs, announcements, `Hob.Inspector` and the
-      UI scale, which `Hob.Runtime` has.
+    * Images by `Hob.ResourceRef`, and with them streams. A tree with one fails to render too;
+      `Hob.Raster` works.
+    * File dialogs, announcements, `Hob.Inspector` and the UI scale, which `Hob.Runtime` has. With
+      `HOB_INSPECT=1` a warning says that the inspector sees none of these windows.
   """
 
   @behaviour Hob.Native
@@ -59,7 +62,10 @@ defmodule Hob.Native.GPUI do
   def keep(window_id), do: Backend.window_process_keep(window_id)
 
   @impl Hob.Native
-  def update(window_id, frame), do: Backend.window_process_update(window_id, frame.tree)
+  def update(window_id, frame) do
+    with :ok <- Backend.window_process_update(window_id, frame.tree),
+         do: warn_of_menus(window_id, frame.menus)
+  end
 
   @impl Hob.Native
   def drain(window_id) do
@@ -71,7 +77,14 @@ defmodule Hob.Native.GPUI do
   def focus(window_id), do: Backend.window_process_focus(window_id)
 
   @impl Hob.Native
-  def follow_focus(pid), do: Backend.window_process_follow_focus(pid)
+  def follow_focus(pid) do
+    with :ok <- Backend.window_process_follow_focus(pid) do
+      if Hob.Inspector.Server.enabled?(),
+        do: Logger.warning("[hob] the inspector can't see the windows of Hob.Windows yet")
+
+      :ok
+    end
+  end
 
   @impl Hob.Native
   def close(window_id) do
@@ -112,17 +125,22 @@ defmodule Hob.Native.GPUI do
 
   defp event(%{type: :window_close_request}), do: [{:window, :close_request}]
 
-  # Nothing the user did: a tree can't ask for those (`Hob.Window.Tree`).
+  # A tree that asks for another is refused (`Hob.Window.Tree`), so none should come.
   defp event(%{type: type}) do
-    Logger.warning("[hob] a native event #{inspect(type)} has no place in Hob.Native; left out")
+    warn_once(type, "a native event #{inspect(type)} has no place in Hob.Native; left out")
     []
   end
 
   defp warn_of_menus(window_id, menus) do
     # On a Mac hob's own app menu is always there.
     if Enum.drop(menus, if(match?({:unix, :darwin}, :os.type()), do: 1, else: 0)) != [],
-      do: Logger.warning("[hob] window #{window_id} has menus, which can't be shown yet")
+      do: warn_once(:menus, "window #{window_id} has menus, which can't be shown yet")
 
     :ok
+  end
+
+  # Once for each window: this runs in its process.
+  defp warn_once(what, message) do
+    if Process.put({__MODULE__, what}, true) == nil, do: Logger.warning("[hob] " <> message)
   end
 end

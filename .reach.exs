@@ -5,6 +5,7 @@
       "Hob.Application",
       "Hob.Component",
       "Hob.Element",
+      "Hob.Element.*",
       "Hob.Event",
       "Hob.Event.*",
       "Hob.HTMLEngine",

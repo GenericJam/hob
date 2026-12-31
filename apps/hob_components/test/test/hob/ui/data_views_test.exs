@@ -159,7 +159,7 @@ defmodule Hob.UI.DataViewsTest do
       })
     end
 
-    assert_raise ArgumentError, ~r/requires phx-link/, fn ->
+    assert_raise Hob.Element.RefusedError, ~r/requires phx-link/, fn ->
       UI.rich_text(%{
         id: "link",
         label: "Link",
@@ -230,7 +230,7 @@ defmodule Hob.UI.DataViewsTest do
       UI.data_table(%{id: "records", label: "Records", children: [column, %{row | children: []}]})
     end
 
-    assert_raise ArgumentError, ~r/requires phx-sort/, fn ->
+    assert_raise Hob.Element.RefusedError, ~r/requires phx-sort/, fn ->
       UI.data_table(%{
         id: "records",
         label: "Records",
@@ -308,7 +308,7 @@ defmodule Hob.UI.DataViewsTest do
       UI.tree_item(%{id: "leaf", position: 2, set_size: 1})
     end
 
-    assert_raise ArgumentError, ~r/requires phx-toggle/, fn ->
+    assert_raise Hob.Element.RefusedError, ~r/requires phx-toggle/, fn ->
       UI.tree(%{
         :"phx-change" => "selected",
         id: "files",

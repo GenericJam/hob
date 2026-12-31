@@ -438,6 +438,10 @@ defmodule Hob.Native.WindowProcessE2ETest do
       assert_receive {:DOWN, ^monitor, :process, ^pid, :killed}
       :ok = GPUI.keep(id)
       assert %{window: :on_screen} = Linux.window_presence!(nil, "left")
+      # The one of this test still runs.
+      assert GPUI.follow_focus(self()) == {:error, :already_followed}
+      assert %{window: :on_screen} = Linux.window_presence!(nil, "left")
+      :ok = stop_supervised(Windows)
       :ok = GPUI.follow_focus(self())
       assert eventually(fn -> gone?("left") end)
       assert GPUI.keep(id) == {:error, :unknown_window}
@@ -496,19 +500,47 @@ defmodule Hob.Native.WindowProcessE2ETest do
     end
   end
 
-  test "menus say that they can't be shown yet", %{windows: windows} do
+  test "menus say once that they can't be shown yet, whenever they come", %{windows: windows} do
     defmodule WithMenus do
       use Hob.Window
 
       @impl Hob.Window
-      def render(_assigns), do: ~HOB"<div></div>"
+      def render(assigns), do: ~HOB"<div><text>{length(assigns.items)}</text></div>"
 
       @impl Hob.Window
-      def menus(_assigns), do: [{"File", [Hob.Menu.item("Save", :save)]}]
+      def menus(%{items: []}), do: []
+
+      def menus(assigns),
+        do: [{"File", for(item <- assigns.items, do: Hob.Menu.item(item, item))}]
+
+      @impl Hob.Window
+      def handle_info({:item, item}, socket),
+        do: {:noreply, Hob.Socket.update(socket, :items, &[item | &1])}
     end
 
-    log = capture_log(fn -> {:ok, _id, _pid} = Windows.open(windows, :menus, WithMenus) end)
-    assert log =~ "has menus, which can't be shown yet"
+    said = fn log -> length(String.split(log, "has menus, which can't be shown yet")) - 1 end
+    {{:ok, _id, pid}, log} = with_log(fn -> open(windows, :menus, WithMenus, %{items: []}) end)
+    assert said.(log) == 0
+
+    log =
+      capture_log(fn ->
+        for item <- ["Save", "Open", "Print"] do
+          send(pid, {:item, item})
+          %{} = assigns(windows, :menus)
+        end
+      end)
+
+    assert said.(log) == 1
+  end
+
+  test "the inspector is said to see none of these windows" do
+    :ok = stop_supervised(Windows)
+    before = Application.get_env(:hob, :inspect, false)
+    on_exit(fn -> Application.put_env(:hob, :inspect, before) end)
+    Application.put_env(:hob, :inspect, true)
+
+    assert capture_log(fn -> start_supervised!({Windows, native: GPUI}) end) =~
+             "the inspector can't see the windows of Hob.Windows yet"
   end
 
   @tag @x11

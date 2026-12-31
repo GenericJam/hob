@@ -63,8 +63,12 @@ defmodule Hob.UI.PanZoomTest do
   end
 
   test "needs the content's size, a label and a change event" do
-    for key <- [:content_width, :content_height, :label, :"phx-change"] do
+    for key <- [:content_width, :content_height, :label] do
       assert_raise ArgumentError, fn -> UI.pan_zoom(Map.delete(options(), key)) end
+    end
+
+    assert_raise Hob.Element.RefusedError, ~r/ui_pan_zoom requires phx-change/, fn ->
+      UI.pan_zoom(Map.delete(options(), :"phx-change"))
     end
   end
 end

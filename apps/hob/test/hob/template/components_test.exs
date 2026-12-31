@@ -499,7 +499,7 @@ defmodule Hob.Template.ComponentsTest do
       |> Hob.Element.to_payload()
     end
 
-    assert_raise ArgumentError, ~r/requires a non-empty phx-submit event/, fn ->
+    assert_raise Hob.Element.RefusedError, ~r/submit_policy="submit" requires phx-submit/, fn ->
       ~HOB"""
       <text_surface id="missing-submit" buffer={buffer} submit_policy="submit" />
       """

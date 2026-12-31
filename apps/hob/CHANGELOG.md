@@ -62,14 +62,21 @@
   dialogs, `dialogs/2`, `modal`, `tab_order`, `covering/3`, and `dialog_close` stay
   accurate. (#127)
 
+### Changed
+
+- `on_click` and `on_change` on an element of a `Hob.View` raise when it is rendered. They are for
+  a `Hob.Window`; a view got an event it couldn't read, or none.
+- A control given without an event it needs, or with one it doesn't have, raises
+  `Hob.Element.RefusedError`, which names both. It was an `ArgumentError`.
+
 ### Added
 
 - hob's new core. What an app uses today is unchanged. Its windows are on the screen; menus,
   plugins and surfaces have nothing native yet.
   - `Hob.Window`, `Hob.Windows` and `Hob.Socket`: one process for each window, opened by name
-    and restarted if it dies. The window stays on the screen meanwhile. Native input arrives in `handle_info/2`; a click is always
-    `{:click, tag, info}`, with the keys held in `info`. `Hob.Native.GPUI` in `hob_native` shows
-    them. (#12)
+    and restarted if it dies. The window stays on the screen meanwhile. Native input arrives in
+    `handle_info/2`; a click is always `{:click, tag, info}`, with the keys held in `info`.
+    `Hob.Native.GPUI` in `hob_native` shows them. What it can't do yet is refused by name. (#12)
   - `on_click={tag}` and `on_change={tag}` in `~HOB`, with any term as the tag.
   - `Hob.Menu`: menus described in `menus/1`, checked, and completed with each system's
     standard items. A menu with a mistake in it is still shown, without what can't work.
