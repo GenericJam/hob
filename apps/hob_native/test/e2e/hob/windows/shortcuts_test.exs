@@ -22,7 +22,7 @@ defmodule Hob.Windows.ShortcutsE2ETest do
       ~HOB"""
       <div class="flex flex-col w-full h-full bg-white text-black">
         <Hob.UI.button id="button" label="Button" on_click={:button} />
-        <Hob.UI.input id="field" label="Text" focus_request={assigns.focus} value={assigns.text} on_change={:text} />
+        <Hob.UI.input id="field" label="Text" focus_request={@focus} value={@text} on_change={:text} />
       </div>
       """
     end

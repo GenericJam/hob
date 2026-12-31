@@ -92,7 +92,7 @@ defmodule Hob.Window.ServerTest do
           assert_receive {:hob_fake, :update, ^id, _frame, 1}
         end)
 
-      assert log =~ "render/1 or menus/1 failed"
+      assert log =~ "render/1, menus/1 or shortcuts/1 failed"
       assert log =~ "@titel"
       assert log =~ "Did you mean @title?"
       refute log =~ @secret

@@ -22,8 +22,8 @@ defmodule Hob.Windows.FocusE2ETest do
     def render(assigns) do
       ~HOB"""
       <div id="page" class="flex flex-col w-full h-full bg-white text-black">
-        <Hob.UI.input :for={id <- assigns.shown} id={id} label={id} value="" on_change={{:text, id}} />
-        <UI.Overlay.dialog id="ask" open={assigns.asking} title="Name?" width={300} on_change={:asking}>
+        <Hob.UI.input :for={id <- @shown} id={id} label={id} value="" on_change={{:text, id}} />
+        <UI.Overlay.dialog id="ask" open={@asking} title="Name?" width={300} on_change={:asking}>
           <:trigger><text>Ask</text></:trigger>
           <:content>
             <Hob.UI.input id="answer" label="Answer" value="" on_change={{:text, "answer"}} />
