@@ -1,7 +1,8 @@
 # SQLite through Ecto
 
 - Date: 2026-12-30
-- Status: accepted; not built yet
+- Status: accepted; built (`Hob.Storage`, `Hob.Settings`, `Hob.WindowPlacement`). Nothing native
+  places a window with it yet, and `mix hob.new` isn't released
 - Source: GenericJam/gpui#150, "Decided" 12
 
 ## Context

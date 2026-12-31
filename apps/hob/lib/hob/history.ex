@@ -133,13 +133,16 @@ defmodule Hob.History do
 
   def reject(%__MODULE__{back: back, future: [cur | ahead]} = history, fun)
       when is_function(fun, 1) do
-    kept_back = back |> Enum.reject(fun) |> Enum.dedup()
-    kept_ahead = ahead |> Enum.reject(fun) |> Enum.dedup()
+    kept_back = Enum.reject(back, fun)
+    kept_ahead = Enum.reject(ahead, fun)
 
     {new_back, new_future} =
       if fun.(cur), do: leave(kept_back, kept_ahead), else: {kept_back, [cur | kept_ahead]}
 
-    %{history | back: new_back, future: new_future}
+    # Merged on either side of the current place, which may be another by now, and not with
+    # it: an equal entry beside it is an earlier visit, there again once it is replaced.
+    {current, new_ahead} = Enum.split(new_future, 1)
+    %{history | back: Enum.dedup(new_back), future: current ++ Enum.dedup(new_ahead)}
   end
 
   @doc "Returns `true` if there is at least one entry behind the current place."

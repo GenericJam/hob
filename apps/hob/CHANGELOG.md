@@ -75,6 +75,11 @@
     run.
   - `Hob.Surface` and `Hob.Surface.Program`: a region of a window drawn by an outside program,
     with a Python module for the other end. Its pictures can go to `Hob.Stream.push/3`.
+- `Hob.Storage`: the app's SQLite database through Ecto, updated when the app starts, first on a
+  copy. Needs the optional dependency `ecto_sqlite3`. `Hob.Settings` keeps small settings in it,
+  `Hob.WindowPlacement` where a window was, and `Hob.Paths` knows the app's folders. hob starts
+  the process of `Hob.Settings` itself; without a database it only waits. hob can't open a
+  window at a place yet, so of a placement only the size is of use.
 - `Hob.Native` is the behaviour the native half has to implement. `available?/0` is in it, as
   before.
 - `Hob.Application.Icon` gains optional `:small_source`, `default_small_source/0`

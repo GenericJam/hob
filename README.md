@@ -21,6 +21,7 @@ The plan and its order are in
 | | |
 | --- | --- |
 | **Works today** | Windows, layout, text, controls, tables and trees, themes, accessibility, live video, an inspector agents can drive, recorded test flows |
+| **Works, tried on Linux only** | A database and settings (`Hob.Storage`, `Hob.Settings`) |
 | **Written in Elixir, not yet shown by anything native** | The new core: a process for each window (`Hob.Window`, `Hob.Windows`), menus described from its state, back and forward, plugins, and regions drawn by a Python program |
 | **Being built** | The native half of that, and the rest described below |
 

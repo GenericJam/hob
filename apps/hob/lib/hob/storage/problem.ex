@@ -1,0 +1,195 @@
+defmodule Hob.Storage.Problem do
+  @moduledoc """
+  Why the app's data can't be used now, and what the person at the screen can do about it.
+
+  `Hob.Storage.migrate/2` returns it. `title` and `text` are plain English for a window that
+  the app opens in the place of its own; `choices` are that window's buttons, for
+  `Hob.Storage.solve/4`. An app with other words, or in another language, has the facts:
+
+    * `kind`
+      * `:update_failed` - a migration doesn't work with this person's data.
+      * `:newer_database` - a newer version of the app has migrated it.
+      * `:damaged` - the file isn't a database, or not a whole one.
+      * `:unreadable` - the file can't be read now, for example because its disk is gone.
+      * `:not_writable` - the app may not write to the file or its folder.
+      * `:disk_full` - there is no room, for the copy or for the update.
+      * `:busy` - another copy of the app is updating the data or using it.
+    * `database` - the path of the database.
+    * `file` - the file that is in the way: the database, or `app.db.migrate.lock` beside it, by which
+      copies of the app know of each other. For `:unreadable` and `:not_writable`.
+    * `copy` - the copy that `:restore` would put in its place, or `nil`.
+    * `backups` - the folder with the copies, and with what a choice replaces.
+    * `detail` - what went wrong, for the app's author. For a migration it is the error with its
+      stack trace, and can have some of the person's data in it.
+
+  Whatever the kind, the database is as it was before `migrate/2`.
+  """
+
+  @enforce_keys [:kind, :title, :text, :choices, :database, :file, :copy, :backups, :detail]
+  defstruct @enforce_keys
+
+  @type kind ::
+          :update_failed
+          | :newer_database
+          | :damaged
+          | :unreadable
+          | :not_writable
+          | :disk_full
+          | :busy
+  @type choice :: :retry | :restore | :start_empty
+  @type copy :: %{path: String.t(), version: integer(), made_at: DateTime.t()}
+
+  @type t :: %__MODULE__{
+          kind: kind(),
+          title: String.t(),
+          text: String.t(),
+          choices: [{choice(), label :: String.t()}],
+          database: String.t(),
+          file: String.t(),
+          copy: copy() | nil,
+          backups: String.t(),
+          detail: String.t()
+        }
+
+  @doc false
+  @spec new(kind(), String.t(), map()) :: t()
+  def new(kind, detail, facts) do
+    {title, text} = words(kind, facts)
+
+    %__MODULE__{
+      kind: kind,
+      title: title,
+      text: text,
+      choices: choices(kind, facts.copy),
+      database: facts.database,
+      file: facts.file,
+      copy: facts.copy,
+      backups: facts.backups,
+      detail: detail
+    }
+  end
+
+  defp choices(:newer_database, copy), do: [way_out(copy)]
+  # The disk can have failed for a moment only.
+  defp choices(:damaged, copy), do: [way_out(copy), retry: "Try again"]
+  defp choices(_kind, _copy), do: [retry: "Try again"]
+
+  defp way_out(nil), do: {:start_empty, "Start with no data"}
+  defp way_out(copy), do: {:restore, "Open the copy from #{date(copy)}"}
+
+  defp words(:update_failed, _facts) do
+    {"The update didn't work with your data",
+     """
+     This version of the app stores your data in a new way, and changing it over failed. Your \
+     data is as it was, and nothing is lost.
+
+     You can try again. If that doesn't help, install the version you had before: it still works \
+     with your data. The people who make the app need the details of the error to find out what is \
+     wrong.\
+     """}
+  end
+
+  defp words(:newer_database, facts) do
+    {"Your data is from a newer version of the app",
+     """
+     A newer version of the app has changed how your data is stored, and this version can't use it \
+     safely. Your data is as it was, and nothing is lost. Install the newer version again to go \
+     on with all of it.
+
+     Or #{describe_way_out(facts)}\
+     """}
+  end
+
+  defp words(:damaged, facts) do
+    {"Your data can't be read",
+     """
+     The file with your data is damaged:
+     #{facts.database}
+
+     You can #{describe_way_out(facts)}\
+     """}
+  end
+
+  defp words(:unreadable, %{file: file, database: database}) when file != database do
+    {"The app can't open your data",
+     """
+     This file is damaged, or can't be read now:
+     #{file}
+
+     Your data isn't in it, and hasn't been changed. Close the app everywhere, also if it is open a \
+     second time. Then delete this one file, and start the app again.\
+     """}
+  end
+
+  defp words(:unreadable, facts) do
+    {"The app can't open your data",
+     """
+     It can't read this file now:
+     #{facts.database}
+
+     Perhaps the disk it is on isn't connected, or the app isn't allowed to read the file. Your data \
+     hasn't been changed. Put that right, and try again.\
+     """}
+  end
+
+  defp words(:not_writable, %{file: file, database: database}) when file != database do
+    {"The app isn't allowed to save your data",
+     """
+     It has to write to this file, and may not:
+     #{file}
+
+     Your data is as it was. Allow the app to write to the file, and try again.\
+     """}
+  end
+
+  defp words(:not_writable, facts) do
+    {"The app isn't allowed to save your data",
+     """
+     It keeps your data in this folder, and may not write there:
+     #{Path.dirname(facts.database)}
+
+     Your data is as it was. Allow the app to write to the folder and what is in it, and try again.\
+     """}
+  end
+
+  defp words(:disk_full, facts) do
+    {"The disk is full",
+     """
+     The app needs free space to open or update your data, at least #{facts.room} MB. Your data is \
+     as it was. Make room on the disk, and try again.\
+     """}
+  end
+
+  defp words(:busy, _facts) do
+    {"The app is running a second time",
+     """
+     The other one is using your data, perhaps to update it. Wait until it has finished, or close \
+     it, and try again. If you can't find it, restart the computer.\
+     """}
+  end
+
+  defp describe_way_out(%{copy: nil} = facts) do
+    """
+    start with no data: there is no copy that this version can open. The file you have now is \
+    kept, in this folder:
+    #{facts.backups}\
+    """
+  end
+
+  defp describe_way_out(%{copy: copy} = facts) do
+    """
+    open the copy from #{date(copy)}. What you have done since then isn't in it. The file you have \
+    now is kept, in this folder:
+    #{facts.backups}\
+    """
+  end
+
+  defp date(%{made_at: made_at}) do
+    made_at
+    |> DateTime.to_naive()
+    |> NaiveDateTime.to_erl()
+    |> :calendar.universal_time_to_local_time()
+    |> NaiveDateTime.from_erl!()
+    |> Calendar.strftime("%-d %B %Y, %H:%M")
+  end
+end

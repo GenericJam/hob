@@ -759,6 +759,12 @@ In the versions hob is tested with; the app's own are in its `mix.lock`. `file_s
 
 | Name | Version | Licence | Used under | Source | Texts |
 | --- | --- | --- | --- | --- | --- |
+| db_connection | 2.10.3 | Apache-2.0 | Apache-2.0 | https://hex.pm/packages/db_connection/2.10.3 | [ta467000b54](#ta467000b54) |
+| decimal | 3.2.1 | Apache-2.0 | Apache-2.0 | https://hex.pm/packages/decimal/3.2.1 | [t59d8f0ba87](#t59d8f0ba87) |
+| ecto | 3.15.0 | Apache-2.0 | Apache-2.0 | https://hex.pm/packages/ecto/3.15.0 | [ta467000b54](#ta467000b54) |
+| ecto_sql | 3.15.0 | Apache-2.0 | Apache-2.0 | https://hex.pm/packages/ecto_sql/3.15.0 | [ta467000b54](#ta467000b54) |
+| ecto_sqlite3 | 0.27.0 | MIT | MIT | https://hex.pm/packages/ecto_sqlite3/0.27.0 | [tcf71b113e0](#tcf71b113e0) |
+| exqlite | 0.44.0 | MIT | MIT | https://hex.pm/packages/exqlite/0.44.0 | [tcf71b113e0](#tcf71b113e0) |
 | file_system | 1.1.1 | Apache-2.0 | Apache-2.0 | https://hex.pm/packages/file_system/1.1.1 | [ta467000b54](#ta467000b54) |
 | finch | 0.25.0 | MIT | MIT | https://hex.pm/packages/finch/0.25.0 | [te26bb127e1](#te26bb127e1) |
 | hpax | 1.1.1 | Apache-2.0 | Apache-2.0 | https://hex.pm/packages/hpax/1.1.1 | [t59d8f0ba87](#t59d8f0ba87) |
@@ -5632,7 +5638,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### t59d8f0ba87
 
-ryu 1.0.23, hpax 1.1.1, mint 1.12.2, nimble_options 1.2.0, telemetry 1.4.3
+ryu 1.0.23, decimal 3.2.1, hpax 1.1.1, mint 1.12.2, nimble_options 1.2.0, telemetry 1.4.3
 
 ~~~~~~~~text
                               Apache License
@@ -9693,7 +9699,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### ta467000b54
 
-gpui 0.2.2, gpui_linux 0.1.0, gpui_wgpu 0.1.0, accesskit 0.24.1, accesskit_atspi_common 0.18.1, accesskit_consumer 0.36.0, accesskit_consumer 0.37.0, accesskit_consumer 0.38.0, accesskit_macos 0.26.3, accesskit_unix 0.21.1, accesskit_windows 0.33.1, collections 0.1.0, derive_refineable 0.1.0, dispatch2 0.3.1, gpu-descriptor 0.3.2, gpu-descriptor-types 0.2.0, gpui_apple 0.1.0, gpui_macos 0.1.0, gpui_macros 0.1.0, gpui_platform 0.1.0, gpui_shared_string 0.1.0, gpui_util 0.1.0, gpui_windows 0.1.0, granit-parser 0.0.7, http_client 0.1.0, leak 0.1.2, leaky-cow 0.1.1, lyon 1.0.19, lyon_algorithms 1.0.20, lyon_geom 1.0.19, lyon_path 1.0.19, lyon_tessellation 1.0.20, mac 0.1.1, media 0.1.0, objc2-app-kit 0.3.2, objc2-cloud-kit 0.3.2, objc2-core-data 0.3.2, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2, objc2-core-image 0.3.2, objc2-core-location 0.3.2, objc2-core-text 0.3.2, objc2-core-video 0.3.2, objc2-quartz-core 0.3.2, objc2-user-notifications 0.3.2, pathfinder_geometry 0.5.1, pathfinder_simd 0.5.6, perf 0.1.0, profiling 1.0.18, profiling-procmacros 1.0.18, refineable 0.1.0, rustler 0.38.0, rustler_codegen 0.38.0, scheduler 0.1.0, siphasher 1.0.3, spirv 0.4.0+sdk-1.4.341.0, sum_tree 0.1.0, svg_fmt 0.4.5, util_macros 0.1.0, zed-sum-tree 0.2.0, zune-core 0.4.12, zune-inflate 0.2.54, zune-jpeg 0.4.21, file_system 1.1.1, jason 1.4.5, mime 2.0.7, nimble_pool 1.2.0, plug 1.21.0, plug_crypto 2.2.1, rustler_precompiled 0.9.0
+gpui 0.2.2, gpui_linux 0.1.0, gpui_wgpu 0.1.0, accesskit 0.24.1, accesskit_atspi_common 0.18.1, accesskit_consumer 0.36.0, accesskit_consumer 0.37.0, accesskit_consumer 0.38.0, accesskit_macos 0.26.3, accesskit_unix 0.21.1, accesskit_windows 0.33.1, collections 0.1.0, derive_refineable 0.1.0, dispatch2 0.3.1, gpu-descriptor 0.3.2, gpu-descriptor-types 0.2.0, gpui_apple 0.1.0, gpui_macos 0.1.0, gpui_macros 0.1.0, gpui_platform 0.1.0, gpui_shared_string 0.1.0, gpui_util 0.1.0, gpui_windows 0.1.0, granit-parser 0.0.7, http_client 0.1.0, leak 0.1.2, leaky-cow 0.1.1, lyon 1.0.19, lyon_algorithms 1.0.20, lyon_geom 1.0.19, lyon_path 1.0.19, lyon_tessellation 1.0.20, mac 0.1.1, media 0.1.0, objc2-app-kit 0.3.2, objc2-cloud-kit 0.3.2, objc2-core-data 0.3.2, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2, objc2-core-image 0.3.2, objc2-core-location 0.3.2, objc2-core-text 0.3.2, objc2-core-video 0.3.2, objc2-quartz-core 0.3.2, objc2-user-notifications 0.3.2, pathfinder_geometry 0.5.1, pathfinder_simd 0.5.6, perf 0.1.0, profiling 1.0.18, profiling-procmacros 1.0.18, refineable 0.1.0, rustler 0.38.0, rustler_codegen 0.38.0, scheduler 0.1.0, siphasher 1.0.3, spirv 0.4.0+sdk-1.4.341.0, sum_tree 0.1.0, svg_fmt 0.4.5, util_macros 0.1.0, zed-sum-tree 0.2.0, zune-core 0.4.12, zune-inflate 0.2.54, zune-jpeg 0.4.21, db_connection 2.10.3, ecto 3.15.0, ecto_sql 3.15.0, file_system 1.1.1, jason 1.4.5, mime 2.0.7, nimble_pool 1.2.0, plug 1.21.0, plug_crypto 2.2.1, rustler_precompiled 0.9.0
 
 ~~~~~~~~text
 Copyright 2022 - 2025 Zed Industries, Inc.
@@ -11827,6 +11833,34 @@ strum 0.28.0, strum_macros 0.28.0
 MIT License
 
 Copyright (c) 2019 Peter Glotfelty
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+~~~~~~~~
+
+### tcf71b113e0
+
+ecto_sqlite3 0.27.0, exqlite 0.44.0
+
+~~~~~~~~text
+MIT License
+
+Copyright (c) 2021 Matthew A. Johnston
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -14281,4 +14315,4 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ~~~~~~~~
 
-<!-- contents 898192937d14c15f518277a6ef916a27c768c2fd3b6d0baadb66e341e23eaaba made from 5d3ab385ba0284d88829995a5dde5ac5080d9cc98a8b70352df9063a1cc6d348 -->
+<!-- contents 680122d260e1d83962233f6ca4719f3c7ee107513fff1d2a6e720b0dbf7e90f6 made from 698437c93984d7ef71c00b0baa8935046080f4b0f87355533bf256b946208ba4 -->

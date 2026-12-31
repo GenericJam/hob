@@ -42,6 +42,9 @@ These don't need the window core:
 - [Surfaces](surfaces.html): pictures from another program, for `Hob.Stream`.
 - [Plugins](plugins.html): packages that add a service or a surface.
 
+[Keeping data](storage.html), a database and settings, needs no window, so an app on `Hob.Runtime`
+can use it too.
+
 ## Contribute to Hob
 
 These documents describe implementation boundaries rather than the normal
