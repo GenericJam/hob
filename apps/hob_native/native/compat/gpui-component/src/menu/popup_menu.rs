@@ -1083,6 +1083,14 @@ impl PopupMenu {
         None
     }
 
+    // HOB PATCH: for the menu bar, opened with the keyboard.
+    pub(super) fn highlight_first(&mut self, cx: &mut Context<Self>) {
+        let first = self.clickable_menu_items().next().map(|(ix, _)| ix);
+        if let Some(ix) = first {
+            self.set_selected_index(ix, cx);
+        }
+    }
+
     // HOB PATCH: for the menu bar. Also of a submenu that isn't drawn yet.
     pub(super) fn submenu_has_focus(&self, window: &Window, cx: &App) -> bool {
         self.active_submenu().is_some_and(|submenu| {
@@ -1390,6 +1398,11 @@ impl PopupMenu {
 
         if let Some(ix) = found {
             self.set_selected_index(ix, cx);
+            cx.stop_propagation();
+        }
+        // HOB PATCH: what is typed in a submenu is not for the menu around it, which could have an item
+        // with that letter.
+        if self.parent_menu.is_some() {
             cx.stop_propagation();
         }
     }

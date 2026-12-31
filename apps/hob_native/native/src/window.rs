@@ -363,7 +363,6 @@ pub(crate) struct WindowState {
     /// ones. Else they stay as they were when it opened.
     commands: Mutex<Arc<[CommandBinding]>>,
     /// The menus of a window that has a process, written as the commands are.
-    #[cfg(feature = "components")]
     menus: Mutex<Arc<Vec<crate::menus::Menu>>>,
     requested_generation: std::sync::atomic::AtomicU64,
     /// A `Redraw` is on its way: a process that updates its window faster than it is drawn
@@ -398,7 +397,6 @@ impl WindowState {
             tree_generation: std::sync::atomic::AtomicU64::new(1),
             tree_base: std::sync::atomic::AtomicUsize::new(0),
             commands: Mutex::new(commands.into()),
-            #[cfg(feature = "components")]
             menus: Mutex::default(),
             requested_generation: std::sync::atomic::AtomicU64::new(1),
             redraw_asked: std::sync::atomic::AtomicBool::new(false),
@@ -415,7 +413,6 @@ impl WindowState {
         }
     }
 
-    #[cfg(feature = "components")]
     pub(crate) fn with_menus(mut self, menus: Vec<crate::menus::Menu>) -> Self {
         self.menus = Mutex::new(Arc::new(menus));
         self
@@ -494,7 +491,6 @@ impl WindowState {
     }
 
     /// The menus the window has now.
-    #[cfg(feature = "components")]
     fn menus(&self) -> Arc<Vec<crate::menus::Menu>> {
         self.menus
             .lock()
@@ -618,7 +614,6 @@ pub(crate) struct ElixirRoot {
     #[cfg(feature = "components")]
     pub(crate) menu_bar: Option<gpui::Entity<gpui_component::menu::AppMenuBar>>,
     /// The menus of a window that has a process, as they were shown last.
-    #[cfg(feature = "components")]
     shown_menus: Arc<Vec<crate::menus::Menu>>,
 }
 
@@ -664,7 +659,6 @@ impl ElixirRoot {
             dialog_key_handler: None,
             #[cfg(feature = "components")]
             menu_bar: None,
-            #[cfg(feature = "components")]
             shown_menus: Arc::default(),
         }
     }
@@ -692,7 +686,6 @@ impl ElixirRoot {
             }),
             cx.observe_window_activation(window, |root, window, cx| {
                 root.report_window_state(window, cx);
-                #[cfg(feature = "components")]
                 if cfg!(target_os = "macos")
                     && root.runtime.own_window.is_some()
                     && window.is_window_active()
@@ -1054,7 +1047,6 @@ impl ElixirRoot {
         }));
     }
 
-    #[cfg(feature = "components")]
     fn menu_owner(&self, cx: &gpui::Context<Self>) -> crate::menus::Owner {
         crate::menus::Owner {
             root: cx.weak_entity(),
@@ -1064,7 +1056,6 @@ impl ElixirRoot {
     }
 
     /// Shows the menus of the frame that is drawn, if they are others than before.
-    #[cfg(feature = "components")]
     fn show_menus(&mut self, window: &gpui::Window, cx: &mut gpui::Context<Self>) {
         let menus = self.window_state.menus();
         if Arc::ptr_eq(&menus, &self.shown_menus) {
@@ -1075,7 +1066,9 @@ impl ElixirRoot {
                 crate::menus::show_in_system(&menus, cx);
             }
         } else {
+            #[cfg(feature = "components")]
             let owner = self.menu_owner(cx);
+            #[cfg(feature = "components")]
             crate::menus::show_in_window(&mut self.menu_bar, &menus, &owner, cx);
         }
         self.shown_menus = menus;
@@ -1102,10 +1095,7 @@ impl ElixirRoot {
     }
 
     fn observe_commands(&mut self, window: &gpui::Window, cx: &mut gpui::Context<Self>) {
-        #[cfg(feature = "components")]
         let no_menus = self.window_state.menus().is_empty();
-        #[cfg(not(feature = "components"))]
-        let no_menus = true;
         if !self.observe_commands
             || self.command_subscription.is_some()
             || (self.window_state.commands().is_empty() && no_menus)
@@ -1133,22 +1123,19 @@ impl ElixirRoot {
             {
                 return;
             }
-            #[cfg(feature = "components")]
-            {
-                // The menu bar of macOS has seen to it.
-                let action = event.action.as_ref();
-                if action.is_some_and(|action| action.as_any().is::<crate::menus::ChosenInMenu>()) {
-                    return;
+            // The menu bar of macOS has seen to it.
+            let action = event.action.as_ref();
+            if action.is_some_and(|action| action.as_any().is::<crate::menus::ChosenInMenu>()) {
+                return;
+            }
+            if let Some(item) = crate::menus::by_key(&window_state.menus(), &event.keystroke) {
+                let field_did_it =
+                    root.editable_input_focused(window, cx) && field_keeps(event, window, cx);
+                if !field_did_it && !event.is_held {
+                    let owner = root.menu_owner(cx);
+                    crate::menus::choose_by_key(&item, owner, window, cx);
                 }
-                if let Some(item) = crate::menus::by_key(&window_state.menus(), &event.keystroke) {
-                    let field_did_it =
-                        root.editable_input_focused(window, cx) && field_keeps(event, window, cx);
-                    if !field_did_it && !event.is_held {
-                        let owner = root.menu_owner(cx);
-                        crate::menus::choose_by_key(&item, owner, window, cx);
-                    }
-                    return;
-                }
+                return;
             }
 
             let commands = window_state.commands();
@@ -1270,7 +1257,6 @@ impl gpui::Render for ElixirRoot {
             if self.runtime.own_window.is_some() {
                 self.runtime.events.drawn(generation);
                 self.tell_new_process(_window, cx);
-                #[cfg(feature = "components")]
                 self.show_menus(_window, cx);
             }
             if let Ok(mut bounds) = self.runtime.element_bounds.lock() {
@@ -1853,7 +1839,6 @@ pub(crate) enum WindowCommand {
         id: String,
     },
     /// An item of the menu bar of macOS was chosen, for the window that has the focus.
-    #[cfg(feature = "components")]
     ChosenInMenu(crate::menus::ChosenInMenu),
     /// Frees the GPU texture of an image that is no longer installed as a resource.
     DropImage {
@@ -2046,13 +2031,10 @@ pub(crate) fn run_gpui(
             });
         });
 
-        #[cfg(feature = "components")]
-        {
-            let chosen_tx = command_tx.clone();
-            cx.on_action(move |chosen: &crate::menus::ChosenInMenu, _cx| {
-                let _ = chosen_tx.unbounded_send(WindowCommand::ChosenInMenu(chosen.clone()));
-            });
-        }
+        let chosen_tx = command_tx.clone();
+        cx.on_action(move |chosen: &crate::menus::ChosenInMenu, _cx| {
+            let _ = chosen_tx.unbounded_send(WindowCommand::ChosenInMenu(chosen.clone()));
+        });
 
         let window_closed_subscription = cx.on_window_closed(move |_cx, platform_id| {
             let _ = command_tx.unbounded_send(WindowCommand::PlatformClosed { platform_id });
@@ -2495,7 +2477,6 @@ fn handle_window_command(
             }
         }
         WindowCommand::MenuAction { .. } => {}
-        #[cfg(feature = "components")]
         WindowCommand::ChosenInMenu(chosen) => {
             let active = cx.active_window().map(|window| window.window_id());
             let window = windows

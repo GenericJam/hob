@@ -198,7 +198,6 @@ impl AppMenuBar {
             menu.letter.as_ref().is_some_and(|(_at, letter)| letter.as_ref() == typed)
         });
         if let Some(ix) = found.filter(|ix| *ix < self.menus.len()) {
-            self.alt_used = true;
             self.keyboard = true;
             self.set_selected_index(Some(ix), window, cx);
             return true;
@@ -503,6 +502,7 @@ impl AppMenu {
                 let context = action_context.clone();
                 // HOB PATCH: see `BarMenu`.
                 let own = self.own.clone();
+                let by_keyboard = own.is_some() && self.menu_bar.read(cx).keyboard;
                 // The menu asks which items are handled from where the focus is, and another menu may hold it.
                 if let Some(context) = context.as_ref() {
                     context.focus(window, cx);
@@ -519,6 +519,10 @@ impl AppMenu {
                     // Like a context menu, a menu bar menu holds commands, and
                     // its checks are toggles: keep the first command in view.
                     menu.set_opens_on_checked_item(false);
+                    // HOB PATCH: opened with the keyboard, its first item is highlighted, for Enter.
+                    if by_keyboard {
+                        menu.highlight_first(cx);
+                    }
                     menu.set_action_context(action_context.clone(), cx);
                 });
                 self._subscription =

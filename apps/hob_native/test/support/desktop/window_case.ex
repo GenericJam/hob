@@ -89,11 +89,16 @@ defmodule Hob.TestSupport.Desktop.WindowCase do
   @doc "An element on the screen, by its ID: its place, and what it shows."
   def element(window_id, id) do
     {:ok, runtime} = GPUI.runtime(window_id)
-    # The first question only makes the frames after it say where things are.
+
     look = fn ->
       {:ok, layout} = Backend.inspect_layout(runtime, window_id)
       Enum.find(layout.elements, &(&1.id == id))
     end
+
+    # The first question only makes the frames after it say where things are, and an idle window
+    # draws none. The clock, which runs already, has it draw one.
+    look.()
+    {:ok, _status} = Backend.clock(runtime, "resume", 0, "initial")
 
     assert eventually(fn -> look.() != nil end)
     look.()

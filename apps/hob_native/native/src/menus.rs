@@ -7,13 +7,15 @@
 //! What an item does besides being a click is its `does`, `t:Hob.Menu.os_action/0`.
 
 use crate::element::event::emit_click_event_with_modifiers;
+#[cfg(feature = "components")]
 use crate::event::click_modifiers;
 use crate::window::{gpui_keystrokes, CommandBinding, ElixirRoot};
 use crate::window_state::{apply, WindowOp};
 use crate::{gpui, push_event, quitting, NativeEvent, SharedRuntime};
+#[cfg(feature = "components")]
 use gpui_component::menu::{AppMenuBar, BarMenu, PopupMenu, PopupMenuItem};
 use rustler::{NifMap, NifTaggedEnum};
-use std::{collections::HashSet, rc::Rc, sync::Arc};
+use std::{collections::HashSet, rc::Rc};
 
 /// The byte in the label where the letter is that chooses an entry, and that letter in lower case.
 type Letter = Option<(usize, String)>;
@@ -178,20 +180,28 @@ pub(crate) fn choose_by_key(
 /// Whether something that has the focus takes this editing action.
 fn dispatch_edit(edit: &str, window: &mut gpui::Window, cx: &mut gpui::App) -> bool {
     use crate::input as primitive;
-    use gpui_base::input as component;
 
-    let actions: Vec<Box<dyn gpui::Action>> = match edit {
-        "undo" => vec![Box::new(component::Undo)],
-        "redo" => vec![Box::new(component::Redo)],
-        "cut" => vec![Box::new(component::Cut), Box::new(primitive::Cut)],
-        "copy" => vec![Box::new(component::Copy), Box::new(primitive::Copy)],
-        "paste" => vec![Box::new(component::Paste), Box::new(primitive::Paste)],
-        "select_all" => vec![
-            Box::new(component::SelectAll),
-            Box::new(primitive::SelectAll),
-        ],
-        _ => Vec::new(),
-    };
+    let mut actions: Vec<Box<dyn gpui::Action>> = Vec::new();
+    match edit {
+        "cut" => actions.push(Box::new(primitive::Cut)),
+        "copy" => actions.push(Box::new(primitive::Copy)),
+        "paste" => actions.push(Box::new(primitive::Paste)),
+        "select_all" => actions.push(Box::new(primitive::SelectAll)),
+        _ => {}
+    }
+    #[cfg(feature = "components")]
+    {
+        use gpui_base::input as component;
+        match edit {
+            "undo" => actions.push(Box::new(component::Undo)),
+            "redo" => actions.push(Box::new(component::Redo)),
+            "cut" => actions.push(Box::new(component::Cut)),
+            "copy" => actions.push(Box::new(component::Copy)),
+            "paste" => actions.push(Box::new(component::Paste)),
+            "select_all" => actions.push(Box::new(component::SelectAll)),
+            _ => {}
+        }
+    }
     let action = actions
         .into_iter()
         .find(|action| window.is_action_available(action.as_ref(), cx));
@@ -205,9 +215,10 @@ fn dispatch_edit(edit: &str, window: &mut gpui::Window, cx: &mut gpui::App) -> b
 }
 
 /// Shows `menus` in the window's own bar, or takes the bar away.
+#[cfg(feature = "components")]
 pub(crate) fn show_in_window(
     bar: &mut Option<gpui::Entity<AppMenuBar>>,
-    menus: &Arc<Vec<Menu>>,
+    menus: &[Menu],
     owner: &Owner,
     cx: &mut gpui::App,
 ) {
@@ -229,12 +240,14 @@ pub(crate) fn show_in_window(
     }
 }
 
+#[cfg(feature = "components")]
 fn shared(letter: &Letter) -> Option<(usize, gpui::SharedString)> {
     letter
         .as_ref()
         .map(|(at, letter)| (*at, letter.clone().into()))
 }
 
+#[cfg(feature = "components")]
 fn fill(
     popup: PopupMenu,
     entries: &[Entry],
@@ -260,6 +273,7 @@ fn fill(
     })
 }
 
+#[cfg(feature = "components")]
 fn popup_item(item: &Item, owner: &Owner) -> PopupMenuItem {
     let mut shown = with_letter(PopupMenuItem::new(item.label.clone()), &item.letter)
         .checked(item.checked)
@@ -280,6 +294,7 @@ fn popup_item(item: &Item, owner: &Owner) -> PopupMenuItem {
     })
 }
 
+#[cfg(feature = "components")]
 fn with_letter(item: PopupMenuItem, letter: &Letter) -> PopupMenuItem {
     match letter {
         Some((at, letter)) => item.letter(*at, letter.clone()),
@@ -287,6 +302,7 @@ fn with_letter(item: PopupMenuItem, letter: &Letter) -> PopupMenuItem {
     }
 }
 
+#[cfg(feature = "components")]
 fn keystroke(item: &Item) -> Option<gpui::Keystroke> {
     crate::input::keystroke(&gpui_keystrokes(item.key.as_deref()?)).ok()
 }
@@ -309,9 +325,8 @@ pub(crate) fn show_in_system(menus: &[Menu], cx: &mut gpui::App) {
         .cloned()
         .collect::<Vec<_>>();
     // As with the menus of `Hob.Runtime`: a text field's own binding for the same keys wins.
-    let context = Some(Rc::new(gpui::KeyBindingContextPredicate::Identifier(
-        "Root".into(),
-    )));
+    let context = cfg!(feature = "components")
+        .then(|| Rc::new(gpui::KeyBindingContextPredicate::Identifier("Root".into())));
     let bindings = new
         .iter()
         .filter_map(|item| {

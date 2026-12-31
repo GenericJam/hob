@@ -1,9 +1,8 @@
 # Menus
 
 A window describes its menus in `menus/1` from its assigns, as `render/1` describes its contents.
-What exists today is the Elixir half: `Hob.Windows` reads the description and hands the result to
-the native side. Nothing draws these menus yet, but the shortcuts of their items work, except
-those of Copy, Quit and the others that the system or hob does something for. An app on `Hob.Runtime` still sets its menus with
+Each window has its own. On Windows and Linux they are a bar at the top of the window; on a Mac the
+system's menu bar shows those of the window that has the focus. An app on `Hob.Runtime` still sets its menus with
 `Hob.Display.Native.set_menus/2`.
 
 ```elixir
@@ -60,8 +59,13 @@ def handle_info({:click, :about, _info}, socket) do
 end
 ```
 
-Quit, Close and the items of Edit and Window are for the native side to carry out, which isn't written
-yet.
+The others work by themselves. The items of Edit act on the text field that has the focus; if none has,
+the window hears a click with `:copy`, `:paste` and so on, for a selection of its own. Close asks the
+window through `handle_close/1`, and Quit asks every window before it stops the app
+(`Hob.Windows.quit/1`).
+
+On Windows and Linux Alt goes to the bar, Alt with a letter opens a menu, and a letter chooses in it.
+Icons aren't drawn yet; the log says so once.
 
 To name one of these in another language, or put it elsewhere, write an item with the tag `:about`,
 `:settings`, `:quit` or `:close_window`. Yours is used instead, with the usual shortcut unless you
