@@ -204,8 +204,12 @@ defmodule Hob.Surface.Program do
       outbox: Outbox.new(4 * opts.max_message_bytes),
       sync: 0,
       waiting: nil,
+      wait_step: 0,
       leaving?: false,
       ended_at: [],
+      started?: false,
+      # How many guards in a row didn't answer.
+      unanswered: 0,
       unread: [],
       unread_bytes: 0,
       notified?: false,
@@ -302,7 +306,10 @@ defmodule Hob.Surface.Program do
     do: {:noreply, program_ended(state, {:refused, reason})}
 
   def handle_info({reader, {:started, os_pid}}, %{reader: reader} = state),
-    do: {:noreply, %{state | os_pid: os_pid}}
+    do: {:noreply, %{state | started?: true, os_pid: os_pid, unanswered: 0}}
+
+  def handle_info({reader, {:not_started, :guard_timeout}}, %{reader: reader} = state),
+    do: {:noreply, no_answer(state)}
 
   def handle_info({reader, {:not_started, reason}}, %{reader: reader} = state),
     do: {:noreply, give_up(state, {:not_started, reason})}
@@ -334,7 +341,14 @@ defmodule Hob.Surface.Program do
     {:noreply, if(state.status == :running, do: ready(state), else: state)}
   end
 
-  def handle_info({:timeout, timer, :late}, %{waiting: timer} = state) do
+  def handle_info({:timeout, timer, {:late, steps}}, %{waiting: timer} = state) when steps > 0,
+    do: {:noreply, wait_step(state, steps - 1)}
+
+  # A `:start_timeout` shorter than the time the guard has: it isn't the program that is late.
+  def handle_info({:timeout, timer, {:late, 0}}, %{waiting: timer, started?: false} = state),
+    do: {:noreply, no_answer(state)}
+
+  def handle_info({:timeout, timer, {:late, 0}}, %{waiting: timer} = state) do
     reason =
       cond do
         state.leaving? -> :not_ended
@@ -359,11 +373,13 @@ defmodule Hob.Surface.Program do
   def terminate(_reason, state) do
     Process.exit(state.painter, :kill)
 
-    if state.reader do
+    # Without an ID there is no program yet that could be asked to end.
+    if state.os_pid do
       Reader.write(state.reader, Protocol.close())
       await_exit(state.reader, :erlang.start_timer(state.opts.close_timeout, self(), :close))
-      Process.exit(state.reader, :kill)
     end
+
+    if state.reader, do: Process.exit(state.reader, :kill)
   end
 
   defp await_exit(reader, timer) do
@@ -380,7 +396,7 @@ defmodule Hob.Surface.Program do
     opts = [env: state.opts.env, cd: state.opts.cd]
     reader = Reader.start_link(command(state.opts), opts, limits(state))
 
-    %{state | run: state.run + 1, reader: reader, sync: 0, leaving?: false}
+    %{state | run: state.run + 1, reader: reader, started?: false, sync: 0, leaving?: false}
     |> wait(state.opts.start_timeout)
     |> put_status(:starting)
   end
@@ -471,6 +487,18 @@ defmodule Hob.Surface.Program do
     wait(%{state | leaving?: true}, state.opts.close_timeout)
   end
 
+  # The computer stood still, or was very busy. That passes, unlike other reasons not to start.
+  # If it doesn't, the limit of restarts a minute may not notice: these can be half a minute
+  # apart.
+  defp no_answer(state) do
+    state = %{state | unanswered: state.unanswered + 1}
+    reason = {:not_started, :guard_timeout}
+
+    if state.unanswered > state.opts.max_restarts,
+      do: give_up(state, reason),
+      else: program_ended(state, reason)
+  end
+
   defp program_ended(state, :finished),
     do: state |> clear_run() |> put_status({:stopped, :finished})
 
@@ -544,10 +572,13 @@ defmodule Hob.Surface.Program do
     state
   end
 
-  defp wait(state, timeout) do
-    state = stop_waiting(state)
-    %{state | waiting: :erlang.start_timer(timeout, self(), :late)}
-  end
+  # In ten steps, because the clock may go on while the whole computer stands still, around a
+  # sleep. That uses up one step, and the program has the others to answer in.
+  defp wait(state, timeout),
+    do: state |> stop_waiting() |> Map.put(:wait_step, ceil(timeout / 10)) |> wait_step(9)
+
+  defp wait_step(state, left),
+    do: %{state | waiting: :erlang.start_timer(state.wait_step, self(), {:late, left})}
 
   defp stop_waiting(%{waiting: nil} = state), do: state
 
@@ -640,6 +671,10 @@ defmodule Hob.Surface.Program do
   defp sentence(:no_hello), do: "It didn't say hello in time and was killed"
   defp sentence({:refused, reason}), do: "It was killed for what it sent: #{inspect(reason)}"
   defp sentence({:lost, reason}), do: "It was lost: #{inspect(reason)}"
+
+  defp sentence({:not_started, :guard_timeout}),
+    do: "It couldn't be started: the shell that guards it didn't answer"
+
   defp sentence({:not_started, reason}), do: "It couldn't be started: #{inspect(reason)}"
 
   defp sentence({:unsupported_versions, versions}),
