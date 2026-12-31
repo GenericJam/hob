@@ -25,6 +25,13 @@
   Tabs and line breaks became spaces, so choosing such an item sent another command; text
   that isn't UTF-8 stopped the display.
 
+### Security
+
+- On Linux: zbus 5.19.2 and 6.10.0 and zvariant 5.15.2, the libraries the native code talks to
+  D-Bus with (screen readers, portals, the keyring). With the versions before, a message from
+  another program could cut an app off from D-Bus, use up its memory or make it panic
+  (RUSTSEC-2026-0724, RUSTSEC-2026-0740, RUSTSEC-2026-0741).
+
 ### Added
 
 - `Hob.Native.GPUI` shows the windows of `Hob.Windows`. Each has a native event queue of its own,
