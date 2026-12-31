@@ -314,19 +314,21 @@ defmodule Hob.UI.ComponentsTest do
   end
 
   test "validates schema-backed component attributes before native rendering" do
-    assert_raise ArgumentError, ~r/ui_button :label must be a non-empty string; got: 42/, fn ->
-      UI.button(%{id: "save", label: 42})
-    end
+    assert_raise ArgumentError,
+                 ~r/ui_button :label must be a non-empty string; it is an integer/,
+                 fn ->
+                   UI.button(%{id: "save", label: 42})
+                 end
 
-    assert_raise ArgumentError, ~r/ui_button :variant must be one of .*got: "loud"/, fn ->
+    assert_raise ArgumentError, ~r/ui_button :variant must be one of .*it is text/, fn ->
       UI.button(%{id: "save", label: "Save", variant: "loud"})
     end
 
-    assert_raise ArgumentError, ~r/ui_checkbox :checked must be a boolean; got: "yes"/, fn ->
+    assert_raise ArgumentError, ~r/ui_checkbox :checked must be a boolean; it is text/, fn ->
       UI.checkbox(%{id: "remember", label: "Remember me", checked: "yes"})
     end
 
-    assert_raise ArgumentError, ~r/ui_input :value must be a string; got: 7/, fn ->
+    assert_raise ArgumentError, ~r/ui_input :value must be a string; it is an integer/, fn ->
       UI.input(%{id: "name", label: "Name", value: 7})
     end
 
@@ -475,7 +477,7 @@ defmodule Hob.UI.ComponentsTest do
     end
 
     assert_raise ArgumentError,
-                 ~r/ui_input :phx-change must be a non-empty string; got: ""/,
+                 ~r/ui_input :phx-change must be a non-empty string; it is empty text/,
                  fn ->
                    UI.input(%{"phx-change": "", id: "name", label: "Name", value: "Ada"})
                  end

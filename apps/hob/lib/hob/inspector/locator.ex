@@ -16,7 +16,7 @@ defmodule Hob.Inspector.Locator do
       * `name:` its accessible name (label, else its text);
       * `text:` a text run's text (or a control's label);
       * `label:` its accessibility label;
-      * `test_id:` its `id`, exactly;
+      * `test_id:` its `id`, exactly (an integer as the target is short for it);
       * `tag:` its tag (`"div"`, `"ui_button"`, `"input"`, ...);
       * `has_text:` text anywhere inside it;
       * `within:` another target the element must be inside;
@@ -36,7 +36,7 @@ defmodule Hob.Inspector.Locator do
   @keys ~w(role name text label test_id tag has_text within nth exact position)a
   @id_separators ~r/[-_:.]/
 
-  @type t :: String.t() | {number(), number()} | map() | keyword()
+  @type t :: String.t() | integer() | {number(), number()} | map() | keyword()
 
   @doc "The selector keys a target map may use."
   @spec keys() :: [atom()]
@@ -45,6 +45,8 @@ defmodule Hob.Inspector.Locator do
   @doc false
   def parse({x, y}) when is_number(x) and is_number(y), do: {:point, {x / 1, y / 1}}
   def parse([x, y]) when is_number(x) and is_number(y), do: {:point, {x / 1, y / 1}}
+  # An element's id as the app may write it, `id={note.id}`.
+  def parse(id) when is_integer(id), do: parse(%{test_id: Hob.Schema.id_text(id)})
   def parse(text) when is_binary(text), do: {:string, text}
   def parse(selector) when is_list(selector) and selector != [], do: parse(Map.new(selector))
 
@@ -62,7 +64,7 @@ defmodule Hob.Inspector.Locator do
           "a selector needs more than nth/exact/position: #{inspect(selector)}"
         )
 
-    {:selector, selector}
+    {:selector, Map.replace_lazy(selector, :test_id, &Hob.Schema.id_text/1)}
   end
 
   def parse({:point, _} = parsed), do: parsed
