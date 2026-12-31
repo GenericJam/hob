@@ -3,6 +3,7 @@ defmodule Hob.Maintainer.Release.ArchiveTest do
 
   alias Hob.Maintainer.Notices
   alias Hob.Maintainer.Release.Archive
+  alias Hob.TestSupport.FakeTool
 
   test "derives exact RustlerPrecompiled names for each platform" do
     assert Archive.archive_name("0.2.0-rc.2", "x86_64-unknown-linux-gnu", "vanilla") ==
@@ -19,8 +20,8 @@ defmodule Hob.Maintainer.Release.ArchiveTest do
     archive = archive!("0.2.0-rc.2", "x86_64-unknown-linux-gnu", "vanilla", "native")
     on_exit(fn -> File.rm_rf!(Path.dirname(archive)) end)
 
-    objdump = executable!("objdump", "#!/bin/sh\necho '000 GLIBC_2.35'\n")
-    file = executable!("file", "#!/bin/sh\necho 'ELF 64-bit LSB shared object, x86-64'\n")
+    objdump = FakeTool.create!("objdump", "000 GLIBC_2.35\n")
+    file = FakeTool.create!("file", "ELF 64-bit LSB shared object, x86-64\n")
 
     assert :ok =
              Archive.check!(archive,
@@ -35,18 +36,13 @@ defmodule Hob.Maintainer.Release.ArchiveTest do
     archive = archive!("0.2.0-rc.2", "aarch64-apple-darwin", "gpui-component", "native")
     on_exit(fn -> File.rm_rf!(Path.dirname(archive)) end)
 
-    file =
-      executable!(
-        "file",
-        "#!/bin/sh\necho 'Mach-O 64-bit dynamically linked shared library arm64'\n"
-      )
+    file = FakeTool.create!("file", "Mach-O 64-bit dynamically linked shared library arm64\n")
 
     otool =
-      executable!("otool", """
-      #!/bin/sh
-      echo "$2:"
-      echo '  /System/Library/Frameworks/AppKit.framework/Versions/C/AppKit (compatibility version 45.0.0)'
-      echo '  /usr/lib/libSystem.B.dylib (compatibility version 1.0.0)'
+      FakeTool.create!("otool", """
+      libhob_nif.so:
+        /System/Library/Frameworks/AppKit.framework/Versions/C/AppKit (compatibility version 45.0.0)
+        /usr/lib/libSystem.B.dylib (compatibility version 1.0.0)
       """)
 
     assert :ok =
@@ -63,13 +59,11 @@ defmodule Hob.Maintainer.Release.ArchiveTest do
     on_exit(fn -> File.rm_rf!(Path.dirname(archive)) end)
 
     dumpbin =
-      executable!("dumpbin", """
-      #!/bin/sh
-      case "$1" in
-        /headers) echo '8664 machine (x64)' ;;
-        /dependents) printf 'kernel32.dll\\nVCRUNTIME140.dll\\nPSAPI.DLL\\napi-ms-win-crt-runtime-l1-1-0.dll\\n' ;;
-      esac
-      """)
+      FakeTool.create!("dumpbin", %{
+        "/headers" => "8664 machine (x64)\n",
+        "/dependents" =>
+          "kernel32.dll\nVCRUNTIME140.dll\nPSAPI.DLL\napi-ms-win-crt-runtime-l1-1-0.dll\n"
+      })
 
     assert :ok =
              Archive.check!(archive,
@@ -115,15 +109,6 @@ defmodule Hob.Maintainer.Release.ArchiveTest do
     end)
 
     archive
-  end
-
-  defp executable!(name, contents) do
-    directory = temp_dir!(name)
-    path = Path.join(directory, name)
-    File.write!(path, contents)
-    File.chmod!(path, 0o755)
-    on_exit(fn -> File.rm_rf!(directory) end)
-    path
   end
 
   defp temp_dir!(name) do
