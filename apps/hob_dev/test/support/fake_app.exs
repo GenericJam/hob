@@ -73,10 +73,14 @@ defmodule FakeApp do
   # `run_flow` as Hob.Inspector.Server answers it. A step fails when its args carry
   # "fake_error" (always) or "fake_error_once" (the first time this app sees it), or
   # "fake_headless" while HOB_HEADLESS isn't 1; "fake_log_error" fails the health check;
-  # "fake_crash" stops the app before it answers. A trace directory gets a trace.jsonl.
+  # "fake_crash" stops the app before it answers, printing the secrets it was given. A trace directory gets a trace.jsonl.
   def reply(%{"token" => token, "cmd" => "run_flow", "args" => args}, token) do
     steps = args["steps"]
-    if Enum.any?(steps, &(&1["args"]["fake_crash"] == true)), do: System.halt(3)
+
+    if Enum.any?(steps, &(&1["args"]["fake_crash"] == true)) do
+      for {field, value} <- args["secrets"] || %{}, do: IO.puts("got #{field}: #{value}")
+      System.halt(3)
+    end
 
     case :persistent_term.get(:fake_coverage, nil) do
       nil -> :ok
