@@ -76,6 +76,8 @@
 
 ### Fixed
 
+- Building from source says which Rust it needs, 1.100, instead of failing inside a crate of
+  gpui's. With rustup, the package makes it use the right one by itself.
 - Screen readers get an open dialog, by its title, with the keyboard focus in it, and its
   close button has a name. On macOS the dialog wasn't there and the focus was on nothing.
 - macOS gives screen readers the element with the keyboard focus. It gave them the window.

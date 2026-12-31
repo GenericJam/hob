@@ -69,6 +69,7 @@ defmodule Hob.Native.MixProject do
   # lockfile). It also carries copies of the
   # workspace's other build inputs in build-inputs/, the files the native sources' digest
   # (Hob.Native.Precompiled.source_files/1) reads there, so it matches the repository's.
+  # rust-toolchain.toml goes into native/ too, where rustup finds it and gets that Rust.
   defp write_native_build_inputs(_args) do
     File.cp!(Path.join(@umbrella_root, "Cargo.lock"), Path.join(__DIR__, "native/Cargo.lock"))
 
@@ -77,6 +78,11 @@ defmodule Hob.Native.MixProject do
       File.mkdir_p!(Path.dirname(destination))
       File.cp!(Path.join(@umbrella_root, name), destination)
     end
+
+    File.cp!(
+      Path.join(@umbrella_root, "rust-toolchain.toml"),
+      Path.join(__DIR__, "native/rust-toolchain.toml")
+    )
   end
 
   def application, do: []
