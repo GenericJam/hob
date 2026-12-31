@@ -314,6 +314,16 @@ To publish one:
    git push origin main
    ```
 
+4. start the workflow `hex.yml` on that commit, before the native sources change again:
+
+   ```bash
+   gh workflow run hex.yml -R GenericJam/hob --ref main
+   ```
+
+   It tries the packages in an app without Rust, and then publishes `hob`,
+   `hob_components` and `hob_native` with their documentation. It needs the repository
+   secret `HEX_API_KEY`, a key from https://hex.pm/dashboard/keys that may write to the API.
+
 Dependencies on the `main` branch, or on that commit or a later one, load the
 precompiled NIFs until the native sources change again. A dependency pinned to the tag
 itself (`tag: "v<version>"`) always builds from source: the tagged commit predates its
