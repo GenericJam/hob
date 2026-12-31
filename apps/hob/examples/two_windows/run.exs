@@ -11,10 +11,10 @@ alias Examples.TwoWindows.Writing
 {:ok, _id, _pid} = Hob.Windows.open(windows, :busy, Busy, %{}, title: "Busy", size: {420, 320})
 
 {:ok, _id, _pid} =
-  Hob.Windows.open(windows, :writing, Writing, %{app: self()}, title: "Writing", size: {560, 320})
+  Hob.Windows.open(windows, :writing, Writing, %{}, title: "Writing", size: {560, 320})
 
 IO.puts("Type into the window called Writing. Close it to end.")
 
-receive do
-  :written -> :ok
-end
+# A window that is given up on after too many crashes is gone too.
+Stream.repeatedly(fn -> Process.sleep(250) && Hob.Windows.whereis(windows, :writing) end)
+|> Enum.find(&is_nil/1)

@@ -22,12 +22,12 @@ The plan and its order are in
 | --- | --- |
 | **Works today** | Windows, layout, text, controls, tables and trees, themes, accessibility, live video, an inspector agents can drive, recorded test flows |
 | **Works, tried on Linux only** | A database and settings (`Hob.Storage`, `Hob.Settings`) |
-| **Works, tried on Linux (X11) only** | The new window core: a process for each window (`Hob.Window`, `Hob.Windows`), with text fields, buttons and the other controls |
+| **Works, tried on Linux (X11) only** | The new window core: a process for each window (`Hob.Window`, `Hob.Windows`), with text fields, buttons and most other controls |
 | **Written in Elixir, not yet shown by anything native** | Menus described from a window's state, back and forward, plugins, and regions drawn by a Python program |
 | **Being built** | The native half of that, and the rest described below |
 
 To see windows of the new core: `mix run apps/hob/examples/two_windows/run.exs`. They have no
-menus, file dialogs or inspector yet, so apps still use `Hob.Application`, `Hob.View` and
+menus, file dialogs or inspector yet, and hear of clicks and edits only, so apps still use `Hob.Application`, `Hob.View` and
 `Hob.Runtime`, which stay as they are.
 
 ## A window

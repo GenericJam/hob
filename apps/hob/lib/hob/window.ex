@@ -31,9 +31,10 @@ defmodule Hob.Window do
   @callback mount(args :: map(), session :: map(), socket()) :: {:ok, socket()} | {:error, term()}
 
   @doc """
-  The window's contents, in `~HOB`. `on_click={tag}` on any element and `on_change={tag}` on a
-  control say what `c:handle_info/2` hears, with any term as the tag. No other event reaches a
-  window yet, and a tree that asks for one fails to render.
+  The window's contents, in `~HOB`. `on_click={tag}` on an element that can be clicked, such as a
+  `<div>` or a `<button>`, and `on_change={tag}` on a control say what `c:handle_info/2` hears, with
+  any term as the tag. No other event reaches a window yet. A tree that waits for one that never
+  comes fails to render, and the log says which it was.
   """
   @callback render(assigns :: map()) :: tree()
 
@@ -63,7 +64,8 @@ defmodule Hob.Window do
   @callback handle_close(socket()) :: {:close, socket()} | {:stay, socket()}
 
   @doc """
-  Cleans up as the window's process ends. The native window is closed first. Doesn't run if
+  Cleans up as the window's process ends. The native window is closed first, unless the process
+  crashed: then it stays for the next one, which starts once this is done. Doesn't run if
   the window was never shown, or if its process was killed, as it is when it takes longer
   than the `:close_timeout` of `Hob.Windows.start_link/1`.
   """

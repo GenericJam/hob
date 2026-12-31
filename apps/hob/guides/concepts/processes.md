@@ -1,9 +1,9 @@
 # Windows and their processes
 
 This is hob's new window core. Its windows are on the screen since 30 December 2026, tried on Linux
-(X11) only. Text fields, buttons and the other controls work in them; menus, shortcuts, images by
-reference, file dialogs and the inspector don't yet. `Hob.Native.GPUI` has the whole list. An app
-that needs those uses `Hob.Application` and `Hob.Runtime`
+(X11) only. They hear of clicks, edits and the close button, which is enough for text fields,
+buttons and most other controls. Menus, shortcuts, images by reference, file dialogs, the inspector
+and every other event are missing. `Hob.Native.GPUI` has the whole list. An app that needs those uses `Hob.Application` and `Hob.Runtime`
 ([Your first application](first-application.md)), which stay as they are.
 
 To see one: `mix run apps/hob/examples/two_windows/run.exs`.
@@ -123,7 +123,7 @@ Start one `Hob.Windows` under your supervisor and open windows by name:
 | `handle_close/1` raises | The window stays open |
 | `mount/3` raises or returns `{:error, reason}` | `Hob.Windows.open/5` returns an error. After a crash, the window is given up on and closes |
 | The process dies | The window stays where it is, with the focus and its last picture. A new process takes it over with the window's name, ID and arguments. **Its assigns are lost,** and so are events it hadn't handled. If it was being asked to close, the window closes |
-| The user acts before the new process shows something | Nothing hears of it. The close button closes the window at once |
+| The user acts before the new process shows something | Nothing hears of it. The close button closes the window as soon as the old process has ended, and `terminate/2` with it |
 | The native side doesn't take a tree | The newest one is sent again, six times over about 3 seconds. Then one error is logged, and the window shows an old state until its next change |
 | It dies again and again | After 5 restarts in 10 seconds the window is closed for good, and the log says so |
 

@@ -11,9 +11,9 @@ defmodule Examples.TwoWindows.Writing do
   @slow_ms 300
 
   @impl Hob.Window
-  def mount(%{app: app}, _session, socket) do
+  def mount(_args, _session, socket) do
     send(self(), :tick)
-    {:ok, Socket.assign(socket, app: app, text: "", ticks: 0, slow: false)}
+    {:ok, Socket.assign(socket, text: "", ticks: 0, slow: false)}
   end
 
   @impl Hob.Window
@@ -47,9 +47,6 @@ defmodule Examples.TwoWindows.Writing do
     Process.send_after(self(), :tick, @tick_ms)
     {:noreply, Socket.update(socket, :ticks, &(&1 + 1))}
   end
-
-  @impl Hob.Window
-  def terminate(_reason, socket), do: send(socket.assigns.app, :written)
 
   defp slow_label(true), do: "Handle edits at once"
   defp slow_label(false), do: "Take 300 ms over each edit"

@@ -14,10 +14,13 @@ defmodule Hob.Native.GPUI do
 
   ## What these windows don't have yet
 
+    * Any event but a click, a change and the request to close. A tree that asks for another, with
+      `phx-submit` or `phx-scroll` for example, fails to render, and the log says which. So
+      `Hob.UI.tree/1` can't be used, nor `Hob.UI.Overlay.dropdown_menu/1` for more than showing,
+      lists and tables that load as they scroll, columns that sort, links in rich text, buttons that
+      copy, paste or pick a file, and Enter in a text field does nothing.
     * Menus. What `c:Hob.Window.menus/1` returns is checked, but not shown, and its shortcuts do
       nothing. A warning says so as the window opens.
-    * Any event but a click, a change and the request to close. A tree that asks for another,
-      with `phx-submit` or `phx-scroll` for example, fails to render and says why.
     * Images by `Hob.ResourceRef`, streams, file dialogs, announcements, `Hob.Inspector` and the
       UI scale, which `Hob.Runtime` has.
   """
