@@ -38,7 +38,7 @@ is always there, also when it is empty.
 | `on_link` | `UI.rich_text` | `{:link, tag, link}` | A link was followed |
 | `on_focus`, `on_blur` | `UI.input`, `<text_input>`, `<text_surface>`, `<button>` with an `id` | `{:focus, tag, info}`, `{:blur, tag, info}` | It got the focus, or lost it |
 | `on_pointer` | `<div>` with an `id` | `{:pointer, tag, info}`, with `phase`, `x`, `y`, `width` and `height` | The primary button went down on it, moved while held, went up |
-| `on_bounds` | `<div>`, `<span>`, `<scroll>`, `<list>`, `<item>` and `<button>`, with an `id` | `{:bounds, tag, info}`, with `x`, `y`, `width` and `height` | It was laid out at another place or size |
+| `on_bounds` | `<div>`, `<span>`, `<scroll>`, `<list>`, `<item>` and `<button>`, with an `id` | `{:bounds, tag, info}`, with `x`, `y`, `width` and `height` | It was laid out at another place or size, or the tag is another |
 | `on_scroll` | `<scroll>` | `{:scroll, tag, info}`, with `offset_y`, `max_offset_y`, `viewport_height` and `content_height` | It moved, or its size or content changed |
 | `on_keydown`, `on_keyup` | `<text_input>` | `{:keydown, tag, info}`, `{:keyup, tag, info}`, with `key` | A key in the field |
 | `on_drag_start`, `on_drag_end` | `<div>`, `<list>` and `<item>` with a `drag_id` | `{:drag_start, tag, info}`, `{:drag_end, tag, info}`, with `drag_id` | It is being dragged; it was let go, wherever that was |
@@ -72,8 +72,13 @@ the log names it (`Hob.Element.RefusedError`).
 - **After a crash the places come again.** The new process gets the `:range`, `:bounds`, `:scroll` and the
   others as in a new window. A drag that was under way ends without its `:drag_start`.
 - **A text may be any bytes.** What isn't UTF-8, as in some files' names on Linux, is shown as `\uFFFD`. A
-  field sends what it shows, so keep the path itself in your assigns. An `id`, a `drag_id` and the
-  `value` of a choice must be UTF-8: `Base.url_encode64(path)` is.
+  field sends what it shows, so keep the path itself in your assigns.
+- **A file's path doesn't belong in an `id`, a `drag_id` or a `value`.** They must be UTF-8, and one that
+  isn't fails to render. Put the path in the tag, as in `on_click={{:open, path}}`: that carries any
+  bytes. As the `id` take a number, or a hash of the path.
+- **Another tag is told again.** With `on_bounds={{:canvas, page.id}}` the place is told for each page, though
+  nothing moved, and so are `:range`, `:scroll`, `:viewport`, `:caret` and `:geometry`. So don't put into
+  the tag of `on_range` what its own handler changes, such as a counter: the list would ask without end.
 - **Keep a tag small.** It goes along with each event, so 2 MB in the tag of an `on_pointer` are copied at
   each move.
 - **Enter in a `<text_surface>`** sends `:submit` and makes a new line too, unless it has
@@ -249,9 +254,9 @@ def handle_info({:drop, {:move_to, id}, %{drag_id: moved, side: side}}, socket),
   do: {:noreply, move(socket, moved, side, id)}
 ```
 
-Files from the file manager, however many. A path is a binary and needn't be UTF-8: show it as it is, and
-open the file with it as it came. If the paths take more than 16 MiB, which is some 200,000 files, nothing
-is taken, and `:drop` has `refused` in place of `paths`:
+Files from the file manager. A path is a binary and needn't be UTF-8: show it as it is, and open the file
+with it as it came. Of more than 100,000 files, or 16 MiB of paths, nothing is taken, and `:drop` has
+`refused` in place of `paths`:
 
 ```elixir
 <Hob.UI.drop_target id="add" on_drag_enter={:over} on_drag_leave={:away} on_drop={:add}>
@@ -268,7 +273,7 @@ def handle_info({:drop, :add, %{refused: :too_large}}, socket), do: {:noreply, S
 
 Buttons for the clipboard. `text` is `nil` if there is none. `paths` are files that were copied, on macOS
 and Windows; macOS may give their names as `text` too. On Linux `paths` is empty, and the names come as
-`text` if the file manager offers them so. Of more than 16 MiB there is only `refused: :too_large`:
+`text` if the file manager offers them so. Of more than 16 MiB, or 100,000 files, there is only `refused: :too_large`:
 
 ```elixir
 <Hob.UI.button id="copy" label="Copy" clipboard_text={@path} on_copy={:copied} />

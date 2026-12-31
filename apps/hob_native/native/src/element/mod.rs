@@ -1725,7 +1725,7 @@ pub(crate) fn render_container_primitive(
                 let changed = runtime_for_bounds
                     .element_bounds
                     .lock()
-                    .map(|mut known| known.observe(window_id, listener, &value))
+                    .map(|mut known| known.observe(window_id, listener, &event, &value))
                     .unwrap_or(false);
                 if changed {
                     let _ = push_event(

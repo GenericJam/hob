@@ -5,7 +5,10 @@ use std::path::Path;
 /// few times on its way to the app; nothing else asks for a limit.
 pub const MAX_TRANSFER_BYTES: usize = 16 * 1_024 * 1_024;
 
-/// More than `MAX_TRANSFER_BYTES`.
+/// The most paths that are taken at once. A short one takes many times its bytes in memory.
+pub const MAX_TRANSFER_PATHS: usize = 100_000;
+
+/// More than `MAX_TRANSFER_BYTES`, or than `MAX_TRANSFER_PATHS`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TooLarge;
 
@@ -29,8 +32,8 @@ pub fn paths<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Result<Vec<Vec<u8
         if path.is_empty() || !seen.insert(path) {
             continue;
         }
-        total += path.len();
-        if total > MAX_TRANSFER_BYTES {
+        total = total.saturating_add(path.len());
+        if total > MAX_TRANSFER_BYTES || result.len() == MAX_TRANSFER_PATHS {
             return Err(TooLarge);
         }
         result.push(path.to_vec());
@@ -73,14 +76,14 @@ mod tests {
     }
 
     #[test]
-    fn only_the_size_of_all_together_is_limited() {
-        let many = (0..5_000)
-            .map(|index| std::path::PathBuf::from(format!("/photos/{index}.jpg")))
-            .collect::<Vec<_>>();
-        assert_eq!(
-            paths(many.iter().map(|path| path.as_path())).map(|paths| paths.len()),
-            Ok(5_000)
-        );
+    fn the_number_and_the_size_of_all_together_are_limited() {
+        let many = |number| {
+            let names = (0..number).map(|index| format!("/photos/{index}.jpg"));
+            let names = names.collect::<Vec<_>>();
+            paths(names.iter().map(Path::new)).map(|paths| paths.len())
+        };
+        assert_eq!(many(MAX_TRANSFER_PATHS), Ok(MAX_TRANSFER_PATHS));
+        assert_eq!(many(MAX_TRANSFER_PATHS + 1), Err(TooLarge));
 
         let half = "a".repeat(MAX_TRANSFER_BYTES / 2);
         let (first, second) = (format!("{half}1"), format!("{half}2"));

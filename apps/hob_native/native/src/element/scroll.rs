@@ -436,7 +436,7 @@ fn report(
     let mut scroll = state.borrow_mut();
     let report = &mut scroll.report;
     let listener = runtime.events.listener();
-    if report.timer || report.sent.knows(listener, &geometry) {
+    if report.timer || report.sent.knows(listener, event, &geometry) {
         report.latest = Some(geometry);
         return;
     }
@@ -447,7 +447,7 @@ fn report(
         .map(|at| REPORT_INTERVAL.saturating_sub(now.saturating_duration_since(at)))
         .unwrap_or_default();
     if wait.is_zero() {
-        report.sent.is_news(listener, geometry.clone());
+        report.sent.is_news(listener, event, geometry.clone());
         report.latest = Some(geometry.clone());
         report.sent_at = Some(now);
         drop(scroll);
@@ -468,18 +468,16 @@ fn report(
         let mut scroll = state.borrow_mut();
         let report = &mut scroll.report;
         report.timer = false;
-        let Some(geometry) = report.latest.clone() else {
+        let (Some(event), Some(geometry)) = (report.event.clone(), report.latest.clone()) else {
             return;
         };
         if report
             .sent
-            .is_news(runtime.events.listener(), geometry.clone())
+            .is_news(runtime.events.listener(), &event, geometry.clone())
         {
             report.sent_at = Some(executor.now());
-            if let Some(event) = report.event.clone() {
-                drop(scroll);
-                emit(&runtime, window_id, &event, geometry);
-            }
+            drop(scroll);
+            emit(&runtime, window_id, &event, geometry);
         }
     })
     .detach();

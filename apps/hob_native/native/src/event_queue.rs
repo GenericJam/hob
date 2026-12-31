@@ -238,10 +238,11 @@ impl<P: Copy> EventQueue<P> {
     }
 }
 
-/// What was last told of something that is told only when it changes, such as where an element is.
+/// What was last told of something that is told only when it changes, such as where an element is,
+/// and as which event: another one is about something else to the app.
 #[cfg(feature = "real-gpui")]
 #[derive(Clone, Debug)]
-pub(crate) struct Reported<T>(Option<(u64, T)>);
+pub(crate) struct Reported<T>(Option<(u64, String, T)>);
 
 #[cfg(feature = "real-gpui")]
 impl<T> Default for Reported<T> {
@@ -252,19 +253,20 @@ impl<T> Default for Reported<T> {
 
 #[cfg(feature = "real-gpui")]
 impl<T: PartialEq> Reported<T> {
-    /// Whether `value` is news to `listener` (`EventQueue::listener`), which is told it then.
-    pub(crate) fn is_news(&mut self, listener: u64, value: T) -> bool {
-        if self.knows(listener, &value) {
+    /// Whether `value` is news to `listener` (`EventQueue::listener`), which is told it then as
+    /// `event`.
+    pub(crate) fn is_news(&mut self, listener: u64, event: &str, value: T) -> bool {
+        if self.knows(listener, event, &value) {
             return false;
         }
-        self.0 = Some((listener, value));
+        self.0 = Some((listener, event.to_string(), value));
         true
     }
 
-    pub(crate) fn knows(&self, listener: u64, value: &T) -> bool {
+    pub(crate) fn knows(&self, listener: u64, event: &str, value: &T) -> bool {
         self.0
             .as_ref()
-            .is_some_and(|(told, last)| *told == listener && last == value)
+            .is_some_and(|(told, name, last)| *told == listener && name == event && last == value)
     }
 }
 
@@ -354,13 +356,15 @@ mod tests {
 
     #[cfg(feature = "real-gpui")]
     #[test]
-    fn a_report_is_news_once_for_each_listener() {
+    fn a_report_is_news_once_for_each_listener_and_event() {
         let mut reported = Reported::default();
-        assert!(reported.is_news(0, "here"));
-        assert!(!reported.is_news(0, "here"));
-        assert!(reported.is_news(1, "here"));
-        assert!(!reported.is_news(1, "here"));
-        assert!(reported.is_news(1, "there"));
+        assert!(reported.is_news(0, "a", "here"));
+        assert!(!reported.is_news(0, "a", "here"));
+        assert!(reported.is_news(1, "a", "here"));
+        assert!(!reported.is_news(1, "a", "here"));
+        assert!(reported.is_news(1, "a", "there"));
+        assert!(reported.is_news(1, "b", "there"));
+        assert!(!reported.is_news(1, "b", "there"));
     }
 
     proptest! {

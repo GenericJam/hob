@@ -32,4 +32,4 @@ which costs the user the picture for one file's name.
 - A field with such a value shows and sends the text with `\uFFFD`. The user hasn't edited it, and no
   `:change` says so. Once it is edited, the app has the changed text, so a path belongs in the assigns
   beside the field.
-- An app that makes IDs of paths needs `Base.url_encode64/1`.
+- A path goes in the tag, which carries any bytes. An ID is a number or a hash of the path.

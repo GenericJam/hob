@@ -170,7 +170,7 @@ Payload bounds are:
 | Value | Bound |
 | --- | ---: |
 | Text | 16 MiB |
-| All unique paths together | 16 MiB |
+| All unique paths together | 16 MiB, and 100,000 of them |
 | Stable target ID | 128 bytes |
 
 Duplicate paths are removed in first-seen order. A path is a binary and needn't be UTF-8: a text shows it

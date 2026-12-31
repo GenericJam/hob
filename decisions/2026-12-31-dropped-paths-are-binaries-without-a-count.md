@@ -1,4 +1,4 @@
-# Dropped paths are binaries, and their number has no limit
+# Dropped paths are binaries, up to 100,000 of them
 
 - Date: 2026-12-31
 - Status: accepted; built, for a `Hob.Window` and a `Hob.View` (GenericJam/hob#63)
@@ -20,8 +20,10 @@ one, came not at all. A drop before the list was there was forgotten.
   picked file too. What GPUI hands over differs: byte for byte on X11; on macOS a name that is no
   valid text comes changed; on Windows it is left out; a drag over Wayland with such a name that isn't
   escaped isn't taken.
-- **No limit on the number of files or the length of a path.** One on the size, because an event is held and
-  copied a few times on its way: 16 MiB for all paths of a drop, and for the text of a paste.
+- **No limit on the length of a path.** One on the size, because an event is held and copied a few times on
+  its way: 16 MiB for all paths of a drop, and for the text of a paste. And 100,000 files, because a short
+  name takes many times its bytes in memory: 16 MiB of them can be over two million. (This record first had
+  no limit on the number, and its file is still named so.)
 - **More than that is told:** `{:drop, tag, %{refused: :too_large}}` and `{:paste, tag, %{refused: :too_large}}`,
   `refused` in the payload of a `Hob.View`, and a warning in the log. It is the same event, so whoever takes
   drops hears of it without asking for a second one.

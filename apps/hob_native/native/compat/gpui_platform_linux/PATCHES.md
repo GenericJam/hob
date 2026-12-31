@@ -61,7 +61,7 @@ The published crate `gpui_platform_linux` 0.3.0 from crates.io, substituted thro
   each move until it is there, takes nothing from a source that sends it in pieces (INCR), forgets a drop
   that comes before the list, and believes any message of any program. `xdnd::Drag` is a state machine for
   one drag over one window: idle, requested, receiving, done. It says what counts as an answer and stops
-  at 16 MiB; the `xdnd_` functions of the client do what it says, with a window for each request and a
+  at 16 MiB and 100,000 files; the `xdnd_` functions of the client do what it says, with a window for each request and a
   timer of 10 seconds while one runs. A refused or failed drop is told to the source (`XdndFinished`),
   and a source that dies ends its drag. `uri_list_paths` keeps bytes that aren't UTF-8. Tested in the file,
   by `file_drop_test.exs` and by `windows/transfers_test.exs`, whose driver plays well-behaved and

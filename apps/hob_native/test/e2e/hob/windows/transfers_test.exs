@@ -8,6 +8,7 @@ defmodule Hob.Windows.TransfersE2ETest do
   alias Hob.Native.GPUI
   alias Hob.TestSupport.Desktop.Linux
   alias Hob.UI
+  alias Hob.Windows
 
   for {list, row} <- [div: :div, list: :item] do
     @tag x11()
@@ -118,6 +119,23 @@ defmodule Hob.Windows.TransfersE2ETest do
       assert_receive {:told, {:drop, :add, %{paths: ["/next"]}}}, 30_000
       refute_received {:told, _more}
     end
+  end
+
+  @tag x11()
+  test "more than 100,000 files are refused", %{windows: windows} do
+    live = live(windows, %{}, &zone/1)
+    paths = for n <- 0..100_000, do: "/#{n}"
+    assert Linux.drag_files!(live.window, 60, 50, paths) == "refused"
+    assert_receive {:told, {:drop, :add, %{refused: :too_large}}}, 30_000
+    refute_received {:told, _more}
+  end
+
+  # The window closes between the drop and the list. Nobody got the files.
+  @tag x11()
+  test "a window that closes in the middle of a drag takes nothing", %{windows: windows} do
+    live = live(windows, %{}, &zone/1)
+    assert Linux.drag_files!(live.window, 60, 50, ["/a"], "window-closes") == "refused"
+    assert eventually(fn -> Windows.whereis(windows, :live) == nil end)
   end
 
   @tag x11()

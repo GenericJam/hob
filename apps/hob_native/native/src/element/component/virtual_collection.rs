@@ -481,7 +481,7 @@ fn emit_visible_range(
         Ok(last_range) => last_range,
         Err(_poisoned) => return,
     };
-    if !last_range.is_news(runtime.events.listener(), range.clone()) {
+    if !last_range.is_news(runtime.events.listener(), event, range.clone()) {
         return;
     }
     let _ = crate::push_event(

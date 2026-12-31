@@ -39,6 +39,7 @@ const PIECE: usize = 65_536;
 /// - `endless`: says that little will come, and sends pieces for ever;
 /// - `trickles`: says that little will come, and sends a byte now and then;
 /// - `silent`: never answers;
+/// - `window-closes`: drops, asks the window to close, and gives the list once it is gone;
 /// - `dies`: ends in the middle of the list, without a word;
 /// - `dies-over-it`: ends once the list was given, before a drop.
 ///
@@ -115,6 +116,26 @@ pub fn files(window: u32, at: (i16, i16), list: &[u8], how: &str) -> Result<(), 
         }
         "silent" => {
             source.drop()?;
+            source.end(None)
+        }
+        "window-closes" => {
+            source.drop()?;
+            crate::close_window(window)?;
+            let end = Instant::now() + Duration::from_secs(60);
+            while source
+                .connection
+                .get_window_attributes(window)?
+                .reply()
+                .is_ok()
+            {
+                if Instant::now() > end {
+                    return Err(io::Error::from(io::ErrorKind::TimedOut).into());
+                }
+                thread::sleep(Duration::from_millis(1));
+            }
+            // What it asked with may be gone too.
+            let _gone = source.give(&request, request.target, list);
+            let _gone = source.answer(&request, request.time);
             source.end(None)
         }
         "dies" => {

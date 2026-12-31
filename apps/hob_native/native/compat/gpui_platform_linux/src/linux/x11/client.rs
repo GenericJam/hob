@@ -43,6 +43,7 @@ use xkbcommon::xkb::{self as xkbc, STATE_LAYOUT_EFFECTIVE};
 
 use super::{
     ButtonOrScroll, ScrollDirection, X11Display, X11WindowStatePtr, XcbAtoms, XimCallbackEvent,
+    // HOB PATCH
     xdnd,
     XimHandler, button_or_scroll_from_event_detail, check_reply,
     clipboard::{self, Clipboard},
@@ -249,6 +250,7 @@ pub struct X11ClientState {
     pub(crate) common: Rc<RefCell<LinuxCommon>>,
     pub(crate) clipboard: Clipboard,
     pub(crate) clipboard_item: Option<ClipboardItem>,
+    // HOB PATCH: upstream has one that is always there.
     pub(crate) xdnd: Option<Xdnd>,
 }
 
@@ -353,6 +355,22 @@ impl X11ClientStatePtr {
             state.cursor_hidden_window = None;
         }
         state.cursor_styles.remove(&x_window);
+        // HOB PATCH: a drag over it ends with it.
+        if state
+            .xdnd
+            .as_ref()
+            .is_some_and(|xdnd| xdnd.drag.target == x_window)
+        {
+            xdnd_stop_request(&mut state);
+            if let Some(xdnd) = state.xdnd.take() {
+                let source = xdnd.drag.source;
+                if xdnd.drag.dropped {
+                    let (connection, atoms) = (&state.xcb_connection, &state.atoms);
+                    xdnd_send_finished(connection, atoms, x_window, source, false);
+                }
+                xdnd_unwatch(&state, source);
+            }
+        }
     }
 
     pub fn update_ime_position(&self, bounds: Bounds<Pixels>) {
@@ -433,6 +451,10 @@ impl Drop for X11Connection {
             .collect::<Vec<_>>();
         for token in refresh_tokens {
             state.loop_handle.remove(token);
+        }
+        // HOB PATCH: the window of a request goes with the connection.
+        if let Some(time_limit) = state.xdnd.take().and_then(|xdnd| xdnd.time_limit) {
+            state.loop_handle.remove(time_limit);
         }
         let windows = std::mem::take(&mut state.windows);
         drop(state);
@@ -669,6 +691,7 @@ impl X11Connection {
 
                 clipboard,
                 clipboard_item: None,
+                // HOB PATCH: no drag yet.
                 xdnd: None,
             })
         })));
@@ -992,16 +1015,17 @@ impl X11Client {
         action: u32,
     ) {
         let mut state = self.0.borrow_mut();
+        let ours = |xdnd: &Xdnd| xdnd.drag.is(source, target);
+        if !state.xdnd.as_ref().is_some_and(ours) {
+            return;
+        }
+        // Only for the drag that is under way: this waits for the X server.
         let pointer = get_reply(
             || "Failed to query pointer position",
             state.xcb_connection.query_pointer(target),
         );
         let scale_factor = state.scale_factor;
-        let Some(xdnd) = state
-            .xdnd
-            .as_mut()
-            .filter(|xdnd| xdnd.drag.is(source, target))
-        else {
+        let Some(xdnd) = state.xdnd.as_mut() else {
             return;
         };
         if let Ok(pointer) = pointer {
@@ -1066,7 +1090,8 @@ impl X11Client {
                     state.atoms.XDND_DATA,
                     time,
                 ),
-            )?;
+            )
+            .inspect_err(|_error| xdnd_destroy(&state.xcb_connection, requestor))?;
             Ok(requestor)
         });
         let Some(requestor) = asked.log_err() else {
@@ -1153,7 +1178,7 @@ impl X11Client {
     /// The list is there, or won't come: tells our window, and carries out a drop that waited.
     fn xdnd_end_request(&self, list: Result<Vec<u8>, xdnd::Failure>) {
         let paths = list.and_then(|list| {
-            let (paths, others) = xdnd::uri_list_paths(&list, &xdnd::computer_name());
+            let (paths, others) = xdnd::uri_list_paths(&list, &xdnd::computer_name())?;
             if paths.is_empty() {
                 return Err(xdnd::Failure::NoFiles);
             }
@@ -1211,7 +1236,7 @@ impl X11Client {
             return;
         };
         let xdnd::Drag { source, target, .. } = xdnd.drag;
-        let taken = dropped == xdnd::Dropped::Taken;
+        let taken = dropped == xdnd::Dropped::Taken && state.windows.contains_key(&target);
         xdnd_send_finished(&state.xcb_connection, &state.atoms, target, source, taken);
         xdnd_unwatch(&state, source);
         drop(state);
@@ -2721,7 +2746,7 @@ fn check_gtk_frame_extents_supported(
     supported_atom_ids.contains(&atoms._GTK_FRAME_EXTENTS)
 }
 
-// HOB PATCH, down to `xdnd_send_status`: see `xdnd`.
+// HOB PATCH, down to `xdnd_tell`: see `xdnd`.
 fn xdnd_names(atoms: &XcbAtoms) -> xdnd::Names {
     xdnd::Names {
         selection: atoms.XdndSelection,
@@ -2756,13 +2781,16 @@ fn xdnd_stop_request(state: &mut X11ClientState) {
         state.loop_handle.remove(time_limit);
     }
     if let Some(request) = request {
-        state
-            .xcb_connection
-            .destroy_window(request.requestor)
-            .map(|cookie| cookie.ignore_error())
-            .log_err();
-        state.xcb_connection.flush().log_err();
+        xdnd_destroy(&state.xcb_connection, request.requestor);
     }
+}
+
+fn xdnd_destroy(xcb_connection: &XCBConnection, requestor: xproto::Window) {
+    xcb_connection
+        .destroy_window(requestor)
+        .map(|cookie| cookie.ignore_error())
+        .log_err();
+    xcb_connection.flush().log_err();
 }
 
 fn xdnd_unwatch(state: &X11ClientState, source: xproto::Window) {

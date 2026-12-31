@@ -150,8 +150,7 @@ pub(crate) struct ComponentUniformCollection {
     pub(crate) focus_handle: gpui::FocusHandle,
     pub(crate) clicks: ItemClicks,
     pub(crate) last_reveal: Option<(String, usize)>,
-    /// With the event it was told as: a list that asks for something else needs its rows.
-    pub(crate) requested: Reported<(String, Range<usize>)>,
+    pub(crate) requested: Reported<Range<usize>>,
     pub(crate) pending_requested_range: Option<Range<usize>>,
     pub(crate) range_emit_scheduled: bool,
     pub(crate) input_entities: HashMap<String, gpui::Entity<NativeTextInput>>,
@@ -471,8 +470,10 @@ pub(crate) fn schedule_range(
             return;
         };
         let listener = runtime.events.listener();
-        let request = (event.clone(), requested_range.clone());
-        if !component.requested.is_news(listener, request) {
+        if !component
+            .requested
+            .is_news(listener, &event, requested_range.clone())
+        {
             return;
         }
         emit_range(

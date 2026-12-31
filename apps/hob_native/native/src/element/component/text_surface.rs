@@ -829,7 +829,7 @@ fn emit_geometry_events(
             f32::from(scroll.y).round() as i32,
             f32::from(line_height).round() as i32,
         );
-        if surface.last_viewport.is_news(listener, key) {
+        if surface.last_viewport.is_news(listener, event, key) {
             let _ = push_event(
                 runtime,
                 NativeEvent::Viewport {
@@ -861,7 +861,7 @@ fn emit_geometry_events(
                     f32::from(bounds.size.width).round() as i32,
                     f32::from(bounds.size.height).round() as i32,
                 );
-                if surface.last_caret.is_news(listener, key) {
+                if surface.last_caret.is_news(listener, event, key) {
                     let _ = push_event(
                         runtime,
                         NativeEvent::Geometry {
@@ -920,7 +920,7 @@ fn emit_geometry_events(
                     .collect(),
             });
         }
-        if surface.last_range_geometry.is_news(listener, key) {
+        if surface.last_range_geometry.is_news(listener, event, key) {
             let _ = push_event(
                 runtime,
                 NativeEvent::RangeGeometry {

@@ -1206,7 +1206,7 @@ defmodule Hob.Inspector do
 
     cond do
       dropped && dropped.value.payload.refused ->
-        "refused: drop target #{dropped.value.target_id} was offered more than 16 MiB of paths"
+        "refused: drop target #{dropped.value.target_id} was offered more than 100,000 files or 16 MiB of paths"
 
       dropped ->
         "dropped on #{dropped.value.target_id}"

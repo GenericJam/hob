@@ -53,7 +53,8 @@ defmodule Hob.Native do
       from the element's top left and go on outside of it, `width` and `height` are its size. Each
       `:down` is followed by one `:up`, unless the element goes first.
     * `{:bounds, tag, %{x: x, y: y, width: width, height: height}}` - where the element is in the
-      window, when it is first drawn and each time that changes.
+      window, when it is first drawn, each time that changes, and when the tag does. The same goes for
+      `:scroll`, `:viewport`, `:caret` and `:geometry`.
     * `{:scroll, tag, info}` - a `<scroll>` moved, or its size or content did: `offset_y`,
       `max_offset_y`, `viewport_height` and `content_height`.
     * `{:keydown, tag, %{key: key}}` and `{:keyup, tag, %{key: key}}` - a key in a `<text_input>`:
@@ -70,14 +71,14 @@ defmodule Hob.Native do
       Paths are binaries and needn't be UTF-8. On X11 they are what the other program gave, byte for
       byte. macOS and Windows have names that are no text only by mistake: macOS brings those
       changed, Windows leaves them out. A drag over Wayland isn't taken if the other program wrote such
-      a name without escaping it. A drop of more than 16 MiB of paths has `refused: :too_large` in
-      place of `paths`, and no `:drag_enter` came before it.
+      a name without escaping it. A drop of more than 100,000 files, or 16 MiB of paths, has
+      `refused: :too_large` in place of `paths`, and no `:drag_enter` came before it.
     * `{:copy, tag, %{}}` - a text was put on the clipboard.
     * `{:paste, tag, %{text: text, paths: paths}}` - what is on the clipboard, asked for by a button.
       `text` is `nil` if there is none. `paths` are the files that were copied, on macOS and Windows.
       macOS may give their names as `text` too. On Linux they aren't asked for: if the file manager
-      offers the names as a text as well, that is what comes. Of more than 16 MiB it is
-      `%{refused: :too_large}`.
+      offers the names as a text as well, that is what comes. Of more than 16 MiB, or
+      100,000 files, it is `%{refused: :too_large}`.
 
   From a `<text_surface>`, all with the `:revision` of its `Hob.Text.Buffer`:
 

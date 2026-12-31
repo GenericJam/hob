@@ -345,11 +345,12 @@ impl BoundsCache {
             .retain(|_, (seen, _)| *seen + 1 >= generation);
     }
 
-    /// Records `value`, and says whether it is news to `listener`.
+    /// Records `value`, and says whether it is news to `listener` as `event`.
     pub(crate) fn observe(
         &mut self,
         window_id: u64,
         listener: u64,
+        event: &str,
         value: &crate::event::ElementBoundsGeometry,
     ) -> bool {
         let window = self.windows.entry(window_id).or_default();
@@ -357,11 +358,12 @@ impl BoundsCache {
         match window.entries.get_mut(&value.id) {
             Some((seen, reported)) => {
                 *seen = generation;
-                !reported.knows(listener, value) && reported.is_news(listener, value.clone())
+                !reported.knows(listener, event, value)
+                    && reported.is_news(listener, event, value.clone())
             }
             None => {
                 let mut reported = ReportedBounds::default();
-                reported.is_news(listener, value.clone());
+                reported.is_news(listener, event, value.clone());
                 window
                     .entries
                     .insert(value.id.clone(), (generation, reported));
@@ -403,18 +405,19 @@ mod bounds_cache_tests {
         let mut cache = BoundsCache::default();
         cache.begin_frame(1);
         for index in 0..1024 {
-            assert!(cache.observe(1, 0, &bounds(&format!("row-{index}"))));
+            assert!(cache.observe(1, 0, "a", &bounds(&format!("row-{index}"))));
         }
         cache.begin_frame(1);
         for index in 0..1024 {
-            assert!(!cache.observe(1, 0, &bounds(&format!("row-{index}"))));
+            assert!(!cache.observe(1, 0, "a", &bounds(&format!("row-{index}"))));
         }
-        assert!(cache.observe(1, 0, &bounds("new-sidebar")));
+        assert!(cache.observe(1, 0, "a", &bounds("new-sidebar")));
         let mut moved = bounds("row-0");
         moved.y = 30.0;
-        assert!(cache.observe(1, 0, &moved));
-        assert!(!cache.observe(1, 0, &moved));
-        assert!(cache.observe(1, 1, &moved), "a new process is told");
+        assert!(cache.observe(1, 0, "a", &moved));
+        assert!(!cache.observe(1, 0, "a", &moved));
+        assert!(cache.observe(1, 1, "a", &moved), "a new process is told");
+        assert!(cache.observe(1, 1, "b", &moved), "and so is another event");
     }
 
     #[test]
@@ -422,19 +425,19 @@ mod bounds_cache_tests {
         let mut cache = BoundsCache::default();
         for generation in 0..100 {
             cache.begin_frame(1);
-            assert!(cache.observe(1, 0, &bounds("stable")) == (generation == 0));
-            assert!(cache.observe(1, 0, &bounds(&format!("transient-{generation}"))));
+            assert!(cache.observe(1, 0, "a", &bounds("stable")) == (generation == 0));
+            assert!(cache.observe(1, 0, "a", &bounds(&format!("transient-{generation}"))));
         }
         cache.begin_frame(1);
         assert!(cache.len(1) <= 2, "retired ids must be pruned");
-        assert!(!cache.observe(1, 0, &bounds("stable")));
+        assert!(!cache.observe(1, 0, "a", &bounds("stable")));
 
         cache.begin_frame(2);
-        assert!(cache.observe(2, 0, &bounds("stable")));
+        assert!(cache.observe(2, 0, "a", &bounds("stable")));
         cache.forget_window(2);
         assert_eq!(cache.len(2), 0);
         assert!(
-            cache.observe(2, 0, &bounds("stable")),
+            cache.observe(2, 0, "a", &bounds("stable")),
             "a reopened window reports again"
         );
     }

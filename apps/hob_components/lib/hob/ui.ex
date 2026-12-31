@@ -620,6 +620,10 @@ defmodule Hob.UI do
   def rich_text(assigns) when is_map(assigns) do
     assigns = normalize_attr_key(assigns, :"phx-link")
     assigns = ComponentsSchema.apply_defaults(assigns, :ui_rich_text)
+    # The runs count in the text that is drawn.
+    text = assigns.text
+    text = if is_binary(text), do: String.replace_invalid(text), else: text
+    assigns = %{assigns | text: text}
     Validation.validate_rich_text!(assigns)
     component(:ui_rich_text, assigns)
   end

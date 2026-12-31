@@ -255,7 +255,7 @@ defmodule Hob.Element do
       if is_binary(name) and not String.valid?(name) do
         raise Hob.Element.RefusedError,
               "#{key} on a #{type} isn't UTF-8. Only a text may be anything, for it isn't " <>
-                "given back. Base.url_encode64/1 makes an ID of any bytes"
+                "given back. A file's path belongs in the tag, which carries any bytes"
       end
     end
 
