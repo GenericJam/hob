@@ -13,6 +13,8 @@
 
 ### Changed
 
+- The README and the guide "Your first application" begin with a `Hob.Window`. `Hob.Application` and
+  `Hob.View` are described after it. (#83)
 - `handle_event/3` in a `Hob.Window` is a compile error that shows the right form, and so are
   `handle_window_event/3`, `handle_params/3`, `handle_call/3`, `handle_cast/2` and
   `handle_continue/2`. Nothing ever called them. (#83)

@@ -11,6 +11,7 @@
 
 - Opening or updating a window with a control on a host without controls names the control and the
   setting. It raised a bare "argument error". (#71)
+- The same for a `Hob.Window`, whose `Hob.Windows.open/5` returned `{:error, :invalid_tree}`.
 - `UI.pan_zoom` shows its content fitted as soon as it appears. In a viewport smaller than the window
   the content was too large and off to one side until something else drew the window again.
 - The inspector finds a virtual list, a data table or a tree as soon as it is drawn. Now and then it

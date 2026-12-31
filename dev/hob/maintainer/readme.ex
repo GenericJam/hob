@@ -1,10 +1,14 @@
 defmodule Hob.Maintainer.Readme do
-  @moduledoc "Reads the code a new user copies from hob's README."
+  @moduledoc "Reads the code a new user copies from a README or a guide."
 
-  @doc "The Elixir blocks of \"Your first window\": the dependencies, the app and the supervised children."
+  @doc "The Elixir blocks of hob's README under \"Your first window\": the dependencies, the window and the application."
   @spec first_window(String.t()) :: [String.t()]
-  def first_window(readme) do
-    [_before, rest] = String.split(readme, "\n## Your first window\n")
+  def first_window(readme), do: elixir_blocks(readme, "Your first window")
+
+  @doc "The Elixir blocks under the second-level heading `heading`."
+  @spec elixir_blocks(String.t(), String.t()) :: [String.t()]
+  def elixir_blocks(markdown, heading) do
+    [_before, rest] = String.split(markdown, "\n## #{heading}\n")
     [section | _after] = String.split(rest, "\n## ")
 
     ~r/^```elixir\n(.*?)^```$/ms
