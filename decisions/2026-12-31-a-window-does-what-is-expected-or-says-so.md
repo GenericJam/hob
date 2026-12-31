@@ -22,6 +22,8 @@ Where hob can do what everyone expects, it does. Where it doesn't, it says so by
   LiveView.
 - A window's name is any term, as a tag is. An integer isn't: `close/3` and the others would take it for
   a window's ID.
+- A window's arguments are a map. A keyword list in their place raises: it is most often meant as options,
+  and `title:` ended up in the assigns without a word.
 - Callbacks of LiveView, GenServer and `Hob.View` that nothing would call stop the compiler, with the
   form to write: `handle_event/3`, `handle_window_event/3`, `handle_params/3`, `handle_call/3`,
   `handle_cast/2`, `handle_continue/2`. Only public functions: a private `handle_event/3` that

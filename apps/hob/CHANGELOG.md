@@ -16,6 +16,8 @@
 - `handle_event/3` in a `Hob.Window` is a compile error that shows the right form, and so are
   `handle_window_event/3`, `handle_params/3`, `handle_call/3`, `handle_cast/2` and
   `handle_continue/2`. Nothing ever called them. (#83)
+- The arguments of `Hob.Windows.open/5` are a map, as those of `Hob.Socket.open_window/5` were. Anything
+  else raises. In a keyword list there, options such as `title:` were lost among the assigns. (#83)
 - Outside production a window's failure is told in full, in the log and by `Hob.Windows.open/5`,
   where it was `:redacted` or "message withheld". In production as before, and a window's name is
   now reduced to its atoms there. `:dev_warnings` decides. (#83)

@@ -115,13 +115,15 @@ defmodule Hob.Socket do
   @doc """
   Asks for a window named `name`, showing `module` mounted with `args`.
 
-  `opts` are those of `Hob.Window.Options`, and win over what follows the module's
+  `args` are a map. `opts` are those of `Hob.Window.Options`, and win over what follows the module's
   `use Hob.Window`. If one is open it is focused and keeps its state and its own arguments. To
   replace it, close it first: `socket |> close_window(name) |> open_window(name, module, args)`.
   """
   @spec open_window(t(), window_name(), module(), map(), keyword()) :: t()
   def open_window(%__MODULE__{} = socket, name, module, args \\ %{}, opts \\ [])
-      when is_atom(module) and is_map(args) do
+      when is_atom(module) do
+    :ok = Options.check_args!(args)
+
     unless valid_name?(name) do
       raise ArgumentError,
             "expected a window name, any term but nil, :self, an empty string and an integer, " <>

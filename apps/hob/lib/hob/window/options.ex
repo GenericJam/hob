@@ -47,6 +47,19 @@ defmodule Hob.Window.Options do
     new!(Keyword.merge(given(module), opts))
   end
 
+  @doc """
+  Raises `ArgumentError` unless a window's arguments are a map. A keyword list there is most often
+  meant as options, which would be lost in the assigns.
+  """
+  @spec check_args!(term()) :: :ok
+  def check_args!(args) when is_map(args), do: :ok
+
+  def check_args!(_args) do
+    raise ArgumentError,
+          "a window's arguments are a map, as in %{title: ...}. Its options come after them, as in " <>
+            "%{}, title: \"To-do\", or in use Hob.Window"
+  end
+
   # A window need not `use Hob.Window`. What isn't a module at all is refused elsewhere.
   defp given(module) do
     if is_atom(module) and Code.ensure_loaded?(module) and

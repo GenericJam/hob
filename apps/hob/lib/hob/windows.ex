@@ -156,8 +156,8 @@ defmodule Hob.Windows do
   @doc """
   Opens a window named `name`, showing `module` mounted with `args`, and returns once it is
   open. The name is any term, such as `{:details, id}` (`t:Hob.Socket.window_name/0`). `opts` are
-  those of `Hob.Window.Options`, and win over what follows the module's `use Hob.Window`; a wrong
-  one raises `ArgumentError`.
+  those of `Hob.Window.Options`, and win over what follows the module's `use Hob.Window`. A wrong
+  one raises `ArgumentError`, and so do `args` that aren't a map.
 
   If a window with that name is open already it is focused instead, and `module`, `args` and
   `opts` are ignored. `{:error, :closed}` means that it was closed before it was open, by
@@ -166,9 +166,10 @@ defmodule Hob.Windows do
   Other reasons are for people. In production they keep only their atoms (`:dev_warnings` of
   `start_link/1`), so don't match on text or numbers in them.
   """
-  @spec open(GenServer.server(), Socket.window_name(), module(), map() | keyword(), keyword()) ::
+  @spec open(GenServer.server(), Socket.window_name(), module(), map(), keyword()) ::
           {:ok, Hob.Native.window_id(), pid()} | {:error, term()}
   def open(server, name, module, args \\ %{}, opts \\ []) do
+    :ok = Options.check_args!(args)
     options = Options.new!(module, opts)
 
     cond do
@@ -178,11 +179,7 @@ defmodule Hob.Windows do
       not is_atom(module) ->
         {:error, :invalid_module}
 
-      not (is_map(args) or Keyword.keyword?(args)) ->
-        {:error, :invalid_args}
-
       true ->
-        args = if is_map(args), do: args, else: Map.new(args)
         GenServer.call(server, {:open, spec(name, module, args, options)}, :infinity)
     end
   end

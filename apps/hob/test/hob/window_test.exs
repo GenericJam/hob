@@ -72,6 +72,30 @@ defmodule Hob.WindowTest do
     end
   end
 
+  test "options where the arguments belong are refused, and the message says where they go", %{
+    windows: windows
+  } do
+    # claude-haiku-5.5: Hob.Windows.open(:main, Todo.MainWindow, title: "To-do", size: {480, 600}).
+    # With the coordinator before it, the options are where the arguments belong.
+    socket = Socket.new(Scripted)
+
+    for open <- [
+          &Windows.open(windows, :main, Scripted, &1),
+          &Windows.open(windows, :main, Scripted, &1, title: "To-do"),
+          &Socket.open_window(socket, :main, Scripted, &1),
+          &Socket.open_window(socket, :main, Scripted, &1, title: "To-do")
+        ],
+        args <- [[title: "SECRET", size: {480, 600}], [], ["SECRET"], nil] do
+      error = assert_raise ArgumentError, fn -> open.(args) end
+      assert error.message =~ "arguments are a map"
+      assert error.message =~ "%{title: ...}"
+      assert error.message =~ "use Hob.Window"
+      refute error.message =~ "SECRET"
+    end
+
+    assert Windows.list(windows) == []
+  end
+
   test "a window calls Hob.Socket's functions by their names", %{windows: windows} do
     module =
       window("use Hob.Window", ~S'''
