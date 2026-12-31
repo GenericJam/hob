@@ -79,6 +79,14 @@ defmodule Hob.Window.ShortcutsTest do
         do: assert(read(list) == {[], [{[], :not_a_list}]})
   end
 
+  test "AltGr with a character is kept on Windows, and told of" do
+    described = [{"primary-alt-q", :a}, {"primary-alt-left", :b}]
+    assert {[%{key: "primary-alt-q"}, _], problems} = read(described, [], :windows)
+    assert problems == [{[0], :shortcut_altgr}]
+    assert Shortcuts.explain(:shortcut_altgr) =~ ~r/\.$/
+    assert {[_, _], []} = read(described, [], :linux)
+  end
+
   test "a wrong option costs the option and not the shortcut" do
     for {options, kind} <- [
           {:nothing, :bad_options},

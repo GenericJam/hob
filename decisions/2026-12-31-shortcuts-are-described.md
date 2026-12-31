@@ -29,6 +29,13 @@ twelve keys that only mean something while its clean-up questions are on the scr
   the keys that edit text, such as Ctrl+C. A text field that has the focus keeps them, and a file
   manager needs them for its files.
 
+- **Which keys edit, the text fields themselves say:** a shortcut leaves a focused field every key
+  whose binding moves the caret, selects or changes text on that system, whatever its priority. A
+  list of our own missed Ctrl+Left, and Ctrl+K on a Mac. Search, Enter and Escape stay free. The
+  same now holds for the commands of `Hob.Runtime`.
+- **Ctrl+Alt with a character is allowed on Windows, with a warning.** It is AltGr there. A field that
+  has the focus gets the character it types, and elsewhere the shortcut works.
+
 Turned down:
 
 - **An attribute on an element,** such as `on_key`. A key works wherever the focus is, so it would say

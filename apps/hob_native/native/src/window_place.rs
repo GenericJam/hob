@@ -6,6 +6,7 @@
 //! window systems place: with the content's corner a window would move down by its title bar each
 //! time it is opened.
 
+use crate::window_state::{apply, WindowOp};
 use crate::{atoms, gpui};
 use rustler::{Encoder, Env, NifMap, NifResult, Term};
 
@@ -35,7 +36,7 @@ pub(crate) struct Place {
 pub(crate) struct OpensAt {
     x: f64,
     y: f64,
-    maximized: bool,
+    pub(crate) maximized: bool,
     display: Option<String>,
 }
 
@@ -86,25 +87,29 @@ fn usable(cx: &gpui::App, display: &crate::inspect::DisplayInfo) -> [f64; 4] {
 }
 
 /// Where the window is now. While it is maximized, in fullscreen or minimized it has the rectangle
-/// it returns to: that of `before`.
+/// it returns to: that of `before`. `state` is how it is now.
 pub(crate) fn place(
     window: &gpui::Window,
     cx: &gpui::App,
+    state: &crate::window_state::WindowState,
     ui_scale: f32,
     before: Option<&Place>,
 ) -> Place {
-    let state = crate::window_state::state(window, cx);
+    if let (true, Some(before)) = (
+        crate::window_state::has_borrowed_place(window, state),
+        before,
+    ) {
+        // One that is minimized comes back as it was, and not every system says how that was.
+        let maximized = state.maximized || (state.minimized == Some(true) && before.maximized);
+        return Place {
+            maximized,
+            ..before.clone()
+        };
+    }
     let display = known_displays(cx)
         .into_iter()
         .find(|(id, _display)| Some(*id) == state.display)
         .map(|(_id, display)| display);
-    let borrowed = crate::window_state::has_borrowed_place(window, &state);
-    if let (true, Some(before)) = (borrowed, before) {
-        return Place {
-            maximized: state.maximized,
-            ..before.clone()
-        };
-    }
     let content = window.viewport_size();
     let (x, y) = crate::ui_scale::frame_origin(window).unwrap_or_else(|| {
         let origin = window.bounds().origin;
@@ -123,8 +128,14 @@ pub(crate) fn place(
 
 /// The place of a window that is about to be put `at` one. It is drawn before that, and one that is
 /// maximized at once is never seen where it returns to.
-pub(crate) fn opening(window: &gpui::Window, cx: &gpui::App, ui_scale: f32, at: &OpensAt) -> Place {
-    let now = place(window, cx, ui_scale, None);
+pub(crate) fn opening(
+    window: &gpui::Window,
+    cx: &gpui::App,
+    state: &crate::window_state::WindowState,
+    ui_scale: f32,
+    at: &OpensAt,
+) -> Place {
+    let now = place(window, cx, state, ui_scale, None);
     let display = displays(cx)
         .into_iter()
         .find(|display| Some(&display.id) == at.display.as_ref())
@@ -138,11 +149,23 @@ pub(crate) fn opening(window: &gpui::Window, cx: &gpui::App, ui_scale: f32, at: 
     }
 }
 
-/// Puts a window that has just been opened where it was. Where the window system places windows
-/// itself (Wayland) it stays there.
-pub(crate) fn put(window: &mut gpui::Window, cx: &mut gpui::App, at: &OpensAt) {
-    use crate::window_state::{apply, WindowOp};
+/// The display a window opens on, if it is another than the primary one: its size has to fit there.
+pub(crate) fn other_display(
+    cx: &gpui::App,
+    at: &OpensAt,
+) -> Option<std::rc::Rc<dyn gpui::PlatformDisplay>> {
+    let (id, _display) = known_displays(cx)
+        .into_iter()
+        .find(|(_id, display)| Some(&display.id) == at.display.as_ref() && !display.primary)?;
+    cx.displays()
+        .into_iter()
+        .find(|display| u64::from(display.id()) == id)
+}
 
+/// Puts a window that has just been opened where it was. Where the window system places windows
+/// itself (Wayland) it stays there. macOS and Windows move it once the caller's update is over, and
+/// one that is maximized before that would be so on the wrong display (`maximize`).
+pub(crate) fn put(window: &mut gpui::Window, cx: &mut gpui::App, at: &OpensAt) {
     let display = known_displays(cx)
         .into_iter()
         .find(|(_id, display)| Some(&display.id) == at.display.as_ref())
@@ -156,9 +179,11 @@ pub(crate) fn put(window: &mut gpui::Window, cx: &mut gpui::App, at: &OpensAt) {
             display,
         },
     );
-    if at.maximized {
-        let _ = apply(window, cx, WindowOp::Maximize(true));
-    }
+}
+
+/// For a window that was maximized, in an update after that of `put`.
+pub(crate) fn maximize(window: &mut gpui::Window, cx: &mut gpui::App) {
+    let _ = apply(window, cx, WindowOp::Maximize(true));
 }
 
 pub(crate) fn encode_window_place_event(env: Env, window_id: u64, place: Place) -> NifResult<Term> {

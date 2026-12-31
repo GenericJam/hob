@@ -18,7 +18,8 @@ defmodule Hob.Native.GPUI do
 
   ### Events
 
-  A window hears of clicks, changes and the request to close. A tree that asks for another event,
+  A window hears of clicks, shortcuts, changes, the request to close, and how it is: dark mode, its
+  state and its place. A tree that asks for another event,
   with `phx-submit` or `phx-scroll` for example, fails to render. So does one with a control that
   would need one: `Hob.UI.tree/1`, a dropdown menu with an item to choose, a drop target or
   something to drag, a list or table that loads as it scrolls, a column that sorts, a link in rich

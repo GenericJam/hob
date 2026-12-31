@@ -56,6 +56,10 @@ The published crate `gpui_platform_linux` 0.3.0 from crates.io, substituted thro
   an Expose would draw. `hob_nif`'s `covered.rs` calls it so the inspector reads a covered
   window. Only a window the Composite extension doesn't redirect is ever reported obscured
   (`Xvfb -extension Composite`).
+- **`appearance_pending`** (`src/linux/xdg_desktop_portal.rs`, `src/linux.rs`,
+  `src/gpui_platform_linux.rs`): whether the desktop portal has yet to say if the desktop is dark.
+  `hob_nif`'s `window.rs` holds the first window for the answer, a moment at most: upstream opens
+  it light and turns it dark.
 - **Window geometry follows the client inset** (`src/linux/wayland/window.rs`,
   `set_client_inset`): a toplevel's geometry is set again when the inset changes. Upstream
   sets it only at the next configure; until then the shadow counts as part of the window, and

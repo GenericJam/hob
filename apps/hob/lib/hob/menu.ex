@@ -168,7 +168,8 @@ defmodule Hob.Menu do
 
     * a label that can't be shown as it is gets a space or `�` for what can't;
     * an item without a label or a tag that can be sent is left out;
-    * a shortcut that can't work is left out and its item stays. Of two items with the same one,
+    * a shortcut that can't work is left out and its item stays. One that only types something on
+      some keyboards stays too. Of two items with the same one,
       the first in the bar keeps it;
     * an option that can't be used gets its default.
 
@@ -320,8 +321,11 @@ defmodule Hob.Menu do
         path = [item.label | path]
 
         case key_problem(item, path, seen, system) do
-          nil -> {item, {Map.put(seen, key, {item, path}), problems}}
-          problem -> {%{item | key: nil}, {seen, [problem | problems]}}
+          nil ->
+            {item, {Map.put(seen, key, {item, path}), warned(item, path, system) ++ problems}}
+
+          problem ->
+            {%{item | key: nil}, {seen, [problem | problems]}}
         end
 
       %{items: items} = menu, acc ->
@@ -345,6 +349,16 @@ defmodule Hob.Menu do
 
       _free ->
         nil
+    end
+  end
+
+  defp warned(item, path, system) do
+    case Shortcut.warning(item.key, system) do
+      nil ->
+        []
+
+      {kind, reason} ->
+        [{item.at, kind, "#{place(path)} has the shortcut #{inspect(item.key)}, which #{reason}"}]
     end
   end
 

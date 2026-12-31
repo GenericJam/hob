@@ -48,6 +48,7 @@ defmodule Hob.Window.OptionsTest do
       resizable: nil,
       chrome: :none,
       place: %{x: 1, y: 1, width: 1, height: 1},
+      place: %Hob.WindowPlacement{x: "1", y: 1, width: 1, height: 1},
       remember: true,
       remember: "",
       remember: {:secret, 1},

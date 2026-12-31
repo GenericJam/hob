@@ -186,6 +186,8 @@ mod window;
 mod window_place;
 #[cfg(feature = "real-gpui")]
 mod window_process;
+#[cfg(all(feature = "real-gpui", target_os = "linux"))]
+mod x11;
 
 #[cfg(feature = "real-gpui")]
 use element::*;

@@ -26,7 +26,7 @@ defmodule Hob.Window.Options do
       (`Hob.WindowPlacement`). The first time it has the `:size`. Two windows need two names.
     * `:place` - a `Hob.WindowPlacement` to open at, for an app that keeps places itself. Its size
       counts instead of `:size`, and a place that `:remember` finds instead of both. On Wayland
-      the system places windows, and only the size is of use.
+      the system places windows, and only the size and whether it was maximized are of use.
     * `:chrome` - `:system`, the default, for the system's title bar, or `:content` to have the
       app draw there.
 
@@ -77,7 +77,12 @@ defmodule Hob.Window.Options do
     do: is_integer(width) and width > 0 and is_integer(height) and height > 0
 
   defp valid?(:place, nil), do: true
-  defp valid?(:place, place), do: is_struct(place, Hob.WindowPlacement)
+
+  defp valid?(:place, %Hob.WindowPlacement{} = place) do
+    numbers = [place.x, place.y, place.width, place.height]
+    Enum.all?(numbers, &is_number/1) and is_boolean(place.maximized)
+  end
+
   defp valid?(:remember, name) when is_atom(name), do: not is_boolean(name)
 
   defp valid?(:remember, name), do: is_binary(name) and name != "" and String.valid?(name)
@@ -88,7 +93,7 @@ defmodule Hob.Window.Options do
 
   defp expected(:title), do: "valid UTF-8 text of at most #{@max_title_bytes} bytes"
   defp expected(:resizable), do: "a boolean"
-  defp expected(:place), do: "a Hob.WindowPlacement"
+  defp expected(:place), do: "a Hob.WindowPlacement with numbers for its place and size"
   defp expected(:remember), do: "a name, an atom or a string that isn't empty"
   defp expected(:chrome), do: ":system or :content"
   defp expected(_size), do: "{width, height}, both positive integers"

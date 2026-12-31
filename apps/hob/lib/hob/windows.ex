@@ -915,12 +915,13 @@ defmodule Hob.Windows do
   defp cancel_timer(nil), do: :ok
   defp cancel_timer(timer), do: Process.cancel_timer(timer)
 
-  # Mix is only there in development and tests, never in a release.
+  # Mix is only there in development and tests, never in a release. A plain `elixir` can load it,
+  # but doesn't start it, and then it can't be asked.
   defp dev_warnings? do
     Application.get_env(
       :hob,
       :dev_warnings,
-      Code.ensure_loaded?(Mix) and Mix.env() != :prod
+      List.keymember?(Application.started_applications(), :mix, 0) and Mix.env() != :prod
     )
   end
 end

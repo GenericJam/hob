@@ -115,6 +115,44 @@ defmodule Hob.Windows.ShortcutsE2ETest do
     assert heard() == [{:change, :text, "r"}, {:click, :refresh, @plain}]
   end
 
+  # What a text field does with these on Linux: moves the caret, selects, deletes, undoes.
+  @editing ~w(ctrl+a ctrl+c ctrl+x ctrl+v ctrl+z ctrl+y ctrl+shift+z ctrl+Left ctrl+Right
+              ctrl+shift+Left ctrl+shift+Right ctrl+Home ctrl+End ctrl+shift+Home ctrl+shift+End
+              ctrl+BackSpace ctrl+Delete ctrl+Insert shift+Insert shift+Delete shift+Left
+              shift+Right shift+Home shift+End Left Right Home End BackSpace Delete)
+
+  for priority <- [:control, :window] do
+    @tag x11()
+    test "no shortcut with priority #{priority} takes a key a text field edits with", %{
+      windows: windows
+    } do
+      others = ~w(ctrl+f alt+Left ctrl+alt+q)
+      all = ["ctrl+Return" | @editing] ++ others
+      shortcuts = for key <- all, do: {shortcut(key), key, priority: unquote(priority)}
+      keys = open_keys(windows, %{shortcuts: shortcuts})
+
+      # Without a field every one of them is the window's.
+      press(all)
+      assert clicked(heard()) == all
+
+      set(windows, keys, %{focus: 1})
+      press(["a", "b" | all])
+      # Enter submits in a field, with Ctrl too, unless the window asks for it first.
+      enter = if unquote(priority) == :window, do: ["ctrl+Return"], else: []
+      assert clicked(heard()) == enter ++ others
+    end
+  end
+
+  defp shortcut(key) do
+    key
+    |> String.downcase()
+    |> String.replace("ctrl+", "primary-")
+    |> String.replace("return", "enter")
+    |> String.replace("+", "-")
+  end
+
+  defp clicked(heard), do: for({:click, tag, _info} <- heard, do: tag)
+
   @tag x11()
   test "they come, change and go with the assigns", %{windows: windows} do
     keys = open_keys(windows, %{})

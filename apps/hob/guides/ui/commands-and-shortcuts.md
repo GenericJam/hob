@@ -25,7 +25,9 @@ A shortcut sends the same click as a button with that tag, always with `modifier
 is held down sends more of them, with `repeat: true` in `info`. The shortcut of an item in
 `menus/1` works without an entry here. The options, which keys repeat, and what stays with a focused
 control are as described below. Keys are written as for menus ([Menus](menus.md)): signs such as
-`"primary-!"` work too. A shortcut that can't work is left out, and in development the log says why.
+`"primary-!"` work too. A text field that has the focus keeps every key that types or edits in it,
+also Ctrl+Left and, on a Mac, Ctrl+A. Space, Enter and Escape don't repeat unless you ask for it. A
+shortcut that can't work is left out, and in development the log says why.
 
 Hob windows can bind application-owned command IDs to keyboard shortcuts. A
 command uses the same event ID as a button or menu action, so the

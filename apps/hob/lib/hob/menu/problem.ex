@@ -37,6 +37,8 @@ defmodule Hob.Menu.Problem do
     shortcut_one_key:
       "A shortcut has primary and ctrl, which are one key on this system; the item has none.",
     shortcut_types: "A shortcut types a character on a Mac; the item has none.",
+    shortcut_altgr:
+      "A shortcut is Ctrl+Alt with a character, which types a sign on many keyboards; the item keeps it.",
     shortcut_edits_text: "A shortcut edits text in every text field; the item has none.",
     shortcut_taken: "Two items have the same shortcut; the first in the bar keeps it.",
     letter_taken: "Two entries of a menu ask for the same letter; the first has it.",

@@ -32,13 +32,48 @@ fn main() -> Result<(), Box<dyn Error>> {
         [command, actions @ ..] if command == "keys" => keys(actions),
         [command, window] if command == "watch-keys" => watch_keys(window.parse()?),
         [command, delay, names @ ..] if command == "tap-keys" => tap_keys(delay.parse()?, names),
+        [command, delay] if command == "dark-portal" => dark_portal(delay.parse()?),
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "usage: hob-e2e-driver close-window WINDOW_ID | minimum-size WINDOW_ID | \
              capture-window WINDOW_ID PATH | window-manager | stale-window-manager | \
-             clear-window-manager | keys (down|up KEY)... | watch-keys WINDOW_ID | tap-keys DELAY_MS KEY...",
+             clear-window-manager | keys (down|up KEY)... | watch-keys WINDOW_ID | \
+             tap-keys DELAY_MS KEY... | dark-portal DELAY_MS",
         )
         .into()),
+    }
+}
+
+/// The settings of a desktop that is dark, as xdg-desktop-portal gives them. Each answer takes
+/// `delay` ms. Prints a line once it can be asked, and stays until it is killed.
+fn dark_portal(delay: u64) -> Result<(), Box<dyn Error>> {
+    let _connection = zbus::blocking::connection::Builder::session()?
+        .serve_at("/org/freedesktop/portal/desktop", DarkSettings { delay })?
+        .name("org.freedesktop.portal.Desktop")?
+        .build()?;
+    println!("ready");
+    loop {
+        thread::park();
+    }
+}
+
+struct DarkSettings {
+    delay: u64,
+}
+
+#[zbus::interface(name = "org.freedesktop.portal.Settings")]
+impl DarkSettings {
+    fn read(&self, namespace: &str, key: &str) -> zbus::fdo::Result<zbus::zvariant::OwnedValue> {
+        thread::sleep(Duration::from_millis(self.delay));
+        match (namespace, key) {
+            ("org.freedesktop.appearance", "color-scheme") => Ok(1_u32.into()),
+            _ => Err(zbus::fdo::Error::Failed("no such setting".into())),
+        }
+    }
+
+    #[zbus(property)]
+    fn version(&self) -> u32 {
+        2
     }
 }
 
@@ -265,6 +300,10 @@ fn keysym(name: &str) -> Option<u32> {
             "Tab" => Some(0xff09),
             "Return" => Some(0xff0d),
             "Escape" => Some(0xff1b),
+            "Home" => Some(0xff50),
+            "End" => Some(0xff57),
+            "Insert" => Some(0xff63),
+            "Delete" => Some(0xffff),
             "Left" => Some(0xff51),
             "Up" => Some(0xff52),
             "Right" => Some(0xff53),

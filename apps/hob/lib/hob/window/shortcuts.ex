@@ -28,6 +28,8 @@ defmodule Hob.Window.Shortcuts do
     shortcut_one_key:
       "The key has primary and ctrl, which are one on this system; the shortcut is left out.",
     shortcut_types: "The key types a character on a Mac; the shortcut is left out.",
+    shortcut_altgr:
+      "The key is Ctrl+Alt with a character, which types a sign on many keyboards; the shortcut stays.",
     shortcut_taken:
       "A menu item has this key, or a shortcut before this one; the shortcut is left out.",
     bad_options: "The options must be a keyword list of :priority and :repeat; they are ignored.",
@@ -66,7 +68,8 @@ defmodule Hob.Window.Shortcuts do
          {:ok, key} <- key(keys, system),
          {:ok, key} <- free(key, taken) do
       {options, wrong} = options(options)
-      wrong = Enum.map(wrong, &{[index], &1})
+      warning = for {kind, _reason} <- List.wrap(Shortcut.warning(key, system)), do: kind
+      wrong = Enum.map(warning ++ wrong, &{[index], &1})
       shortcut = %{key: key, tag: tag, priority: options.priority, repeat: repeat?(key, options)}
       {[shortcut], {MapSet.put(taken, key), wrong ++ problems}}
     else

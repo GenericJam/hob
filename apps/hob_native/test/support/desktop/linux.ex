@@ -266,11 +266,12 @@ defmodule Hob.TestSupport.Desktop.Linux do
 
   # A running driver command (`window-manager`) whose output lines come to the caller as
   # port messages; a line on its input stops it.
-  def driver_port!(command, arguments \\ []) do
+  def driver_port!(command, arguments \\ [], env \\ []) do
     Port.open({:spawn_executable, System.find_executable("cargo")}, [
       :binary,
       :exit_status,
       line: 1_024,
+      env: env,
       args: ["run", "--quiet", "--manifest-path", @driver_manifest, "--", command | arguments]
     ])
   end
