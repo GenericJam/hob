@@ -157,11 +157,15 @@ defmodule Hob.Native.WindowProcessE2ETest do
         busy = open_busy(windows)
         focus_field(windows)
 
-        text = numbered(1_000)
-        type_with_corrections(text)
+        typed = 1_000 |> numbered() |> with_corrections() |> type(10) |> texts()
 
-        assert_receive {:text, ^text}, 60_000
-        assert shown(windows, id) == text
+        for text <- typed do
+          assert_receive {:text, heard}, 60_000
+          assert heard == text
+        end
+
+        refute_received {:text, _more}
+        assert shown(windows, id) == List.last(typed)
         assert %{ticks: ticks} = assigns(windows, :busy)
         assert ticks > 100
         assert Process.alive?(busy)
@@ -175,10 +179,9 @@ defmodule Hob.Native.WindowProcessE2ETest do
       open_busy(windows)
       focus_field(windows)
 
-      text = numbered(60)
-      Linux.type_fast!(text, 20)
-      # The field is ahead of the app by now.
-      assert shown_now(id) == text
+      text = 60 |> numbered() |> keys() |> type(20) |> texts() |> List.last()
+      # The field is ahead of the app by now, once the last letter is drawn.
+      assert eventually(fn -> shown_now(id) == text end)
       refute_received {:text, ^text}
 
       assert_receive {:text, ^text}, 30_000
@@ -194,12 +197,13 @@ defmodule Hob.Native.WindowProcessE2ETest do
           open_field(windows, %{field: unquote(field), slow: 20, store: store, refuse: true})
 
         focus_field(windows)
-        Linux.type_fast!("a1b2c3d4e5f6g7h8i9", 20)
+        typed = "a1b2c3d4e5f6g7h8i9" |> keys() |> type(20) |> texts() |> List.last()
+        letters = String.replace(typed, ~r/\d/, "")
         # The last letter comes in the last edit but one.
-        assert_receive {:text, "abcdefghi"}, 10_000
+        assert_receive {:text, ^letters}, 10_000
 
-        assert shown(windows, id) == "abcdefghi"
-        assert assigns(windows, :field).text == "abcdefghi"
+        assert shown(windows, id) == letters
+        assert assigns(windows, :field).text == letters
       end
     end
 
@@ -217,12 +221,10 @@ defmodule Hob.Native.WindowProcessE2ETest do
         Linux.resize!(window, 520, 260)
         place = Linux.window_info!(window).frame
 
-        text = numbered(400)
-        typing = Task.async(fn -> Linux.type_fast!(text, 20) end)
+        typing = Task.async(fn -> 400 |> numbered() |> keys() |> type(20) end)
         assert_receive {:text, <<_::binary-size(100), _rest::binary>>}, 20_000
         Process.exit(pid, :kill)
-        Task.await(typing, 60_000)
-
+        text = typing |> Task.await(120_000) |> texts() |> List.last()
         got = wait_for_text(String.slice(text, -40, 40))
         assert Windows.whereis(windows, :field) != pid
         assert Linux.window_id!("field") == window
@@ -548,7 +550,7 @@ defmodule Hob.Native.WindowProcessE2ETest do
     args = %{tag: :all, stay: false}
     {:ok, before, _pid} = open(windows, :before, Told, args)
     Linux.move_window!(Linux.window_id!("before"), 500, 0)
-    top = top(before)
+    top = top(before, "before")
 
     {:ok, runtime} = Backend.start_runtime()
     {:ok, lines} = Hob.Display.Native.menu_lines([{"File", [{"Save", "save", nil}]}])
@@ -561,8 +563,8 @@ defmodule Hob.Native.WindowProcessE2ETest do
     # They are drawn above the contents of a window, at once and in every later one.
     {:ok, _} = Backend.set_menus(runtime, lines)
     {:ok, later, _pid} = open(windows, :later, Told, args)
-    assert top(later) == top
-    refute eventually(fn -> top(before) != top end, 20)
+    assert top(later, "later") == top
+    refute eventually(fn -> top(before, "before") != top end, 20)
   end
 
   # ── Windows ───────────────────────────────────────────────────────────────
@@ -585,6 +587,8 @@ defmodule Hob.Native.WindowProcessE2ETest do
   defp open_busy(windows) do
     {:ok, _id, pid} = open(windows, :busy, Busy, %{})
     Linux.move_window!(Linux.window_id!("busy"), 500, 0)
+    # A new window gets the focus. Before it has, the field still seems to have it.
+    assert eventually(fn -> focused(windows) == [:busy] end)
     pid
   end
 
@@ -597,6 +601,15 @@ defmodule Hob.Native.WindowProcessE2ETest do
   defp focus_field(windows) do
     :ok = Windows.focus(windows, :field)
     assert eventually(fn -> focused(windows) == [:field] end)
+    %{id: id} = Enum.find(Windows.list(windows), &(&1.name == :field))
+    window = Linux.window_id!("field")
+
+    # In the window too, or the first keys go nowhere. Only a frame drawn since can tell.
+    assert Enum.any?(301..340, fn height ->
+             Linux.resize!(window, 400, height)
+             Process.sleep(50)
+             match?(%{focused: true}, field_element(id))
+           end)
   end
 
   # What the field shows once the app's answer to the last edit is drawn. The window's process
@@ -608,14 +621,16 @@ defmodule Hob.Native.WindowProcessE2ETest do
     shown_now(id)
   end
 
-  defp shown_now(id) do
+  defp shown_now(id), do: field_element(id).value
+
+  defp field_element(id) do
     {:ok, runtime} = GPUI.runtime(id)
     {:ok, layout} = Backend.inspect_layout(runtime, id)
-    Enum.find(layout.elements, &(&1.id == "field")).value
+    Enum.find(layout.elements, &(&1.id == "field"))
   end
 
   # How far down the contents of a `Told` begin.
-  defp top(id) do
+  defp top(id, title) do
     {:ok, runtime} = GPUI.runtime(id)
     # The first question only makes the frames after it say where things are.
     contents = fn ->
@@ -623,6 +638,9 @@ defmodule Hob.Native.WindowProcessE2ETest do
       Enum.find(layout.elements, &(&1.id == "all"))
     end
 
+    contents.()
+    # A window that nothing happens to draws no frame.
+    Linux.resize!(Linux.window_id!(title), 410, 300)
     assert eventually(fn -> contents.() != nil end)
     contents.().y
   end
@@ -695,23 +713,48 @@ defmodule Hob.Native.WindowProcessE2ETest do
     1..length |> Enum.map_join(" ", &"w#{&1}") |> String.slice(0, length)
   end
 
+  defp keys(text), do: text |> String.graphemes() |> Enum.map(&key/1)
+
+  # Types into the field, and returns the keys its window got. hob has to do right by these: on a
+  # busy machine the X server may repeat a key, and that isn't hob's fault. One that is missing
+  # isn't either, but then the test means nothing.
+  defp type(keys, delay) do
+    watch = Linux.watch_keys!(Linux.window_id!("field"))
+    Linux.press_fast!(keys, delay)
+    got = Linux.watched_keys(watch, length(keys))
+    missing = for {:del, some} <- List.myers_difference(keys, got), do: some
+    assert missing == [], "the X server never gave the window these keys"
+    got
+  end
+
   # After every seventh character a wrong one, taken back at once: the same text comes twice.
-  defp type_with_corrections(text) do
-    text
-    |> String.graphemes()
-    |> Enum.chunk_every(7)
-    |> Enum.flat_map(&(Enum.map(&1, fn key -> key(key) end) ++ ["x", "BackSpace"]))
-    |> Linux.press_fast!(10)
+  defp with_corrections(text) do
+    text |> keys() |> Enum.chunk_every(7) |> Enum.flat_map(&(&1 ++ ["x", "BackSpace"]))
+  end
+
+  # The text after each of the keys that changed it: BackSpace does nothing in an empty field.
+  defp texts(keys) do
+    ["" | texts] =
+      keys
+      |> Enum.scan("", fn
+        "BackSpace", text -> String.slice(text, 0..-2//1)
+        "space", text -> text <> " "
+        key, text -> text <> key
+      end)
+      |> then(&Enum.dedup(["" | &1]))
+
+    texts
   end
 
   defp key(" "), do: "space"
   defp key(character), do: character
 
-  defp wait_for_text(last) do
+  defp wait_for_text(last, newest \\ nil) do
     receive do
-      {:text, text} -> if String.ends_with?(text, last), do: text, else: wait_for_text(last)
+      {:text, text} ->
+        if String.ends_with?(text, last), do: text, else: wait_for_text(last, text)
     after
-      20_000 -> flunk("the field never got the end of the text")
+      20_000 -> flunk("the field never got the end of the text; it got #{inspect(newest)}")
     end
   end
 
