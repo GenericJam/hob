@@ -3,6 +3,8 @@ defmodule Hob.Window.ServerTest do
 
   import ExUnit.CaptureLog
 
+  import Hob.Menu, only: [item: 3, submenu: 2]
+
   alias Hob.Element
   alias Hob.Event.Tag
   alias Hob.Menu
@@ -360,8 +362,6 @@ defmodule Hob.Window.ServerTest do
     test "behind an open dialog the shortcuts and the items that are a click rest", %{
       windows: windows
     } do
-      import Hob.Menu, only: [item: 3, submenu: 2]
-
       render = fn assigns ->
         content = %Element{type: :ui_dialog_content, children: ["Really?"]}
         attrs = [id: "ask", title: "Delete", open: assigns.asking]
