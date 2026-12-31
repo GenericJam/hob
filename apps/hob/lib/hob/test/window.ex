@@ -6,12 +6,14 @@ defmodule Hob.Test.Window do
   crash it is still good. `window.windows` is the window's `Hob.Windows`.
   """
 
+  alias Hob.Element
   alias Hob.Event.Tag
+  alias Hob.Event.Value
   alias Hob.Test.Native
   alias Hob.Test.NativeSession
   alias Hob.Test.UI
-  alias Hob.Tree
   alias Hob.Window.Server
+  alias Hob.Window.Shown
   alias Hob.Window.Written
   alias Hob.Windows
 
@@ -42,7 +44,7 @@ defmodule Hob.Test.Window do
   end
 
   @doc false
-  @spec open!(module(), map() | keyword(), keyword()) :: t()
+  @spec open!(module(), map(), keyword()) :: t()
   def open!(module, args, opts) do
     {name, opts} = Keyword.pop(opts, :name, :main)
     {beside, opts} = Keyword.pop(opts, :in)
@@ -128,19 +130,9 @@ defmodule Hob.Test.Window do
   def tree(window), do: Written.tree(info!(window).tree)
 
   @doc false
-  @spec text(t() | Tree.element_node()) :: String.t()
+  @spec text(t() | Hob.Tree.element_node()) :: String.t()
   def text(%__MODULE__{} = window), do: window |> tree() |> text()
-  def text(tree), do: tree |> words() |> String.split() |> Enum.join(" ")
-
-  defp words(%{attrs: attrs, children: children}) do
-    attrs = Map.new(attrs)
-    shown = for name <- [:title, :label], text = attrs[name], is_binary(text), do: text <> " "
-    IO.iodata_to_binary([" ", shown, Enum.map(children, &words/1), " "])
-  end
-
-  defp words(text) when is_binary(text), do: text
-  defp words(number) when is_number(number), do: to_string(number)
-  defp words(_other), do: ""
+  def text(%{type: _type, attrs: attrs} = tree), do: Shown.text(%{tree | attrs: Map.new(attrs)})
 
   # ── Acting ────────────────────────────────────────────────────────────────
 
@@ -153,21 +145,21 @@ defmodule Hob.Test.Window do
   @doc false
   # As the native side would send it, if the window shows something that sends it.
   @spec dispatch(t(), {atom(), term(), term()}) :: t()
-  def dispatch(window, {kind, %{type: _type, attrs: attrs, children: _children} = element, value}) do
-    case Map.fetch(Map.new(attrs), on!(kind)) do
-      {:ok, tag} ->
-        dispatch(window, {kind, tag, value})
-
-      :error ->
-        raise ArgumentError, "the #{element.type} has no #{on!(kind)}: #{inspect(element.attrs)}"
-    end
-  end
-
-  def dispatch(window, {kind, tag, _value} = event) do
-    check_sender!(info!(window), on!(kind), tag, window)
-    perform!(window, {:events, [event]})
+  def dispatch(window, {kind, target, value}) do
+    {tag, sender, value} = sender!(info!(window), kind, target, value, window)
+    perform!(window, {:events, events({kind, tag, value}, sender)})
     window
   end
+
+  # A menu closes before it says what was chosen.
+  defp events({:select, _tag, _value} = event, %{type: :ui_dropdown_menu, attrs: attrs}) do
+    if attrs[:on_change] != nil and attrs[:open] == true,
+      do: [{:change, attrs[:on_change], false}, event],
+      else: [event]
+  end
+
+  defp events(event, %{attrs: %{masked: true}}), do: [{:masked, event}]
+  defp events(event, _sender), do: [event]
 
   defp on!(kind) do
     heard = Tag.names() |> Keyword.keys() |> Enum.uniq()
@@ -177,36 +169,112 @@ defmodule Hob.Test.Window do
             "a Hob.Window hears of no #{inspect(kind)}; it has #{Enum.join(heard, ", ")}"
   end
 
-  defp check_sender!(info, on, tag, window) do
-    senders =
-      for(
-        %{attrs: %{^on => tag} = attrs} <- Tree.walk(Written.tree(info.tree)),
-        do: {tag, attrs[:disabled] == true}
-      ) ++ if(on == :on_click, do: menu_items(info.menus), else: [])
+  # What sends the event, its tag, and the value as it sends it.
+  defp sender!(info, kind, target, value, window) do
+    on = on!(kind)
 
-    case for {sent, disabled?} <- senders, sent === tag, do: disabled? do
-      [] ->
-        raise ArgumentError,
-              "nothing in window #{inspect(window.name)} has #{on}={#{inspect(tag)}}; there is: " <>
-                (senders
-                 |> Enum.map(&elem(&1, 0))
-                 |> Enum.uniq()
-                 |> Enum.map_join(", ", &inspect/1))
+    shown =
+      for entry <- Shown.entries(Written.tree(info.tree)),
+          entry.element.attrs[on] != nil,
+          do: entry
 
-      disabled ->
-        if Enum.all?(disabled) do
-          raise ArgumentError,
-                "what has #{on}={#{inspect(tag)}} in window #{inspect(window.name)} is disabled"
-        end
+    entries = if on == :on_click, do: shown ++ menu_items(info.menus), else: shown
+
+    {what, entries} =
+      case target do
+        %{type: type, attrs: attrs, children: _children} ->
+          Map.new(attrs)[on] ||
+            raise ArgumentError, "the #{type} has no #{on}: #{inspect(attrs)}"
+
+          {describe(target), Enum.filter(entries, &same?(&1.element, target))}
+
+        tag ->
+          {"#{on}={#{inspect(tag)}}", Enum.filter(entries, &(&1.element.attrs[on] === tag))}
+      end
+
+    if entries == [] do
+      tags = shown |> Enum.map(& &1.element.attrs[on]) |> Enum.uniq()
+
+      raise ArgumentError,
+            "nothing in window #{inspect(window.name)} has #{what}; there is: " <>
+              Enum.map_join(tags, ", ", &inspect/1)
     end
+
+    checked = Enum.map(entries, &checked(&1, kind, value))
+
+    case Enum.find(checked, &match?({:ok, _element, _value}, &1)) do
+      {:ok, element, value} ->
+        {element.attrs[on], element, value}
+
+      nil ->
+        [{:error, why} | _others] = checked
+        raise ArgumentError, "what has #{what} in window #{inspect(window.name)} #{why}"
+    end
+  end
+
+  defp checked(%{shut: shut}, _kind, _value) when shut != nil,
+    do: {:error, "can't be reached: #{shut(shut)}"}
+
+  defp checked(%{disabled?: true}, _kind, _value), do: {:error, "is disabled"}
+
+  defp checked(%{element: element}, kind, value) do
+    with :ok <- opened(element, kind),
+         {:ok, value} <- Value.check(kind, element, value) do
+      {:ok, element, value}
+    else
+      {:closed, element} -> {:error, "can't send #{inspect(kind)}: #{shut(element)}"}
+      {:error, sends} -> {:error, "sends #{sends}, and not #{inspect(value)}"}
+    end
+  end
+
+  # These come from what is in the overlay, though the tag is on it.
+  defp opened(%{attrs: attrs} = element, kind) when kind in [:select, :confirm] do
+    if Shown.closed?(element) and attrs[:on_change] != nil, do: {:closed, element}, else: :ok
+  end
+
+  defp opened(_element, _kind), do: :ok
+
+  defp shut(%{type: type} = element) do
+    how =
+      cond do
+        Shown.closed?(element) -> "is closed"
+        type in [:ui_accordion_item, :ui_sidebar] -> "is folded"
+        true -> "is hidden"
+      end
+
+    "the #{describe(element)} #{how}"
+  end
+
+  defp describe(%{type: type, attrs: attrs}) do
+    case Map.new(attrs) do
+      %{id: id} when id != nil -> "#{type} #{inspect(id)}"
+      _unnamed -> "#{type}"
+    end
+  end
+
+  # The element as it is now: the one the test has may be from before the last change.
+  defp same?(%{type: type, attrs: attrs} = element, target) do
+    given = Map.new(target.attrs)
+
+    if given[:id],
+      do: type == target.type and attrs[:id] == given[:id],
+      else: element === %{target | attrs: given}
   end
 
   defp menu_items(entries) do
     Enum.flat_map(entries, fn
-      %{disabled: true, items: _items} -> []
-      %{items: items} -> menu_items(items)
-      %{kind: :item, tag: tag, disabled: disabled?} -> [{tag, disabled?}]
-      _separator -> []
+      %{disabled: true, items: _items} ->
+        []
+
+      %{items: items} ->
+        menu_items(items)
+
+      %{kind: :item, tag: tag, disabled: disabled?} ->
+        item = %Element{type: :menu_item, attrs: [on_click: tag]}
+        [%{element: item, shut: nil, disabled?: disabled?}]
+
+      _separator ->
+        []
     end)
   end
 
@@ -279,7 +347,7 @@ defmodule Hob.Test.Window do
   end
 
   defp perform!(window, input, rounds) do
-    {answer, failures} = Native.perform(screen!(window.windows), window.id, input, @timeout)
+    {answer, failures} = answer!(window, input)
     raise_first!(failures, window.name)
 
     case answer do
@@ -293,6 +361,22 @@ defmodule Hob.Test.Window do
         raise "the process of window #{inspect(window.name)} died: #{inspect(reason)}"
     end
   end
+
+  defp answer!(window, input) do
+    Native.perform(screen!(window.windows), window.id, input, @timeout)
+  catch
+    :exit, {:timeout, _call} ->
+      raise "window #{inspect(window.name)} hasn't come back from #{describe_input(input)} " <>
+              "within #{@timeout} ms: a callback of it still runs. Long work belongs into " <>
+              "Hob.Socket.start_async/3"
+  end
+
+  defp describe_input({:events, []}), do: "what it was doing before"
+  defp describe_input({:events, events}), do: Enum.map_join(events, " and ", &inspect(event(&1)))
+  defp describe_input({:message, message}), do: "the message #{inspect(message)}"
+
+  defp event({:masked, {kind, tag, _typed}}), do: {kind, tag, "[masked]"}
+  defp event(event), do: event
 
   defp drawn(%{ui: nil}, info, _rounds), do: info
 
@@ -317,6 +401,7 @@ defmodule Hob.Test.Window do
   end
 
   defp raise_first!([{_id, {:unhandled, event}} | _later], name) do
+    event = with {:masked, event} <- event, do: event
     raise "window #{inspect(name)} has no handle_info/2 clause for #{inspect(event)}"
   end
 

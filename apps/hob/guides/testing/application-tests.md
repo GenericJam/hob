@@ -97,7 +97,7 @@ is missing. `Hob.Test.Native` stands there, so nothing native is built or loaded
 
 | Helper | What it does |
 |---|---|
-| `open_window!(module, args, opts)` | Opens a window; `args` go to `mount/3`, `:session` and `:title` are options |
+| `open_window!(module, args, opts)` | Opens a window; `args`, a map, go to `mount/3`, and `:session` and `:title` are options |
 | `click(window, tag)`, `change(window, tag, value)` | What `on_click={tag}` and `on_change={tag}` send. Menu items are clicked by their tag too |
 | `dispatch(window, {:change, tag, value})` | Any event an element sends, in the shape `handle_info/2` gets |
 | `send_view(window, message)` | An ordinary message, as from a timer or `Phoenix.PubSub` |
@@ -115,12 +115,27 @@ What to know:
 - **The tag must be there.** `click(window, :sav)` raises, and lists the tags the window has. So does a
   click on something that is disabled. To click what a person would look for, give the element:
   `click(window, find!(tree(window), id: "save"))`.
+- **What is shut can't be read or clicked**: the content of a closed dialog, popover or menu, a folded
+  part of an accordion, a sidebar that is away, anything `hidden`. `text/1` leaves it out, and a click
+  in it raises and says what is closed. So open it first, as a person would. `tree/1` still has it.
+  An overlay without `on_change` opens without telling the app; there `text/1` leaves the content
+  out, and a click in it works.
+- **An event must be one the element sends.** `dispatch(window, {:keydown, :find, "k"})` raises and says
+  that it is `%{key: "k"}`. A choice must be offered and enabled, a row must be there, and a checkbox
+  only changes to what it isn't. `select` in a menu also sends the `{:change, tag, false}` with which
+  the menu closes.
 - **A callback that raises fails the test,** with its own exception and line. So does an event that no
   clause of `handle_info/2` takes, a wrong return value and a tree that can't be drawn. In the app the
   window logs these and keeps its state. To test that, use `assert_raise`, and then `assigns(window)`.
-  If a window fails while no helper waits for it, the next helper raises.
+  If a window fails while no helper waits for it, the next helper raises. So end a test with a look,
+  such as `assigns(window)`: after the last helper nobody would notice. `terminate/2` counts too, but
+  only when the test closes the window with `close_window/1`.
+- **A list isn't asked for its rows.** On a screen a list with `on_range` sends that event as soon as it
+  is open, for the rows that fit. Here you send it: `range(window, :rows, 0, 20)`.
 - **Tests can run at the same time**: each has a `Hob.Windows` of its own.
-- **Where elements are, and whether they can be seen, isn't known here.** That is for
+- **A name of your own.** If a helper clashes with a function of your test, leave it out:
+  `use Hob.Test, async: true, except: [text: 1]`.
+- **Where elements are isn't known here**, nor what is scrolled away or behind something else. That is for
   [the same window drawn by GPUI](native-tests.html).
 
 ### Several windows

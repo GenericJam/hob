@@ -66,3 +66,17 @@ Turned down:
 - An app that has a `Hob.Runtime` and a `Hob.Windows` has two endpoints, as one with two runtimes does.
 - The names, roles and states still come from what hob records of each element, not from the tree
   the system gets (#33).
+
+## A test can only do what a person could
+
+A test without a screen has the whole tree, also what is in a closed dialog. A test on that passes for an
+app that can't open the dialog. So `Hob.Window.Shown` says what is shut, and `Hob.Event.Value` what each
+element sends. An E2E test holds both to a real window. The rules are in Elixir, and not asked of the
+native side, so that such tests need nothing native.
+
+## Who knows what is a password
+
+The native side marks an event that has what was typed into a masked field, and the mark goes with the
+event to the tools and the log. Looking for the field in the window's tree was wrong: it can have
+another tag, or be gone, when a slow window gets to the event. A developer's log says everything else in
+full, but not this.

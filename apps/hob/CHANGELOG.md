@@ -78,6 +78,9 @@
 - `use Hob.Test` without `native:` no longer imports the helpers that only a native UI has: `press`,
   `type`, `hover`, `focus`, `scroll`, `drag`, `resize`, `bounds`, `settle`, `advance`, `accessible` and
   `aria_snapshot`. They clashed with a test's own helpers of these names. (#83)
+- `use Hob.Test` imports new names: `open_window!`, `window!`, `close_window`, `text`, `await_window` and
+  `await_async`. A test module with a function `text/1` of its own no longer compiles. Leave the
+  helper out: `use Hob.Test, except: [text: 1]`. (#66)
 
 ## 0.1.0-rc.1 - 2026-12-31
 

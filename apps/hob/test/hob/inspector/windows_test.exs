@@ -44,6 +44,9 @@ defmodule Hob.Inspector.WindowsTest do
     def handle_info({:change, {:secret, 1}, secret}, socket),
       do: {:noreply, Socket.assign(socket, :secret, secret)}
 
+    def handle_info({:change, {:secret, :raise}, secret}, _socket),
+      do: raise("no user with the password #{secret}")
+
     def handle_info({:click, {:enter, _name}, _info}, socket),
       do: {:noreply, Socket.update(socket, :tries, &(&1 + 1))}
 
@@ -79,7 +82,7 @@ defmodule Hob.Inspector.WindowsTest do
           do: assert(Inspector.assigns(app, window: wanted).name == "Ada")
 
       assert_raise ArgumentError, ~s(no window "third"; there is :main, "second"), fn ->
-        Inspector.assigns(app, window: "third")
+        Inspector.assigns(app, window: "third", timeout: 100)
       end
 
       assert_raise ArgumentError, ~r/no window 0/, fn -> Inspector.assigns(app, window: 0) end
@@ -167,6 +170,26 @@ defmodule Hob.Inspector.WindowsTest do
     end
   end
 
+  test "a window that is still being opened is waited for", %{window: window, app: app} do
+    looks = Task.async(fn -> Inspector.assigns(app, window: "late").name end)
+    refute Task.yield(looks, 200)
+    open_window!(Login, %{name: "Bob"}, in: window, name: "late")
+    assert Task.await(looks) == "Bob"
+  end
+
+  test "a window named by a number is found by it, unless it is an ID", %{
+    window: window,
+    app: app
+  } do
+    open_window!(Login, %{name: "Bob"}, in: window, name: "70")
+    assert Inspector.assigns(app, window: 70).name == "Bob"
+    assert Inspector.assigns(app, window: window.id).name == "Ada"
+
+    assert_raise ArgumentError, ~r/no window 71; there is :main, "70"/, fn ->
+      Inspector.assigns(app, window: 71)
+    end
+  end
+
   describe "events" do
     test "are listed with their tags, and what failed", %{window: window, app: app} do
       Inspector.events(app)
@@ -184,8 +207,8 @@ defmodule Hob.Inspector.WindowsTest do
                %{event: :nobody, error: "no clause of handle_info/2 matches it"}
              ] = Inspector.events(app)
 
-      assert raised =~ "RuntimeError"
-      refute raised =~ "SECRET"
+      # As the log says it, in development in full.
+      assert raised =~ "(RuntimeError) SECRET"
       refute is_map_key(click, :value)
     end
 
@@ -193,6 +216,41 @@ defmodule Hob.Inspector.WindowsTest do
       Inspector.events(app)
       change(window, {:secret, 1}, "hunter2")
       assert [%{event: {:secret, 1}, value: "[masked]"}] = Inspector.events(app)
+    end
+
+    # The tag is in no tree any more by the time the window gets to the event.
+    test "nor if the field's tag has changed since, or the handler raised", %{
+      window: window,
+      app: app
+    } do
+      Inspector.events(app)
+      {:ok, screen} = Hob.Test.Native.screen(app)
+      typed = &{:masked, {:change, {:secret, &1}, "hunter2"}}
+
+      log =
+        capture_log(fn ->
+          {_answer, failures} =
+            Hob.Test.Native.perform(
+              screen,
+              window.id,
+              {:events, [typed.(7), typed.(:raise)]},
+              5_000
+            )
+
+          assert [
+                   {_id, {:unhandled, {:masked, _event}}},
+                   {_, {:failed, :handle_info, [{:masked, _}], _}}
+                 ] = failures
+        end)
+
+      assert log =~ "handle_info/2 failed"
+      refute log =~ "hunter2"
+
+      assert [%{event: {:secret, 7}, value: "[masked]"}, %{value: "[masked]", error: error}] =
+               events = Inspector.events(app)
+
+      assert error =~ "RuntimeError"
+      refute inspect(events) =~ "hunter2"
     end
 
     test "come to whoever subscribed, with a rising revision", %{window: window, app: app} do

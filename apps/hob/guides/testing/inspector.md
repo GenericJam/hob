@@ -1147,11 +1147,13 @@ mix hob.inspect assigns --window settings
 What differs:
 
 - **A window has a name**, the one it was opened with. `--window` and `window` take it as text, or the
-  id. Without either, commands use the first window.
+  id. Without either, commands use the first window. A window that isn't there yet is waited for, up to
+  the timeout: an app opens its windows one after the other.
 - **Events show the tag**: `on_click={{:remove, 3}}` is `{"type": "click", "event": ["remove", 3]}`, and in
   `tree` `"events": {"click": ["remove", 3]}`. An event whose handler raised, or that no clause of
-  `handle_info/2` takes, has an `error`. As in the logs it names the exception and the line, and leaves
-  out the message, which can hold assigns.
+  `handle_info/2` takes, has an `error`, which says what the log says: in development in full, in
+  production the exception and the line without its message. What was typed into a masked field is
+  `[masked]` in all of them, also in development.
 - **A window that is busy holds up no other.** `windows` says `"busy": true`, and `assigns` shows what the
   window had before the callback it is in. A look at its layout, or an action, waits for it up to the
   timeout and then says that it is busy.

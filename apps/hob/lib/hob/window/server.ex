@@ -60,6 +60,8 @@ defmodule Hob.Window.Server do
     open?: false,
     # Who is told what the window handled (`Hob.Windows.observe/2`).
     observers: [],
+    # The callback that runs was given what a person typed into a masked field.
+    masked?: false,
     tasks: %{}
   ]
 
@@ -365,6 +367,8 @@ defmodule Hob.Window.Server do
       do: state.module.terminate(reason, state.socket)
   catch
     kind, crash ->
+      tell(state, {:failed, :terminate, [reason], {kind, crash, __STACKTRACE__}})
+
       Logger.error(
         "[hob] window #{inspect(state.module)} terminate/2 failed: " <>
           CrashReport.format_caught(kind, crash, __STACKTRACE__)
@@ -396,12 +400,19 @@ defmodule Hob.Window.Server do
   defp native_inputs(events) do
     Enum.map(events, fn
       {:window, :close_request} -> :close_button
+      {:masked, event} -> {:masked, event}
       event -> {:message, event}
     end)
   end
 
   # Handles every input, then renders once. `events` are the native events among them.
   defp handle_inputs(inputs, events, state) do
+    if Enum.any?(events, &match?({:masked, _event}, &1)),
+      do: CrashReport.without_reasons(fn -> handle_all(inputs, events, state) end),
+      else: handle_all(inputs, events, state)
+  end
+
+  defp handle_all(inputs, events, state) do
     state = %{state | send_due?: state.send_due? or Enum.any?(events, &edit?/1)}
 
     case run(inputs, [], state) do
@@ -412,7 +423,7 @@ defmodule Hob.Window.Server do
 
       {:closing, steps, unhandled} ->
         state = close(steps, unhandled, state)
-        left = Enum.count(unhandled, &(&1 == :close_button or match?({:message, _event}, &1)))
+        left = Enum.count(unhandled, &(&1 == :close_button or event?(&1)))
         tell_step(Enum.drop(events, -left), state)
         {:stop, :normal, state}
     end
@@ -422,6 +433,7 @@ defmodule Hob.Window.Server do
   defp shown(%{gone?: true} = state), do: {:stop, {:update_failed, :unknown_window}, state}
   defp shown(state), do: {:noreply, state}
 
+  defp edit?({:masked, event}), do: edit?(event)
   defp edit?({:change, _tag, _value}), do: true
   defp edit?(_event), do: false
 
@@ -622,7 +634,7 @@ defmodule Hob.Window.Server do
   # Nothing is rendered: the window goes. Requests made after closing it follow the news of
   # it, so `close_window(socket) |> open_window(own_name, ...)` opens a new window.
   defp close(steps, unhandled, state) do
-    with [_ | _] = events <- Enum.filter(unhandled, &match?({:message, _event}, &1)) do
+    with [_ | _] = events <- Enum.filter(unhandled, &event?/1) do
       Logger.debug(
         "[hob] window #{inspect(CrashReport.name(state.name))} (#{state.window_id}) closed with " <>
           "#{length(events)} drained events unhandled"
@@ -645,6 +657,9 @@ defmodule Hob.Window.Server do
 
     steps |> requests() |> without_tasks() |> perform(%{state | socket: socket})
   end
+
+  defp event?({kind, _event}), do: kind in [:message, :masked]
+  defp event?(_other), do: false
 
   # They would be stopped before they had done anything.
   defp without_tasks(requests) do
@@ -695,6 +710,9 @@ defmodule Hob.Window.Server do
       else: {:close, socket}
   end
 
+  defp call({:masked, event}, socket, state),
+    do: call({:message, event}, socket, %{state | masked?: true})
+
   defp call({:message, message}, socket, state) do
     if function_exported?(state.module, :handle_info, 2) do
       guarded(:handle_info, [message, socket], state)
@@ -717,7 +735,7 @@ defmodule Hob.Window.Server do
         {:keep, socket}
 
       {_callback, other} ->
-        tell(state, {:failed, callback, Enum.drop(args, -1), {:bad_return_value, other}})
+        tell(state, {:failed, callback, told(args, state), {:bad_return_value, other}})
         log_failure(state, callback, args, "it returned something else than the callback allows")
         :ignore
     end
@@ -726,13 +744,20 @@ defmodule Hob.Window.Server do
       if no_clause?(kind, reason, __STACKTRACE__, state.module, args) and expected?(hd(args)) do
         unhandled(hd(args), state)
       else
-        tell(state, {:failed, callback, Enum.drop(args, -1), {kind, reason, __STACKTRACE__}})
+        tell(state, {:failed, callback, told(args, state), {kind, reason, __STACKTRACE__}})
         failure = CrashReport.format_caught(kind, reason, __STACKTRACE__)
         log_failure(state, callback, args, failure)
       end
 
       :ignore
   end
+
+  # A callback's arguments, without the socket.
+  defp told([_socket], _state), do: []
+  defp told([message | rest], state), do: [marked(message, state) | Enum.drop(rest, -1)]
+
+  defp marked(event, %{masked?: true}), do: {:masked, event}
+  defp marked(message, _state), do: message
 
   # No clause of handle_info/2 for this very message, as opposed to a function it called,
   # itself included, having none for something else.
@@ -750,7 +775,7 @@ defmodule Hob.Window.Server do
 
   defp unhandled(message, state) do
     if CrashReport.ui_event?(message) do
-      tell(state, {:unhandled, message})
+      tell(state, {:unhandled, marked(message, state)})
       if state.dev_warnings, do: warn_unhandled(message, state)
     end
 

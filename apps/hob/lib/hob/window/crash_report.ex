@@ -69,6 +69,22 @@ defmodule Hob.Window.CrashReport do
   @spec reasons_shown?() :: boolean()
   def reasons_shown?, do: Process.get(@shown, false)
 
+  @doc """
+  Runs `fun`, in which failures are reported as in production: for what a person typed into a masked
+  field, which nobody may read, the developer included.
+  """
+  @spec without_reasons((-> result)) :: result when result: term()
+  def without_reasons(fun) do
+    shown? = reasons_shown?()
+    show_reasons(false)
+
+    try do
+      fun.()
+    after
+      show_reasons(shown?)
+    end
+  end
+
   @doc "A window's name for a log. In production its atoms only: the rest can be what a person typed."
   @spec name(term()) :: term()
   def name(name), do: if(reasons_shown?(), do: name, else: keep_atoms(name))

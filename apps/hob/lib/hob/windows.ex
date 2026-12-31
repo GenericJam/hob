@@ -509,7 +509,7 @@ defmodule Hob.Windows do
   defp inspected(%{inspector: nil} = state) do
     {:registered_name, name} = Process.info(self(), :registered_name)
     app = if name == [], do: __MODULE__, else: name
-    {:ok, pid} = Hob.Inspector.Windows.start(state.native, app)
+    {:ok, pid} = Hob.Inspector.Windows.start(state.native, app, state.dev_warnings)
     Process.monitor(pid)
     %{state | inspector: pid}
   end

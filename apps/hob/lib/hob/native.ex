@@ -291,6 +291,14 @@ defmodule Hob.Native do
 
   @type window_event :: {:window, :close_request}
 
+  @typedoc """
+  An event as `c:drain/1` gives it. One that holds what was typed into a masked field is marked by the
+  native side, which is the only one that knows: the field can be gone from the tree by the time its
+  window gets the event. The app gets the event without the mark. Tools and logs show the kind and the
+  tag, and never the value.
+  """
+  @type drained :: event() | {:masked, element_event()}
+
   @typedoc "`:unknown_window` means that no window with this ID is open for the caller."
   @type error :: {:error, :unknown_window | term()}
 
@@ -347,7 +355,7 @@ defmodule Hob.Native do
   Any error ends the window's process, which loses the user's unsaved work: the notice is used up,
   so the window would never hear another event. A lock that is held is to be waited for.
   """
-  @callback drain(window_id()) :: {:ok, [event()]} | error()
+  @callback drain(window_id()) :: {:ok, [drained()]} | error()
 
   @doc """
   Brings the window to the front and asks the system to give it the focus.

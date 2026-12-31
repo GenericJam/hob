@@ -1,10 +1,13 @@
 defmodule Hob.Windows.InspectorE2ETest do
   use Hob.TestSupport.Desktop.WindowCase, async: false
 
+  import ExUnit.CaptureLog
+
   alias Hob.Inspector
   alias Hob.Inspector.Diagnostics
   alias Hob.Inspector.Flow
   alias Hob.Inspector.PNG
+  alias Hob.Inspector.Trace
   alias Hob.Socket
   alias Hob.TestSupport.Desktop.HeadlessProcess
   alias Hob.TestSupport.Desktop.Linux
@@ -87,6 +90,35 @@ defmodule Hob.Windows.InspectorE2ETest do
       do: {:noreply, Socket.assign(socket, :stopped, true)}
   end
 
+  defmodule Password do
+    @moduledoc "Its field has another tag after each change, and `:pause` holds the window up."
+    use Hob.Window
+
+    @impl Hob.Window
+    def mount(_args, _session, socket), do: {:ok, Socket.assign(socket, text: "", revision: 0)}
+
+    @impl Hob.Window
+    def render(assigns) do
+      ~HOB"""
+      <div class="flex flex-col w-full h-full p-2">
+        <Hob.UI.input id="password" label="Password" masked={true} value={@text} on_change={{:typed, @revision}} />
+      </div>
+      """
+    end
+
+    @impl Hob.Window
+    def handle_info(:pause, socket) do
+      Process.sleep(150)
+      {:noreply, Socket.update(socket, :revision, &(&1 + 1))}
+    end
+
+    def handle_info({:change, {:typed, _revision}, "raise" <> _rest = text}, _socket),
+      do: raise("no user with the password #{text}")
+
+    def handle_info({:change, {:typed, _revision}, text}, socket),
+      do: {:noreply, Socket.assign(socket, :text, text)}
+  end
+
   setup %{windows: windows} do
     {:ok, id, _pid} = Windows.open(windows, :form, Form, %{}, title: "Form", size: {400, 360})
     %{id: id}
@@ -156,10 +188,44 @@ defmodule Hob.Windows.InspectorE2ETest do
     assert Inspector.assigns(app).secret == "hunter2"
   end
 
+  @tag :tmp_dir
+  test "nor if the window is slow and the field's tag has changed meanwhile", %{
+    windows: app,
+    tmp_dir: tmp
+  } do
+    {:ok, _id, pid} = Windows.open(app, :password, Password, %{}, size: {400, 360})
+    {:ok, trace} = Trace.start(app, path: tmp, screenshots: false)
+    {:ok, recorder} = Inspector.record_start(app, name: "password")
+
+    log =
+      capture_log(fn ->
+        for text <- ["hunter2", "raise-hunter2"] do
+          for _n <- 1..3, do: send(pid, :pause)
+          args = %{"target" => "password", "text" => text, "window" => "password"}
+          refute inspect(Trace.run(trace, "fill", args)) =~ "hunter2"
+        end
+      end)
+
+    # Every edit was handled, and by then its tag was in no tree any more.
+    events = for %{event: {:typed, _revision}} = event <- Inspector.events(app), do: event
+    assert [_, _ | _] = events
+    assert Enum.all?(events, &(&1.value == "[masked]"))
+    assert Inspector.assigns(app, window: :password).text =~ "hunter2"
+    assert Enum.any?(events, &(to_string(&1[:error]) =~ "RuntimeError"))
+
+    assert log =~ "handle_info/2 failed"
+    %{files: files} = Trace.stop(trace)
+
+    written =
+      for file <- files, path = Path.join(tmp, file), File.regular?(path), do: File.read!(path)
+
+    for shown <- [log, inspect(events), inspect(Inspector.record_stop(recorder)) | written],
+        do: refute(shown =~ "hunter2")
+  end
+
   test "a handler that raised is told with its event", %{windows: app} do
     assert %{events: [%{event: :raise, error: error}]} = Inspector.click(app, "raise")
-    assert error =~ "RuntimeError"
-    refute error =~ "SECRET"
+    assert error =~ "(RuntimeError) SECRET"
   end
 
   test "each window is driven by its name", %{windows: app, id: id} do
@@ -168,6 +234,12 @@ defmodule Hob.Windows.InspectorE2ETest do
     Inspector.click(app, "save", window: "other")
     assert Inspector.assigns(app, window: "other").saved == 1
     assert Inspector.assigns(app, window: :form).saved == 0
+
+    # A terminal can't tell a name that is a number from an ID.
+    {:ok, _id, _pid} = Windows.open(app, "4711", Form, %{name: "Eve"}, size: {400, 360})
+    Inspector.click(app, "save", window: 4711)
+    assert Inspector.assigns(app, window: "4711").saved == 1
+    assert %{closed: true} = Inspector.close(app, window: 4711, timeout: 30_000)
 
     assert Enum.map(Inspector.windows(app), & &1.id) == [id, other]
     assert %{state: "paused"} = Inspector.clock(app, :pause)

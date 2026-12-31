@@ -62,9 +62,13 @@ defmodule Hob.Inspector.Windows do
 
   def answers?(_request), do: false
 
-  @doc "Starts it for `windows`, the calling process, whose native side is `native`."
-  @spec start(module(), term()) :: {:ok, pid()}
-  def start(native, app), do: GenServer.start(__MODULE__, {self(), native, app})
+  @doc """
+  Starts it for `windows`, the calling process, whose native side is `native`. `reasons?` is whether
+  the events that failed say why in full (`:dev_warnings` of `Hob.Windows.start_link/1`).
+  """
+  @spec start(module(), term(), boolean()) :: {:ok, pid()}
+  def start(native, app, reasons?),
+    do: GenServer.start(__MODULE__, {self(), native, app, reasons?})
 
   @doc "Has `pid` answer the caller of `Hob.Windows`."
   @spec forward(pid(), term(), GenServer.from()) :: :ok
@@ -74,7 +78,8 @@ defmodule Hob.Inspector.Windows do
   end
 
   @impl GenServer
-  def init({windows, native, app}) do
+  def init({windows, native, app, reasons?}) do
+    CrashReport.show_reasons(reasons?)
     Process.monitor(windows)
     :ok = Hob.Windows.observe(windows, self())
 
@@ -418,8 +423,7 @@ defmodule Hob.Inspector.Windows do
 
     now = %{pid: pid, assigns: step.assigns, tree: Written.tags(step.tree)}
     {failed, all_failed} = Map.pop(state.failed, id, [])
-    trees = if before, do: [before.tree, now.tree], else: [now.tree]
-    events = Enum.map(step.events, &event(&1, id, trees, failed))
+    events = Enum.map(step.events, &event(&1, id, failed))
 
     state = %{
       state
@@ -455,7 +459,10 @@ defmodule Hob.Inspector.Windows do
           {List.first(args), "it returned something else than the callback allows"}
 
         {:failed, _callback, args, {kind, reason, stacktrace}} ->
-          {List.first(args), CrashReport.format_caught(kind, reason, stacktrace)}
+          input = List.first(args)
+          format = fn -> CrashReport.format_caught(kind, reason, stacktrace) end
+          masked? = match?({:masked, _event}, input)
+          {input, if(masked?, do: CrashReport.without_reasons(format), else: format.())}
 
         {:unhandled, event} ->
           {event, "no clause of handle_info/2 matches it"}
@@ -510,35 +517,21 @@ defmodule Hob.Inspector.Windows do
   end
 
   # As `Hob.Runtime` has them.
-  defp event(input, id, trees, failed) do
+  defp event(input, id, failed) do
     input
     |> named()
     |> Map.put(:window_id, id)
-    |> mark_masked(trees)
     |> put_failure(List.keyfind(failed, input, 0))
   end
 
   defp named({:click, tag, %{modifiers: []}}), do: %{type: :click, event: tag}
+  defp named({:masked, event}), do: event |> named() |> Map.put(:masked, true)
   defp named({:window, :close_request}), do: %{type: :window_close_request}
   defp named({type, tag}), do: %{type: type, event: tag}
   defp named({type, tag, value}), do: %{type: type, event: tag, value: value}
 
-  defp mark_masked(%{event: tag, value: _value} = event, trees) do
-    if Enum.any?(trees, &masked?(&1, tag)), do: Map.put(event, :masked, true), else: event
-  end
-
-  defp mark_masked(event, _trees), do: event
-
   defp put_failure(event, {_input, text}), do: Map.put(event, :error, text)
   defp put_failure(event, nil), do: event
-
-  # Whether a masked field sends `tag`, in which case nobody may read what was typed.
-  defp masked?(%{attrs: attrs, children: children}, tag) do
-    (attrs[:masked] == true and Enum.any?(attrs, fn {_name, value} -> value === tag end)) or
-      Enum.any?(children, &masked?(&1, tag))
-  end
-
-  defp masked?(_text, _tag), do: false
 
   defp now, do: System.monotonic_time(:millisecond)
 end

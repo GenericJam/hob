@@ -4091,15 +4091,43 @@ defmodule Hob.Inspector do
 
     case Keyword.get(opts, :window) do
       nil -> List.first(windows) || raise ArgumentError, "the application has no windows"
-      wanted -> Enum.find(windows, &window?(&1, wanted)) || no_window!(wanted, windows)
+      wanted -> find_window(windows, wanted) || await_window!(runtime, wanted, deadline(opts))
     end
   end
 
-  # A name as it is, or as text: a terminal has no atoms.
-  defp window?(%{id: id}, wanted) when is_integer(wanted), do: id == wanted
+  # An app opens its windows one after the other, and the first question can come before the last one
+  # is there. So a name is waited for, as an element is.
+  defp await_window!(runtime, wanted, deadline) do
+    windows = snapshot!(runtime).windows
+    named? = not is_integer(wanted) and Enum.any?(windows, &is_map_key(&1, :name))
 
-  defp window?(%{name: name}, wanted),
-    do: name === wanted or (is_atom(name) and wanted in [Atom.to_string(name), inspect(name)])
+    cond do
+      window = find_window(windows, wanted) ->
+        window
+
+      named? and System.monotonic_time(:millisecond) < deadline ->
+        Process.sleep(50)
+        await_window!(runtime, wanted, deadline)
+
+      true ->
+        no_window!(wanted, windows)
+    end
+  end
+
+  defp deadline(opts),
+    do: System.monotonic_time(:millisecond) + Keyword.get(opts, :timeout, @timeout)
+
+  # A number is an ID, or else the name of a window that is named by a number.
+  defp find_window(windows, wanted) when is_integer(wanted),
+    do: Enum.find(windows, &(&1.id == wanted)) || find_window(windows, Integer.to_string(wanted))
+
+  defp find_window(windows, wanted), do: Enum.find(windows, &window?(&1, wanted))
+
+  # A name as it is, or as text: a terminal has only that.
+  defp window?(%{name: name}, wanted) do
+    name === wanted or inspect(name) === wanted or
+      (is_atom(name) and Atom.to_string(name) === wanted)
+  end
 
   defp window?(window, wanted), do: window[:key] == wanted
 
@@ -4113,8 +4141,22 @@ defmodule Hob.Inspector do
 
   defp window_id(runtime, opts) do
     case Keyword.get(opts, :window) do
-      id when is_integer(id) -> id
-      _name_or_first -> window(runtime, opts).id
+      id when is_integer(id) ->
+        if named_window?(runtime, id), do: window(runtime, opts).id, else: id
+
+      _name_or_first ->
+        window(runtime, opts).id
+    end
+  end
+
+  # Whether `number` is no ID, in an app whose windows have names. The windows aren't asked for it.
+  defp named_window?(runtime, number) do
+    case Runtime.info(runtime) do
+      %{revisions: windows} when not is_map_key(windows, number) ->
+        find_window(snapshot!(runtime).windows, number) != nil
+
+      _known ->
+        false
     end
   end
 

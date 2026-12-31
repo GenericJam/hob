@@ -20,7 +20,8 @@ defmodule Hob.Test do
   Both modes import one concise helper vocabulary; the first argument identifies
   whether an interaction targets a window, a runtime or an interactive UI. Those that only
   a native UI has, such as `press/3` and `type/2`, are imported with `native:` only, so
-  that a test without it can have helpers with these names.
+  that a test without it can have helpers with these names. For a clash with another one, leave
+  that out: `use Hob.Test, async: true, except: [text: 1]`.
 
   ## A `Hob.Window`
 
@@ -87,16 +88,22 @@ defmodule Hob.Test do
   ]
 
   defmacro __using__(opts) do
-    {native_opts, case_opts} = Keyword.pop(opts, :native)
+    {native_opts, opts} = Keyword.pop(opts, :native)
+    {except, case_opts} = Keyword.pop(opts, :except, [])
 
     native_opts = session_opts!(:native, native_opts)
-    left_out = if native_opts, do: [], else: @drawn_only
+
+    left_out =
+      Enum.uniq(
+        (except -- [all: 2, find: 2, find!: 2, path: 2]) ++
+          if(native_opts, do: [], else: @drawn_only)
+      )
 
     quote do
       use ExUnit.Case, unquote(case_opts)
 
       import Hob.Test, except: unquote(left_out)
-      import Hob.Tree, only: [all: 2, find: 2, find!: 2, path: 2]
+      import Hob.Tree, only: unquote([all: 2, find: 2, find!: 2, path: 2] -- except)
 
       if unquote(native_opts != nil) do
         @moduletag :native
@@ -146,14 +153,14 @@ defmodule Hob.Test do
 
   A UI shows one window. Those the app opens beside it are there, but not drawn.
   """
-  @spec open_window!(module(), map() | keyword(), keyword()) :: Window.t()
-  @spec open_window!(UI.t(), module(), map() | keyword()) :: Window.t()
-  def open_window!(module_or_ui, args_or_module \\ %{}, opts_or_args \\ [])
+  @spec open_window!(module(), map(), keyword()) :: Window.t()
+  @spec open_window!(UI.t(), module(), map()) :: Window.t()
+  def open_window!(module_or_ui, args_or_module \\ %{}, opts_or_args \\ nil)
 
   def open_window!(%UI{} = ui, module, args),
-    do: module |> Window.open!(args, []) |> Window.draw!(ui) |> tap(&Window.settle/1)
+    do: module |> Window.open!(args || %{}, []) |> Window.draw!(ui) |> tap(&Window.settle/1)
 
-  def open_window!(module, args, opts), do: Window.open!(module, args, opts)
+  def open_window!(module, args, opts), do: Window.open!(module, args, opts || [])
 
   @doc """
   The open window `name` beside `window`, such as one that the app opened, or that of a
@@ -275,6 +282,7 @@ defmodule Hob.Test do
 
   For a `Hob.Window`, sends it an event as `c:Hob.Window.handle_info/2` gets it, from something in
   the window that has the tag, and returns the window: `dispatch(window, {:change, :name, "Ada"})`.
+  Raises if nothing on the screen would send it like this, and says what it sends.
   """
   @spec dispatch(GenServer.server(), Event.t() | map() | keyword()) :: {[map()], Snapshot.t()}
   @spec dispatch(Window.t(), Hob.Native.element_event()) :: Window.t()
@@ -468,7 +476,12 @@ defmodule Hob.Test do
   double-click send it.
   """
   @spec activate(GenServer.server(), String.t(), String.t(), keyword()) :: Snapshot.t()
-  def activate(runtime, event, id, opts \\ []) when is_binary(id) and id != "",
+  def activate(runtime, event, id, opts \\ [])
+
+  def activate(%Window{} = window, tag, id, []),
+    do: Window.dispatch(window, {:activate, tag, id})
+
+  def activate(runtime, event, id, opts) when is_binary(id) and id != "",
     do: change(runtime, event, id, opts)
 
   @doc "Dispatches an input submission with its current string value."
@@ -487,6 +500,11 @@ defmodule Hob.Test do
   @doc "Dispatches a deterministic sortable data-table header selection."
   @spec table_sort(GenServer.server(), String.t(), String.t(), keyword()) :: Snapshot.t()
   def table_sort(runtime, event, column_id, opts \\ [])
+
+  def table_sort(%Window{} = window, tag, column_id, []),
+    do: Window.dispatch(window, {:sort, tag, column_id})
+
+  def table_sort(runtime, event, column_id, opts)
       when is_binary(column_id) and column_id != "",
       do: change(runtime, event, column_id, opts)
 
@@ -499,18 +517,32 @@ defmodule Hob.Test do
           keyword()
         ) :: Snapshot.t()
   def table_cell_select(runtime, event, row_id, column_id, opts \\ [])
+
+  def table_cell_select(%Window{} = window, tag, row_id, column_id, []),
+    do: Window.dispatch(window, {:cell_change, tag, [row_id, column_id]})
+
+  def table_cell_select(runtime, event, row_id, column_id, opts)
       when is_binary(row_id) and row_id != "" and is_binary(column_id) and column_id != "",
       do: change(runtime, event, [row_id, column_id], opts)
 
   @doc "Acknowledges deterministic copying of a selected code-viewer line."
   @spec copy_selected_line(GenServer.server(), String.t(), keyword()) :: Snapshot.t()
-  def copy_selected_line(runtime, event, opts \\ []),
-    do: dispatch_named(runtime, :copy, event, opts)
+  def copy_selected_line(runtime, event, opts \\ [])
+
+  def copy_selected_line(%Window{} = window, tag, []),
+    do: Window.dispatch(window, {:copy, tag, %{}})
+
+  def copy_selected_line(runtime, event, opts), do: dispatch_named(runtime, :copy, event, opts)
 
   @doc "Selects deterministic file bytes for a display-side button file read."
   @spec file_select(GenServer.server(), String.t(), String.t(), binary(), keyword()) ::
           Snapshot.t()
   def file_select(runtime, event, name, data, opts \\ [])
+
+  def file_select(%Window{} = window, tag, name, data, []),
+    do: Window.dispatch(window, {:file, tag, {:ok, %{name: name, data: data}}})
+
+  def file_select(runtime, event, name, data, opts)
       when is_binary(name) and name != "" and is_binary(data) do
     dispatch_value(
       runtime,
@@ -523,7 +555,12 @@ defmodule Hob.Test do
 
   @doc "Cancels a deterministic display-side button file read."
   @spec file_cancel(GenServer.server(), String.t(), keyword()) :: Snapshot.t()
-  def file_cancel(runtime, event, opts \\ []),
+  def file_cancel(runtime, event, opts \\ [])
+
+  def file_cancel(%Window{} = window, tag, []),
+    do: Window.dispatch(window, {:file, tag, :cancelled})
+
+  def file_cancel(runtime, event, opts),
     do: dispatch_value(runtime, :file_read, event, %{operation_id: 0, status: :cancelled}, opts)
 
   @doc "Selects a controlled form value and returns the updated snapshot."
@@ -550,6 +587,23 @@ defmodule Hob.Test do
           keyword()
         ) :: Snapshot.t()
   def item_drag(runtime, kind, event, value, opts \\ [])
+
+  def item_drag(%Window{} = window, kind, tag, [drag_id | place], [])
+      when kind in [:item_drag_start, :item_drag_end, :item_drag_over, :item_drop] do
+    info =
+      case place do
+        [] ->
+          %{drag_id: drag_id}
+
+        [_target_id, side] ->
+          %{drag_id: drag_id, side: if(side == "before", do: :before, else: :after)}
+      end
+
+    "item_" <> kind = Atom.to_string(kind)
+    Window.dispatch(window, {String.to_existing_atom(kind), tag, info})
+  end
+
+  def item_drag(runtime, kind, event, value, opts)
       when kind in [:item_drag_start, :item_drag_end, :item_drag_over, :item_drop],
       do: dispatch_value(runtime, kind, event, value, opts)
 
@@ -565,7 +619,12 @@ defmodule Hob.Test do
           {number(), number()},
           keyword()
         ) :: Snapshot.t()
-  def pointer(runtime, event, phase, {x, y}, {width, height}, opts \\ [])
+  def pointer(runtime, event, phase, at, size, opts \\ [])
+
+  def pointer(%Window{} = window, tag, phase, at, size, []),
+    do: Window.dispatch(window, {:pointer, tag, Hob.Event.Value.pointer(phase, at, size)})
+
+  def pointer(runtime, event, phase, {x, y}, {width, height}, opts)
       when phase in [:down, :move, :up] do
     code = Enum.find_index([:down, :move, :up], &(&1 == phase))
     dispatch_value(runtime, :pointer, event, [code, x, y, width, height], opts)

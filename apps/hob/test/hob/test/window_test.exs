@@ -113,6 +113,60 @@ defmodule Hob.Test.WindowTest do
     def handle_info(message, socket), do: {:noreply, Socket.assign(socket, :heard, message)}
   end
 
+  defmodule Library do
+    @moduledoc "Has a dialog to confirm with, and a menu. `forgets` is an app that never opens the dialog."
+    use Hob.Window
+
+    @impl Hob.Window
+    def mount(args, _session, socket) do
+      defaults = %{asking: false, menu: false, notes: 3, copied: nil, forgets: false}
+      {:ok, Socket.assign(socket, Map.merge(defaults, args))}
+    end
+
+    @impl Hob.Window
+    def render(assigns) do
+      ~HOB"""
+      <div>
+        <text>Notes: {@notes}</text>
+        <Hob.UI.button id="ask" label="Delete" on_click={:ask} />
+        <Hob.UI.Overlay.dialog id="sure" title="Really delete?" open={@asking} on_change={:asking} on_confirm={:delete}>
+          <:content>
+            <text>It can't be undone</text>
+            <Hob.UI.button id="yes" label="Yes" on_click={:delete} />
+          </:content>
+        </Hob.UI.Overlay.dialog>
+        <Hob.UI.Overlay.dropdown_menu id="edit" label="Edit" open={@menu} on_change={:menu} on_select={:chosen}>
+          <:trigger><text>Edit</text></:trigger>
+          <:item value="copy">Copy</:item>
+          <:item value="cut" disabled={true}>Cut</:item>
+        </Hob.UI.Overlay.dropdown_menu>
+      </div>
+      """
+    end
+
+    @impl Hob.Window
+    def handle_info({:click, :ask, _info}, socket),
+      do: {:noreply, Socket.assign(socket, :asking, not socket.assigns.forgets)}
+
+    def handle_info({kind, :delete, _info}, socket) when kind in [:click, :confirm],
+      do: {:noreply, Socket.assign(socket, notes: 0, asking: false)}
+
+    def handle_info({:change, which, open?}, socket),
+      do: {:noreply, Socket.assign(socket, which, open?)}
+
+    def handle_info({:select, :chosen, what}, socket),
+      do: {:noreply, Socket.assign(socket, :copied, {what, socket.assigns.menu})}
+
+    def handle_info({:sleep, ms}, socket) do
+      Process.sleep(ms)
+      {:noreply, socket}
+    end
+
+    @impl Hob.Window
+    def terminate(_reason, %{assigns: %{notes: 0}}), do: raise("notes not saved")
+    def terminate(_reason, _socket), do: :ok
+  end
+
   # `Hob.Test` has functions with these names, for a native UI. They would clash.
   defp press(window, tag), do: click(window, tag)
   defp type(window, text), do: change(window, :title, text)
@@ -186,13 +240,76 @@ defmodule Hob.Test.WindowTest do
       assert window |> change({:name, 1}, "a") |> heard.() == {:change, {:name, 1}, "a"}
       assert window |> change(name, "b") |> heard.() == {:change, {:name, 1}, "b"}
 
-      for event <- [{:drop, {:drop, 1}, %{x: 1}}, {:submit, {:add, 1}, "c"}],
+      for event <- [{:drop, {:drop, 1}, %{drag_id: "a", side: :after}}, {:submit, {:add, 1}, "c"}],
           do: assert(window |> dispatch(event) |> heard.() == event)
     end
 
     test "a test without a native UI can have a press/2 and a type/2 of its own" do
       window = open_window!(Notes)
       assert window |> type("Milk") |> press({:save, 1}) |> assigns() |> Map.fetch!(:saved) == 1
+    end
+
+    test "what a closed dialog holds can't be read or clicked" do
+      window = open_window!(Library, %{forgets: true})
+      click(window, :ask)
+      refute text(window) =~ "Really delete?"
+      refute text(window) =~ "undone"
+
+      for click <- [
+            fn -> click(window, :delete) end,
+            fn -> click(window, find!(tree(window), id: "yes")) end
+          ],
+          do: assert_raise(ArgumentError, ~r/the ui_dialog "sure" is closed/, click)
+
+      assert_raise ArgumentError, ~r/can't send :confirm: the ui_dialog "sure" is closed/, fn ->
+        dispatch(window, {:confirm, :delete, %{}})
+      end
+
+      assert assigns(window).notes == 3
+    end
+
+    test "what an open dialog holds can be" do
+      window = open_window!(Library)
+      assert window |> click(:ask) |> text() =~ "Really delete? It can't be undone Yes"
+
+      assert window |> click(:delete) |> assigns() |> Map.take([:notes, :asking]) == %{
+               notes: 0,
+               asking: false
+             }
+    end
+
+    test "a menu closes before it says what was chosen, as a real one" do
+      window = open_window!(Library)
+      refute text(window) =~ "Copy"
+      choose = &dispatch(window, {:select, :chosen, &1})
+
+      assert_raise ArgumentError, ~r/the ui_dropdown_menu "edit" is closed/, fn ->
+        choose.("copy")
+      end
+
+      change(window, :menu, true)
+      assert text(window) =~ "Copy Cut"
+
+      assert_raise ArgumentError, ~r/sends one of \["copy"\], and not "cut"/, fn ->
+        choose.("cut")
+      end
+
+      assert assigns(choose.("copy")).copied == {"copy", false}
+    end
+
+    test "terminate/2 that raises fails the test" do
+      window = open_window!(Library, %{notes: 0})
+      assert_raise RuntimeError, "notes not saved", fn -> close_window(window) end
+    end
+
+    test "a callback that takes too long is named, with its event" do
+      window = open_window!(Library)
+
+      assert_raise RuntimeError,
+                   ~r/window :main hasn't come back from the message {:sleep, 6000}/,
+                   fn ->
+                     send_view(window, {:sleep, 6_000})
+                   end
     end
 
     test "a menu item is clicked by its tag" do
@@ -310,7 +427,7 @@ defmodule Hob.Test.WindowTest do
 
     test "one is opened beside another, under a name of its own" do
       window = open_window!(Notes, %{}, session: %{user: "Ada"})
-      other = open_window!(Notes, [title: "Bread"], in: window, name: "second", title: "Second")
+      other = open_window!(Notes, %{title: "Bread"}, in: window, name: "second", title: "Second")
       assert %{user: "Ada", title: "Bread"} = assigns(other)
 
       assert_raise ArgumentError, ~r/:main is open already/, fn ->
@@ -363,11 +480,13 @@ defmodule Hob.Test.WindowTest do
     end
   end
 
+  defp one_line, do: filter(string(:printable), &(not (&1 =~ ~r/[\n\r]/)))
+
   property "a window ends where its last change put it, whatever its other windows do" do
     window = open_window!(Notes)
     other = open_window!(Notes, %{}, in: window, name: :other)
 
-    check all(changes <- list_of({boolean(), string(:printable)}, min_length: 1)) do
+    check all(changes <- list_of({boolean(), one_line()}, min_length: 1)) do
       for {here?, title} <- changes,
           do: change(if(here?, do: window, else: other), :title, title)
 
@@ -376,5 +495,19 @@ defmodule Hob.Test.WindowTest do
         assert assigns(window).title == title
       end
     end
+  end
+end
+
+defmodule Hob.Test.WindowExceptTest do
+  use Hob.Test, async: true, except: [text: 1, find!: 2]
+
+  # It compiles: neither of these is imported.
+  defp text(id), do: "my own #{id}"
+  defp find!(tree, id), do: Hob.Tree.find!(tree, id: id)
+
+  test "a helper can be left out for one of the test's own" do
+    window = open_window!(Hob.Test.WindowTest.Library)
+    assert %{attrs: %{label: "Delete"}} = find!(tree(window), "ask")
+    assert text("ask") == "my own ask"
   end
 end
