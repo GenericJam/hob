@@ -2,13 +2,19 @@
 
 ## Unreleased
 
-### Changed
+### Added
 
-- The default host is `:gpui_component`, which draws the controls of `hob_components`. It was
-  `:vanilla`, about 5 MB smaller to download; an app without controls can still choose it. (#71)
+- `Hob.Native.GPUI` shows the windows of `Hob.Windows`. Each has a native event queue of its own,
+  and its process is told when events wait: hob polls nothing. Two idle windows need about a seventh
+  of the processor time they need under `Hob.Runtime`. Its docs list what is still missing there.
+  (GenericJam/hob#12)
+- The inspector sees and drives the windows of `Hob.Native.GPUI`, screenshots included.
+  (GenericJam/hob#66)
 
 ### Fixed
 
+- A `Hob.Window` with a control on a host without controls names the control and the setting.
+  `Hob.Windows.open/5` returned `{:error, :invalid_tree}`. (#83)
 - On Linux (X11) all files of a drop arrive. Of a long list only the first 4 KB did, some 60 files, the
   last with its name cut off, and nothing of a list that the other program sent in pieces. (#63)
 - A program that drags something over a window on Linux (X11) can't fill the app's memory, stop its drops
@@ -16,6 +22,16 @@
   the program whose drag it is. (#63)
 - A list asks for its rows again when its `phx-range` has another name, and places (`phx-bounds-change`,
   `phx-scroll` and those of a `text_surface`) are told again. (#63)
+
+## 0.1.0-rc.2 - 2026-12-31
+
+### Changed
+
+- The default host is `:gpui_component`, which draws the controls of `hob_components`. It was
+  `:vanilla`, about 5 MB smaller to download; an app without controls can still choose it. (#71)
+
+### Fixed
+
 - Opening or updating a window with a control on a host without controls names the control and the
   setting. It raised a bare "argument error". (#71)
 - `UI.pan_zoom` shows its content fitted as soon as it appears. In a viewport smaller than the window
@@ -58,11 +74,6 @@
   (RUSTSEC-2026-0724, RUSTSEC-2026-0740, RUSTSEC-2026-0741).
 
 ### Added
-
-- `Hob.Native.GPUI` shows the windows of `Hob.Windows`. Each has a native event queue of its own,
-  and its process is told when events wait: hob polls nothing. Two idle windows need about a seventh
-  of the processor time they need under `Hob.Runtime`. Its docs list what is still missing there.
-  (GenericJam/hob#12)
 
 - `HOB_DISPLAY=2` opens the windows of a development build on the second display.
 - macOS no longer slows the Erlang VM down while the app's windows are covered or hidden

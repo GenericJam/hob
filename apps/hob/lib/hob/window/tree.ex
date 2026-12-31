@@ -13,6 +13,8 @@ defmodule Hob.Window.Tree do
   alias Hob.Element.RefusedError
   alias Hob.Event.Tag
 
+  @triggers [:ui_dialog_trigger, :ui_popover_trigger, :ui_dropdown_menu_trigger]
+
   # What the native side reads of each element. The controls of `Hob.UI` check their own.
   @events Map.new(Hob.Schema.components(), &{&1.tag, Keyword.values(&1.events)})
   @native_names Keyword.values(Tag.names())
@@ -51,12 +53,17 @@ defmodule Hob.Window.Tree do
   end
 
   # These do nothing without an event, and may be written without it.
-  defp refuse_dead!(%Element{type: :ui_dropdown_menu, attrs: attrs, children: children}) do
-    if attrs[:"phx-select"] == nil and Enum.any?(children, &enabled_item?/1) do
+  defp refuse_dead!(%Element{type: type, attrs: attrs, children: children} = overlay)
+       when type in [:ui_dialog, :ui_popover, :ui_dropdown_menu] do
+    trigger? = Enum.any?(children, &match?(%Element{type: trigger} when trigger in @triggers, &1))
+
+    if attrs[:"phx-change"] == nil and trigger? do
       raise RefusedError,
-            "an item of a ui_dropdown_menu that has no on_select: choosing it would do nothing; " <>
-              "give the menu one, or disable the item"
+            "the trigger of a #{type} that has no on_change: it would never open; add " <>
+              "on_change={...}, and set open by what it brings"
     end
+
+    if type == :ui_dropdown_menu, do: refuse_dead_items!(overlay)
   end
 
   defp refuse_dead!(%Element{type: :ui_drop_target, attrs: attrs}) do
@@ -108,6 +115,14 @@ defmodule Hob.Window.Tree do
     if attrs[:drag_id] == nil and dragged?(attrs) do
       raise RefusedError,
             "on_drag_start or on_drag_end on a #{type} without a drag_id: it can't be dragged"
+    end
+  end
+
+  defp refuse_dead_items!(%Element{attrs: attrs, children: children}) do
+    if attrs[:"phx-select"] == nil and Enum.any?(children, &enabled_item?/1) do
+      raise RefusedError,
+            "an item of a ui_dropdown_menu that has no on_select: choosing it would do nothing; " <>
+              "give the menu one, or disable the item"
     end
   end
 

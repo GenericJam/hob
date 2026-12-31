@@ -208,6 +208,7 @@ defmodule Hob.Inspector.Trace do
     written =
       record
       |> Map.take([:window, :logs, :result, :verdict, :error, :aria_snapshot])
+      |> Log.for_files()
       |> scrubber.()
 
     record |> Map.merge(names_kept) |> Map.merge(written)

@@ -81,6 +81,7 @@ jobs:
           otp-version: "29.0.2"
           elixir-version: "1.20.2"
           deps-command: "true"
+          cache-prefix: precompiled-nif-${{ hashFiles('mix.exs', 'apps/*/mix.exs') }}
           restore-plt-cache: "false"
 
       - name: Read package version
@@ -216,6 +217,7 @@ jobs:
         with:
           otp-version: "29.0.2"
           elixir-version: "1.20.2"
+          cache-prefix: precompiled-nif-${{ hashFiles('mix.exs', 'apps/*/mix.exs') }}
           restore-plt-cache: "false"
 
       - uses: dtolnay/rust-toolchain@1.100.0

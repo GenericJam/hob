@@ -20,14 +20,6 @@ defmodule Hob.Native.GPUI.Gaps do
       else: :ok
   end
 
-  @doc "Runs once, as `Hob.Windows` starts."
-  @spec warn_of_inspector() :: :ok
-  def warn_of_inspector do
-    if Hob.Inspector.Server.enabled?(),
-      do: Logger.warning("[hob] the inspector can't see the windows of Hob.Windows yet"),
-      else: :ok
-  end
-
   defp warn_once(what, message) do
     if Process.put({__MODULE__, what}, true) == nil,
       do: Logger.warning("[hob] " <> message),

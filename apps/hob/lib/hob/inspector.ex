@@ -8,9 +8,10 @@ defmodule Hob.Inspector do
   file dialogs, screenshots, assertions that retry until they hold, and what each action
   changed.
 
-  Every function takes a `Hob.Runtime` (`runtimes/0` lists this node's) and options:
+  Every function takes an app and options. The app is its `Hob.Runtime` or, if its windows are
+  `Hob.Window`s, its `Hob.Windows`, by process or name (`runtimes/0` lists this node's):
 
-    * `:window` - a window id; the first window by default.
+    * `:window` - a window's id or name; the first window by default.
 
   Positions are window points from the content's top-left. A *target* is an element id,
   an accessibility label, a text run's text, `{x, y}`, or a selector such as
@@ -123,11 +124,11 @@ defmodule Hob.Inspector do
   @spec modifiers() :: [String.t()]
   def modifiers, do: @modifiers
 
-  @doc "The `Hob.Runtime` processes running on this node."
+  @doc "The apps running on this node: the processes of `Hob.Runtime` and `Hob.Windows`."
   @spec runtimes() :: [pid()]
   def runtimes do
     for pid <- Process.list(),
-        match?({Hob.Runtime, :init, 1}, initial_call(pid)),
+        initial_call(pid) in [{Hob.Runtime, :init, 1}, {Hob.Windows, :init, 1}],
         do: pid
   end
 
@@ -139,7 +140,7 @@ defmodule Hob.Inspector do
   end
 
   @doc """
-  The runtime's windows: `id`, `title`, `size` (its content's `[width, height]` now, in
+  The app's windows: `id`, the `name` a `Hob.Window` was opened with, `title`, `size` (its content's `[width, height]` now, in
   window points, as `layout/2` measures; without a display that knows, the template's
   `size`) and, from the display, `platform`, its `screen` bounds (points, the frame
   around the content included where the platform reports it; where the window is now,
@@ -157,7 +158,10 @@ defmodule Hob.Inspector do
   @spec windows(GenServer.server()) :: [map()]
   def windows(runtime) do
     for window <- snapshot!(runtime).windows do
-      base = %{id: window.id, title: window[:title], size: size(window[:size])}
+      base =
+        window
+        |> Map.take([:name, :busy])
+        |> Map.merge(%{id: window.id, title: window[:title], size: size(window[:size])})
 
       case Runtime.inspect_window(runtime, window.id) do
         {:ok, info} ->
@@ -749,7 +753,11 @@ defmodule Hob.Inspector do
   """
   @spec announcements(GenServer.server(), keyword()) :: map()
   def announcements(runtime, opts \\ []),
-    do: Announcements.list(runtime, Keyword.take(opts, [:since, :clear, :window]))
+    do:
+      Announcements.list(
+        runtime,
+        opts |> Keyword.take([:since, :clear, :window]) |> with_window_id(runtime)
+      )
 
   ## Acting
 
@@ -3069,7 +3077,8 @@ defmodule Hob.Inspector do
   Returns the recorder; fails when the app runs headless (its windows get no real input).
   """
   @spec record_start(GenServer.server(), keyword()) :: {:ok, pid()} | {:error, String.t()}
-  def record_start(runtime, opts \\ []), do: Hob.Inspector.Recorder.start(runtime, opts)
+  def record_start(runtime, opts \\ []),
+    do: Hob.Inspector.Recorder.start(runtime, with_window_id(opts, runtime))
 
   @doc """
   Stops a recording `record_start/2` started; returns `%{name:, steps:, path:}`, the
@@ -3099,7 +3108,7 @@ defmodule Hob.Inspector do
   def perf(runtime, opts \\ []) do
     name = to_string(opts[:since] || "default")
     since = Perf.get_mark(runtime, name)
-    measure = Keyword.take(opts, [:window, :slow_ms, :gc])
+    measure = opts |> Keyword.take([:window, :slow_ms, :gc]) |> with_window_id(runtime)
 
     case opts[:mark] do
       mark when mark in [nil, false] ->
@@ -3121,21 +3130,28 @@ defmodule Hob.Inspector do
 
   @doc """
   Waits until the application is quiet: no events left to handle and a frame drawn of
-  the current state. Returns the runtime's revision.
+  the current state. Returns the runtime's revision. Of `Hob.Window`s, waits for the one window
+  and returns its revision.
   """
   @spec settle(GenServer.server(), keyword()) :: map()
   def settle(runtime, opts \\ []) do
     window_id = window_id(runtime, opts)
-    settle_quiet(runtime, window_id, Runtime.info(runtime).revision, 50)
+    settle_quiet(runtime, window_id, revision(runtime, window_id), 50)
   end
 
   defp settle_quiet(runtime, window_id, revision, attempts) do
     settle_frame(runtime, window_id, @settle_ms)
-    now = Runtime.info(runtime).revision
+    now = revision(runtime, window_id)
 
     if now == revision or attempts == 0,
       do: %{revision: now, quiet: now == revision},
       else: settle_quiet(runtime, window_id, now, attempts - 1)
+  end
+
+  # Of the window, if each has its own process. Then another may go on.
+  defp revision(runtime, window_id) do
+    info = Runtime.info(runtime)
+    get_in(info, [:revisions, window_id]) || info.revision
   end
 
   @doc """
@@ -3881,7 +3897,13 @@ defmodule Hob.Inspector do
 
   @doc "The window's root view assigns."
   @spec assigns(GenServer.server(), keyword()) :: map()
-  def assigns(runtime, opts \\ []), do: window(runtime, opts).root.assigns
+  def assigns(runtime, opts \\ []) do
+    window = window(runtime, opts)
+
+    window.root.assigns ||
+      raise ArgumentError,
+            "window #{window.id} is busy, and has been since before anybody asked for its assigns"
+  end
 
   @doc """
   Open dialogs in the window: `id`, `title` and the `buttons` in them (id, label or text),
@@ -4069,12 +4091,79 @@ defmodule Hob.Inspector do
 
     case Keyword.get(opts, :window) do
       nil -> List.first(windows) || raise ArgumentError, "the application has no windows"
-      id -> Enum.find(windows, &(&1.id == id)) || raise ArgumentError, "no window #{id}"
+      wanted -> find_window(windows, wanted) || await_window!(runtime, wanted, deadline(opts))
     end
   end
 
-  defp window_id(runtime, opts),
-    do: Keyword.get_lazy(opts, :window, fn -> window(runtime, []).id end)
+  # An app opens its windows one after the other, and the first question can come before the last one
+  # is there. So a name is waited for, as an element is.
+  defp await_window!(runtime, wanted, deadline) do
+    windows = snapshot!(runtime).windows
+    named? = not is_integer(wanted) and Enum.any?(windows, &is_map_key(&1, :name))
+
+    cond do
+      window = find_window(windows, wanted) ->
+        window
+
+      named? and System.monotonic_time(:millisecond) < deadline ->
+        Process.sleep(50)
+        await_window!(runtime, wanted, deadline)
+
+      true ->
+        no_window!(wanted, windows)
+    end
+  end
+
+  defp deadline(opts),
+    do: System.monotonic_time(:millisecond) + Keyword.get(opts, :timeout, @timeout)
+
+  # A number is an ID, or else the name of a window that is named by a number.
+  defp find_window(windows, wanted) when is_integer(wanted),
+    do: Enum.find(windows, &(&1.id == wanted)) || find_window(windows, Integer.to_string(wanted))
+
+  defp find_window(windows, wanted), do: Enum.find(windows, &window?(&1, wanted))
+
+  # A name as it is, or as text: a terminal has only that.
+  defp window?(%{name: name}, wanted) do
+    name === wanted or inspect(name) === wanted or
+      (is_atom(name) and Atom.to_string(name) === wanted)
+  end
+
+  defp window?(window, wanted), do: window[:key] == wanted
+
+  defp no_window!(wanted, windows) do
+    names = for %{name: name} <- windows, do: inspect(name)
+    there = if names == [], do: "", else: "; there is #{Enum.join(names, ", ")}"
+
+    raise ArgumentError,
+          "no window #{if is_integer(wanted), do: wanted, else: inspect(wanted)}" <> there
+  end
+
+  defp window_id(runtime, opts) do
+    case Keyword.get(opts, :window) do
+      id when is_integer(id) ->
+        if named_window?(runtime, id), do: window(runtime, opts).id, else: id
+
+      _name_or_first ->
+        window(runtime, opts).id
+    end
+  end
+
+  # Whether `number` is no ID, in an app whose windows have names. The windows aren't asked for it.
+  defp named_window?(runtime, number) do
+    case Runtime.info(runtime) do
+      %{revisions: windows} when not is_map_key(windows, number) ->
+        find_window(snapshot!(runtime).windows, number) != nil
+
+      _known ->
+        false
+    end
+  end
+
+  # Options for what takes a window's id only.
+  defp with_window_id(opts, runtime) do
+    if opts[:window], do: Keyword.put(opts, :window, window_id(runtime, opts)), else: opts
+  end
 
   defp bounds(element), do: Map.take(element, [:x, :y, :width, :height])
 
@@ -4475,7 +4564,7 @@ defmodule Hob.Inspector do
   end
 
   defp effect_probe(runtime, window_id, clipboard?) do
-    assigns = window(runtime, window: window_id).root.assigns
+    assigns = window(runtime, window: window_id).root.assigns || %{}
 
     frame =
       case Runtime.frame_token(runtime, window_id) do
