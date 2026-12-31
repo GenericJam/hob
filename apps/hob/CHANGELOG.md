@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- The package carries Tailwind's licence, whose colours it has (`THIRD_PARTY_NOTICES.md`).
 - `a11y_audit` no longer reports the contrast of an empty `UI.input`: without text or a
   placeholder it measured the border. (#37)
 - A new app gets plug 1.21, not 1.20 with CVE-2026-155471 (uploaded files readable by other
