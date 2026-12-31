@@ -23,7 +23,9 @@ defmodule Hob.Native.GPUI.Events do
 
   defp newest_states(events) do
     {events, _seen} =
-      List.foldr(events, {[], MapSet.new()}, fn event, {later, seen} ->
+      events
+      |> Enum.reverse()
+      |> Enum.reduce({[], MapSet.new()}, fn event, {later, seen} ->
         state = with {kind, tag, _info} when kind in @states <- event, do: {kind, tag}
 
         cond do
