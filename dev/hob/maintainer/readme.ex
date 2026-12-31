@@ -10,10 +10,15 @@ defmodule Hob.Maintainer.Readme do
   def elixir_blocks(markdown, heading) do
     [_before, rest] = String.split(markdown, "\n## #{heading}\n")
     [section | _after] = String.split(rest, "\n## ")
+    elixir_blocks(section)
+  end
 
-    ~r/^```elixir\n(.*?)^```$/ms
-    |> Regex.scan(section, capture: :all_but_first)
-    |> List.flatten()
+  @doc "All Elixir blocks, those in a list too."
+  @spec elixir_blocks(String.t()) :: [String.t()]
+  def elixir_blocks(markdown) do
+    for [indent, block] <-
+          Regex.scan(~r/^( *)```elixir\n(.*?)^ *```$/ms, markdown, capture: :all_but_first),
+        do: String.replace(block, ~r/^#{indent}/m, "")
   end
 
   @doc "Compiles `blocks`, the text of `file`. Raises on a warning too."

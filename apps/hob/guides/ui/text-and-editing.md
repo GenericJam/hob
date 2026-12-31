@@ -14,30 +14,47 @@ parsing and supplies plain UTF-8 text plus sorted, non-overlapping
 `Hob.Text.RichRun` values:
 
 ```elixir
-alias Hob.Text.{Position, Range, RichRun}
+defmodule MyApp.MessageWindow do
+  use Hob.Window, title: "Message", size: {420, 200}
 
-runs = [
-  RichRun.new(
-    Range.new(Position.new(0, 0), Position.new(0, 7)),
-    font_weight: :bold,
-    color: 0xF8FAFC
-  ),
-  RichRun.new(
-    Range.new(Position.new(1, 0), Position.new(1, 12)),
-    color: 0x60A5FA,
-    underline: 0x60A5FA,
-    link: "message://details"
-  )
-]
+  import Hob.UI
 
-<UI.rich_text
-  id="message-body"
-  label="Message"
-  text={@text}
-  runs={runs}
-  phx-link="open_link"
-  class="text-slate-300 leading-6"
-/>
+  alias Hob.Text.{Position, Range, RichRun}
+
+  @impl true
+  def mount(_args, _session, socket) do
+    runs = [
+      RichRun.new(Range.new(Position.new(0, 0), Position.new(0, 7)), font_weight: :bold),
+      RichRun.new(Range.new(Position.new(1, 0), Position.new(1, 11)),
+        color: 0x2563EB,
+        underline: 0x2563EB,
+        link: "message://details"
+      )
+    ]
+
+    {:ok, assign(socket, text: "Welcome to hob.\nThe details", runs: runs, followed: nil)}
+  end
+
+  @impl true
+  def render(assigns) do
+    ~HOB"""
+    <div class="flex flex-col gap-4 p-4">
+      <.rich_text
+        id="message"
+        label="Message"
+        text={@text}
+        runs={@runs}
+        on_link={:open}
+        class="leading-6"
+      />
+      <text :if={@followed}>Followed: {@followed}</text>
+    </div>
+    """
+  end
+
+  @impl true
+  def handle_info({:link, :open, link}, socket), do: {:noreply, assign(socket, followed: link)}
+end
 ```
 
 Run positions use zero-based `{line, utf16_offset}` coordinates and are
@@ -53,7 +70,7 @@ unchanged selected byte range across ordinary rerenders and streaming appends;
 changing the selected bytes or removing the stateful component discards the
 selection.
 
-A link requires `phx-link` and emits its opaque value as an ordinary `:link`
+A link requires `on_link`, or `phx-link` in a `Hob.View`, and emits its opaque value as an ordinary `:link`
 event; the framework does not open URLs or interpret schemes. Linked rich text
 is one native Tab stop. Left/Up and Right/Down navigate links in document order,
 and Enter or Space uses the same typed event path as pointer activation.

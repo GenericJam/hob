@@ -4,6 +4,60 @@ Hob provides variable-height and uniform source-backed collection primitives.
 Stable identities and explicit bounds let native displays virtualize layout
 without moving application data policy out of Elixir.
 
+## A window with a list
+
+```elixir
+defmodule MyApp.ChatWindow do
+  use Hob.Window, title: "Chat", size: {420, 480}
+
+  import Hob.UI
+
+  @impl true
+  def mount(_args, _session, socket) do
+    messages = [%{id: 1, text: "Hello"}]
+    {:ok, assign(socket, messages: messages, draft: "", follow_request: 0)}
+  end
+
+  @impl true
+  def render(assigns) do
+    ~HOB"""
+    <div class="flex flex-col w-full h-full gap-2 p-4">
+      <.virtual_collection
+        id="messages"
+        label="Conversation"
+        alignment="bottom"
+        follow="tail"
+        follow_request={@follow_request}
+        class="h-[360px]"
+      >
+        <.virtual_item :for={message <- @messages} id={message.id} revision={0}>
+          <text class="p-2">{message.text}</text>
+        </.virtual_item>
+      </.virtual_collection>
+      <.input id="draft" label="Message" value={@draft} on_change={:draft} on_submit={:send} />
+      <text class="text-sm text-slate-500">{length(@messages)} messages</text>
+    </div>
+    """
+  end
+
+  @impl true
+  def handle_info({:change, :draft, draft}, socket), do: {:noreply, assign(socket, draft: draft)}
+  def handle_info({:submit, :send, ""}, socket), do: {:noreply, socket}
+
+  def handle_info({:submit, :send, text}, socket) do
+    %{messages: messages, follow_request: request} = socket.assigns
+    messages = messages ++ [%{id: length(messages) + 1, text: text}]
+    {:noreply, assign(socket, messages: messages, draft: "", follow_request: request + 1)}
+  end
+end
+```
+
+Only the messages in sight are drawn, however many there are. A new `follow_request` brings the reader to
+the end.
+
+The shorter examples below have the names of a `Hob.View`, as in `phx-change="name"`. In a window that is
+`on_change={:name}`, and the event comes to `handle_info/2`: see [Events of a window](events.html).
+
 ## Virtualized collections
 
 `virtual_collection/1` is the variable-height primitive for transcripts,

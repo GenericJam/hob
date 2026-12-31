@@ -4,6 +4,79 @@ Controlled components emit requested changes while Elixir remains authoritative
 over persisted values. Native displays retain transient focus, selection,
 pointer, and drag state across ordinary rerenders.
 
+## A window with a form
+
+```elixir
+defmodule MyApp.ProfileWindow do
+  use Hob.Window, title: "Profile", size: {420, 360}
+
+  import Hob.UI
+
+  @frameworks [{"Ash", "ash"}, {"Nerves", "nerves"}, {"Phoenix", "phoenix"}]
+
+  @impl true
+  def mount(_args, _session, socket) do
+    {:ok, assign(socket, name: "", language: nil, framework: nil, search: "", error: nil, saved: false)}
+  end
+
+  @impl true
+  def render(assigns) do
+    ~HOB"""
+    <div class="flex flex-col gap-4 p-4">
+      <.field label="Name" required error={@error}>
+        <.input id="name" label="Name" value={@name} on_change={:name} on_submit={:save} />
+      </.field>
+      <.select
+        id="language"
+        label="Language"
+        placeholder="Language"
+        value={@language}
+        options={[{"Rust", "rust"}, {"Elixir", "elixir"}]}
+        on_change={:language}
+      />
+      <.combobox
+        id="framework"
+        label="Framework"
+        placeholder="Framework"
+        value={@framework}
+        options={frameworks(@search)}
+        on_change={:framework}
+        on_search={:frameworks}
+      />
+      <div class="flex items-center gap-2">
+        <.button id="save" variant="primary" on_click={:save}>Save</.button>
+        <text :if={@saved}>Saved</text>
+      </div>
+    </div>
+    """
+  end
+
+  @impl true
+  def handle_info({:change, field, value}, socket) when field in [:name, :language, :framework] do
+    {:noreply, assign(socket, [{field, value}, saved: false])}
+  end
+
+  def handle_info({:search, :frameworks, text}, socket), do: {:noreply, assign(socket, search: text)}
+  def handle_info({:submit, :save, _name}, socket), do: {:noreply, save(socket)}
+  def handle_info({:click, :save, _info}, socket), do: {:noreply, save(socket)}
+
+  defp save(%{assigns: %{name: ""}} = socket), do: assign(socket, error: "Enter a name", saved: false)
+  defp save(socket), do: assign(socket, error: nil, saved: true)
+
+  defp frameworks(search) do
+    Enum.filter(@frameworks, fn {label, _value} ->
+      String.contains?(String.downcase(label), String.downcase(search))
+    end)
+  end
+end
+```
+
+A control shows what the assigns say. An edit is only a wish: the window answers it by assigning the value,
+or refuses it by changing nothing.
+
+The shorter examples below have the names of a `Hob.View`, as in `phx-change="name"`. In a window that is
+`on_change={:name}`, and the event comes to `handle_info/2`: see [Events of a window](events.html).
+
 ## Inputs and choices
 
 ```elixir

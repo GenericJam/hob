@@ -8,6 +8,49 @@ Hob transfers bounded facts rather than product policy. The framework does not
 infer MIME types, open dropped paths, upload attachments, traverse directories,
 or decide whether application code should trust a selected resource.
 
+## A window that takes a file
+
+```elixir
+defmodule MyApp.ImportWindow do
+  use Hob.Window, title: "Import", size: {420, 200}
+
+  import Hob.UI
+
+  @impl true
+  def mount(_args, _session, socket), do: {:ok, assign(socket, file: nil, error: nil)}
+
+  @impl true
+  def render(assigns) do
+    ~HOB"""
+    <div class="flex flex-col gap-4 p-4">
+      <div class="flex gap-2">
+        <.button id="choose" file_prompt="Choose a file" on_file={:picked}>Choose a file</.button>
+      </div>
+      <text :if={@file}>{@file.name}: {byte_size(@file.data)} bytes</text>
+      <text :if={@error} class="text-red-600">{@error}</text>
+    </div>
+    """
+  end
+
+  @impl true
+  def handle_info({:file, :picked, {:ok, file}}, socket) do
+    {:noreply, assign(socket, file: %{file | name: String.replace_invalid(file.name)}, error: nil)}
+  end
+
+  def handle_info({:file, :picked, :cancelled}, socket), do: {:noreply, socket}
+
+  def handle_info({:file, :picked, {:error, reason}}, socket) do
+    {:noreply, assign(socket, error: reason)}
+  end
+end
+```
+
+The window gets the file's name and its bytes, never a path. On Linux a name can hold any bytes, and what
+isn't UTF-8 is replaced here before it is shown.
+
+The shorter examples below have the names of a `Hob.View`, as in `phx-change="name"`. In a window that is
+`on_change={:name}`, and the event comes to `handle_info/2`: see [Events of a window](events.html).
+
 ## Display-machine ownership
 
 Treat every external path as meaningful only on the display machine. Application

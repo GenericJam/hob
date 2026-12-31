@@ -12,23 +12,53 @@ the previous frame.
 
 ## Aliases and templates
 
-Component aliases are resolved from the calling module:
+A template stands in the `render/1` of a window:
 
 ```elixir
-alias Hob.UI
+defmodule MyApp.FilesWindow do
+  use Hob.Window, title: "Files", size: {420, 320}
 
-~HOB"""
-<div class="flex flex-col gap-4 p-4">
-  <UI.button id="save" label="Save" variant="primary" phx-click="save" />
-  <UI.checkbox
-    id="remember"
-    label="Remember me"
-    checked={@remember}
-    phx-change="remember_changed"
-  />
-</div>
-"""
+  import Hob.UI
+
+  @files [".git", "README.md", "lib", "mix.exs"]
+
+  @impl true
+  def mount(_args, _session, socket) do
+    {:ok, assign(socket, hidden: false, open: nil)}
+  end
+
+  @impl true
+  def render(assigns) do
+    ~HOB"""
+    <div class="flex flex-col gap-4 p-4">
+      <.checkbox id="hidden" checked={@hidden} on_change={:hidden}>Hidden files</.checkbox>
+      <div class="flex gap-2">
+        <.button
+          :for={file <- files(@hidden)}
+          id={file}
+          variant={if(file == @open, do: "primary", else: "secondary")}
+          on_click={{:open, file}}
+        >
+          {file}
+        </.button>
+      </div>
+      <text>{length(files(@hidden))} files</text>
+      <text :if={@open} class={["text-sm", @hidden && "text-slate-500"]}>{@open} is open</text>
+    </div>
+    """
+  end
+
+  @impl true
+  def handle_info({:change, :hidden, hidden}, socket), do: {:noreply, assign(socket, hidden: hidden)}
+  def handle_info({:click, {:open, file}, _info}, socket), do: {:noreply, assign(socket, open: file)}
+
+  defp files(true), do: @files
+  defp files(false), do: Enum.reject(@files, &String.starts_with?(&1, "."))
+end
 ```
+
+`import Hob.UI` lets you write `<.button>`. The examples below write `<UI.button>`, after `alias Hob.UI`: an
+alias is that of the module the template stands in.
 
 ## Assigns
 
@@ -39,7 +69,7 @@ def note(assigns) do
   ~HOB"""
   <div class={@class}>
     <text :for={line <- @lines}>{line}</text>
-    <UI.button id="save" label="Save" disabled={not @changed?} phx-click="save" />
+    <UI.button id="save" label="Save" disabled={not @changed?} on_click={:save} />
   </div>
   """
 end
@@ -110,7 +140,7 @@ Between the tags go elements, text, numbers and atoms. Turn anything else into t
     :for={file <- @files}
     :key={file.path}
     label={file.name}
-    phx-click="open_file"
+    on_click={{:open, file.path}}
   />
   <.empty_state :if={@files == []} />
 </div>
@@ -166,7 +196,7 @@ and its children take its place in the parent:
 <div class="flex flex-wrap items-center gap-x-1">
   <template :for={{crumb, index} <- Enum.with_index(@crumbs)}>
     <text :if={index > 0}>/</text>
-    <UI.button id={"crumb-" <> crumb.id} label={crumb.name} phx-click="open_crumb" />
+    <UI.button id={"crumb-" <> crumb.id} label={crumb.name} on_click={{:open, crumb.id}} />
   </template>
 </div>
 ```
@@ -200,27 +230,25 @@ readers too. That goes for the button, checkbox, switch, sidebar item, table col
 Give one of the two; both raise. The other controls show nothing that stands between their tags,
 and raise if something does.
 
-Component events use `phx-*` attributes because the template and callback
-vocabulary intentionally follows Phoenix conventions familiar to Elixir users;
-there is no Phoenix process or browser event behind them. The attribute value is
-a stable application event name delivered to the `Hob.View` `handle_event/3`
-callback.
+In a `Hob.Window` an event has the name `on_click={tag}` and comes to `handle_info/2` as
+`{:click, tag, info}`; [Events of a window](events.html) has them all. A `Hob.View` has the names
+Phoenix users know, `phx-click="save"`, and gets the text in `handle_event/3`. There is no Phoenix
+process or browser behind either.
 
-As with `phx-click` in LiveView, a click reaches only the innermost element with
+As in LiveView, a click reaches only the innermost element with `on_click` or
 `phx-click` under the pointer: a button inside a clickable row clicks the button, not
 the row as well. `Hob.Inspector.at/3` reports that element as the point's `click`
 handler.
 
-A pointer click made while modifier keys are held carries them in the event
-value, so selection surfaces can implement Shift-click and Command/Control-click
+A pointer click made while modifier keys are held carries them, so selection surfaces can implement Shift-click and Command/Control-click
 without tracking keyboard state:
 
 ```elixir
-def handle_event("page_clicked", %{value: %{modifiers: modifiers}}, assigns),
-  do: {:noreply, extend_or_toggle(assigns, modifiers)}
+def handle_info({:click, {:page, id}, %{modifiers: []}}, socket),
+  do: {:noreply, select_only(socket, id)}
 
-def handle_event("page_clicked", _event, assigns),
-  do: {:noreply, select_only(assigns)}
+def handle_info({:click, {:page, id}, %{modifiers: modifiers}}, socket),
+  do: {:noreply, extend_or_toggle(socket, id, modifiers)}
 ```
 
 Modifiers are listed in the order `:primary`, `:ctrl`, `:alt`, `:shift`.
