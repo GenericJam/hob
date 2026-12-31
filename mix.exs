@@ -178,7 +178,19 @@ defmodule Hob.Umbrella.MixProject do
   defp rust_e2e_clippy(_args),
     do: rust_cmd(["clippy", "--manifest-path", e2e_manifest(), "--", "-D", "warnings"])
 
-  defp rust_test(_args), do: Hob.Maintainer.NativeWorkspace.test!(all_features: true)
+  # Our copy of gpui_platform_linux is no member of the workspace, and reads what strangers send. On
+  # Linux its tests run with the workspace's.
+  defp rust_test(_args) do
+    packages =
+      case :os.type() do
+        {:unix, :linux} -> ~w(hob_core hob_components hob_nif gpui_platform_linux)
+        _other -> []
+      end
+
+    Hob.Maintainer.NativeWorkspace.test!(
+      Enum.map(packages, &{:package, &1}) ++ [all_features: true]
+    )
+  end
 
   defp run_rust_clippy(options),
     do: Hob.Maintainer.NativeWorkspace.clippy!([{:package, "hob_nif"} | options])

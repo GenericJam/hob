@@ -8,39 +8,28 @@ defmodule Hob.Windows.TransfersE2ETest do
   alias Hob.Native.GPUI
   alias Hob.TestSupport.Desktop.Linux
   alias Hob.UI
+  alias Hob.Windows
 
-  @tag x11()
-  test "a row is dragged onto another", %{windows: windows} do
-    view = fn _assigns ->
-      ~HOB"""
-      <div class="flex flex-col w-full h-full bg-white">
-        <div
-          :for={id <- ["a", "b"]}
-          id={"row-" <> id}
-          class="w-full h-[60px]"
-          drag_id={id}
-          drop_axis="vertical"
-          on_drag_start={{:start, id}}
-          on_drag_end={{:end, id}}
-          on_drag_over={{:over, id}}
-          on_drop={{:onto, id}}
-        >
-          <text>{id}</text>
-        </div>
-      </div>
-      """
+  for {list, row} <- [div: :div, list: :item] do
+    @tag x11()
+    test "a row is dragged onto another: #{row} in a #{list}", %{windows: windows} do
+      view = fn _assigns -> rows(unquote(list), unquote(row)) end
+      live = live(windows, %{}, view)
+      {x, y} = point(live, "row-a", :middle)
+      Linux.drag!(live.window, x, y, x + 10, y + 80)
+
+      assert_receive {:told, {:drag_start, {:start, "a"}, %{drag_id: "a"}}}, 30_000
+      assert_receive {:told, {:drag_over, {:over, "b"}, %{drag_id: "a", side: :before}}}, 30_000
+      assert_receive {:told, {:drag_over, {:over, "b"}, %{drag_id: "a", side: :after}}}, 30_000
+      assert_receive {:told, {:drop, {:onto, "b"}, info}}, 30_000
+      assert info == %{drag_id: "a", side: :after}
+      assert_receive {:told, {:drag_end, {:end, "a"}, %{drag_id: "a"}}}, 30_000
+
+      # Below the rows, on the list itself.
+      {x, y} = point(live, "row-b", :middle)
+      Linux.drag!(live.window, x, y, x + 10, y + 80)
+      assert_receive {:told, {:drop, :last, %{drag_id: "b"}}}, 30_000
     end
-
-    live = live(windows, %{}, view)
-    {x, y} = point(live, "row-a", :middle)
-    Linux.drag!(live.window, x, y, x + 10, y + 80)
-
-    assert_receive {:told, {:drag_start, {:start, "a"}, %{drag_id: "a"}}}, 30_000
-    assert_receive {:told, {:drag_over, {:over, "b"}, %{drag_id: "a", side: :before}}}, 30_000
-    assert_receive {:told, {:drag_over, {:over, "b"}, %{drag_id: "a", side: :after}}}, 30_000
-    assert_receive {:told, {:drop, {:onto, "b"}, info}}, 30_000
-    assert info == %{drag_id: "a", side: :after}
-    assert_receive {:told, {:drag_end, {:end, "a"}, %{drag_id: "a"}}}, 30_000
   end
 
   # The window gets what the system sends for a file manager's drag. No other program is there to
@@ -86,35 +75,160 @@ defmodule Hob.Windows.TransfersE2ETest do
   end
 
   # From another program, through the X server. A long list comes in pieces.
-  for {name, how} <- [
-        {"at once", []},
-        {"in pieces", ["in-pieces"]},
-        {"dropped before the list is there", ["in-pieces", "drop-first"]}
-      ] do
+  for how <- ["at-once", "text-first", "in-pieces", "drop-first", "late-answer"] do
     @tag x11()
-    test "5,000 files, one with a name that isn't UTF-8, #{name}", %{windows: windows} do
-      view = fn _assigns ->
-        ~HOB"""
-        <div class="w-full h-full bg-white">
-          <UI.drop_target id="zone" class="w-[200px] h-[100px]" on_drag_enter={:enter} on_drop={:add}>
-            <text>Drop here</text>
-          </UI.drop_target>
-        </div>
-        """
-      end
-
-      live = live(windows, %{}, view)
+    test "5,000 files, one with a name that isn't UTF-8: #{how}", %{windows: windows} do
+      live = live(windows, %{}, &zone/1)
 
       paths = [
-        <<"/photos/caf", 233, ".jpg">> | for(n <- 2..5_000, do: "/photos/2026/holiday #{n}.jpg")
+        <<"/photos/caf", 233, ".jpg">> | for(n <- 2..5_000, do: "/photos/2026/no #{n}.jpg")
       ]
 
-      Linux.drag_files!(live.window, 60, 50, paths, unquote(how))
+      assert Linux.drag_files!(live.window, 60, 50, paths, unquote(how)) == "taken"
 
       assert_receive {:told, {:drag_enter, :enter, %{paths: ^paths}}}, 30_000
       assert_receive {:told, {:drop, :add, %{paths: ^paths, x: x, y: y}}}, 30_000
       assert {round(x), round(y)} == {60, 50}
+      refute_received {:told, _more}
     end
+  end
+
+  # A program that sends too much, or never comes to an end, costs no memory and no drag after it.
+  for {how, refused?} <- [
+        {"announces-1gb", true},
+        {"endless", true},
+        {"trickles", false},
+        {"silent", false},
+        {"wrong-type", false},
+        {"only-text", false},
+        {"dies", false}
+      ] do
+    @tag x11()
+    test "a source that means harm, and the next drag: #{how}", %{windows: windows} do
+      live = live(windows, %{}, &zone/1)
+      before = resident_mb()
+      told = Linux.drag_files!(live.window, 60, 50, ["/a/file", "/b/file"], unquote(how))
+      assert told == if(unquote(how) == "dies", do: "died", else: "refused")
+      assert resident_mb() - before < 200
+
+      if unquote(refused?),
+        do: assert_receive({:told, {:drop, :add, %{refused: :too_large}}}, 30_000)
+
+      assert Linux.drag_files!(live.window, 60, 50, ["/next"]) == "taken"
+      assert_receive {:told, {:drag_enter, :enter, %{paths: ["/next"]}}}, 30_000
+      assert_receive {:told, {:drop, :add, %{paths: ["/next"]}}}, 30_000
+      refute_received {:told, _more}
+    end
+  end
+
+  @tag x11()
+  test "more than 100,000 files are refused", %{windows: windows} do
+    live = live(windows, %{}, &zone/1)
+    paths = for n <- 0..100_000, do: "/#{n}"
+    assert Linux.drag_files!(live.window, 60, 50, paths) == "refused"
+    assert_receive {:told, {:drop, :add, %{refused: :too_large}}}, 30_000
+    refute_received {:told, _more}
+  end
+
+  # The window closes between the drop and the list. Nobody got the files.
+  @tag x11()
+  test "a window that closes in the middle of a drag takes nothing", %{windows: windows} do
+    live = live(windows, %{}, &zone/1)
+    assert Linux.drag_files!(live.window, 60, 50, ["/a"], "window-closes") == "refused"
+    assert eventually(fn -> Windows.whereis(windows, :live) == nil end)
+  end
+
+  @tag x11()
+  test "a source that dies over the window has left it", %{windows: windows} do
+    live = live(windows, %{}, &zone/1)
+    assert Linux.drag_files!(live.window, 60, 50, ["/a"], "dies-over-it") == "died"
+    assert_receive {:told, {:drag_enter, :enter, %{paths: ["/a"]}}}, 30_000
+    assert_receive {:told, {:drag_leave, :leave, _info}}, 30_000
+
+    assert Linux.drag_files!(live.window, 60, 50, ["/next"]) == "taken"
+    assert_receive {:told, {:drop, :add, %{paths: ["/next"]}}}, 30_000
+  end
+
+  defp rows(list, row) do
+    rows =
+      for id <- ["a", "b"] do
+        %Hob.Element{
+          type: row,
+          attrs: [
+            id: "row-" <> id,
+            class: "w-full h-[60px]",
+            drag_id: id,
+            drop_axis: "vertical",
+            on_drag_start: {:start, id},
+            on_drag_end: {:end, id},
+            on_drag_over: {:over, id},
+            on_drop: {:onto, id}
+          ],
+          children: [~HOB"<text>{id}</text>"]
+        }
+      end
+
+    attrs = [id: "rows", class: "flex flex-col w-full h-full bg-white", on_drop: :last]
+    %Hob.Element{type: list, attrs: attrs, children: rows}
+  end
+
+  defp zone(_assigns) do
+    ~HOB"""
+    <div class="w-full h-full bg-white">
+      <UI.drop_target
+        id="zone"
+        class="w-[200px] h-[100px]"
+        on_drag_enter={:enter}
+        on_drag_leave={:leave}
+        on_drop={:add}
+      >
+        <text>Drop here</text>
+      </UI.drop_target>
+    </div>
+    """
+  end
+
+  # As an app shows it: raw, in a text and in a field.
+  @tag x11()
+  test "a name that isn't UTF-8 is shown, and the field with it isn't edited", %{windows: windows} do
+    view = fn assigns ->
+      ~HOB"""
+      <div class="flex flex-col w-full h-full bg-white">
+        <UI.drop_target id="zone" class="w-[200px] h-[100px]" on_drop={:add}>
+          <text id="name">{@name}</text>
+        </UI.drop_target>
+        <UI.input id="field" label={@name} value={@name} on_change={:name} />
+      </div>
+      """
+    end
+
+    handle = fn
+      {:drop, :add, %{paths: [path]}}, _assigns -> %{name: Path.basename(path)}
+      {:change, :name, name}, _assigns -> %{name: name}
+    end
+
+    live = live(windows, %{name: "none"}, view, handle)
+    name = <<"caf", 233, ".jpg">>
+    assert Linux.drag_files!(live.window, 60, 50, ["/photos/" <> name]) == "taken"
+    assert_receive {:told, {:drop, :add, _info}}, 30_000
+    drawn(windows, live.id)
+    assert assigns(windows, :live).name == name
+    assert element(live.id, "field").value == "caf\uFFFD.jpg"
+
+    # Behind the text.
+    field = element(live.id, "field")
+    click(live, "field", {field.width - 10, field.height / 2})
+    keys(live, "x")
+    assert_receive {:told, {:change, :name, "caf\uFFFD.jpgx"}}, 30_000
+    drawn(windows, live.id)
+    refute_received {:told, _more}
+    assert element(live.id, "field").value == "caf\uFFFD.jpgx"
+  end
+
+  # What this program, GPUI in it, has in memory.
+  defp resident_mb do
+    [_all, kilobytes] = Regex.run(~r/VmRSS:\s+(\d+) kB/, File.read!("/proc/self/status"))
+    div(String.to_integer(kilobytes), 1_024)
   end
 
   @tag x11()
@@ -124,7 +238,7 @@ defmodule Hob.Windows.TransfersE2ETest do
     view = fn assigns ->
       ~HOB"""
       <div class="flex flex-col gap-4 p-4 w-full h-full bg-white">
-        <UI.button id="copy" label="Copy" clipboard_text={assigns.text} on_copy={{:copied, 1}} />
+        <UI.button id="copy" label="Copy" clipboard_text={@text} on_copy={{:copied, 1}} />
         <UI.button id="paste" label="Paste" on_paste={{:pasted, 1}} />
       </div>
       """
@@ -148,7 +262,7 @@ defmodule Hob.Windows.TransfersE2ETest do
         <UI.code_viewer
           id="code"
           label="Code"
-          selected={assigns.line}
+          selected={@line}
           on_change={:line}
           on_copy={{:copied, :line}}
           class="h-[100px]"

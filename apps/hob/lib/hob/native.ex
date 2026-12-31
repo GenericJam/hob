@@ -9,7 +9,8 @@ defmodule Hob.Native do
   ## Trees and events
 
   A tree is what `Hob.Element.to_payload/1` makes. What waits for a click or an edit has its tag in
-  it (`Hob.Event.Tag`): any term, which comes back as it was.
+  it (`Hob.Event.Tag`): any term, which comes back as it was. Every text in it is UTF-8, whatever the app
+  gave.
 
   Each window has a queue of its own, and a count of the events drained from it. A frame given
   to `c:update/2` counts as drawn after every event drained up to that call: the native side
@@ -45,14 +46,15 @@ defmodule Hob.Native do
     * `{:confirm, tag, %{}}` - Enter in a dialog, while no control in it has the focus.
     * `{:focus, tag, %{}}` and `{:blur, tag, %{}}` - a field or button got the focus, or lost it.
     * `{:range, tag, %{first: first, last: last}}` - a list needs these rows, counted from 0,
-      without `last`. It is asked when the list is first drawn, and again as it scrolls. Two numbers,
-      however long the list is.
+      without `last`. It is asked when the list is first drawn, when its tag changes, and again as it
+      scrolls. Two numbers, however long the list is.
     * `{:pointer, tag, %{phase: phase, x: x, y: y, width: width, height: height}}` - the primary
       button on the element. `phase` is `:down`, `:move` while it is held, or `:up`. `x` and `y` count
       from the element's top left and go on outside of it, `width` and `height` are its size. Each
       `:down` is followed by one `:up`, unless the element goes first.
     * `{:bounds, tag, %{x: x, y: y, width: width, height: height}}` - where the element is in the
-      window, when it is first drawn and each time that changes.
+      window, when it is first drawn, each time that changes, and when the tag does. The same goes for
+      `:scroll`, `:viewport`, `:caret` and `:geometry`.
     * `{:scroll, tag, info}` - a `<scroll>` moved, or its size or content did: `offset_y`,
       `max_offset_y`, `viewport_height` and `content_height`.
     * `{:keydown, tag, %{key: key}}` and `{:keyup, tag, %{key: key}}` - a key in a `<text_input>`:
@@ -66,13 +68,17 @@ defmodule Hob.Native do
       `{:drag_leave, tag, %{x: x, y: y}}` and `{:drop, tag, %{paths: paths, x: x, y: y}}` - files of
       another program, over a drop target and dropped on it. `x` and `y` count from the top left of
       the window.
-      Paths are binaries, as the system has them, and needn't be UTF-8. A drop of more than 16 MiB of
-      paths has `refused: :too_large` in place of `paths`, and no `:drag_enter` came before it.
+      Paths are binaries and needn't be UTF-8. On X11 they are what the other program gave, byte for
+      byte. macOS and Windows have names that are no text only by mistake: macOS brings those
+      changed, Windows leaves them out. A drag over Wayland isn't taken if the other program wrote such
+      a name without escaping it. A drop of more than 100,000 files, or 16 MiB of paths, has
+      `refused: :too_large` in place of `paths`, and no `:drag_enter` came before it.
     * `{:copy, tag, %{}}` - a text was put on the clipboard.
     * `{:paste, tag, %{text: text, paths: paths}}` - what is on the clipboard, asked for by a button.
-      `text` is `nil` if there is none. `paths` are the files that were copied, where the system gives
-      them (macOS and Windows; on Linux their names come as the text). Of more than 16 MiB it is
-      `%{refused: :too_large}`.
+      `text` is `nil` if there is none. `paths` are the files that were copied, on macOS and Windows.
+      macOS may give their names as `text` too. On Linux they aren't asked for: if the file manager
+      offers the names as a text as well, that is what comes. Of more than 16 MiB, or
+      100,000 files, it is `%{refused: :too_large}`.
 
   From a `<text_surface>`, all with the `:revision` of its `Hob.Text.Buffer`:
 
@@ -148,6 +154,12 @@ defmodule Hob.Native do
   tree too. What a field shows doesn't: the first frame counts every edit there was, so the field
   shows that frame's value. What was typed and not handled is lost. A new process can't tell whose
   text it was.
+
+  The new process is told again what is told only when it changes: the first frame brings the
+  `:range` of each list, and `:bounds`, `:scroll`, `:viewport`, `:caret` and `:geometry`, as in a new
+  window. It isn't told what is as it was, such as which field has the focus. Something can end that it
+  never heard begin: an element that was being dragged brings its `:drop` and `:drag_end`, without a
+  `:drag_start`. That `:drag_end` has the tag of the picture in which the drag began.
 
   The close button always works. Until the next process has called `c:open/4`, it is told to the
   one that called `c:keep/1`, as `{:hob_close_request, window_id}`.

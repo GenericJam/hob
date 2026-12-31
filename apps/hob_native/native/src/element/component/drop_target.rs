@@ -165,13 +165,12 @@ pub(crate) fn render(
             }
             if session.is_none() {
                 // Read once for a drag, not for each move: there may be thousands.
-                let offer = hob_core::transfer::paths(
-                    event
-                        .drag(cx)
-                        .paths()
-                        .iter()
-                        .map(std::path::PathBuf::as_path),
-                );
+                let paths = event.drag(cx);
+                let offer = if paths.is_too_large() {
+                    Err(hob_core::transfer::TooLarge)
+                } else {
+                    hob_core::transfer::paths(paths.paths().iter().map(std::path::PathBuf::as_path))
+                };
                 // A text from another program, or nothing.
                 if offer.as_ref().is_ok_and(Vec::is_empty) {
                     return;

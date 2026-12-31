@@ -43,6 +43,7 @@ defmodule Hob.Template do
   """
 
   alias Hob.Element
+  alias Hob.Template.Text
   alias Phoenix.LiveView.TagEngine.Parser
 
   require Logger
@@ -71,9 +72,11 @@ defmodule Hob.Template do
         strip_eex_comments: true
       )
 
+    nodes = prepare(nodes, :trim, :nothing)
+
     ast =
-      case Enum.reject(nodes, &blank_text?/1) do
-        [node] -> [node] |> compile_children(caller) |> hd()
+      case nodes do
+        [node] -> compile_root(node, caller)
         [] -> raise ArgumentError, "Hob templates require one root element"
         _nodes -> raise ArgumentError, "Hob templates require exactly one root element"
       end
@@ -263,11 +266,88 @@ defmodule Hob.Template do
         [{:component, from, remote_component_target(name, caller)} | bindings]
 
       :local_component ->
-        [{:component, from, {caller.module, compile_time_atom(name)}} | bindings]
+        function = compile_time_atom(name)
+        module = local_component_module(function, fallback, caller)
+        [{:component, from, {module, function}} | bindings]
 
       _tag_or_slot ->
         bindings
     end
+  end
+
+  @local_components :__hob_local_components__
+
+  # `<.name>` is a call to `name/1` as anyone writes it in Elixir, so the module's own functions,
+  # private ones too, and the imported ones are found. Here only the module that has it is asked
+  # for. A function of the module itself may stand below the template, so whether there is one is
+  # known when the module ends.
+  defp local_component_module(function, line, caller) do
+    case Macro.Env.lookup_import(caller, {function, 1}) do
+      [{_kind, module} | _others] ->
+        module
+
+      [] ->
+        unless Module.has_attribute?(caller.module, @local_components) do
+          Module.register_attribute(caller.module, @local_components, accumulate: true)
+          Module.put_attribute(caller.module, :before_compile, {__MODULE__, :__components__})
+        end
+
+        Module.put_attribute(caller.module, @local_components, {function, line, caller.file})
+        caller.module
+    end
+  end
+
+  @doc false
+  # The end of a module with templates: every `<.name>` in them must have its function. Elixir
+  # would say so too, but not where to get it.
+  @spec __components__(Macro.Env.t()) :: nil
+  def __components__(env) do
+    env.module
+    |> Module.get_attribute(@local_components)
+    |> Enum.reverse()
+    |> Enum.find(fn {function, _line, _file} ->
+      not Module.defines?(env.module, {function, 1})
+    end)
+    |> case do
+      nil -> nil
+      {function, line, file} -> no_component!(function, line, file, env)
+    end
+  end
+
+  @spec no_component!(atom(), pos_integer(), String.t(), Macro.Env.t()) :: no_return()
+  defp no_component!(function, line, file, env) do
+    raise CompileError,
+      file: file,
+      line: line,
+      description:
+        "no component <.#{function}>: neither #{inspect(env.module)} nor what it imports has " <>
+          "a function #{function}/1. #{component_hint(function, env)}"
+  end
+
+  defp component_hint(function, env) do
+    aliased = for {_alias, module} <- env.aliases, do: module
+
+    has_it? = &(Code.ensure_loaded?(&1) and function_exported?(&1, function, 1))
+    nearest = Hob.Nearest.find(function, component_names(env))
+
+    cond do
+      module = Enum.find([Hob.UI, Hob.UI.Overlay], has_it?) -> has_one(module)
+      nearest -> "Did you mean <.#{nearest}>?"
+      module = Enum.find(aliased, has_it?) -> has_one(module)
+      true -> "Write def #{function}(assigns), or import the module that has it"
+    end
+  end
+
+  defp has_one(module), do: "#{inspect(module)} has one: write import #{inspect(module)}"
+
+  defp component_names(env) do
+    imported =
+      for {module, functions} <- env.functions,
+          module != Kernel,
+          {name, 1} <- functions,
+          do: name
+
+    for({name, 1} <- Module.definitions_in(env.module), do: name) ++ imported
   end
 
   # A heredoc's content starts on the line after the one holding the sigil.
@@ -285,11 +365,121 @@ defmodule Hob.Template do
   # become one conditional; everything else compiles on its own.
   defp compile_children(nodes, caller) do
     nodes
-    |> join_texts()
-    |> Enum.reject(&blank_text?/1)
     |> Enum.map(&compile_child(&1, caller))
     |> chain_else(caller)
   end
+
+  # A `<template>` at the root gives a list, and has no parent that would put its spaces right.
+  defp compile_root(node, caller) do
+    [ast] = compile_children([node], caller)
+
+    if spaces?([node]),
+      do: quote(do: Hob.Template.Text.resolve(List.flatten(unquote(ast)), :nothing)),
+      else: ast
+  end
+
+  # Children in one list, for the parent to hold. `beside` is what white space beside an element is.
+  defp flat_children(nodes, beside, caller) do
+    children = quote(do: List.flatten(unquote(compile_children(nodes, caller))))
+
+    if spaces?(nodes),
+      do: quote(do: Hob.Template.Text.resolve(unquote(children), unquote(beside))),
+      else: children
+  end
+
+  # Words run on in these two. A component may well be a row, and a label is all text.
+  defp beside_elements(:tag, name) when name in ["text", "span"], do: :space
+  defp beside_elements(_type, _name), do: :nothing
+
+  defp spaces?(nodes) do
+    Enum.any?(nodes, fn
+      :space -> true
+      {:block, :tag, "template", _attrs, children, _open, _close} -> spaces?(children)
+      _node -> false
+    end)
+  end
+
+  # Every node of the template with its white space as `Hob.Template.Text` has it. A `<template>`
+  # is no element, so spaces at its ends are between its content and what is around it.
+  defp prepare(nodes, ends, beside) do
+    nodes
+    |> drop_comments(false)
+    |> join_texts()
+    |> Enum.flat_map(&prepare_node(&1, beside))
+    |> drop_spaces(ends, beside)
+  end
+
+  # What stands in a comment is text to the parser, or EEx.
+  defp drop_comments([{:text, text, meta} | rest], comment?) do
+    {text, comment?} = Text.without_comments(text, comment?)
+    [{:text, Text.decode(text), meta} | drop_comments(rest, comment?)]
+  end
+
+  defp drop_comments([_eex | rest], true), do: drop_comments(rest, true)
+  defp drop_comments([node | rest], false), do: [node | drop_comments(rest, false)]
+  defp drop_comments([], _comment?), do: []
+
+  defp prepare_node({:text, text, meta}, _beside) do
+    for part <- Text.split(text),
+        do: if(part == Text.space(), do: :space, else: {:text, part, meta})
+  end
+
+  defp prepare_node({:block, type, name, attrs, children, open, close}, beside) do
+    children =
+      if name == "template",
+        do: prepare(children, :keep, beside),
+        else: prepare(children, :trim, beside_elements(type, name))
+
+    [{:block, type, name, decode(attrs), children, open, close}]
+  end
+
+  defp prepare_node({:self_close, type, name, attrs, meta}, _beside),
+    do: [{:self_close, type, name, decode(attrs), meta}]
+
+  defp prepare_node(node, _beside), do: [node]
+
+  defp decode(attrs) do
+    Enum.map(attrs, fn
+      {name, {:string, value, value_meta}, meta} ->
+        {name, {:string, Text.decode(value), value_meta}, meta}
+
+      attr ->
+        attr
+    end)
+  end
+
+  # Leaves out the spaces of which it is known now that they are none.
+  defp drop_spaces([:space | rest], :trim, beside), do: drop_spaces(rest, :trim, beside)
+  defp drop_spaces(nodes, ends, beside), do: drop_spaces(nodes, nil, ends, beside)
+
+  defp drop_spaces([:space, :space | rest], left, ends, beside),
+    do: drop_spaces([:space | rest], left, ends, beside)
+
+  defp drop_spaces([:space], _left, :trim, _beside), do: []
+
+  defp drop_spaces([:space, right | rest], left, ends, beside) do
+    elements = Enum.count([left, right], &element?/1)
+
+    if elements == 2 or (elements == 1 and beside == :nothing) or else?(right),
+      do: drop_spaces([right | rest], left, ends, beside),
+      else: [:space | drop_spaces([right | rest], :space, ends, beside)]
+  end
+
+  defp drop_spaces([node | rest], _left, ends, beside),
+    do: [node | drop_spaces(rest, node, ends, beside)]
+
+  defp drop_spaces([], _left, _ends, _beside), do: []
+
+  defp element?({:block, _type, name, _attrs, _children, _open, _close}), do: name != "template"
+  defp element?({:self_close, _type, _name, _attrs, _meta}), do: true
+  defp element?(_node), do: false
+
+  # An `:else` belongs to the `:if` right before it.
+  defp else?({:block, _type, _name, attrs, _children, _open, _close}),
+    do: List.keymember?(attrs, ":else", 0)
+
+  defp else?({:self_close, _type, _name, attrs, _meta}), do: List.keymember?(attrs, ":else", 0)
+  defp else?(_node), do: false
 
   defp compile_child({:block, type, name, attrs, children, open_meta, close_meta}, caller)
        when type in [:tag, :remote_component, :local_component] do
@@ -305,6 +495,7 @@ defmodule Hob.Template do
   end
 
   defp compile_child({:text, text, _meta}, _caller), do: {%{}, text}
+  defp compile_child(:space, _caller), do: {%{}, Text.space()}
 
   defp compile_child({:body_expr, expr, meta}, caller),
     do: {%{}, expression!(expr, meta, caller)}
@@ -382,33 +573,38 @@ defmodule Hob.Template do
   end
 
   defp compile_element({:block, :tag, name, attrs, children, open_meta, _close_meta}, caller) do
+    attrs = compile_tag_attrs(name, open_meta, attrs, caller)
+
     quote do
       %Element{
         type: unquote(tag_atom(name, caller, open_meta)),
-        attrs: unquote(compile_attrs(attrs, caller)),
-        children: List.flatten(unquote(compile_children(children, caller)))
+        attrs: unquote(attrs),
+        children: unquote(flat_children(children, beside_elements(:tag, name), caller))
       }
     end
   end
 
   defp compile_element({:self_close, :tag, name, attrs, meta}, caller) do
+    attrs = compile_tag_attrs(name, meta, attrs, caller)
+
     quote do
       %Element{
         type: unquote(tag_atom(name, caller, meta)),
-        attrs: unquote(compile_attrs(attrs, caller)),
+        attrs: unquote(attrs),
         children: []
       }
     end
   end
 
-  defp compile_element({:block, component_type, name, attrs, children, _open, _close}, caller) do
+  defp compile_element({:block, component_type, name, attrs, children, meta, _close}, caller) do
     {slots, children} = Enum.split_with(children, &slot_node?/1)
-    children = compile_children(children, caller)
-    component_call(component_type, name, attrs, children, compile_slots(slots, caller), caller)
+    children = children |> drop_spaces(:trim, :nothing) |> flat_children(:nothing, caller)
+    slots = compile_slots(slots, caller)
+    component_call({component_type, name, meta}, attrs, children, slots, caller)
   end
 
-  defp compile_element({:self_close, component_type, name, attrs, _meta}, caller) do
-    component_call(component_type, name, attrs, [], [], caller)
+  defp compile_element({:self_close, component_type, name, attrs, meta}, caller) do
+    component_call({component_type, name, meta}, attrs, [], [], caller)
   end
 
   # Takes `:if`, `:else`, `:for` and `:key` out of a node's attributes. `:key` becomes
@@ -669,32 +865,25 @@ defmodule Hob.Template do
 
   defp apply_directives(ast, _none), do: ast
 
-  defp component_call(:remote_component, name, attrs, children, slots, caller) do
-    {module, function} = remote_component_target(name, caller)
+  defp component_call({type, name, meta}, attrs, children, slots, caller) do
+    line = meta_line(meta, caller.line)
 
-    quote do
-      unquote(module).unquote(function)(
+    assigns =
+      quote do
         Hob.Template.Component.assigns(
           unquote(compile_attrs(attrs, caller)),
-          List.flatten(unquote(children)),
+          unquote(children),
           unquote(slots)
         )
-      )
-    end
-  end
+      end
 
-  defp component_call(:local_component, name, attrs, children, slots, caller) do
-    function = compile_time_atom(name)
-    module = caller.module
+    case type do
+      :remote_component ->
+        {module, function} = remote_component_target(name, caller)
+        quote(line: line, do: unquote(module).unquote(function)(unquote(assigns)))
 
-    quote do
-      unquote(module).unquote(function)(
-        Hob.Template.Component.assigns(
-          unquote(compile_attrs(attrs, caller)),
-          List.flatten(unquote(children)),
-          unquote(slots)
-        )
-      )
+      :local_component ->
+        {compile_time_atom(name), [line: line], [assigns]}
     end
   end
 
@@ -716,7 +905,7 @@ defmodule Hob.Template do
             {unquote(compile_time_atom(name)),
              %Hob.Template.Component.Slot{
                attrs: unquote(compile_attrs(attrs, caller)),
-               children: List.flatten(unquote(compile_children(children, caller)))
+               children: unquote(flat_children(children, :nothing, caller))
              }}
           end
 
@@ -805,8 +994,28 @@ defmodule Hob.Template do
     end
   end
 
+  # The names are known here, so a wrong one never gets as far as a window.
+  defp compile_tag_attrs(tag, meta, attrs, caller) do
+    type = tag_atom(tag, caller, meta)
+    compiled = compile_attrs(attrs, caller)
+
+    for {name, _value, attr_meta} <- attrs,
+        message = Hob.Schema.unknown_attribute(type, name),
+        do: directive_error!(attr_meta, caller, message)
+
+    compiled
+  end
+
   defp compile_attrs(attrs, caller) do
     validate_unique_attrs!(attrs, caller)
+
+    for {:root, _value, meta} <- attrs do
+      directive_error!(
+        meta,
+        caller,
+        "~HOB doesn't take {...} among the attributes; write each one, as in id={@id}"
+      )
+    end
 
     for {":" <> _ = name, _value, meta} <- attrs do
       directive_error!(
@@ -861,22 +1070,21 @@ defmodule Hob.Template do
   defp put_style_attr(attrs, []), do: attrs
 
   # Maps and tuples of more than two elements are not literal quoted expressions, so the
-  # normalized style is escaped before it joins the attributes' AST.
-  defp put_style_attr(attrs, style) do
+  # normalized style is escaped before it joins the attributes' AST. What `style=` says wins.
+  defp put_style_attr(attrs, class_style) do
+    class_style = Macro.escape(class_style)
+
     case Keyword.fetch(attrs, :style) do
       :error ->
-        Keyword.put(attrs, :style, Macro.escape(style))
+        Keyword.put(attrs, :style, class_style)
 
-      {:ok, existing} when is_list(existing) ->
-        Keyword.put(attrs, :style, Keyword.merge(existing, Macro.escape(style)))
+      {:ok, style} ->
+        style =
+          if Keyword.keyword?(style),
+            do: Keyword.merge(class_style, style),
+            else: quote(do: Hob.Element.merge_styles(unquote(class_style), unquote(style)))
 
-      {:ok, existing} ->
-        merged =
-          quote do
-            Keyword.merge(unquote(existing), unquote(Macro.escape(style)))
-          end
-
-        Keyword.put(attrs, :style, merged)
+        Keyword.put(attrs, :style, style)
     end
   end
 
@@ -885,6 +1093,8 @@ defmodule Hob.Template do
   defp put_unknown_class_attr(attrs, unknown),
     do: Keyword.put(attrs, :class, Enum.join(unknown, " "))
 
+  # `<UI.input multiline />`
+  defp compile_attr_value(nil, _caller), do: true
   defp compile_attr_value({:string, value, _meta}, _caller), do: value
   defp compile_attr_value({:quoted, ast}, _caller), do: ast
   defp compile_attr_value({:expr, expr, meta}, caller), do: expression!(expr, meta, caller)
@@ -895,7 +1105,4 @@ defmodule Hob.Template do
 
   defp join_texts([node | rest]), do: [node | join_texts(rest)]
   defp join_texts([]), do: []
-
-  defp blank_text?({:text, text, _meta}), do: String.trim(text) == ""
-  defp blank_text?(_node), do: false
 end

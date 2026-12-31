@@ -179,7 +179,7 @@ defmodule Hob.Event.Value do
     {fits?, brings} =
       case {kind, rest} do
         {_drop, %{refused: reason} = rest} when map_size(rest) == 1 ->
-          {kind in [:drag_enter, :drop] and is_atom(reason), "%{paths: paths, x: x, y: y}"}
+          {kind == :drop and is_atom(reason), "%{paths: paths, x: x, y: y}"}
 
         {kind, _paths} when kind in [:drag_enter, :drop] ->
           {match?(%{paths: paths} when is_list(paths), rest) and

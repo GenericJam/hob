@@ -315,7 +315,9 @@ defmodule Hob.UI.ComponentsTest do
        ~r/^clipboard_text on a ui_button that has no on_copy/},
       {UI.button(%{id: "copy", label: "Copy", on_copy: "secret"}), ~r/without clipboard_text/},
       {UI.input(input),
-       ~r/multiline on a ui_input that has no on_submit: .*submit_policy="newline"/}
+       ~r/multiline on a ui_input that has no on_submit: .*submit_policy="newline"/},
+      {UI.input(Map.merge(input, %{on_submit: :send, submit_policy: "newline"})),
+       ~r/on_submit on a ui_input with submit_policy="newline": .*never submits/}
     ]
 
     for {element, message} <- refused do
@@ -340,19 +342,21 @@ defmodule Hob.UI.ComponentsTest do
   end
 
   test "validates schema-backed component attributes before native rendering" do
-    assert_raise ArgumentError, ~r/ui_button :label must be a non-empty string; got: 42/, fn ->
-      UI.button(%{id: "save", label: 42})
-    end
+    assert_raise ArgumentError,
+                 ~r/ui_button :label must be a non-empty string; it is an integer/,
+                 fn ->
+                   UI.button(%{id: "save", label: 42})
+                 end
 
-    assert_raise ArgumentError, ~r/ui_button :variant must be one of .*got: "loud"/, fn ->
+    assert_raise ArgumentError, ~r/ui_button :variant must be one of .*it is text/, fn ->
       UI.button(%{id: "save", label: "Save", variant: "loud"})
     end
 
-    assert_raise ArgumentError, ~r/ui_checkbox :checked must be a boolean; got: "yes"/, fn ->
+    assert_raise ArgumentError, ~r/ui_checkbox :checked must be a boolean; it is text/, fn ->
       UI.checkbox(%{id: "remember", label: "Remember me", checked: "yes"})
     end
 
-    assert_raise ArgumentError, ~r/ui_input :value must be a string; got: 7/, fn ->
+    assert_raise ArgumentError, ~r/ui_input :value must be a string; it is an integer/, fn ->
       UI.input(%{id: "name", label: "Name", value: 7})
     end
 
@@ -501,7 +505,7 @@ defmodule Hob.UI.ComponentsTest do
     end
 
     assert_raise ArgumentError,
-                 ~r/ui_input :phx-change must be a non-empty string; got: ""/,
+                 ~r/ui_input :phx-change must be a non-empty string; it is empty text/,
                  fn ->
                    UI.input(%{"phx-change": "", id: "name", label: "Name", value: "Ada"})
                  end

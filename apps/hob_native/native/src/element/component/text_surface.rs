@@ -1,6 +1,8 @@
 #[cfg(feature = "components")]
 use crate::element::component::apply_component_styles;
 #[cfg(feature = "components")]
+use crate::event_queue::Reported;
+#[cfg(feature = "components")]
 use crate::{
     byte_range_to_selection, next_native_transaction_id, position_to_byte_offset, push_event,
     selection_to_byte_range, NativeEvent,
@@ -116,9 +118,9 @@ pub(crate) struct ComponentTextSurface {
     pub(crate) max_lines: u64,
     pub(crate) submit_policy: String,
     pub(crate) scroll_request: u64,
-    pub(crate) last_viewport: Option<ViewportKey>,
-    pub(crate) last_caret: Option<(u64, u64, i32, i32, i32, i32)>,
-    pub(crate) last_range_geometry: Option<Vec<RangeGeometryKey>>,
+    pub(crate) last_viewport: Reported<ViewportKey>,
+    pub(crate) last_caret: Reported<(u64, u64, i32, i32, i32, i32)>,
+    pub(crate) last_range_geometry: Reported<Vec<RangeGeometryKey>>,
     pub(crate) focus_request: u64,
     pub(crate) text: String,
     pub(crate) selected_range: std::ops::Range<usize>,
@@ -289,9 +291,9 @@ pub(crate) fn render(
                 max_lines: node.max_lines,
                 submit_policy: node.submit_policy.clone(),
                 scroll_request: 0,
-                last_viewport: None,
-                last_caret: None,
-                last_range_geometry: None,
+                last_viewport: Reported::default(),
+                last_caret: Reported::default(),
+                last_range_geometry: Reported::default(),
                 focus_request: 0,
                 text: snapshot.text,
                 selected_range,
@@ -812,6 +814,8 @@ fn emit_geometry_events(
         .event_revision
         .load(std::sync::atomic::Ordering::Acquire);
 
+    let listener = runtime.events.listener();
+
     // Geometry goes to the app in template points, like its own lengths (window points at
     // the default UI scale of 1).
     let scale = f64::from(runtime.ui_scale());
@@ -825,8 +829,7 @@ fn emit_geometry_events(
             f32::from(scroll.y).round() as i32,
             f32::from(line_height).round() as i32,
         );
-        if surface.last_viewport != Some(key) {
-            surface.last_viewport = Some(key);
+        if surface.last_viewport.is_news(listener, event, key) {
             let _ = push_event(
                 runtime,
                 NativeEvent::Viewport {
@@ -858,8 +861,7 @@ fn emit_geometry_events(
                     f32::from(bounds.size.width).round() as i32,
                     f32::from(bounds.size.height).round() as i32,
                 );
-                if surface.last_caret != Some(key) {
-                    surface.last_caret = Some(key);
+                if surface.last_caret.is_news(listener, event, key) {
                     let _ = push_event(
                         runtime,
                         NativeEvent::Geometry {
@@ -918,8 +920,7 @@ fn emit_geometry_events(
                     .collect(),
             });
         }
-        if surface.last_range_geometry.as_ref() != Some(&key) {
-            surface.last_range_geometry = Some(key);
+        if surface.last_range_geometry.is_news(listener, event, key) {
             let _ = push_event(
                 runtime,
                 NativeEvent::RangeGeometry {

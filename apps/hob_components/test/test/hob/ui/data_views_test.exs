@@ -129,6 +129,18 @@ defmodule Hob.UI.DataViewsTest do
                runs: [run.(Position.new(0, 1), Position.new(0, 3), color: 0xFFFFFF)]
              })
 
+    # Runs count in what is drawn: here U+FFFD is one unit, in place of a byte that isn't UTF-8.
+    cafe = %{id: "bytes", label: "Name", text: <<"caf", 233, ".jpg">>}
+    assert %Element{attrs: attrs} = UI.rich_text(Map.put(cafe, :runs, []))
+    assert attrs[:text] == "caf\uFFFD.jpg"
+    whole = run.(Position.new(0, 0), Position.new(0, 8), color: 0xFFFFFF)
+    assert %Element{} = UI.rich_text(Map.put(cafe, :runs, [whole]))
+    longer = run.(Position.new(0, 0), Position.new(0, 9), color: 0xFFFFFF)
+
+    assert_raise ArgumentError, ~r/within text UTF-16 bounds/, fn ->
+      UI.rich_text(Map.put(cafe, :runs, [longer]))
+    end
+
     assert_raise ArgumentError, ~r/within text UTF-16 bounds/, fn ->
       UI.rich_text(%{
         id: "unicode",

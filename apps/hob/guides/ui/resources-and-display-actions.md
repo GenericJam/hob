@@ -88,8 +88,8 @@ end
 ```
 
 Clipboard text is valid UTF-8. A non-text or empty clipboard produces `text: nil`; arbitrary MIME
-bytes are not exposed. Files that were copied are in `external_paths` on macOS and Windows; on Linux
-their names come as the text. A text of more than 16 MiB isn't given: `refused` is `:too_large`, and
+bytes are not exposed. Files that were copied are in `external_paths` on macOS and Windows; macOS may give
+their names as `text` too. On Linux they come only as a text, if the file manager offers one. A text of more than 16 MiB isn't given: `refused` is `:too_large`, and
 the log says so.
 When `phx-click` is also present, the clipboard event is emitted first.
 
@@ -170,16 +170,18 @@ Payload bounds are:
 | Value | Bound |
 | --- | ---: |
 | Text | 16 MiB |
-| All unique paths together | 16 MiB |
+| All unique paths together | 16 MiB, and 100,000 of them |
 | Stable target ID | 128 bytes |
 
-Duplicate paths are removed in first-seen order. A path is a binary, byte for byte as the system has it,
-and needn't be UTF-8: show it with `String.replace_invalid/1`. A drop of more than that brings no paths:
+Duplicate paths are removed in first-seen order. A path is a binary and needn't be UTF-8: a text shows it
+all the same, with `\uFFFD` for what isn't. On X11 it is byte for byte what the other program gave. macOS
+brings a name that is no valid text changed, Windows leaves it out, and a drag over Wayland isn't
+taken if the other program wrote one without escaping it. A drop of more than that brings no paths:
 the payload's `refused` is `:too_large`, no `:drag_enter` came before it, and the log names the target.
 
 ## Dragging items within a window
 
-Ordinary `div` containers can act as drag sources and drop targets for
+`<div>`, `<list>` and `<item>` can act as drag sources and drop targets for
 application items such as list rows, cards, or page thumbnails. The native
 display owns the pointer session and a small preview that follows the pointer;
 the application decides what a drop means.

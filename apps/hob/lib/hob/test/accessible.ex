@@ -49,7 +49,7 @@ defmodule Hob.Test.Accessible do
   The first node (depth first) that `target` names: an element id, `:focused`, or a
   keyword list or map of `role`, `name` (a string or a regex) and `id`.
   """
-  @spec find([map()], String.t() | atom() | keyword() | map()) :: map() | nil
+  @spec find([map()], String.t() | integer() | atom() | keyword() | map()) :: map() | nil
   def find(nodes, target) do
     matches? = matcher(target)
 
@@ -58,11 +58,12 @@ defmodule Hob.Test.Accessible do
     end)
   end
 
+  defp matcher(id) when is_integer(id), do: id |> Hob.Schema.id_text() |> matcher()
   defp matcher(id) when is_binary(id), do: &(&1[:id] == id)
   defp matcher(:focused), do: &(&1[:focused] == true)
 
   defp matcher(selector) when is_list(selector) or is_map(selector) do
-    selector = Map.new(selector)
+    selector = selector |> Map.new() |> Map.replace_lazy(:id, &Hob.Schema.id_text/1)
 
     unknown = Map.keys(selector) -- [:role, :name, :id]
 
