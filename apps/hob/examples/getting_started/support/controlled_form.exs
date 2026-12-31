@@ -10,13 +10,13 @@ defmodule GettingStarted.ControlledForm.View do
       <div class="flex flex-col w-[460px] gap-4">
         <text class="text-xl font-semibold">Profile</text>
 
-        <UI.field label="Display name" required={true} error={assigns.error}>
-          <UI.input id="display-name" label="Display name" value={assigns.name} placeholder="Ada Lovelace" phx-change="name_changed" phx-submit="save" />
+        <UI.field label="Display name" required={true} error={@error}>
+          <UI.input id="display-name" label="Display name" value={@name} placeholder="Ada Lovelace" phx-change="name_changed" phx-submit="save" />
         </UI.field>
 
-        <UI.switch id="notifications" label="Desktop notifications" checked={assigns.notifications} phx-change="notifications_changed" />
+        <UI.switch id="notifications" label="Desktop notifications" checked={@notifications} phx-change="notifications_changed" />
         <UI.button id="save" label="Save" variant="primary" phx-click="save" />
-        <text class="text-sm text-slate-500">{assigns.status}</text>
+        <text class="text-sm text-slate-500">{@status}</text>
       </div>
     </div>
     """

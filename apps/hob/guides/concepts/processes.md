@@ -51,7 +51,7 @@ defmodule MyApp.Note do
   def render(assigns) do
     ~HOB"""
     <div class="flex flex-col gap-4 p-4">
-      <Hob.UI.input id="text" label="Note" value={assigns.text} on_change={:text} />
+      <Hob.UI.input id="text" label="Note" value={@text} on_change={:text} />
       <Hob.UI.button id="save" label="Save" on_click={:save} />
     </div>
     """
@@ -129,10 +129,11 @@ Start one `Hob.Windows` under your supervisor (a second one isn't started) and o
 | The native side doesn't take a tree | The newest one is sent again, six times over about 3 seconds. Then one error is logged, and the window shows an old state until its next change |
 | It dies again and again | After 5 restarts in 10 seconds the window is closed for good, and the log says so |
 
-Logs name the exception and the line, never its message, the arguments or the assigns. The one
-message they show is that of `Hob.Element.RefusedError`: an element that waits for an event it never
-gets, as `on_click` on a `<text>`, or one that can't work in a window yet, as a dropdown menu. It
-holds names from the template and no value.
+Logs name the exception and the line, never its message, the arguments or the assigns. They show
+the messages of two exceptions, which hold names from the app's code and no value.
+`Hob.Template.MissingAssignError` is a `@name` that isn't in the assigns.
+`Hob.Element.RefusedError` is an element that waits for an event it never
+gets, as `on_click` on a `<text>`, or one that can't work in a window yet, as a dropdown menu.
 
 ## Closing
 

@@ -23,12 +23,36 @@ alias Hob.UI
   <UI.checkbox
     id="remember"
     label="Remember me"
-    checked={assigns.remember}
+    checked={@remember}
     phx-change="remember_changed"
   />
 </div>
 """
 ```
+
+## Assigns
+
+`@name` is `assigns.name`, in every expression of a template:
+
+```elixir
+def note(assigns) do
+  ~HOB"""
+  <div class={@class}>
+    <text :for={line <- @lines}>{line}</text>
+    <UI.button id="save" label="Save" disabled={not @changed?} phx-click="save" />
+  </div>
+  """
+end
+```
+
+- The template needs a variable `assigns`: the argument of `render/1` or of a function
+  component, or one set before the template (`assigns = %{name: name}`). Without it `@name` is
+  a compile error.
+- A name that isn't in the assigns raises `Hob.Template.MissingAssignError`, which lists the
+  names that are and suggests the nearest. A component has only what its caller gives it;
+  `assigns[:name]` reads one that may be missing.
+- As in HEEx, `@name` never reads a module attribute. For a constant, call a function that
+  returns it (`defp colours, do: @colours`, and `{colours()}` in the template).
 
 ## Conditional and repeated elements
 
@@ -37,14 +61,14 @@ alias Hob.UI
 ```elixir
 ~HOB"""
 <div class="flex flex-col gap-2">
-  <text :if={assigns.problem}>{assigns.problem}</text>
+  <text :if={@problem}>{@problem}</text>
   <UI.button
-    :for={file <- assigns.files}
+    :for={file <- @files}
     :key={file.path}
     label={file.name}
     phx-click="open_file"
   />
-  <.empty_state :if={assigns.files == []} />
+  <.empty_state :if={@files == []} />
 </div>
 """
 ```
@@ -96,7 +120,7 @@ and its children take its place in the parent:
 
 ```elixir
 <div class="flex flex-wrap items-center gap-x-1">
-  <template :for={{crumb, index} <- Enum.with_index(assigns.crumbs)}>
+  <template :for={{crumb, index} <- Enum.with_index(@crumbs)}>
     <text :if={index > 0}>/</text>
     <UI.button id={"crumb-" <> crumb.id} label={crumb.name} phx-click="open_crumb" />
   </template>

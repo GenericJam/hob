@@ -25,19 +25,19 @@ defmodule Features.RichTranscript.View do
         label="Conversation transcript"
         alignment="bottom"
         follow="tail"
-        follow_request={assigns.follow_request}
+        follow_request={@follow_request}
         overdraw={320}
         phx-range="visible-range"
         class="grow min-h-0 px-6 py-4"
       >
-        {Enum.map(assigns.messages, &message/1)}
+        {Enum.map(@messages, &message/1)}
       </UI.virtual_collection>
 
       <div class="px-5 py-3 bg-slate-900 border-t border-slate-800">
         <text_surface
           id="transcript-composer"
-          buffer={assigns.draft_buffer}
-          focus_request={assigns.composer_focus_request}
+          buffer={@draft_buffer}
+          focus_request={@composer_focus_request}
           soft_wrap={true}
           auto_grow={true}
           min_lines={2}
@@ -48,14 +48,14 @@ defmodule Features.RichTranscript.View do
           class="w-full p-3 bg-slate-800 border border-slate-700 rounded-lg text-sm"
         />
         <div class="flex items-center justify-between pt-2">
-          <text class="text-xs text-slate-400">Enter submits · Shift+Enter adds a line · draft revision {assigns.draft_revision}</text>
-          <text class="text-xs text-slate-400">{assigns.draft_status}</text>
+          <text class="text-xs text-slate-400">Enter submits · Shift+Enter adds a line · draft revision {@draft_revision}</text>
+          <text class="text-xs text-slate-400">{@draft_status}</text>
         </div>
       </div>
 
       <div class="flex items-center justify-between px-5 py-2 bg-slate-900 border-t border-slate-800">
-        <text class="text-xs text-slate-400">{assigns.visible}</text>
-        <text class="text-xs text-slate-400">{assigns.status}</text>
+        <text class="text-xs text-slate-400">{@visible}</text>
+        <text class="text-xs text-slate-400">{@status}</text>
       </div>
     </div>
     """
@@ -184,13 +184,13 @@ defmodule Features.RichTranscript.View do
     assigns = Map.put(message, :runs, runs)
 
     ~HOB"""
-    <UI.virtual_item id={assigns.id} revision={assigns.revision}>
+    <UI.virtual_item id={@id} revision={@revision}>
       <div class="mb-3 p-4 bg-slate-900 border border-slate-800 rounded-lg">
         <UI.rich_text
-          id={"rich-#{assigns.id}"}
-          label={"Message #{assigns.number}"}
-          text={assigns.body}
-          runs={assigns.runs}
+          id={"rich-#{@id}"}
+          label={"Message #{@number}"}
+          text={@body}
+          runs={@runs}
           phx-link="open-link"
           class="w-full text-sm leading-6 text-slate-300"
         />

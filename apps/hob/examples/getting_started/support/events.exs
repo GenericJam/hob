@@ -8,7 +8,7 @@ defmodule GettingStarted.Events.View do
     ~HOB"""
     <div class="flex grow flex-col items-center justify-center gap-4 p-8">
       <text class="text-sm text-slate-500">Application-owned count</text>
-      <text class="text-3xl font-semibold">{assigns.count}</text>
+      <text class="text-3xl font-semibold">{@count}</text>
       <div class="flex gap-2">
         <UI.button id="decrement" label="−" phx-click="decrement" />
         <UI.button id="increment" label="+" variant="primary" phx-click="increment" />

@@ -2,8 +2,23 @@
 
 ## Unreleased
 
+### Changed
+
+- `@name` in `~HOB` is `assigns.name`, as in HEEx: in text, attributes, `:if`, `:for`, `:key`, components,
+  slots and `<%= %>`. It was a module attribute, so the text stayed empty. `assigns.name` works as before.
+
+  **What an app changes:** a template that read a module attribute, as in `{@colours}`, calls a
+  function (`defp colours, do: @colours`, then `{colours()}`) or gets it as an assign. Otherwise it
+  raises, or doesn't compile where there is no variable `assigns`.
+- A name that isn't in the assigns raises `Hob.Template.MissingAssignError`, with the names that are and the
+  nearest one. The log of a `Hob.Window` shows it.
+- A template that reads no assign no longer causes the warning that `assigns` is unused.
+
 ### Fixed
 
+- `<%= expression %>` in `~HOB` works. It and any other EEx crashed the compiler; `<% %>` and EEx
+  blocks are now a compile error that says what to write.
+- A syntax error in an expression of `~HOB` names the file. It said `nofile`.
 - `os_a11y` compares one frame with itself. A frame drawn between its two readings appeared as
   differences. (#33)
 - The inspector has an accordion's headers, as buttons that are open or closed (`expanded`). An agent
