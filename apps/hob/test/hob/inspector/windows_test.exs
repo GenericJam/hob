@@ -7,6 +7,8 @@ defmodule Hob.Inspector.WindowsTest do
   alias Hob.Inspector.Client
   alias Hob.Inspector.Coverage
   alias Hob.Inspector.Diagnostics
+  alias Hob.Inspector.Flow
+  alias Hob.Inspector.Trace
   alias Hob.Runtime
   alias Hob.Socket
   alias Hob.Windows
@@ -251,6 +253,43 @@ defmodule Hob.Inspector.WindowsTest do
 
       assert error =~ "RuntimeError"
       refute inspect(events) =~ "hunter2"
+    end
+
+    @tag :tmp_dir
+    test "that failed say why now, and only what failed in a file", %{
+      window: window,
+      app: app,
+      tmp_dir: tmp
+    } do
+      {:ok, trace} = Trace.start(app, path: tmp, screenshots: false)
+
+      # Its message has the assigns' name in it, as one in an app may have what was typed.
+      code = """
+      window = %Hob.Test.Window{windows: runtime, id: #{window.id}, name: :main}
+      try do Hob.Test.click(window, :raise) rescue _error -> :raised end
+      Hob.Inspector.events(runtime, 1)
+      """
+
+      assert Trace.run(trace, "eval", %{"code" => code}).result =~ "(RuntimeError) SECRET"
+      [raised] = Trace.run(trace, "events", %{"limit" => 1})
+      assert raised.error =~ "(RuntimeError) SECRET"
+      logged = Trace.run(trace, "logs", %{"level" => "error"})
+      assert Enum.any?(logged, &(&1.message =~ "(RuntimeError) SECRET"))
+      Trace.stop(trace)
+
+      assert {:ok, %{steps: [_eval, events, logs]}} = Trace.read(tmp)
+      assert [%{"error" => error}] = events["result"]
+      assert error =~ "RuntimeError (message withheld"
+      assert error =~ "windows_test.exs"
+      assert inspect(logs["result"]) =~ "message withheld"
+
+      for file <- ["trace.jsonl", "index.html", "flow.json"],
+          do: refute(File.read!(Path.join(tmp, file)) =~ ~r/\(RuntimeError\) SECRET/)
+
+      {:ok, flow} = Flow.parse([%{"cmd" => "eval", "args" => %{"code" => code}}], "raises")
+      assert %{passed: false, health: %{findings: [%{message: message}]}} = Flow.run(app, flow)
+      assert message =~ "message withheld"
+      refute message =~ "SECRET"
     end
 
     test "come to whoever subscribed, with a rising revision", %{window: window, app: app} do

@@ -152,11 +152,8 @@ defmodule Hob.Test.Window do
   end
 
   # A menu closes before it says what was chosen.
-  defp events({:select, _tag, _value} = event, %{type: :ui_dropdown_menu, attrs: attrs}) do
-    if attrs[:on_change] != nil and attrs[:open] == true,
-      do: [{:change, attrs[:on_change], false}, event],
-      else: [event]
-  end
+  defp events({:select, _tag, _value} = event, %{type: :ui_dropdown_menu, attrs: attrs}),
+    do: [{:change, attrs[:on_change], false}, event]
 
   defp events(event, %{attrs: %{masked: true}}), do: [{:masked, event}]
   defp events(event, _sender), do: [event]
@@ -212,7 +209,8 @@ defmodule Hob.Test.Window do
     end
   end
 
-  defp checked(%{shut: shut}, _kind, _value) when shut != nil,
+  # These come because something went away.
+  defp checked(%{shut: shut}, kind, _value) when shut != nil and kind not in [:blur, :drag_end],
     do: {:error, "can't be reached: #{shut(shut)}"}
 
   defp checked(%{disabled?: true}, _kind, _value), do: {:error, "is disabled"}
@@ -228,9 +226,8 @@ defmodule Hob.Test.Window do
   end
 
   # These come from what is in the overlay, though the tag is on it.
-  defp opened(%{attrs: attrs} = element, kind) when kind in [:select, :confirm] do
-    if Shown.closed?(element) and attrs[:on_change] != nil, do: {:closed, element}, else: :ok
-  end
+  defp opened(element, kind) when kind in [:select, :confirm],
+    do: if(Shown.closed?(element), do: {:closed, element}, else: :ok)
 
   defp opened(_element, _kind), do: :ok
 

@@ -167,6 +167,27 @@ defmodule Hob.Test.WindowTest do
     def terminate(_reason, _socket), do: :ok
   end
 
+  defmodule Hidden do
+    @moduledoc false
+    use Hob.Window
+
+    @impl Hob.Window
+    def mount(_args, _session, socket), do: {:ok, Socket.assign(socket, :heard, nil)}
+
+    @impl Hob.Window
+    def render(_assigns) do
+      ~HOB"""
+      <div>
+        <div id="row" class="hidden" drag_id="a" on_drag_start={:row} on_drag_end={:row}></div>
+        <div class="hidden"><text_input id="field" value="" on_change={:text} on_blur={:field} /></div>
+      </div>
+      """
+    end
+
+    @impl Hob.Window
+    def handle_info(message, socket), do: {:noreply, Socket.assign(socket, :heard, message)}
+  end
+
   # `Hob.Test` has functions with these names, for a native UI. They would clash.
   defp press(window, tag), do: click(window, tag)
   defp type(window, text), do: change(window, :title, text)
@@ -295,6 +316,17 @@ defmodule Hob.Test.WindowTest do
       end
 
       assert assigns(choose.("copy")).copied == {"copy", false}
+    end
+
+    test "the end of a drag and the loss of the focus arrive when the element is gone from the screen" do
+      window = open_window!(Hidden)
+
+      for event <- [{:drag_end, :row, %{drag_id: "a"}}, {:blur, :field, %{}}],
+          do: assert(window |> dispatch(event) |> assigns() |> Map.fetch!(:heard) == event)
+
+      assert_raise ArgumentError, ~r/can't be reached: the div "row" is hidden/, fn ->
+        dispatch(window, {:drag_start, :row, %{drag_id: "a"}})
+      end
     end
 
     test "terminate/2 that raises fails the test" do

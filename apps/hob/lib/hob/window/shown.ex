@@ -7,18 +7,21 @@ defmodule Hob.Window.Shown do
   `Hob.Inspector` sees that by looking at the screen. `Hob.Test`, which has none, asks here, and this
   is the only place with the rule.
 
-  It takes a tree of `Hob.Window.Written`. Not drawn are:
+  It takes a tree of `Hob.Window.Written`. Nobody can get at:
 
     * the content of a `ui_dialog` or `ui_popover` and the items of a `ui_dropdown_menu` that aren't
       `open`, and such a dialog's title;
     * what is in a `ui_accordion_item` that isn't in the accordion's `expanded`, but for its title;
     * what is in a `ui_sidebar` with `collapsible="offcanvas"` that is `collapsed`;
-    * whatever has the class `hidden`, or `invisible`. In something invisible, what has `visible` is
-      drawn.
+    * what has the class `hidden` or `invisible`, and all that is in it. If a state can make it visible,
+      as in `invisible group-hover:visible`, a person gets at it with the pointer: it isn't drawn, and
+      it can be clicked.
 
   A tab bar has no content of its own, and of a tree the app gives only the rows that are unfolded:
   there the template decides already. Rows that are scrolled away, and what is behind something else,
   can't be told from a tree.
+
+  The E2E test `test_helpers_test.exs` clicks in a real window for each of these, and compares.
   """
 
   @overlays %{
@@ -27,20 +30,18 @@ defmodule Hob.Window.Shown do
     ui_dropdown_menu: :ui_dropdown_menu_item
   }
 
-  @top %{shut: nil, drawn?: true, visible?: true, disabled?: false, parent: nil, above: nil}
+  @lists [:ui_virtual_list, :ui_data_table, :ui_tree, :ui_code_viewer]
+
+  @top %{shut: nil, drawn?: true, parent: nil, above: nil}
 
   @typedoc """
-  An element, and what is known of it. `:shut` is why nobody can do anything with it: the element it is
-  in, or it itself, that is closed or hidden. `:disabled?` is true in something disabled too.
+  An element, and what is known of it. `:shut` is why nobody can get at it: the element it is in, or it
+  itself, that is closed or hidden. `:disabled?` is only about itself, as on the screen: a button in a
+  disabled accordion works.
   """
   @type entry :: %{element: map(), shut: map() | nil, disabled?: boolean()}
 
-  @doc """
-  Every element, in order.
-
-  An overlay without `on_change` opens by itself when its trigger is clicked, and the tree never says
-  so. So what is in one isn't shut here, though `text/1` leaves it out.
-  """
+  @doc "Every element, in order."
   @spec entries(term()) :: [entry()]
   def entries(tree), do: entries(tree, @top)
 
@@ -48,74 +49,69 @@ defmodule Hob.Window.Shown do
     at = at(element, up)
 
     [
-      %{
-        element: element,
-        shut: at.shut || unless(at.visible?, do: element),
-        disabled?: at.disabled?
-      }
+      %{element: element, shut: at.shut, disabled?: disabled?(element)}
       | Enum.flat_map(children, &entries(&1, at))
     ]
   end
 
   defp entries(_text, _up), do: []
 
+  defp disabled?(%{type: :ui_button, attrs: %{loading: true}}), do: true
+
+  # Of a list as a whole it only stops the keys: the native side takes a click on a row all the same.
+  defp disabled?(%{type: type}) when type in @lists, do: false
+  defp disabled?(%{attrs: attrs}), do: attrs[:disabled] == true
+
   @doc "The words that are drawn, in order: texts, titles and labels."
   @spec text(term()) :: String.t()
   def text(tree),
     do: tree |> words(@top) |> IO.iodata_to_binary() |> String.split() |> Enum.join(" ")
 
-  defp words(%{type: _type, attrs: attrs, children: children} = element, up) do
+  defp words(%{type: type, attrs: attrs, children: children} = element, up) do
     at = at(element, up)
-
-    attrs =
-      if at.drawn? and at.visible? and not closed?(element, :ui_dialog), do: attrs, else: %{}
-
-    own = for name <- [:title, :label], text = attrs[name], is_binary(text), do: [text, " "]
+    named? = at.drawn? and not (type == :ui_dialog and closed?(element))
+    names = if named?, do: [:title, :label], else: []
+    own = for name <- names, text = attrs[name], is_binary(text), do: [text, " "]
     [" ", own, Enum.map(children, &words(&1, at)), " "]
   end
 
-  defp words(text, up) when is_binary(text) or is_number(text) do
-    if up.drawn? and up.visible? and not cut?(nil, up), do: to_string(text), else: ""
-  end
+  defp words(text, up) when is_binary(text) or is_number(text),
+    do: if(up.drawn? and not cut?(nil, up), do: to_string(text), else: "")
 
   defp words(_other, _up), do: ""
 
-  @doc "Whether an overlay is closed, as far as the tree says so. False for any other element."
+  @doc "Whether an overlay is closed. False for any other element."
   @spec closed?(map()) :: boolean()
-  def closed?(%{type: type} = element), do: closed?(element, type)
-
-  defp closed?(%{type: type, attrs: attrs}, type),
+  def closed?(%{type: type, attrs: attrs}),
     do: is_map_key(@overlays, type) and attrs[:open] != true
-
-  defp closed?(_element, _type), do: false
 
   # How things are at `element`, from how they are at what it is in.
   defp at(element, up) do
-    {shut_by, drawn?} = shut_by(element, up)
+    style = style(element)
+    invisible? = style[:visibility] == :hidden
+
+    shut =
+      cond do
+        up.shut -> up.shut
+        cut?(element.type, up) -> up.parent
+        style[:display] == :none -> element
+        invisible? and not appears?(style[:states]) -> element
+        true -> nil
+      end
 
     %{
-      shut: up.shut || shut_by,
-      drawn?: up.drawn? and drawn?,
-      visible?: visible?(style(element)[:visibility], up.visible?),
-      disabled?: up.disabled? or element.attrs[:disabled] == true,
+      shut: shut,
+      drawn?: up.drawn? and shut == nil and not invisible?,
       parent: element,
       above: up.parent
     }
   end
 
-  # What keeps the element shut, and whether it is drawn: one that a person can open without the app
-  # is neither.
-  defp shut_by(element, up) do
-    cond do
-      cut?(element.type, up) -> {if(not opens_itself?(up.parent), do: up.parent), false}
-      style(element)[:display] == :none -> {element, false}
-      true -> {nil, true}
-    end
-  end
+  # Whether the pointer or the focus can make it visible.
+  defp appears?(states) when is_map(states),
+    do: Enum.any?(states, fn {_state, paint} -> paint[:visibility] == :visible end)
 
-  defp visible?(:hidden, _around), do: false
-  defp visible?(:visible, _around), do: true
-  defp visible?(_none, around), do: around
+  defp appears?(_none), do: false
 
   # Whether what the child is in doesn't draw it.
   defp cut?(child, %{parent: %{type: type} = parent}) when is_map_key(@overlays, type),
@@ -132,11 +128,6 @@ defmodule Hob.Window.Shown do
 
   defp cut?(_child, _up), do: false
 
-  defp opens_itself?(%{type: type, attrs: attrs, children: children}) do
-    is_map_key(@overlays, type) and attrs[:on_change] == nil and
-      (type != :ui_dialog or Enum.any?(children, &match?(%{type: :ui_dialog_trigger}, &1)))
-  end
-
-  defp style(%{attrs: %{style: style}}) when is_list(style) or is_map(style), do: style
+  defp style(%{attrs: %{style: style}}) when is_list(style) or is_map(style), do: Map.new(style)
   defp style(_element), do: %{}
 end

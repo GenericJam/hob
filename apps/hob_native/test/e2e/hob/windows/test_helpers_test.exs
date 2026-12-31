@@ -173,6 +173,166 @@ defmodule Hob.Windows.TestHelpersE2ETest do
              [{:pointer, :pad, down}]
   end
 
+  defmodule Things do
+    @moduledoc "Some things to click, in what `:around` says, and the kinds of event they sent."
+    use Hob.Window
+
+    @impl Hob.Window
+    def mount(args, _session, socket),
+      do:
+        {:ok,
+         Socket.assign(
+           socket,
+           Map.merge(%{class: "", disabled: false, loading: false, heard: []}, args)
+         )}
+
+    @impl Hob.Window
+    def render(%{around: :rows} = assigns) do
+      ~HOB"""
+      <div class="flex flex-col w-full h-full bg-white">
+        <Hob.UI.virtual_list id="rows" label="Rows" item_height={120} class="h-[260px] shrink-0" on_change={:row} disabled={@disabled == :list}>
+          <Hob.UI.virtual_list_item id="target-row" disabled={@disabled == :item}>
+            <Hob.UI.button id="target-button" label="Button" on_click={:button} />
+          </Hob.UI.virtual_list_item>
+        </Hob.UI.virtual_list>
+      </div>
+      """
+    end
+
+    def render(assigns) do
+      assigns = Map.put(assigns, :things, things(assigns))
+
+      ~HOB"""
+      <div class="flex flex-col w-full h-full bg-white">
+        <div :if={@around == nil} class="flex flex-col">{@things}</div>
+        <div :if={@around == :group} group={true} class="flex flex-col group"><div class={["flex flex-col", @class]}>{@things}</div></div>
+        <Hob.UI.accordion :if={@around in [:folded, :unfolded, :disabled_part]} id="parts" disabled={@around == :disabled_part} expanded={if @around == :folded, do: [], else: ["part"]} on_change={:parts}>
+          <Hob.UI.accordion_item id="part" title="Part">{@things}</Hob.UI.accordion_item>
+        </Hob.UI.accordion>
+        <Hob.UI.Overlay.popover :if={@around in [:popover, :closed_popover]} id="more" label="More" open={@around == :popover} on_change={:more}>
+          <:trigger><text>More</text></:trigger>
+          <:content>{@things}</:content>
+        </Hob.UI.Overlay.popover>
+        <Hob.UI.Overlay.dialog :if={@around in [:dialog, :closed_dialog]} id="sure" title="Sure?" open={@around == :dialog} on_change={:sure}>
+          <:content>{@things}</:content>
+        </Hob.UI.Overlay.dialog>
+        <Hob.UI.sidebar :if={@around in [:sidebar, :away]} id="side" collapsible="offcanvas" collapsed={@around == :away}>
+          <Hob.UI.sidebar_header id="head">{@things}</Hob.UI.sidebar_header>
+        </Hob.UI.sidebar>
+      </div>
+      """
+    end
+
+    defp things(assigns) do
+      ~HOB"""
+      <div class="flex flex-col gap-1 w-40">
+        <Hob.UI.button id="target-button" label="Button" disabled={@disabled} loading={@loading} on_click={:button} />
+        <div id="target-div" class="w-20 h-6 bg-red-500" on_click={:div}></div>
+        <Hob.UI.checkbox id="target-checkbox" label="Box" checked={false} disabled={@disabled} on_change={:checkbox} />
+        <div class={["w-20 h-6", @around == nil && @class]}><div id="target-in" class="visible w-20 h-6 bg-blue-500" on_click={:in}></div></div>
+      </div>
+      """
+    end
+
+    @impl Hob.Window
+    def handle_info({_kind, tag, _value}, socket),
+      do: {:noreply, Socket.update(socket, :heard, &[tag | &1])}
+  end
+
+  # Each is a window, and what of it hears a real click has to be what a test can click.
+  @table [
+    %{around: nil},
+    %{around: nil, class: "hidden"},
+    %{around: nil, class: "invisible"},
+    %{around: nil, disabled: true},
+    %{around: nil, loading: true},
+    %{around: :group, class: "invisible"},
+    %{around: :group, class: "invisible hover:visible"},
+    %{around: :group, class: "invisible group-hover:visible"},
+    %{around: :group, class: "invisible hover:bg-red-500"},
+    %{around: :folded},
+    %{around: :unfolded},
+    %{around: :disabled_part},
+    %{around: :popover},
+    %{around: :closed_popover},
+    %{around: :dialog},
+    %{around: :closed_dialog},
+    %{around: :sidebar},
+    %{around: :away},
+    %{around: :rows},
+    %{around: :rows, disabled: :list},
+    %{around: :rows, disabled: :item}
+  ]
+
+  test "what a real click reaches is what a test can click", %{app: app} do
+    answers =
+      for args <- @table do
+        {:ok, id, _pid} = Windows.open(app, args, Things, args, size: {500, 400})
+        Inspector.settle(app, window: id)
+        tags = if args.around == :rows, do: [:row, :button], else: [:button, :div, :checkbox, :in]
+        clicked = for tag <- tags, clicked?(app, id, tag), do: tag
+        :ok = Windows.close(app, args)
+
+        {args, clicked, for(tag <- tags, clickable?(args, tag), do: tag)}
+      end
+
+    assert [{%{around: nil}, [:button, :div, :checkbox, :in], _tested} | _others] = answers
+
+    assert for(
+             {args, real, tested} <- answers,
+             real != tested,
+             do: %{args: args, real: real, tested: tested}
+           ) == []
+
+    # It isn't empty because nothing was clicked, or everything.
+    assert Enum.any?(answers, &match?({_args, [], []}, &1))
+  end
+
+  defp clicked?(app, id, tag) do
+    before = length(Inspector.assigns(app, window: id).heard)
+
+    with {x, y} <- place(app, id, tag) do
+      # A person's pointer is there before the click, which is what a hover style waits for.
+      Inspector.hover(app, [x, y], window: id)
+      Inspector.settle(app, window: id)
+      :ok = click_at(id, x, y, [])
+      Inspector.settle(app, window: id)
+    end
+
+    heard = Inspector.assigns(app, window: id).heard
+    tag in Enum.take(heard, length(heard) - before)
+  end
+
+  # Where to click. What isn't laid out has no place.
+  defp place(app, id, tag) do
+    elements = Inspector.layout(app, window: id).elements
+    row = Enum.find(elements, &(&1[:id] == "target-row"))
+
+    case Enum.find(elements, &(&1[:id] == "target-#{tag}")) do
+      # The first thing in the row, which takes less than half of it.
+      _element when row != nil and tag == :button -> {row.x + 20, row.y + 16}
+      _element when row != nil -> {row.x + 20, row.y + row.height - 10}
+      %{x: x, y: y, width: width, height: height} -> {x + width / 2, y + height / 2}
+      nil -> nil
+    end
+  end
+
+  defp clickable?(args, tag) do
+    window = Test.open_window!(Things, args)
+
+    {kind, value} =
+      case tag do
+        :row -> {:change, "target-row"}
+        :checkbox -> {:change, true}
+        _button -> {:click, %{modifiers: []}}
+      end
+
+    Test.dispatch(window, {kind, tag, value})
+    tag in Test.assigns(window).heard
+  rescue
+    ArgumentError -> false
+  end
+
   test "what counts as shut in a test isn't on the screen, and what is open is", %{app: app} do
     hidden = ["in-part", "in-popover", "in-dialog", "in-hidden"]
 

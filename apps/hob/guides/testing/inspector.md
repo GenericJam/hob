@@ -1152,7 +1152,8 @@ What differs:
 - **Events show the tag**: `on_click={{:remove, 3}}` is `{"type": "click", "event": ["remove", 3]}`, and in
   `tree` `"events": {"click": ["remove", 3]}`. An event whose handler raised, or that no clause of
   `handle_info/2` takes, has an `error`, which says what the log says: in development in full, in
-  production the exception and the line without its message. What was typed into a masked field is
+  production the exception and the line without its message. A trace and a flow's report, which people
+  share, never have the message. What was typed into a masked field is
   `[masked]` in all of them, also in development.
 - **A window that is busy holds up no other.** `windows` says `"busy": true`, and `assigns` shows what the
   window had before the callback it is in. A look at its layout, or an action, waits for it up to the

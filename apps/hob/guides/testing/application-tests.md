@@ -118,8 +118,8 @@ What to know:
 - **What is shut can't be read or clicked**: the content of a closed dialog, popover or menu, a folded
   part of an accordion, a sidebar that is away, anything `hidden`. `text/1` leaves it out, and a click
   in it raises and says what is closed. So open it first, as a person would. `tree/1` still has it.
-  An overlay without `on_change` opens without telling the app; there `text/1` leaves the content
-  out, and a click in it works.
+  What the pointer makes visible, as with `invisible group-hover:visible`, isn't text, and can be
+  clicked.
 - **An event must be one the element sends.** `dispatch(window, {:keydown, :find, "k"})` raises and says
   that it is `%{key: "k"}`. A choice must be offered and enabled, a row must be there, and a checkbox
   only changes to what it isn't. `select` in a menu also sends the `{:change, tag, false}` with which

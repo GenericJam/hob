@@ -360,7 +360,7 @@ defmodule Hob.Inspector.Flow do
         %{
           failed
           | args: scrub_args(failed.args, scrubber),
-            error: scrubber.(failed.error)
+            error: scrubber.(Log.for_files(failed.error))
         }
 
     findings =
@@ -368,7 +368,7 @@ defmodule Hob.Inspector.Flow do
         do:
           before
           |> findings(health(runtime), Log.since(mark, :warning))
-          |> Enum.map(&%{&1 | message: scrubber.(&1.message)}),
+          |> Enum.map(&%{&1 | message: scrubber.(Log.for_files(&1.message))}),
         else: []
 
     %{

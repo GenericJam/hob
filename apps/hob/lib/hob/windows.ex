@@ -352,11 +352,16 @@ defmodule Hob.Windows do
   defp inspected_from_the_start(state),
     do: if(Hob.Inspector.Server.enabled?(), do: inspected(state), else: state)
 
+  defp log_reason(what, reason) do
+    {reason, metadata} = CrashReport.report(fn -> CrashReport.format(reason) end)
+    Logger.error(what <> reason, metadata)
+  end
+
   defp not_followed(reason) do
     returned = CrashReport.returned(reason)
 
     if CrashReport.reasons_shown?() and returned != reason,
-      do: Logger.error("[hob] Hob.Windows did not start: " <> CrashReport.format(reason))
+      do: log_reason("[hob] Hob.Windows did not start: ", reason)
 
     returned
   end
@@ -689,9 +694,7 @@ defmodule Hob.Windows do
     call_native(state.native, :close, entry.id)
 
     if is_nil(entry.opener) do
-      Logger.error(
-        "[hob] window #{describe(entry)} could not be restarted: " <> CrashReport.format(reason)
-      )
+      log_reason("[hob] window #{describe(entry)} could not be restarted: ", reason)
     end
 
     answer(entry.opener, entry, {:error, reason})
@@ -714,7 +717,7 @@ defmodule Hob.Windows do
   defp answer(:request, entry, {:error, reason}), do: log_not_opened(entry, reason)
 
   defp log_not_opened(entry, reason) do
-    Logger.error("[hob] window #{describe(entry)} did not open: " <> CrashReport.format(reason))
+    log_reason("[hob] window #{describe(entry)} did not open: ", reason)
   end
 
   # Opens that waited for the window to settle: they focus it now, or, once it is gone, the
@@ -883,9 +886,10 @@ defmodule Hob.Windows do
       entry.asks != %{} ->
         call_native(state.native, :close, entry.id)
 
-        Logger.error(
+        log_reason(
           "[hob] window #{describe(entry)} crashed while it was asked to close, and stays " <>
-            "closed. Reason: " <> CrashReport.format(entry.crash || reason)
+            "closed. Reason: ",
+          entry.crash || reason
         )
 
         gone(state, entry)
@@ -904,7 +908,7 @@ defmodule Hob.Windows do
   defp call_native(native, function, id) do
     case apply(native, function, [id]) do
       {:error, reason} when reason != :unknown_window ->
-        native_failed(function, id, CrashReport.format(reason))
+        native_failed(function, id, fn -> CrashReport.format(reason) end)
 
       {:error, :unknown_window} ->
         :unknown_window
@@ -914,11 +918,18 @@ defmodule Hob.Windows do
     end
   catch
     kind, reason ->
-      native_failed(function, id, CrashReport.format_caught(kind, reason, __STACKTRACE__))
+      stacktrace = __STACKTRACE__
+      native_failed(function, id, fn -> CrashReport.format_caught(kind, reason, stacktrace) end)
   end
 
   defp native_failed(function, id, failure) do
-    Logger.error("[hob] Hob.Native.#{function}/1 failed for window #{id}: " <> failure)
+    {failure, metadata} = CrashReport.report(failure)
+
+    Logger.error(
+      "[hob] Hob.Native.#{function}/1 failed for window #{id}: " <> failure,
+      metadata
+    )
+
     :failed
   end
 
@@ -931,9 +942,10 @@ defmodule Hob.Windows do
       record_restart(entry.restarts, state.max_restarts, state.restart_window_ms, now)
 
     if allowed? do
-      Logger.error(
+      log_reason(
         "[hob] window #{describe(entry)} crashed and is being restarted; its assigns are lost. " <>
-          "Reason: " <> CrashReport.format(reason)
+          "Reason: ",
+        reason
       )
 
       kept = call_native(state.native, :keep, entry.id)
@@ -951,10 +963,10 @@ defmodule Hob.Windows do
           crash: nil
       })
     else
-      Logger.error(
+      log_reason(
         "[hob] window #{describe(entry)} crashed after #{state.max_restarts} restarts in " <>
-          "#{state.restart_window_ms} ms and is being given up on. Reason: " <>
-          CrashReport.format(reason)
+          "#{state.restart_window_ms} ms and is being given up on. Reason: ",
+        reason
       )
 
       call_native(state.native, :close, entry.id)

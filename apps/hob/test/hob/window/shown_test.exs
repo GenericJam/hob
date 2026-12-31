@@ -8,13 +8,13 @@ defmodule Hob.Window.ShownTest do
   alias Hob.Window.Written
 
   # Each has a button `:in` in what can be shut, whose label is Inside, and more that is always there.
-  defp overlay(kind, open, events) do
-    assigns = %{open: open, change: if(events, do: :opened)}
+  defp overlay(kind, open) do
+    assigns = %{open: open}
 
     case kind do
       :dialog ->
         ~HOB"""
-        <Hob.UI.Overlay.dialog id="it" title="Title" open={@open} on_change={@change}>
+        <Hob.UI.Overlay.dialog id="it" title="Title" open={@open} on_change={:opened}>
           <:trigger><text>Always</text></:trigger>
           <:content><text>Really?</text><Hob.UI.button id="in" label="Inside" on_click={:in} /></:content>
         </Hob.UI.Overlay.dialog>
@@ -22,7 +22,7 @@ defmodule Hob.Window.ShownTest do
 
       :popover ->
         ~HOB"""
-        <Hob.UI.Overlay.popover id="it" label="Always" open={@open} on_change={@change}>
+        <Hob.UI.Overlay.popover id="it" label="Always" open={@open} on_change={:opened}>
           <:trigger><text>More</text></:trigger>
           <:content><Hob.UI.button id="in" label="Inside" on_click={:in} /></:content>
         </Hob.UI.Overlay.popover>
@@ -78,8 +78,8 @@ defmodule Hob.Window.ShownTest do
 
   test "what is open is drawn and can be clicked" do
     for tree <- [
-          overlay(:dialog, true, true),
-          overlay(:popover, true, true),
+          overlay(:dialog, true),
+          overlay(:popover, true),
           accordion(["one"]),
           sidebar(false, "offcanvas"),
           # It ignores that it is collapsed, and this one still has its icons.
@@ -96,8 +96,8 @@ defmodule Hob.Window.ShownTest do
 
   test "what is shut isn't, but for what opens it" do
     for tree <- [
-          overlay(:dialog, false, true),
-          overlay(:popover, false, true),
+          overlay(:dialog, false),
+          overlay(:popover, false),
           accordion([]),
           accordion(["two"]),
           sidebar(true, "offcanvas"),
@@ -110,30 +110,37 @@ defmodule Hob.Window.ShownTest do
       assert %{shut: %{type: _what}} = inside(tree)
     end
 
-    refute Shown.text(written(overlay(:dialog, false, true))) =~ "Title"
-    refute Shown.text(written(overlay(:dialog, false, true))) =~ "Really?"
+    refute Shown.text(written(overlay(:dialog, false))) =~ "Title"
+    refute Shown.text(written(overlay(:dialog, false))) =~ "Really?"
   end
 
-  test "an overlay that nobody told the app of may be open: its content isn't shut, nor is it text" do
-    for kind <- [:dialog, :popover], tree = written(overlay(kind, false, false)) do
-      refute Shown.text(tree) =~ "Inside"
-      assert %{shut: nil} = inside(tree)
-    end
-  end
-
-  test "what is in something shut is shut, and what is visible in something invisible isn't" do
-    assigns = %{shut: overlay(:popover, true, true)}
-    in_hidden = written(~HOB|<div class="hidden">{@shut}</div>|)
+  test "what is in something shut is shut, whatever it says of itself" do
+    assigns = %{open: overlay(:popover, true)}
+    in_hidden = written(~HOB|<div class="hidden">{@open}</div>|)
     assert %{shut: %{type: :div}} = inside(in_hidden)
     assert Shown.text(in_hidden) == ""
 
-    tree =
-      written(~HOB|<div class="invisible"><text>No</text><text class="visible">Yes</text></div>|)
+    in_invisible =
+      ~HOB|<div class="invisible"><text>No</text><text class="visible">Nor this</text></div>|
 
-    assert Shown.text(tree) == "Yes"
+    assert Shown.text(written(in_invisible)) == ""
   end
 
-  test "what is in something disabled is disabled" do
+  test "what the pointer or the focus makes visible isn't shut, nor is it on the screen yet" do
+    for class <- [
+          "invisible hover:visible",
+          "invisible group-hover:visible",
+          "invisible focus:visible"
+        ] do
+      tree = written(styled(class))
+      assert %{shut: nil} = inside(tree)
+      refute Shown.text(tree) =~ "Inside"
+    end
+
+    assert %{shut: %{type: :div}} = inside(written(styled("invisible hover:bg-red-500")))
+  end
+
+  test "disabled is only about the element itself" do
     assigns = %{}
 
     tree =
@@ -141,10 +148,14 @@ defmodule Hob.Window.ShownTest do
       <Hob.UI.accordion id="it" expanded={["one"]} disabled={true} on_change={:unfolded}>
         <Hob.UI.accordion_item id="one" title="One">
           <Hob.UI.button id="in" label="Inside" on_click={:in} />
+          <Hob.UI.button id="busy" label="Busy" loading={true} on_click={:busy} />
         </Hob.UI.accordion_item>
       </Hob.UI.accordion>
       """)
 
-    assert %{disabled?: true, shut: nil} = inside(tree)
+    assert %{disabled?: false, shut: nil} = inside(tree)
+
+    assert for(%{disabled?: true, element: element} <- Shown.entries(tree), do: element.attrs.id) ==
+             ["it", "busy"]
   end
 end

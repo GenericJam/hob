@@ -336,9 +336,12 @@ defmodule Hob.Window.Server do
 
   defp close_native(state) do
     with {:error, reason} when reason != :unknown_window <- state.native.close(state.window_id) do
+      {reason, metadata} = CrashReport.report(fn -> CrashReport.format(reason) end)
+
       Logger.warning(
         "[hob] window #{inspect(CrashReport.name(state.name))} (#{state.window_id}) did not close: " <>
-          CrashReport.format(reason)
+          reason,
+        metadata
       )
     end
   end
@@ -369,9 +372,14 @@ defmodule Hob.Window.Server do
     kind, crash ->
       tell(state, {:failed, :terminate, [reason], {kind, crash, __STACKTRACE__}})
 
+      stacktrace = __STACKTRACE__
+
+      {failure, metadata} =
+        CrashReport.report(fn -> CrashReport.format_caught(kind, crash, stacktrace) end)
+
       Logger.error(
-        "[hob] window #{inspect(state.module)} terminate/2 failed: " <>
-          CrashReport.format_caught(kind, crash, __STACKTRACE__)
+        "[hob] window #{inspect(state.module)} terminate/2 failed: " <> failure,
+        metadata
       )
   end
 
@@ -381,9 +389,11 @@ defmodule Hob.Window.Server do
   defp handle_message({:EXIT, _pid, :normal}, state), do: {:noreply, state}
 
   defp handle_message({:EXIT, pid, reason} = message, state) do
+    {reason, metadata} = CrashReport.report(fn -> CrashReport.format(reason) end)
+
     Logger.warning(
-      "[hob] window #{inspect(state.module)}: linked process #{inspect(pid)} exited: " <>
-        CrashReport.format(reason)
+      "[hob] window #{inspect(state.module)}: linked process #{inspect(pid)} exited: " <> reason,
+      metadata
     )
 
     handle_inputs([{:message, message}], [], state)
@@ -509,10 +519,11 @@ defmodule Hob.Window.Server do
       {:ok, frame} ->
         {frame, steps}
 
-      {:error, failure} ->
+      {:error, {failure, metadata}} ->
         Logger.error(
           "[hob] window #{inspect(state.module)} render/1 or menus/1 failed; " <>
-            "keeping the state before it: " <> failure
+            "keeping the state before it: " <> failure,
+          metadata
         )
 
         newest_drawable(older, state)
@@ -524,7 +535,8 @@ defmodule Hob.Window.Server do
   catch
     kind, reason ->
       tell(state, {:failed, :render, [], {kind, reason, __STACKTRACE__}})
-      {:error, CrashReport.format_caught(kind, reason, __STACKTRACE__)}
+      stacktrace = __STACKTRACE__
+      {:error, CrashReport.report(fn -> CrashReport.format_caught(kind, reason, stacktrace) end)}
   end
 
   defp frame(assigns, %{module: module} = state) do
@@ -607,9 +619,12 @@ defmodule Hob.Window.Server do
 
   defp retry_update(state, [], reason) do
     unless state.gave_up? do
+      {reason, metadata} = CrashReport.report(fn -> CrashReport.format(reason) end)
+
       Logger.error(
         "[hob] window #{inspect(CrashReport.name(state.name))} (#{state.window_id}) could not be updated and " <>
-          "shows an old state until its next change: " <> CrashReport.format(reason)
+          "shows an old state until its next change: " <> reason,
+        metadata
       )
     end
 
@@ -736,7 +751,8 @@ defmodule Hob.Window.Server do
 
       {_callback, other} ->
         tell(state, {:failed, callback, told(args, state), {:bad_return_value, other}})
-        log_failure(state, callback, args, "it returned something else than the callback allows")
+        failure = {"it returned something else than the callback allows", []}
+        log_failure(state, callback, args, failure)
         :ignore
     end
   catch
@@ -745,8 +761,9 @@ defmodule Hob.Window.Server do
         unhandled(hd(args), state)
       else
         tell(state, {:failed, callback, told(args, state), {kind, reason, __STACKTRACE__}})
-        failure = CrashReport.format_caught(kind, reason, __STACKTRACE__)
-        log_failure(state, callback, args, failure)
+        stacktrace = __STACKTRACE__
+        format = fn -> CrashReport.format_caught(kind, reason, stacktrace) end
+        log_failure(state, callback, args, CrashReport.report(format))
       end
 
       :ignore
@@ -802,10 +819,11 @@ defmodule Hob.Window.Server do
     end
   end
 
-  defp log_failure(state, callback, args, failure) do
+  defp log_failure(state, callback, args, {failure, metadata}) do
     Logger.error(
       "[hob] window #{inspect(state.module)} #{callback}/#{length(args)} failed; " <>
-        "keeping the state before it: " <> failure
+        "keeping the state before it: " <> failure,
+      metadata
     )
   end
 

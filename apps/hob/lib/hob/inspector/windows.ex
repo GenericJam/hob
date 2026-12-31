@@ -461,8 +461,15 @@ defmodule Hob.Inspector.Windows do
         {:failed, _callback, args, {kind, reason, stacktrace}} ->
           input = List.first(args)
           format = fn -> CrashReport.format_caught(kind, reason, stacktrace) end
-          masked? = match?({:masked, _event}, input)
-          {input, if(masked?, do: CrashReport.without_reasons(format), else: format.())}
+          in_files = CrashReport.without_reasons(format)
+
+          if match?({:masked, _event}, input) do
+            {input, in_files}
+          else
+            # The log can be off, so it isn't left to it.
+            Inspector.Log.hide_in_files(format.(), in_files)
+            {input, format.()}
+          end
 
         {:unhandled, event} ->
           {event, "no clause of handle_info/2 matches it"}
