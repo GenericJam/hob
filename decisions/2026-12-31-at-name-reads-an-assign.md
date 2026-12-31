@@ -19,8 +19,10 @@ the screen was empty. People who know Phoenix write the same.
   `EEx.Engine.handle_assign/1` is public, but answers a missing assign with a warning and `nil`: an
   empty text again.
 - **`@name` becomes a macro call, not `assigns.name` itself.** Where the macro is expanded it is known
-  whether there is a variable `assigns`; without one it is a compile error that says what to write. In a
-  guard it is `assigns.name`, because a guard can't raise.
+  whether there is a variable `assigns`; without one it is a compile error that says what to write, and so
+  is `@name` in a pattern. It calls a function that finds the value or raises. In a guard, where no such
+  function can be called, and in quoted code it is `assigns.name`. A guard doesn't match when the name
+  isn't there; in a `for` it raises `KeyError`, as Elixir does.
 - **A name that isn't there raises `Hob.Template.MissingAssignError`, not `KeyError`.** The log of a
   `Hob.Window` withholds the message of a `KeyError`, which prints every value in the map. This one
   holds names only, so the log can show it.
@@ -33,4 +35,6 @@ the screen was empty. People who know Phoenix write the same.
   in the assigns.
 - `assigns.name` for a name that isn't there still raises `KeyError`, whose message a window's log
   withholds.
+- `dbg(@name)` shows the macro call, `Hob.Template.__assign__(:name)`, beside the value.
+- `fn assigns -> @name end` works without a variable `assigns` around the template. HEEx refuses it.
 - `@count -1` is Elixir's way to set an attribute, here as in HEEx. Write `@count - 1`.

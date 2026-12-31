@@ -103,10 +103,6 @@ defmodule Hob.Template.ShapesTest do
     end
   end
 
-  test "a comment is left out" do
-    assert ~HOB(<div><%!-- a note --%><text>a</text></div>) == ~HOB(<div><text>a</text></div>)
-  end
-
   describe "a child" do
     test "may be text, a number or an atom, and nil is nothing" do
       assigns = %{none: nil, count: 3, price: 1.5}

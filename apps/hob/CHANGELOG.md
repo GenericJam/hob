@@ -50,13 +50,9 @@
 - `os_a11y` no longer reports a control the inspector knows and leaves out because it is scrolled out
   of view, or an unnamed region. (#33)
 - `<%= expression %>` in `~HOB` works. It and any other EEx crashed the compiler; `<% %>` and EEx
-  blocks are now a compile error that says what to write.
+  blocks are now a compile error that says what to write. `<%!-- a comment --%>` draws nothing.
 - A syntax error in an expression of `~HOB` names the file. It said `nofile`.
-- An attribute without a value (`<UI.input multiline />`) is `true`, and `<%!-- a comment --%>` is left
-  out. Both crashed the compiler.
-- `<%= expression %>` in `~HOB` works. It and any other EEx crashed the compiler; `<% %>` and EEx
-  blocks are now a compile error that says what to write.
-- A syntax error in an expression of `~HOB` names the file. It said `nofile`.
+- An attribute without a value (`<UI.input multiline />`) is `true`. It crashed the compiler.
 
 ## 0.1.0-rc.1 - 2026-12-31
 
