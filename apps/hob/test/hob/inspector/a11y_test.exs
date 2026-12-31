@@ -58,6 +58,85 @@ defmodule Hob.Inspector.A11yTest do
     assert [%{role: "button", name: "Save", id: "save"}] = Model.aria(model, 1)
   end
 
+  test "only what is scrolled away counts as out of view: not what is hidden, nor a repeated id" do
+    tree =
+      tree([
+        node(:button, %{id: "seen"}),
+        node(:button, %{id: "below"}),
+        node(:button, %{id: "hidden", style: [visibility: :hidden]}),
+        node(:button, %{id: "twice"}),
+        node(:button, %{id: "twice"}),
+        node(:button, %{id: "flat"})
+      ])
+
+    model =
+      model(tree, [
+        element(1, "div", {0, 0, 80, 24}, 1, id: "seen"),
+        element(2, "div", {0, 900, 80, 24}, 2, id: "below"),
+        element(3, "div", {0, 930, 80, 24}, 3, id: "hidden"),
+        element(4, "div", {0, 30, 80, 24}, 4, id: "twice"),
+        element(5, "div", {0, 960, 80, 24}, 5, id: "twice"),
+        element(6, "div", {0, 990, 0, 0}, 6, id: "flat")
+      ])
+
+    assert Model.out_of_view(model) == MapSet.new(["below"])
+  end
+
+  describe "an accordion" do
+    @accordion [
+      {:ui_accordion, %{id: "settings", expanded: ["account"]},
+       [
+         {:ui_accordion_item, %{id: "account", title: "Account"},
+          [{:text, %{}, ["ada@example.com"]}]},
+         {:ui_accordion_item, %{id: "billing", title: "Billing"}, [{:text, %{}, ["Visa"]}]}
+       ]}
+    ]
+
+    # The items' headers at tree positions 2 and 4; the open one's text at 3.
+    defp accordion(scrolled) do
+      model(tree(Enum.map(@accordion, &nested/1)), [
+        element(2, "ui_accordion_item", {0, 0 - scrolled, 200, 24}, 1,
+          id: "account",
+          features: ["click"]
+        ),
+        element(3, "text", {0, 30 - scrolled, 200, 20}, 2, text: "ada@example.com"),
+        element(4, "ui_accordion_item", {0, 60 - scrolled, 200, 24}, 3,
+          id: "billing",
+          features: ["click"]
+        )
+      ])
+    end
+
+    defp nested({type, attrs, children}) do
+      node(
+        type,
+        attrs,
+        Enum.map(children, fn child -> if is_tuple(child), do: nested(child), else: child end)
+      )
+    end
+
+    test "has a button for each header, open or closed, with an open one's content" do
+      assert [
+               %{
+                 role: "button",
+                 name: "Account",
+                 id: "account",
+                 expanded: true,
+                 children: [text]
+               },
+               %{role: "button", name: "Billing", id: "billing", expanded: false} = billing
+             ] = Model.aria(accordion(0), 0)
+
+      assert text.name == "ada@example.com"
+      refute Map.has_key?(billing, :children)
+    end
+
+    test "keeps the content in view when its header is scrolled out of it" do
+      assert [%{role: "text", name: "ada@example.com"}, %{id: "billing"}] =
+               Model.aria(accordion(25), 0)
+    end
+  end
+
   test "a decorative image and an icon in a named button need no text alternative" do
     tree =
       tree([

@@ -36,14 +36,15 @@ defmodule Hob.Inspector.OSA11y do
   ## The comparison
 
   `diff/3` lines the two trees up in reading order (depth first). Unnamed containers
-  without an id (`group`, `pane`, `generic`, `custom`), the platform's grouping, are left
+  without an id (`group`, `pane`, `region`, `generic`, `custom`), the platform's grouping, are left
   out on both sides, and so is text a named node already says, as `aria_snapshot/2`
   leaves it out. Focus on such a container counts for the node around it: an open
   dialog's focus is on the group with its content. Nodes with the same `id` pair first; the rest pair in order by role and
   name, then by name alone. Each difference has a `kind`:
 
     * `missing` - the inspector has the node; the platform doesn't expose it;
-    * `extra` - the platform exposes a node the inspector doesn't have;
+    * `extra` - the platform exposes a node the inspector doesn't have. One the inspector knows and
+      leaves out because it is scrolled out of view (`out_of_view:`, its ids) is no difference;
     * `role`, `name`, `description`, `value`, `state` (`checked`, `selected`,
       `expanded`, `enabled`) or `live` - a paired node differs;
     * `order` - a paired node is read at another place;
@@ -93,7 +94,7 @@ defmodule Hob.Inspector.OSA11y do
         }
 
   @kinds ~w(missing extra role name description value state live order focus)
-  @containers ~w(group pane generic custom none presentation scrollable)
+  @containers ~w(group pane generic custom none presentation scrollable region)
   @valued ~w(textbox combobox slider spinbutton progress progressbar progressindicator)
   @numeric ~w(slider spinbutton progress progressbar progressindicator)
   @states [:checked, :selected, :expanded, :enabled]
@@ -155,7 +156,7 @@ defmodule Hob.Inspector.OSA11y do
   order. Returns `%{differences: [...], compared: %{inspector: n, os: n, paired: n}}`.
   """
   @spec diff([map()], tree(), keyword()) :: %{differences: [difference()], compared: map()}
-  def diff(inspector_nodes, os, _opts \\ []) do
+  def diff(inspector_nodes, os, opts \\ []) do
     equivalent = os.equivalent_roles
     expected = flatten(inspector_nodes)
     actual = flatten(os.nodes)
@@ -163,11 +164,17 @@ defmodule Hob.Inspector.OSA11y do
     paired_expected = MapSet.new(pairs, &elem(&1, 0).index)
     paired_actual = MapSet.new(pairs, &elem(&1, 1).index)
     api = os.api_name
+    out_of_view = Keyword.get(opts, :out_of_view, MapSet.new())
 
     differences =
       Enum.concat([
         for(e <- expected, e.index not in paired_expected, do: missing(e, api)),
-        for(a <- actual, a.index not in paired_actual, do: extra(a, api)),
+        for(
+          a <- actual,
+          a.index not in paired_actual,
+          a[:id] not in out_of_view,
+          do: extra(a, api)
+        ),
         Enum.flat_map(pairs, &compare(&1, equivalent, api)),
         order(pairs, api),
         focus(expected, actual, pairs, os.focus, api)
