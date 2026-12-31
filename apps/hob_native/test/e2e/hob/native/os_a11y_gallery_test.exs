@@ -39,6 +39,21 @@ defmodule Hob.Native.OSA11yGalleryE2ETest do
     end
   end
 
+  test "a click on an accordion's header opens its section", %{tmp_dir: tmp} do
+    wire = HeadlessProcess.start!("Hob Component Gallery", tmp, script: @gallery)
+    request!(wire, "click", %{"target" => "story-accordion"})
+
+    header = fn ->
+      %{"nodes" => nodes} = request!(wire, "aria_snapshot", %{"format" => "tree"})
+      nodes |> flatten() |> Enum.find(&(&1["id"] == "security"))
+    end
+
+    assert %{"role" => "button", "name" => "Security", "expanded" => false} = header.()
+    request!(wire, "click", %{"target" => "security"})
+    request!(wire, "settle")
+    assert %{"expanded" => true} = header.()
+  end
+
   @tag skip: not match?({:unix, :darwin}, :os.type()) && "the list is for macOS"
   test "a screen reader gets what the inspector shows, on every page", %{tmp_dir: tmp} do
     wire = HeadlessProcess.start!("Hob Component Gallery", tmp, script: @gallery)

@@ -1,8 +1,4 @@
-accordion | extra | button "Account": NSAccessibility exposes it; the inspector has no such node
-accordion | extra | button "Billing": NSAccessibility exposes it; the inspector has no such node
-accordion | extra | button "Security": NSAccessibility exposes it; the inspector has no such node
-accordion | extra | button "Virtual list" #story-virtual_list: NSAccessibility exposes it; the inspector has no such node
-accordion | extra | region: NSAccessibility exposes it; the inspector has no such node
+accordion | state | button "Account" #account: NSAccessibility gives its state as expanded false
 code_viewer | extra | list "Runtime diff": NSAccessibility exposes it; the inspector has no such node
 code_viewer | extra | text "@@ -74,6 +74,10 @@ def refresh(runtime) do": NSAccessibility exposes it; the inspector has no such node
 code_viewer | extra | text "Line 74:    {:ok, snapshot} = Session.snapshot(session)": NSAccessibility exposes it; the inspector has no such node
@@ -30,20 +26,13 @@ dialog, open | order | text N components -: read at another place
 dialog, open | order | text dialog:open -: read at another place
 input | extra | button "Clear": NSAccessibility exposes it; the inspector has no such node
 menu, open | state | menuitemcheckbox "Pinned": NSAccessibility gives its state as selected true, checked nil
-pan_zoom | extra | button "Input" #story-input: NSAccessibility exposes it; the inspector has no such node
 popover, open | order | text Authoritative state: Elixir process -: read at another place
 popover, open | order | text Examples.ComponentGallery.View -: read at another place
 radio | role | radiogroup "Plan" #gallery-plan: NSAccessibility presents it as a group
 select | extra | combobox: NSAccessibility exposes it; the inspector has no such node
 select | role | combobox "Framework" #gallery-framework: NSAccessibility presents it as a group
 select | value | combobox "Framework" #gallery-framework: NSAccessibility gives its value as nil
-several pages | extra | button "Button" #story-button: NSAccessibility exposes it; the inspector has no such node
-several pages | extra | button "Code viewer" #story-code_viewer: NSAccessibility exposes it; the inspector has no such node
-several pages | extra | button "Data table" #story-data_table: NSAccessibility exposes it; the inspector has no such node
-several pages | extra | button "Pan and zoom" #story-pan_zoom: NSAccessibility exposes it; the inspector has no such node
-several pages | extra | button "Progress" #story-progress: NSAccessibility exposes it; the inspector has no such node
 several pages | extra | button "Runtime process": NSAccessibility exposes it; the inspector has no such node
-several pages | extra | button "Tree" #story-tree: NSAccessibility exposes it; the inspector has no such node
 several pages | extra | button "Workspace actions": NSAccessibility exposes it; the inspector has no such node
 several pages | extra | cell: NSAccessibility exposes it; the inspector has no such node
 several pages | extra | dialog: NSAccessibility exposes it; the inspector has no such node

@@ -6,6 +6,10 @@
 
 - `os_a11y` compares one frame with itself. A frame drawn between its two readings appeared as
   differences. (#33)
+- The inspector has an accordion's headers, as buttons that are open or closed (`expanded`). An agent
+  couldn't find or click one. (#33)
+- `os_a11y` no longer reports a control the inspector knows and leaves out because it is scrolled out
+  of view, or an unnamed region. (#33)
 
 ## 0.1.0-rc.1 - 2026-12-31
 

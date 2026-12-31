@@ -20,6 +20,7 @@ defmodule Hob.Inspector.Model do
     ui_radio_option: "radio",
     ui_tabs: "tablist",
     ui_tab: "tab",
+    ui_accordion_item: "button",
     ui_dialog: "dialog",
     ui_dropdown_menu_item: "menuitem",
     button: "button",
@@ -154,6 +155,10 @@ defmodule Hob.Inspector.Model do
       # Not laid out: a text node that isn't drawn says nothing; a wrapper may hold some.
       nil ->
         if match?(%{type: :text}, nodes[index]), do: [], else: inner.()
+
+      # An accordion item is laid out as its header: its content can be in view without it.
+      %{visible: false, type: :ui_accordion_item} ->
+        inner.()
 
       %{visible: false} = element ->
         offscreen_aria(element, inner, nodes, live_states)
@@ -598,7 +603,7 @@ defmodule Hob.Inspector.Model do
       enabled: not disabled,
       checked: checked(attrs, role),
       selected: selected(attrs),
-      expanded: flag(attrs[:accessibility_expanded]),
+      expanded: expanded(node, nodes),
       live: attrs[:accessibility_live],
       masked: type == :ui_input and flag(attrs[:masked]) == true,
       value: value(element, type, attrs),
@@ -701,6 +706,11 @@ defmodule Hob.Inspector.Model do
       checked -> checked
     end
   end
+
+  defp expanded(%{type: :ui_accordion_item, attrs: attrs, ancestors: [accordion | _]}, nodes),
+    do: attrs[:id] in List.wrap(nodes[accordion].attrs[:expanded])
+
+  defp expanded(node, _nodes), do: flag(node.attrs[:accessibility_expanded])
 
   defp selected(attrs), do: flag(attrs[:selected]) || flag(attrs[:accessibility_selected])
 
