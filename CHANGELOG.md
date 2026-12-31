@@ -25,6 +25,10 @@
   malformed `hello` ended every remote session, long inspector requests were cut into
   pieces, and malformed events, menu texts, shortcuts, rasters and classes were accepted
   or raised. The packages' changelogs list them.
+- `<text_input>` keeps every letter of fast typing with corrections in it. When the same text
+  came twice, as after Backspace, it could take an older tree for the answer to its newest edit
+  and go back to it: of 400 characters typed into a view that needs 20 ms for each edit, with a
+  wrong letter after every seventh taken back at once, 20 were lost and 14 came twice.
 - Source reload in development (`mix hob.dev`) ignores a file whose name isn't valid
   UTF-8 in a folder it watches. A change to one stopped the watcher. (#146)
 - Space and Enter on a focused radio of a `UI.radio_group` no longer also run a window

@@ -3,7 +3,7 @@ defmodule Hob.Codegen.Native.Slider do
 
   use RustQ.Meta,
     rust_sources: [
-      "apps/hob_components/native/src/controlled.rs",
+      "apps/hob/native/src/controlled.rs",
       "apps/hob_components/native/src/slider.rs"
     ]
 

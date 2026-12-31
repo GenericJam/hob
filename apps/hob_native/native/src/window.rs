@@ -1550,6 +1550,9 @@ pub(crate) fn run_gpui(
         crate::app_nap::prevent();
     }
 
+    #[cfg(target_os = "windows")]
+    crate::dpi::declare_awareness();
+
     let platform = native_platform();
     let platform = if crate::headless::enabled() {
         crate::headless::platform(platform)
