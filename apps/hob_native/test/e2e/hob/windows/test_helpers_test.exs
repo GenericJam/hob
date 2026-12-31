@@ -306,12 +306,10 @@ defmodule Hob.Windows.TestHelpersE2ETest do
   # Where to click. What isn't laid out has no place.
   defp place(app, id, tag) do
     elements = Inspector.layout(app, window: id).elements
-    row = Enum.find(elements, &(&1[:id] == "target-row"))
 
     case Enum.find(elements, &(&1[:id] == "target-#{tag}")) do
-      # The first thing in the row, which takes less than half of it.
-      _element when row != nil and tag == :button -> {row.x + 20, row.y + 16}
-      _element when row != nil -> {row.x + 20, row.y + row.height - 10}
+      # Below what is in the row.
+      %{x: x, y: y, height: height} when tag == :row -> {x + 20, y + height - 10}
       %{x: x, y: y, width: width, height: height} -> {x + width / 2, y + height / 2}
       nil -> nil
     end

@@ -35,6 +35,9 @@
 
 ### Fixed
 
+- The inspector shows a button or another control that stands directly in a list, table or tree row, an
+  accordion item, a drop target, an edge fade, a frost or a status item, and finds it by its id.
+  Screen readers always had it. (#97)
 - `Hob.Windows` starts in a script that can load Mix and doesn't run it. (#83)
 - In production, neither the reason why the native side couldn't be followed nor the file in a stacktrace
   an app made up can bring data into a log. (#83)
