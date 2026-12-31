@@ -107,10 +107,16 @@ defmodule Hob.Inspector.StubServerTest do
       {:ok, []}
     end
 
-    def observe_input(_display, _drain_or_stop) do
-      inputs = :persistent_term.get({__MODULE__, :observed}, [])
-      :persistent_term.put({__MODULE__, :observed}, [])
-      {:ok, inputs}
+    def observe_input(_display, _drain_or_stop), do: {:ok, swap_inputs([])}
+
+    # Puts `inputs` in place of those waiting and returns those, in one step: an input put
+    # there between a drain's read and its write would be lost.
+    def swap_inputs(inputs) do
+      :global.trans({__MODULE__, self()}, fn ->
+        waiting = :persistent_term.get({__MODULE__, :observed}, [])
+        :persistent_term.put({__MODULE__, :observed}, inputs)
+        waiting
+      end)
     end
   end
 
@@ -421,7 +427,7 @@ defmodule Hob.Inspector.StubServerTest do
     # Enable stub BEFORE the click, then emit AFTER the click, all within one drain.
     Hob.Stub.enable(:fake_link, "connected")
     Process.sleep(5)
-    :persistent_term.put({StubDisplay, :observed}, click_inputs(System.os_time(:millisecond)))
+    StubDisplay.swap_inputs(click_inputs(System.os_time(:millisecond)))
 
     Process.sleep(10)
     Hob.Stub.emit(:fake_link, "page_received", %{"title" => "AfterClick"})
@@ -451,7 +457,7 @@ defmodule Hob.Inspector.StubServerTest do
 
     # Click occurs first (wall-clock UNIX ms, as native inputs arrive), followed by a stub
     # reset before the first poll drains either source.
-    :persistent_term.put({StubDisplay, :observed}, click_inputs(System.os_time(:millisecond)))
+    StubDisplay.swap_inputs(click_inputs(System.os_time(:millisecond)))
 
     Process.sleep(10)
     Hob.Stub.reset(:fake_link)
