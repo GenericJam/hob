@@ -18,6 +18,17 @@ defmodule Hob.Native.GPUI.EventsTest do
     assert %{phase: :up} = up
   end
 
+  test "a file that was picked, or wasn't" do
+    selected = %{operation_id: 1, status: :selected, name: "a.png", size: 2, data: <<1, 2>>}
+
+    for {native, told} <- [
+          {selected, {:ok, %{name: "a.png", data: <<1, 2>>}}},
+          {%{operation_id: 1, status: :cancelled}, :cancelled},
+          {%{operation_id: 1, status: :error, reason: "too big"}, {:error, "too big"}}
+        ],
+        do: assert(Events.from_native([native(:file, 7, native)]) == [{:file, 7, told}])
+  end
+
   test "of a place only the newest one waiting comes, and never another's" do
     events = [
       native(:range, :a, %{first: 0, last: 9}),

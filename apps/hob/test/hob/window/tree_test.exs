@@ -19,8 +19,8 @@ defmodule Hob.Window.TreeTest do
 
   test "an event no window hears of is refused, however deep it is" do
     refused = [
-      {~HOB|<div><div phx-item-drop="moved"><text>a</text></div></div>|,
-       ~r/phx-item-drop on a div: .*no event of that name yet/},
+      {~HOB|<div><div phx-hit-test="moved"><text>a</text></div></div>|,
+       ~r/phx-hit-test on a div: .*no event of that name yet/},
       {~HOB|<div><div phx-scroll="moved"><text>a</text></div></div>|,
        ~r/phx-scroll on a div: .*never sends it/},
       {~HOB"<div><div on_pointer={:a}></div></div>", ~r/on_pointer on a div without an id/},
@@ -48,11 +48,19 @@ defmodule Hob.Window.TreeTest do
     refute error.message =~ "secret"
   end
 
-  test "something that could be dragged, but dropped nowhere, is refused" do
-    assert_raise RefusedError, ~r/drag_id on a div: .*phx-item-drop/, fn ->
+  test "a drag that couldn't start, or a drop on nothing with a name, is refused" do
+    assert_raise RefusedError, ~r/on a div without a drag_id/, fn ->
       Tree.encode(~HOB"""
-      <div id="row" drag_id="row"></div>
+      <div id="row" on_drag_start={:row}></div>
       """)
+    end
+
+    assert_raise RefusedError, ~r/on_drop on a div without an id/, fn ->
+      Tree.encode(~HOB"<div on_drop={:row}></div>")
+    end
+
+    assert_raise RefusedError, ~r/on_drag_enter on a div: .*never sends it/, fn ->
+      Tree.encode(~HOB|<div id="row" on_drag_enter={:row}></div>|)
     end
   end
 end

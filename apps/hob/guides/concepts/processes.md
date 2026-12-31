@@ -131,8 +131,8 @@ Start one `Hob.Windows` under your supervisor (a second one isn't started) and o
 
 Logs name the exception and the line, never its message, the arguments or the assigns. The one
 message they show is that of `Hob.Element.RefusedError`: an element that waits for an event it never
-gets, as `on_click` on a `<text>`, or one that can't work in a window yet, as a drop target. It
-holds names from the template and no value.
+gets, as `on_click` on a `<text>`, or one that can't work in a window yet, as an image by
+reference. It holds names from the template and no value.
 
 ## Closing
 

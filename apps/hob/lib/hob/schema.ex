@@ -625,7 +625,7 @@ defmodule Hob.Schema do
   defp unheard(name, tag) do
     spelled_on? = String.starts_with?(Atom.to_string(name), "on_")
 
-    if spelled_on? and Hob.Event.Tag.native_name(name) == nil,
+    if spelled_on? and Hob.Event.Tag.native_name(name, tag) == nil,
       do: RefusedError.not_heard(name, tag),
       else: RefusedError.never_sent(name, tag)
   end

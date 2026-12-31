@@ -221,20 +221,8 @@ defmodule Hob.UI.ComponentsTest do
     native = components |> Enum.flat_map(&Keyword.values(&1.events)) |> Enum.uniq()
 
     assert Enum.sort(native -- Keyword.values(Tag.names())) == [
-             :"phx-clipboard-read",
-             :"phx-clipboard-write",
-             :"phx-copy",
-             :"phx-drag-enter",
-             :"phx-drag-leave",
-             :"phx-drag-move",
-             :"phx-drop",
-             :"phx-file-read",
              :"phx-geometry-change",
              :"phx-hit-test",
-             :"phx-item-drag-end",
-             :"phx-item-drag-over",
-             :"phx-item-drag-start",
-             :"phx-item-drop",
              :"phx-range-geometry-change",
              :"phx-selection-change",
              :"phx-transaction",
@@ -299,9 +287,10 @@ defmodule Hob.UI.ComponentsTest do
     refused = [
       {Overlay.dropdown_menu(Map.put(menu, :item, [slot.(value: "a")])),
        ~r/an item of a ui_dropdown_menu that has no on_select/},
-      {UI.drop_target(%{id: "drop"}), ~r/a ui_drop_target: .*phx-drop/},
+      {UI.drop_target(%{id: "drop"}), ~r/a ui_drop_target that has no on_drop/},
       {UI.button(%{id: "copy", label: "Copy", clipboard_text: "secret"}),
-       ~r/^clipboard_text on a ui_button: it is copied with phx-clipboard-write/},
+       ~r/^clipboard_text on a ui_button that has no on_copy/},
+      {UI.button(%{id: "copy", label: "Copy", on_copy: "secret"}), ~r/without clipboard_text/},
       {UI.input(input),
        ~r/multiline on a ui_input that has no on_submit: .*submit_policy="newline"/}
     ]
@@ -318,7 +307,9 @@ defmodule Hob.UI.ComponentsTest do
           UI.input(Map.put(input, :submit_policy, "newline")),
           UI.input(Map.put(input, :newlines, false)),
           UI.input(Map.delete(input, :multiline)),
-          UI.button(%{id: "copy", label: "Copy"})
+          UI.button(%{id: "copy", label: "Copy"}),
+          UI.button(%{id: "copy", label: "Copy", clipboard_text: "a", on_copy: :copied}),
+          UI.drop_target(%{id: "drop", on_drop: :files})
         ],
         do: assert(%{type: _type} = Tree.encode(element))
   end

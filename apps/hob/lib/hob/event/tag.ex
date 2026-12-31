@@ -37,15 +37,35 @@ defmodule Hob.Event.Tag do
     bounds: :"phx-bounds-change",
     scroll: :"phx-scroll",
     keydown: :"phx-keydown",
-    keyup: :"phx-keyup"
+    keyup: :"phx-keyup",
+    drag_start: :"phx-item-drag-start",
+    drag_over: :"phx-item-drag-over",
+    drag_end: :"phx-item-drag-end",
+    drop: :"phx-item-drop",
+    drag_enter: :"phx-drag-enter",
+    drag_leave: :"phx-drag-leave",
+    copy: :"phx-copy",
+    paste: :"phx-clipboard-read",
+    file: :"phx-file-read"
+  ]
+
+  # The same to an author, and another name to the native side: what is dropped on a
+  # `UI.drop_target` are files, and a button copies the text it was given.
+  @other_names [
+    ui_drop_target: [drag_over: :"phx-drag-move", drop: :"phx-drop"],
+    ui_button: [copy: :"phx-clipboard-write"]
   ]
 
   # Nobody writes the first byte in a name by accident.
   @prefix <<0, "hob-tag:">>
 
-  @attributes Enum.map(@events, fn {kind, name} -> {kind, :"on_#{kind}", name} end)
+  @attributes for {kind, name} <- @events ++ Enum.flat_map(@other_names, &elem(&1, 1)),
+                  do: {kind, :"on_#{kind}", name}
   @names Enum.map(@attributes, fn {_kind, on, name} -> {on, name} end)
-  @by_on Map.new(@names)
+  @by_on Map.new(@events, fn {kind, name} -> {:"on_#{kind}", name} end)
+  @by_on_other Map.new(@other_names, fn {type, events} ->
+                 {type, Map.new(events, fn {kind, name} -> {:"on_#{kind}", name} end)}
+               end)
   @by_name Map.new(@names, fn {on, name} -> {name, on} end)
   @kinds Map.new(
            Enum.flat_map(@attributes, fn {kind, on, name} -> [{on, kind}, {name, kind}] end)
@@ -62,12 +82,19 @@ defmodule Hob.Event.Tag do
     :bounds,
     :scroll,
     :keydown,
-    :keyup
+    :keyup,
+    :drag_start,
+    :drag_over,
+    :drag_end,
+    :drop,
+    :drag_enter,
+    :drag_leave,
+    :copy
   ]
 
   @type kind :: atom()
 
-  @doc "The attributes that take a tag, and the native name each stands for."
+  @doc "The attributes that take a tag, with each native name one can stand for."
   @spec names() :: keyword(atom())
   def names, do: @names
 
@@ -79,9 +106,12 @@ defmodule Hob.Event.Tag do
   @spec info?(kind()) :: boolean()
   def info?(kind), do: kind in @with_info
 
-  @doc "The native name an attribute stands for: `:\"phx-click\"` for `:on_click`. `nil` for any other."
-  @spec native_name(atom()) :: atom() | nil
-  def native_name(on), do: @by_on[on]
+  @doc """
+  The native name an attribute stands for on an element of this type: `:"phx-click"` for `:on_click`.
+  `nil` for any other.
+  """
+  @spec native_name(atom(), atom()) :: atom() | nil
+  def native_name(on, type), do: @by_on_other[type][on] || @by_on[on]
 
   @doc "The attribute that stands for a native name: `:on_click` for `:\"phx-click\"`, or `nil`."
   @spec attribute(atom()) :: atom() | nil
@@ -109,19 +139,21 @@ defmodule Hob.Event.Tag do
   own string is a tag too: `phx-click="save"` arrives as `{:click, "save", info}`. Raises
   `Hob.Element.RefusedError` for an element that has both.
   """
-  @spec put_names(keyword()) :: keyword()
-  def put_names(attrs) do
+  @spec put_names(keyword(), atom()) :: keyword()
+  def put_names(attrs, type) do
     Enum.flat_map(attrs, fn {name, value} = attr ->
-      case @kinds do
-        %{^name => _kind} when value == nil -> []
-        %{^name => kind} -> [{put_name(attrs, name), encode(kind, value)}]
-        _no_event -> [attr]
+      kind = @kinds[name]
+
+      cond do
+        kind == nil -> [attr]
+        value == nil -> []
+        true -> [{put_name(attrs, name, type), encode(kind, value)}]
       end
     end)
   end
 
-  defp put_name(attrs, on) do
-    name = native_name(on) || on
+  defp put_name(attrs, on, type) do
+    name = native_name(on, type) || on
 
     if name != on and attrs[name] != nil,
       do: raise(RefusedError, "an element has both #{on} and #{name}; give it one")

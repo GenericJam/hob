@@ -34,7 +34,6 @@ defmodule Hob.Window.CrashReport do
   # What an element sends, and what comes from elsewhere or not yet.
   @ui_events Hob.Event.Tag.kinds() ++
                [
-                 :drop,
                  :command,
                  :menu,
                  :window,

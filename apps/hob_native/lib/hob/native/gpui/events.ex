@@ -69,5 +69,30 @@ defmodule Hob.Native.GPUI.Events do
   end
 
   defp value(kind, native) when kind in [:keydown, :keyup], do: %{key: native[:value]}
+
+  defp value(kind, %{value: [drag_id]}) when kind in [:drag_start, :drag_end],
+    do: %{drag_id: drag_id}
+
+  # Something of the window's own, over an element or dropped on it.
+  defp value(kind, %{value: [drag_id, _target_id, side]}) when kind in [:drag_over, :drop],
+    do: %{drag_id: drag_id, side: if(side == "before", do: :before, else: :after)}
+
+  # Files of another program.
+  defp value(kind, %{value: value}) when kind in [:drag_enter, :drag_over, :drag_leave, :drop] do
+    place = Map.take(value, [:x, :y])
+    if value.payload, do: Map.put(place, :paths, value.payload.external_paths), else: place
+  end
+
+  defp value(:copy, _native), do: %{}
+  defp value(:paste, native), do: native.value.text
+
+  defp value(:file, %{value: value}) do
+    case value do
+      %{status: :selected, name: name, data: data} -> {:ok, %{name: name, data: data}}
+      %{status: :cancelled} -> :cancelled
+      %{status: :error, reason: reason} -> {:error, reason}
+    end
+  end
+
   defp value(_kind, native), do: native[:value]
 end

@@ -18,9 +18,7 @@ defmodule Hob.Native.GPUI do
 
   ### Events
 
-  A window doesn't hear of anything dragged or dropped, nor of the clipboard. A tree with a drop target
-  or something to drag fails to render, and so does one with a button that copies, pastes or picks a
-  file. Of a `<text_surface>` it hears Enter and the focus, not the edits.
+  Of a `<text_surface>` it hears Enter and the focus, not the edits.
 
   ### Pictures
 

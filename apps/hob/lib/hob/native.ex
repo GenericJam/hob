@@ -23,7 +23,7 @@ defmodule Hob.Native do
 
   A queue has no limit. A click or an edit that was left out would be lost without a word, so a
   window that is slow gets every one of them, late. Only what says how things are now may take the
-  place of an older one that is still waiting: a `:move` of the pointer, and a `:bounds`, `:scroll` or
+  place of an older one that is still waiting: a `:move` of the pointer, a `:drag_over` of files, and a `:bounds`, `:scroll` or
   `:range` with the same tag. All others come, and in their order.
 
   ## Events in the queue
@@ -57,6 +57,16 @@ defmodule Hob.Native do
       `max_offset_y`, `viewport_height` and `content_height`.
     * `{:keydown, tag, %{key: key}}` and `{:keyup, tag, %{key: key}}` - a key in a `<text_input>`:
       what it types, or its name, as `"a"`, `"A"` or `"escape"`.
+    * `{:drag_start, tag, %{drag_id: drag_id}}` and `{:drag_end, tag, %{drag_id: drag_id}}` - an
+      element with a `drag_id` is being dragged, and was let go, wherever that was.
+    * `{:drag_over, tag, %{drag_id: drag_id, side: side}}` - it is over this element now, over the
+      half that is `:before` or `:after` its middle.
+    * `{:drop, tag, %{drag_id: drag_id, side: side}}` - it was dropped on this element.
+    * `{:drag_enter, tag, %{paths: paths, x: x, y: y}}`, `{:drag_over, tag, %{x: x, y: y}}`,
+      `{:drag_leave, tag, %{x: x, y: y}}` and `{:drop, tag, %{paths: paths, x: x, y: y}}` - files of
+      another program, over a drop target and dropped on it. `x` and `y` count from the top left of
+      the window.
+    * `{:copy, tag, %{}}` - a text was put on the clipboard.
 
   Lengths are in the points of the template, the unit of `w-[100px]`.
 
@@ -75,6 +85,10 @@ defmodule Hob.Native do
     * `{:sort, tag, column_id}` - the head of a column was clicked.
     * `{:cell_change, tag, [row_id, column_id]}` - another cell of a table was chosen.
     * `{:link, tag, link}` - a link in rich text was followed.
+    * `{:paste, tag, text}` - the text on the clipboard, asked for by a button. `nil` if there is none,
+      or more than 1 MiB.
+    * `{:file, tag, result}` - the file the user picked: `{:ok, %{name: name, data: data}}`,
+      `:cancelled` or `{:error, reason}`.
 
   ### About the window
 
@@ -232,6 +246,14 @@ defmodule Hob.Native do
                content_height: number()
              }}
           | {:keydown | :keyup, tag :: term(), %{key: String.t()}}
+          | {:drag_start | :drag_end, tag :: term(), %{drag_id: String.t()}}
+          | {:drag_over | :drop, tag :: term(), %{drag_id: String.t(), side: :before | :after}}
+          | {:drag_enter | :drop, tag :: term(), %{paths: [Path.t()], x: number(), y: number()}}
+          | {:drag_over | :drag_leave, tag :: term(), %{x: number(), y: number()}}
+          | {:copy, tag :: term(), %{}}
+          | {:paste, tag :: term(), String.t() | nil}
+          | {:file, tag :: term(),
+             {:ok, %{name: String.t(), data: binary()}} | :cancelled | {:error, String.t()}}
 
   @type window_event :: {:window, :close_request}
 

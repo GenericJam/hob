@@ -12,7 +12,8 @@ defmodule Hob.UI do
 
   The docs here name events as a `Hob.View` does. In a `Hob.Window` write `on_` for `phx-` and give
   any term: `phx-cell-change="cell"` is `on_cell_change={:cell}`, and arrives as
-  `{:cell_change, :cell, value}`.
+  `{:cell_change, :cell, value}`. Dragging, the clipboard and files have names of their own there; the
+  guide "Events of a window" has them all.
   """
 
   alias Hob.Components.Schema, as: ComponentsSchema

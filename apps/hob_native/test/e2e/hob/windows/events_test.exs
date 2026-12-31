@@ -21,8 +21,8 @@ defmodule Hob.Windows.EventsE2ETest do
 
   test "what no window hears of is refused by name, and no window opens", %{windows: windows} do
     for {tree, message} <- [
-          {~HOB|<div id="all" phx-item-drop="moved"></div>|, "phx-item-drop on a div"},
-          {~HOB|<div id="all" drag_id="a"></div>|, "drag_id on a div"}
+          {~HOB|<div id="all" phx-hit-test="moved"></div>|, "phx-hit-test on a div"},
+          {~HOB|<div id="all" on_drag_end={:a}></div>|, "on_drag_end on a div"}
         ] do
       assert {:error, {%{message: said}, _stacktrace}} =
                open(windows, :refused, Shows, %{tree: tree})

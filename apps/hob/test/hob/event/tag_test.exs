@@ -30,10 +30,29 @@ defmodule Hob.Event.TagTest do
   end
 
   test "on_ and the kind is its attribute, and a native name's own string is a tag too" do
-    for {kind, {on, name}} <- Enum.zip(Tag.kinds(), Tag.names()) do
-      assert Atom.to_string(on) == "on_#{kind}"
-      assert Tag.put_names([{on, :a}]) == [{name, Tag.encode(kind, :a)}]
-      assert Tag.put_names([{name, "a"}]) == [{name, Tag.encode(kind, "a")}]
+    for {on, name} <- Tag.names() do
+      assert "on_" <> kind = Atom.to_string(on)
+      kind = String.to_existing_atom(kind)
+      assert kind in Tag.kinds()
+      assert Tag.attribute(name) == on
+      assert Tag.put_names([{name, "a"}], :div) == [{name, Tag.encode(kind, "a")}]
+
+      assert Tag.put_names([{on, :a}], :div) == [
+               {Tag.native_name(on, :div), Tag.encode(kind, :a)}
+             ]
+    end
+  end
+
+  test "dropping and copying have another native name on some elements" do
+    for {type, on, name} <- [
+          {:div, :on_drop, :"phx-item-drop"},
+          {:ui_drop_target, :on_drop, :"phx-drop"},
+          {:ui_drop_target, :on_drag_over, :"phx-drag-move"},
+          {:ui_button, :on_copy, :"phx-clipboard-write"},
+          {:ui_code_viewer, :on_copy, :"phx-copy"},
+          {:ui_button, :on_click, :"phx-click"}
+        ] do
+      assert [{^name, _encoded}] = Tag.put_names([{on, :a}], type)
     end
   end
 

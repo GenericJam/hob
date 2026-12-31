@@ -41,6 +41,12 @@ is always there, also when it is empty.
 | `on_bounds` | Containers and `<button>`, with an `id` | `{:bounds, tag, info}`, with `x`, `y`, `width` and `height` | It was laid out at another place or size |
 | `on_scroll` | `<scroll>` | `{:scroll, tag, info}`, with `offset_y`, `max_offset_y`, `viewport_height` and `content_height` | It moved, or its size or content changed |
 | `on_keydown`, `on_keyup` | `<text_input>` | `{:keydown, tag, info}`, `{:keyup, tag, info}`, with `key` | A key in the field |
+| `on_drag_start`, `on_drag_end` | Containers with a `drag_id` | `{:drag_start, tag, info}`, `{:drag_end, tag, info}`, with `drag_id` | It is being dragged; it was let go, wherever that was |
+| `on_drag_over`, `on_drop` | Containers with an `id` | `{:drag_over, tag, info}`, `{:drop, tag, info}`, with `drag_id` and `side` | Something with a `drag_id` is over it, or was dropped on it |
+| `on_drag_enter`, `on_drag_over`, `on_drag_leave`, `on_drop` | `UI.drop_target` | The same names, with `x` and `y`, and `paths` on `:drag_enter` and `:drop` | Files of another program are over it, or were dropped on it |
+| `on_copy` | `UI.button` with `clipboard_text`, `UI.code_viewer` | `{:copy, tag, info}` | A text was put on the clipboard |
+| `on_paste` | `UI.button` | `{:paste, tag, text}`, or `nil` for the text | It was pressed: here is the text on the clipboard |
+| `on_file` | `UI.button` | `{:file, tag, result}` | It was pressed, and the user picked a file, or didn't |
 
 An attribute an element doesn't have, or a control without the event it needs, fails to render, and
 the log names it (`Hob.Element.RefusedError`). What no window hears of yet is listed in the docs of
@@ -198,4 +204,65 @@ and shortcuts don't belong here. `on_keyup` is written the same way:
 
 def handle_info({:keydown, :find_key, %{key: "escape"}}, socket), do: {:noreply, Socket.assign(socket, :find, "")}
 def handle_info({:keydown, :find_key, _info}, socket), do: {:noreply, socket}
+```
+
+Rows that can be put in another order. `side` is `:before` or `:after` the middle of the row it is over:
+left and right of it, or above and below with `drop_axis="vertical"`. Such a drag stays in its window:
+
+```elixir
+<div
+  :for={page <- assigns.pages}
+  id={"page-" <> page.id}
+  drag_id={page.id}
+  drop_axis="vertical"
+  on_drag_start={{:drag, page.id}}
+  on_drag_over={{:mark, page.id}}
+  on_drag_end={:unmark}
+  on_drop={{:move_to, page.id}}
+>
+  <text>{page.title}</text>
+</div>
+
+def handle_info({:drag_start, {:drag, id}, _info}, socket), do: {:noreply, Socket.assign(socket, :dragged, id)}
+def handle_info({:drag_over, {:mark, id}, %{side: side}}, socket), do: {:noreply, Socket.assign(socket, :mark, {id, side})}
+def handle_info({:drag_end, :unmark, _info}, socket), do: {:noreply, Socket.assign(socket, dragged: nil, mark: nil)}
+
+def handle_info({:drop, {:move_to, id}, %{drag_id: moved, side: side}}, socket),
+  do: {:noreply, move(socket, moved, side, id)}
+```
+
+Files from the file manager. `UI.drop_target` takes at most 64 at once, with paths in UTF-8. A drag with
+more, or with another path, isn't taken at all, and the window hears nothing of it:
+
+```elixir
+<Hob.UI.drop_target id="add" on_drag_enter={:over} on_drag_leave={:away} on_drop={:add}>
+  <text>Drop files here</text>
+</Hob.UI.drop_target>
+
+def handle_info({:drag_enter, :over, %{paths: paths}}, socket), do: {:noreply, Socket.assign(socket, :over, paths)}
+def handle_info({:drag_leave, :away, _info}, socket), do: {:noreply, Socket.assign(socket, :over, nil)}
+def handle_info({:drop, :add, %{paths: paths}}, socket), do: {:noreply, add(socket, paths)}
+```
+
+`on_drag_over` comes with each move, `x` and `y` counted from the top left of the window.
+
+Buttons for the clipboard. A `nil` means that there is no text on it, or more than 1 MiB:
+
+```elixir
+<Hob.UI.button id="copy" label="Copy" clipboard_text={assigns.path} on_copy={:copied} />
+<Hob.UI.button id="paste" label="Paste" on_paste={:pasted} />
+
+def handle_info({:copy, :copied, _info}, socket), do: {:noreply, Socket.assign(socket, :hint, "Copied")}
+def handle_info({:paste, :pasted, nil}, socket), do: {:noreply, socket}
+def handle_info({:paste, :pasted, text}, socket), do: {:noreply, Socket.assign(socket, :text, text)}
+```
+
+A button that reads one file. `file_max_bytes` is 10 MiB, and 25 MiB at most:
+
+```elixir
+<Hob.UI.button id="logo" label="Choose a logo" on_file={:logo} />
+
+def handle_info({:file, :logo, {:ok, %{name: name, data: data}}}, socket), do: {:noreply, use_logo(socket, name, data)}
+def handle_info({:file, :logo, :cancelled}, socket), do: {:noreply, socket}
+def handle_info({:file, :logo, {:error, reason}}, socket), do: {:noreply, Socket.assign(socket, :hint, reason)}
 ```
