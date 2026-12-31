@@ -1,6 +1,7 @@
 #![cfg(feature = "components")]
 
 use crate::element::component_registry::ComponentRegistry;
+use crate::event_queue::Reported;
 use crate::{gpui, NativeTextInput};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -149,7 +150,7 @@ pub(crate) struct ComponentUniformCollection {
     pub(crate) focus_handle: gpui::FocusHandle,
     pub(crate) clicks: ItemClicks,
     pub(crate) last_reveal: Option<(String, usize)>,
-    pub(crate) last_requested_range: Option<Range<usize>>,
+    pub(crate) requested: Reported<Range<usize>>,
     pub(crate) pending_requested_range: Option<Range<usize>>,
     pub(crate) range_emit_scheduled: bool,
     pub(crate) input_entities: HashMap<String, gpui::Entity<NativeTextInput>>,
@@ -166,7 +167,7 @@ impl ComponentUniformCollection {
             focus_handle: cx.focus_handle(),
             clicks: ItemClicks::default(),
             last_reveal: None,
-            last_requested_range: None,
+            requested: Reported::default(),
             pending_requested_range: None,
             range_emit_scheduled: false,
             input_entities: HashMap::new(),
@@ -254,7 +255,7 @@ impl ComponentUniformCollection {
 
     pub(crate) fn reset_range_without_event(&mut self, range_event: Option<&str>) {
         if range_event.is_none() {
-            self.last_requested_range = None;
+            self.requested = Reported::default();
         }
     }
 }
@@ -468,10 +469,13 @@ pub(crate) fn schedule_range(
         let Some(requested_range) = component.pending_requested_range.take() else {
             return;
         };
-        if component.last_requested_range.as_ref() == Some(&requested_range) {
+        let listener = runtime.events.listener();
+        if !component
+            .requested
+            .is_news(listener, &event, requested_range.clone())
+        {
             return;
         }
-        component.last_requested_range = Some(requested_range.clone());
         emit_range(
             &runtime,
             window_id,

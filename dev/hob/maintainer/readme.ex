@@ -15,4 +15,16 @@ defmodule Hob.Maintainer.Readme do
     |> Regex.scan(section, capture: :all_but_first)
     |> List.flatten()
   end
+
+  @doc "Compiles `blocks`, the text of `file`. Raises on a warning too."
+  @spec compile!([String.t()], Path.t()) :: :ok
+  def compile!(blocks, file) do
+    {_modules, diagnostics} =
+      Code.with_diagnostics(fn -> Enum.map(blocks, &Code.compile_string(&1, file)) end)
+
+    if diagnostics != [],
+      do: raise("#{file}: " <> Enum.map_join(diagnostics, "\n", & &1.message))
+
+    :ok
+  end
 end

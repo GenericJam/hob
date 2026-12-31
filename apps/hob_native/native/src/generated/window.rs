@@ -420,6 +420,11 @@ fn window_process_runtime<'a>(env: Env<'a>, window_id: u64) -> NifResult<Term<'a
 }
 #[rustler::nif]
 #[allow(unused_variables)]
+fn window_process_generation<'a>(env: Env<'a>, window_id: u64) -> NifResult<Term<'a>> {
+    window_process_generation_impl(env, window_id)
+}
+#[rustler::nif]
+#[allow(unused_variables)]
 fn window_process_dropped<'a>(env: Env<'a>) -> NifResult<Term<'a>> {
     window_process_dropped_impl(env)
 }

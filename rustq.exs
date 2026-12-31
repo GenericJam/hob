@@ -309,6 +309,8 @@ generate "native-stubs", "apps/hob/lib/hob/native/generated.ex" do
             MetaAST.function!(Hob.Codegen.Native.Window, :window_process_close),
           window_process_runtime:
             MetaAST.function!(Hob.Codegen.Native.Window, :window_process_runtime),
+          window_process_generation:
+            MetaAST.function!(Hob.Codegen.Native.Window, :window_process_generation),
           window_process_dropped:
             MetaAST.function!(Hob.Codegen.Native.Window, :window_process_dropped),
           put_resource: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :put_resource),

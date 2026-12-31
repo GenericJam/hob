@@ -148,11 +148,8 @@ defmodule Mix.Tasks.Hob.Test.Precompiled do
         end
 
         test "runs the README's first window" do
-          {:ok, socket} = Counter.Window.mount(%{}, %{}, Hob.Socket.new(Counter.Window))
-          click = {:click, :more, %{modifiers: []}}
-          assert {:noreply, %{assigns: assigns}} = Counter.Window.handle_info(click, socket)
-          assert %{count: 1} = assigns
-          assert %Hob.Element{} = Counter.Window.render(assigns)
+          window = Counter.Window |> Hob.Test.open_window!() |> Hob.Test.click(:more)
+          assert %{count: 1} = Hob.Test.assigns(window)
         end
 
         unquote(refusal_test_ast(host))

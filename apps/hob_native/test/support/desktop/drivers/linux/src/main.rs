@@ -1,3 +1,5 @@
+mod drag;
+
 use std::{env, error::Error, fs::File, io, io::Write, process, thread, time::Duration};
 use x11rb::{
     connection::Connection,
@@ -32,11 +34,18 @@ fn main() -> Result<(), Box<dyn Error>> {
         [command, actions @ ..] if command == "keys" => keys(actions),
         [command, window] if command == "watch-keys" => watch_keys(window.parse()?),
         [command, delay, names @ ..] if command == "tap-keys" => tap_keys(delay.parse()?, names),
+        [command, window, x, y, list, how @ ..] if command == "drag-files" => drag::files(
+            window.parse()?,
+            (x.parse()?, y.parse()?),
+            &std::fs::read(list)?,
+            how.first().map_or("at-once", String::as_str),
+        ),
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "usage: hob-e2e-driver close-window WINDOW_ID | minimum-size WINDOW_ID | \
              capture-window WINDOW_ID PATH | window-manager | stale-window-manager | \
-             clear-window-manager | keys (down|up KEY)... | watch-keys WINDOW_ID | tap-keys DELAY_MS KEY...",
+             clear-window-manager | keys (down|up KEY)... | watch-keys WINDOW_ID | \
+             tap-keys DELAY_MS KEY... | drag-files WINDOW_ID X Y LIST_PATH [HOW]",
         )
         .into()),
     }

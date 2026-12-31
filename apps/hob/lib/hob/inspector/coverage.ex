@@ -309,13 +309,17 @@ defmodule Hob.Inspector.Coverage do
 
   defp events(attrs) when is_map(attrs) do
     for {key, value} <- attrs,
-        is_binary(value) and value != "",
+        value not in [nil, ""],
         name = to_string(key),
         String.starts_with?(name, "phx-"),
-        do: {String.replace_prefix(name, "phx-", ""), value}
+        do: {String.replace_prefix(name, "phx-", ""), event_name(value)}
   end
 
   defp events(_attrs), do: []
+
+  # In a `Hob.Window` an event has a tag, any term, for its name.
+  defp event_name(name) when is_binary(name), do: name
+  defp event_name(tag), do: inspect(tag)
 
   defp element(type, attrs, node, events) do
     id = attrs[:id]
@@ -370,10 +374,10 @@ defmodule Hob.Inspector.Coverage do
     acc = Enum.reduce(scanned, %{acc | windows: windows}, &rendered/2)
 
     Enum.reduce(events, acc, fn
-      %{event: event, window_id: id} = handled, acc when is_binary(event) ->
+      %{event: event, window_id: id} = handled, acc when event != nil ->
         case Map.get(before, id) || Map.get(windows, id) do
           nil -> acc
-          module -> handle(acc, module, event, handled)
+          module -> handle(acc, module, event_name(event), handled)
         end
 
       _unrouted, acc ->

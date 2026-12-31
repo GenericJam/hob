@@ -8,6 +8,9 @@ selection,
 undo, scrolling, shaping, hit testing, and geometry mechanics without adding
 file, language, syntax, gutter, tab, completion, or IDE policy.
 
+The examples here are of a `Hob.View`. In a `Hob.Window` the events have other names and bring structs
+([Events of a window](events.md)); buffers, edits and requests are the same.
+
 Use `Hob.UI.input/1` for ordinary controlled single-line form fields. Use
 `<text_surface>` when text needs persistent Rope storage, revisioned external
 edits, native undo and redo, multiline composition, or document geometry.

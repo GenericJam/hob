@@ -28,9 +28,9 @@ change three files.
 ```elixir
 defp deps do
   [
-    {:hob, "~> 0.1.0-rc.1"},
-    {:hob_components, "~> 0.1.0-rc.1"},
-    {:hob_native, "~> 0.1.0-rc.1"}
+    {:hob, "~> 0.1.0-rc.2"},
+    {:hob_components, "~> 0.1.0-rc.2"},
+    {:hob_native, "~> 0.1.0-rc.2"}
   ]
 end
 ```

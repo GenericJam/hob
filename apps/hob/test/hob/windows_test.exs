@@ -23,6 +23,105 @@ defmodule Hob.WindowsTest do
     %{windows: start_supervised!({Windows, native: Fake, session: %{user: :alice}})}
   end
 
+  describe "an observer" do
+    test "is told of every step, what was in it and how the window is after", %{windows: windows} do
+      {:ok, a, pid} = Windows.open(windows, :a, Scripted, %{count: 1})
+      Windows.observe(windows, self())
+      Windows.observe(windows, self())
+      assert_receive {:hob_window, ^a, ^pid, {:step, %{events: [], assigns: %{count: 1}}}}
+
+      {:ok, b, _pid} = Windows.open(windows, :b, Scripted, %{count: 5})
+      assert_receive {:hob_window, ^b, _pid, {:step, %{events: [], tree: %{count: 5}}}}
+      forget_steps(windows)
+
+      events = [{:change, :count, 2}, {:change, :count, 3}]
+      :ok = Fake.inject_on_next_drain(a, events)
+      Fake.push(a, {:change, :count, 0})
+      assert_receive {:hob_window, ^a, _, {:step, %{events: [{:change, :count, 0}]}}}
+
+      assert_receive {:hob_window, ^a, _, {:step, %{events: ^events, tree: %{count: 3}} = step}}
+      assert step.assigns == %{count: 3}
+      assert step.menus == []
+
+      send(pid, {:run, &Socket.assign(&1, :count, 4)})
+      assert_receive {:hob_window, ^a, _, {:step, %{events: [], assigns: %{count: 4}}}}
+      refute_received {:hob_window, _id, _pid, _what}
+    end
+
+    test "is told what failed before the step it was in", %{windows: windows} do
+      Windows.observe(windows, self())
+      {:ok, id, _pid} = Windows.open(windows, :a, Scripted, %{count: 1})
+      forget_steps(windows)
+
+      Fake.click(id, :unknown_tag)
+      assert_receive {:hob_window, ^id, _, first}
+      assert {:unhandled, {:click, :unknown_tag, %{modifiers: []}}} = first
+      assert_receive {:hob_window, ^id, _, {:step, %{assigns: %{count: 1}}}}
+
+      Fake.click(id, fn _socket -> raise "SECRET" end)
+      assert_receive {:hob_window, ^id, _, {:failed, :handle_info, [{:click, _, _}], failure}}
+      assert {:error, %RuntimeError{message: "SECRET"}, [_ | _]} = failure
+      assert_receive {:hob_window, ^id, _, {:step, _step}}
+
+      Fake.click(id, fn _socket -> :nothing end)
+      assert_receive {:hob_window, ^id, _, {:failed, :handle_info, _args, failure}}
+      assert failure == {:bad_return_value, :nothing}
+      assert_receive {:hob_window, ^id, _, {:step, _step}}
+
+      Fake.click(id, &Socket.assign(&1, :render, fn _assigns -> throw(:no) end))
+      assert_receive {:hob_window, ^id, _, {:failed, :render, [], {:throw, :no, _stacktrace}}}
+      assert_receive {:hob_window, ^id, _, {:step, %{assigns: assigns}}}
+      assert assigns == %{count: 1}
+
+      {:error, _reason} = Windows.open(windows, :b, Scripted, %{mount: fn _, _ -> exit(:no) end})
+      assert_receive {:hob_window, _id, _, {:failed, :open, [], {:exit, :no, _stacktrace}}}
+    end
+
+    test "hears of the step that closes a window, without what came after", %{windows: windows} do
+      Windows.observe(windows, self())
+      {:ok, id, pid} = Windows.open(windows, :a, Scripted)
+      forget_steps(windows)
+      close = {:click, &Socket.close_window/1, %{modifiers: []}}
+      :ok = :sys.suspend(pid)
+      for event <- [{:change, :count, 1}, close, {:change, :count, 2}], do: Fake.push(id, event)
+      :ok = :sys.resume(pid)
+      assert_receive {:hob_window, ^id, _, {:step, %{events: events, assigns: %{count: 1}}}}
+      assert events == [{:change, :count, 1}, close]
+    end
+
+    test "that has ended is forgotten", %{windows: windows} do
+      test = self()
+
+      observer =
+        spawn(fn ->
+          receive do: ({:hob_window, _, _, _} -> send(test, :told))
+        end)
+
+      Windows.observe(windows, observer)
+      monitor = Process.monitor(observer)
+      {:ok, id, pid} = Windows.open(windows, :a, Scripted)
+      assert_receive :told
+      assert_receive {:DOWN, ^monitor, :process, ^observer, _reason}
+      Fake.click(id, :info)
+      assert %{observers: []} = :sys.get_state(windows)
+      assert %{observers: []} = :sys.get_state(pid)
+    end
+
+    # A window that opens gets the focus, which is a step too.
+    defp forget_steps(windows) do
+      Windows.list(windows)
+      flush_steps()
+    end
+
+    defp flush_steps do
+      receive do
+        {:hob_window, _id, _pid, {:step, _step}} -> flush_steps()
+      after
+        0 -> :ok
+      end
+    end
+  end
+
   describe "opening" do
     test "a window that is open already is focused, not mounted again", %{windows: windows} do
       {:ok, a, pid} = Windows.open(windows, :a, Scripted, %{count: 1})

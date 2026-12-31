@@ -1,4 +1,4 @@
-defmodule Hob.Native.ReadmeE2ETest do
+defmodule Hob.Windows.ReadmeE2ETest do
   use ExUnit.Case, async: false
 
   alias Hob.Maintainer.Readme

@@ -14,7 +14,7 @@ folder it was started from, or to the file named as an argument. A run adds to t
 and never overwrites it. The file holds everything typed into the window.
 
 The steps for each system are in `steps/<system>.exs`: a list of
-`{id, title, what to do and what should happen}`. There are steps for macOS and Linux so
-far. For Windows, add `steps/windows.exs`; nothing else has to change.
+`{id, title, what to do and what should happen}`. There are steps for macOS, Linux and
+Windows; nothing else depends on the system.
 
 An agent can check the rest first, with `HOB_INSPECT=1` and `mix hob.inspect`.
