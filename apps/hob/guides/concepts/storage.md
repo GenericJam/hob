@@ -121,6 +121,9 @@ placement = %Hob.WindowPlacement{x: 100, y: 80, width: 1024, height: 768, displa
 Hob.WindowPlacement.restore(saved, displays)
 ```
 
+A place is kept for good. With a window for each note, `remember: {:note, id}`, call
+`Hob.WindowPlacement.forget({:note, id})` when the note is deleted, after its window has closed.
+
 A display is a map with `:id`, `:x`, `:y`, `:width`, `:height` and `:primary`. `restore/2` keeps
 the window's place on its display, unless that is gone or the title bar would be out of reach.
 

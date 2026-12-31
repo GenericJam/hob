@@ -76,6 +76,16 @@ defmodule Hob.WindowPlacement do
   end
 
   @doc """
+  Forgets the placement of the window named `name`, if there is one.
+
+  hob keeps every placement, so an app that remembers a window for each note, with
+  `remember: {:note, id}`, calls this when a note is deleted. Close its window first: a window saves
+  its place as it closes.
+  """
+  @spec forget(term()) :: :ok | {:error, term()}
+  def forget(name), do: Settings.delete(key(name))
+
+  @doc """
   Where the window should open on `displays`, the ones there are now.
 
   On the display it was on, it keeps its place there, and is moved only if too little of its

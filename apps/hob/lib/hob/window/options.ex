@@ -23,6 +23,7 @@ defmodule Hob.Window.Options do
     * `:resizable` - `true` by default.
     * `:remember` - a name under which the window's size and place are kept, any term that can name
       a window, as `{:note, 7}` (`Hob.WindowPlacement` has the exceptions).
+      It is kept until `Hob.WindowPlacement.forget/1`.
       It opens where it was when it was last closed, on the displays there are now
       (`Hob.WindowPlacement`). The first time it has the `:size`. Two windows need two names.
     * `:place` - a `Hob.WindowPlacement` to open at, for an app that keeps places itself. Its size

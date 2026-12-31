@@ -145,6 +145,15 @@ defmodule Hob.WindowPlacementTest do
           do: assert({:ok, %{x: ^x}} = WindowPlacement.load(name))
     end
 
+    test "a placement is forgotten by its name, and only that one" do
+      for name <- [{:note, 7}, {:note, 8}], do: :ok = WindowPlacement.save(name, @window)
+      assert WindowPlacement.forget({:note, 7}) == :ok
+      assert WindowPlacement.load({:note, 7}) == :not_found
+      assert WindowPlacement.load({:note, 8}) == {:ok, @window}
+      assert WindowPlacement.forget({:note, 7}) == :ok
+      assert_raise ArgumentError, fn -> WindowPlacement.forget(nil) end
+    end
+
     test "a name is kept under the same key in every run, and can't be read from it" do
       :ok = WindowPlacement.save({:note, 7}, @window)
 
