@@ -77,6 +77,8 @@
 
 ### Fixed
 
+- Building from source says which Rust it needs, 1.100, instead of failing inside a crate of
+  gpui's. With rustup, the package makes it use the right one by itself.
 - `Hob.Inspector.windows/1` and `displays/1` on a Mac with several displays give places in the
   points all displays share. They were counted from the corner of each display, so
   `move_window/3` couldn't reach another one.
