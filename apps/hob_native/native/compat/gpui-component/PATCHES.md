@@ -18,10 +18,11 @@ in `../gpui-base`. Seeing the changes: `diff -r` against the published crate.
     records them for the inspector.
   - `Dialog::body_focus`: the content's focus handle, which has the focus while no control in
     the dialog does. A press on the title or the padding focuses it, and so does losing the
-    focus. Upstream would focus the dialog's own container.
-  - Closing without an exit transition (reduced motion, `DialogEntrance::None`) lets go of a
-    focus inside the dialog, as upstream does with one. Left on what is no longer drawn, it
-    stopped Tab from moving.
+    focus, or closing a dialog above it that was opened from a control no longer there.
+    Upstream would focus the dialog's own container.
+  - Closing one dialog or all of them without an exit transition (reduced motion,
+    `DialogEntrance::None`) lets go of a focus inside, as upstream does with one. Left on what
+    is no longer drawn, it stopped Tab from moving.
   - The style's own minimum and maximum size count as far as the window holds them. Upstream
     lets a minimum height (its own 6rem too) run off a small window and ignores `max_h`.
 - **Buttons** (`src/button/button.rs`): `Button::observer` draws an element over the button that
@@ -53,8 +54,9 @@ list timers, the carousel, settings pages and speech.
 
 ## Dropped with 1.2.0
 
-- `Button::focus_handle`, `Button::accessibility_id`: now `Button::track_focus` and
-  `accessibility_id`.
+- `Button::focus_handle`, `Button::accessibility_id`, `Button::accessibility_label`: now
+  `Button::track_focus`, and the other two under the same names.
+- `Checkbox::accessibility_label`: now upstream's, under the same name.
 - `Dialog::centered(bool)`: now `Dialog::centered()`. A shadow in the dialog's style stays.
 - `ListDelegate::is_item_enabled`: now `is_item_disabled`. The arrow keys pass over disabled items,
   and Enter doesn't choose one (`SearchableListAdapter::confirm`).

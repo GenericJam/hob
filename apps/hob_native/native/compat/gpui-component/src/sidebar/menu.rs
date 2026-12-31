@@ -645,6 +645,7 @@ impl SidebarMenuItem {
             label: label.into(),
             accessibility_label: None,
             accessibility_id: None,
+            // HOB PATCH: `SidebarMenuItem::role`.
             role: gpui_base::RoleOverride::Implicit,
             label_style: StyleRefinement::default(),
             style: StyleRefinement::default(),
@@ -938,6 +939,7 @@ impl PreparedItem {
         let collapsed_tooltip = item.collapsed_tooltip();
         let label_text = item.label.clone();
         let accessibility_label = item.accessibility_label.clone();
+        // HOB PATCH: `SidebarMenuItem::role`.
         let role = item.role.resolve(|| Role::TreeItem);
         let is_submenu = row.submenu.is_some();
         let is_collapsed = item.collapsed;

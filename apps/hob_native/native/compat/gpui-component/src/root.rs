@@ -806,8 +806,11 @@ impl WindowState {
                     if current_open_dialogs == open_dialogs && window.focused(cx).is_none() {
                         // Confirming can remove the control that opened the
                         // dialog; focus the overlay below it instead.
+                        // HOB PATCH: its content, when that has the focus for the dialog.
+                        let body_focus = this.modal_body_focus();
                         let target = Some(&handle)
                             .filter(|handle| handle.is_rendered(window))
+                            .or(body_focus.as_ref())
                             .or_else(|| this.modal_focus_container())
                             .unwrap_or(&handle)
                             .clone();
@@ -828,6 +831,15 @@ impl WindowState {
             .active_dialogs
             .first()
             .and_then(|d| d.previous_focused_handle.clone());
+
+        // HOB PATCH: a focus in any of them is let go, as in `close_dialog_at`.
+        if self
+            .active_dialogs
+            .iter()
+            .any(|dialog| dialog.focus_handle.contains_focused(window, cx))
+        {
+            window.blur(cx);
+        }
 
         // Dialogs with an exit transition leave by animating; the rest go now.
         self.active_dialogs

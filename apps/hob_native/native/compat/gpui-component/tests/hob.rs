@@ -135,6 +135,7 @@ struct Content {
     body: FocusHandle,
     button: FocusHandle,
     close: FocusHandle,
+    button_drawn: Cell<bool>,
 }
 
 impl Content {
@@ -144,6 +145,7 @@ impl Content {
                 body: cx.focus_handle(),
                 button: cx.focus_handle(),
                 close: cx.focus_handle(),
+                button_drawn: Cell::new(true),
             })
         })
     }
@@ -155,14 +157,14 @@ impl Content {
             .track_focus(&self.body.clone().tab_stop(true))
             .debug_selector(|| "content".into())
             .h(px(60.))
-            .child(
+            .children(self.button_drawn.get().then(|| {
                 div()
                     .id("button")
                     .role(Role::Button)
                     .aria_label("Apply")
                     .track_focus(&self.button.clone().tab_stop(true))
-                    .size(px(20.)),
-            )
+                    .size(px(20.))
+            }))
     }
 
     fn open(
@@ -274,6 +276,53 @@ fn a_closed_dialog_leaves_no_focus_in_it(cx: &mut TestAppContext) {
         });
         redraw(cx);
         cx.update(|window, cx| assert!(window.focused(cx).is_none()));
+    }
+}
+
+#[gpui::test]
+fn closing_every_dialog_leaves_no_focus_in_them(cx: &mut TestAppContext) {
+    let _clock = Clock::lock();
+    let cx = page(cx, |_, _| div().into_any_element());
+    for reduced in [true, false] {
+        cx.update(|_, cx| cx.set_reduce_motion(reduced));
+        let (below, above) = (Content::new(cx), Content::new(cx));
+        below.open(cx, |dialog| dialog);
+        above.open(cx, |dialog| dialog);
+        assert!(focused(&above.body, cx));
+        cx.update(|window, cx| {
+            window.close_all_dialogs(cx);
+            assert!(window.focused(cx).is_none(), "reduced motion: {reduced}");
+        });
+        redraw(cx);
+        cx.update(|window, cx| assert!(window.focused(cx).is_none()));
+    }
+}
+
+#[gpui::test]
+fn a_confirmed_dialog_gives_the_focus_to_the_content_of_the_one_below(cx: &mut TestAppContext) {
+    let _clock = Clock::lock();
+    let cx = page(cx, |_, _| div().into_any_element());
+    for button_drawn in [true, false] {
+        let (below, above) = (Content::new(cx), Content::new(cx));
+        below.open(cx, |dialog| dialog);
+        cx.update(|window, cx| below.button.focus(window, cx));
+        redraw(cx);
+        above.open(cx, |dialog| dialog);
+        assert!(focused(&above.body, cx));
+
+        // Confirming can take away the button that opened the dialog.
+        below.button_drawn.set(button_drawn);
+        cx.update(|window, cx| {
+            let confirm = gpui_component::dialog::Confirm { secondary: false };
+            window.dispatch_action(Box::new(confirm), cx);
+        });
+        redraw(cx);
+        cx.executor().advance_clock(300 * MS);
+        redraw(cx);
+        assert_eq!(focused(&below.button, cx), button_drawn);
+        assert_eq!(focused(&below.body, cx), !button_drawn);
+        cx.update(|window, cx| window.close_dialog(cx));
+        redraw(cx);
     }
 }
 
