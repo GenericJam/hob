@@ -70,7 +70,7 @@ defmodule Hob.Window.ShortcutsTest do
       assert read([entry, {"f9", :kept}]) ==
                {[%{key: "f9", tag: :kept, priority: :control, repeat: true}], [{[0], kind}]}
 
-      assert is_binary(Shortcuts.explain(kind))
+      assert Shortcuts.explain(kind) =~ ~r/\.$/
     end
 
     assert read([{"alt-e", :a}], [], :macos) == {[], [{[0], :shortcut_types}]}
@@ -89,7 +89,7 @@ defmodule Hob.Window.ShortcutsTest do
       assert read([{"f1", :a, options}]) ==
                {[%{key: "f1", tag: :a, priority: :control, repeat: true}], [{[0], kind}]}
 
-      assert is_binary(Shortcuts.explain(kind))
+      assert Shortcuts.explain(kind) =~ ~r/\.$/
     end
   end
 
@@ -119,7 +119,7 @@ defmodule Hob.Window.ShortcutsTest do
       end
 
       for {path, kind} <- problems,
-          do: assert(is_list(path) and is_binary(Shortcuts.explain(kind)))
+          do: assert(is_list(path) and Shortcuts.explain(kind) =~ ~r/\.$/)
     end
   end
 end
