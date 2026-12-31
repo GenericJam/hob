@@ -18,9 +18,8 @@ defmodule Hob.Windows.DarkStartE2ETest do
     end
   end
 
-  asked = System.monotonic_time(:millisecond)
   {:ok, windows} = Hob.Windows.start_link(native: Hob.Native.GPUI)
-  {:ok, _id, _pid} = Hob.Windows.open(windows, :first, First, %{test: self()})
+  {:ok, _id, _pid} = Hob.Windows.open(windows, :first, First, %{test: self()}, size: {431, 300})
 
   told = fn told, appearances ->
     receive do
@@ -30,32 +29,30 @@ defmodule Hob.Windows.DarkStartE2ETest do
     end
   end
 
-  first =
-    receive do
-      {:told, {:window, :appearance, appearance}} -> appearance
-    end
-
-  took = System.monotonic_time(:millisecond) - asked
-  IO.puts("told " <> Enum.join([took | told.(told, [first])], " "))
+  IO.puts("told " <> Enum.join(told.(told, []), " "))
   System.halt(0)
   """
 
   @tag x11()
-  test "on a dark desktop the first window is dark from the start" do
-    # A window's first frame takes time too, how long depends on the machine. The desktop answers
-    # when a window that didn't wait would have been drawn already.
-    assert {drawn_after, ["dark"]} = appearances(dark_desktop(0))
-    env = dark_desktop(drawn_after + 100)
-    # On a busy machine it can come too late.
-    assert Enum.any?(1..3, fn _ -> match?({_ms, ["dark"]}, appearances(env)) end)
+  test "the first window comes once the desktop has said that it is dark" do
+    {env, portal} = dark_desktop(100)
+
+    # On a very busy machine the answer can take longer than the 200 ms the window waits.
+    assert Enum.any?(1..3, fn _ ->
+             heard = appearances(env)
+             assert_receive {^portal, {:data, {:eol, window}}}
+             window == "none" and heard == ["dark"]
+           end)
   end
 
   @tag x11()
-  test "a desktop that is slow to answer doesn't hold the first window up" do
-    assert {_ms, ["light", "dark"]} = appearances(dark_desktop(2_000))
+  test "a desktop that is slow to answer doesn't hold it up" do
+    {env, portal} = dark_desktop(2_000)
+    assert appearances(env) == ["light", "dark"]
+    assert_receive {^portal, {:data, {:eol, "open"}}}
   end
 
-  # What the first window of a new VM hears, and after how many milliseconds it hears the first.
+  # What the first window of a new VM hears.
   defp appearances(env) do
     code_path = for path <- :code.get_path(), do: ["-pa", to_string(path)]
     args = List.flatten(code_path) ++ ["-e", @told]
@@ -63,8 +60,7 @@ defmodule Hob.Windows.DarkStartE2ETest do
     {output, status} = System.cmd(elixir, args, env: env, stderr_to_stdout: true)
     assert status == 0, output
     assert [_, told] = Regex.run(~r/^told (.*)$/m, output), output
-    [took | appearances] = String.split(told)
-    {String.to_integer(took), appearances}
+    String.split(told)
   end
 
   # A session bus of its own, with a portal that takes `delay` ms to say that the desktop is dark.
@@ -87,7 +83,7 @@ defmodule Hob.Windows.DarkStartE2ETest do
     kill_at_exit(portal)
     # The first time cargo builds the driver.
     assert_receive {^portal, {:data, {:eol, "ready"}}}, 120_000
-    [{"DBUS_SESSION_BUS_ADDRESS", address}]
+    {[{"DBUS_SESSION_BUS_ADDRESS", address}], portal}
   end
 
   # Closing the port alone would leave the program running.

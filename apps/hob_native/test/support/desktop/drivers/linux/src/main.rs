@@ -45,7 +45,8 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 
 /// The settings of a desktop that is dark, as xdg-desktop-portal gives them. Each answer takes
-/// `delay` ms. Prints a line once it can be asked, and stays until it is killed.
+/// `delay` ms. Prints `ready` once it can be asked, and as it says that it is dark whether a window
+/// 431 pixels wide is `open` by then, or `none`. Stays until it is killed.
 fn dark_portal(delay: u64) -> Result<(), Box<dyn Error>> {
     let _connection = zbus::blocking::connection::Builder::session()?
         .serve_at("/org/freedesktop/portal/desktop", DarkSettings { delay })?
@@ -66,7 +67,12 @@ impl DarkSettings {
     fn read(&self, namespace: &str, key: &str) -> zbus::fdo::Result<zbus::zvariant::OwnedValue> {
         thread::sleep(Duration::from_millis(self.delay));
         match (namespace, key) {
-            ("org.freedesktop.appearance", "color-scheme") => Ok(1_u32.into()),
+            ("org.freedesktop.appearance", "color-scheme") => {
+                let open = window_as_wide_as(431)
+                    .map_err(|error| zbus::fdo::Error::Failed(error.to_string()))?;
+                println!("{}", if open { "open" } else { "none" });
+                Ok(1_u32.into())
+            }
             _ => Err(zbus::fdo::Error::Failed("no such setting".into())),
         }
     }
@@ -75,6 +81,16 @@ impl DarkSettings {
     fn version(&self) -> u32 {
         2
     }
+}
+
+fn window_as_wide_as(width: u16) -> Result<bool, Box<dyn Error>> {
+    let (connection, screen) = x11rb::connect(None)?;
+    let root = connection.setup().roots[screen].root;
+    let windows = connection.query_tree(root)?.reply()?.children;
+    Ok(windows.into_iter().any(|window| {
+        let geometry = connection.get_geometry(window).map(|asked| asked.reply());
+        matches!(geometry, Ok(Ok(geometry)) if geometry.width == width)
+    }))
 }
 
 fn close_window(window: u32) -> Result<(), Box<dyn Error>> {
