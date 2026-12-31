@@ -415,6 +415,40 @@ defmodule Hob.Inspector.OSA11yTest do
     end
   end
 
+  test "focus on a group that is left out counts for the node around it, on both sides" do
+    group = fn focused, children ->
+      element = %{role: "group", name: nil, id: nil, children: children}
+      if focused, do: Map.put(element, :focused, true), else: element
+    end
+
+    dialog = fn extra, children ->
+      Map.merge(%{role: "dialog", name: "Rename", id: "rename", children: children}, extra)
+    end
+
+    save = %{role: "button", name: "Save", id: "save"}
+    focused_save = Map.put(save, :focused, true)
+    os = &%{os() | nodes: &1, focus: true}
+    kinds = &kinds(OSA11y.diff(&1, os.(&2)).differences)
+
+    on_dialog = [dialog.(%{focused: true}, [save])]
+    in_group = [dialog.(%{}, [group.(false, [group.(true, [save])])])]
+    on_button = [dialog.(%{}, [group.(false, [focused_save])])]
+
+    assert kinds.(on_dialog, in_group) == []
+    assert kinds.(in_group, on_dialog) == []
+    assert kinds.(in_group, in_group) == []
+
+    # Focus on a node that is kept is that node's alone.
+    assert kinds.(on_dialog, on_button) == ["focus"]
+    assert kinds.(on_dialog, [dialog.(%{}, [save])]) == ["focus"]
+    # A group beside the dialog, or around it, says nothing about it.
+    assert kinds.(on_dialog, [group.(true, []), dialog.(%{}, [save])]) == ["focus"]
+    assert kinds.(on_dialog, [group.(true, [dialog.(%{}, [save])])]) == ["focus"]
+    # Nor does one that is off-screen.
+    offscreen = Map.put(group.(true, []), :offscreen, true)
+    assert kinds.(on_dialog, [dialog.(%{}, [save, offscreen])]) == ["focus"]
+  end
+
   test "report/3 outlines the platform's tree as aria_snapshot does, with the differences" do
     report = OSA11y.report(os(), tl(inspector_nodes()))
     assert report.snapshot =~ "- text: Saved\n"
