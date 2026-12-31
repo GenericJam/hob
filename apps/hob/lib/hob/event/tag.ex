@@ -112,10 +112,12 @@ defmodule Hob.Event.Tag do
   @spec put_names(keyword()) :: keyword()
   def put_names(attrs) do
     Enum.flat_map(attrs, fn {name, value} = attr ->
-      case @kinds do
-        %{^name => _kind} when value == nil -> []
-        %{^name => kind} -> [{put_name(attrs, name), encode(kind, value)}]
-        _no_event -> [attr]
+      kind = @kinds[name]
+
+      cond do
+        kind == nil -> [attr]
+        value == nil -> []
+        true -> [{put_name(attrs, name), encode(kind, value)}]
       end
     end)
   end
