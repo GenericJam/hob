@@ -30,6 +30,7 @@ defmodule Hob.Window.Server do
   alias Hob.Socket
   alias Hob.Window.Async
   alias Hob.Window.CrashReport
+  alias Hob.Window.Place
   alias Hob.Window.Shortcuts
   alias Hob.Window.Tree
 
@@ -47,6 +48,8 @@ defmodule Hob.Window.Server do
     :menus_read,
     # The same of shortcuts/1, `{described, menus, shortcuts, problems}`. A menu item keeps its key.
     :shortcuts_read,
+    # Where the window is, if that is to be remembered (`Hob.Window.Place`).
+    :place,
     # What the current state looks like; nil until the window is open.
     :frame,
     # The native side must be sent `frame` even if it hasn't changed.
@@ -196,6 +199,9 @@ defmodule Hob.Window.Server do
     kind, reason -> CrashReport.reraise(kind, reason, __STACKTRACE__)
   end
 
+  def handle_info(:hob_save_place, state),
+    do: {:noreply, %{state | place: Place.save(state.place)}}
+
   def handle_info(message, state) do
     case Async.handle_message(message, state.tasks) do
       :unknown -> handle_message(message, state)
@@ -227,6 +233,7 @@ defmodule Hob.Window.Server do
     # Before the app cleans up, or a task could still write what terminate/2 is saving.
     Async.stop_all(state.tasks)
     if state.frame, do: run_terminate(CrashReport.reason(reason), state)
+    Place.save(state.place)
     if state.open?, do: close_if_alone(state)
     CrashReport.scrub_process()
   end
@@ -264,8 +271,10 @@ defmodule Hob.Window.Server do
   defp open_native(requests, options, state) do
     {frame, read} = frame(state.socket.assigns, state)
 
+    {options, place} = Place.restore(options, state.native)
+
     with :ok <- state.native.open(state.window_id, options, frame, self()) do
-      state = state |> Map.merge(read) |> warn_of_problems()
+      state = %{state | place: place} |> Map.merge(read) |> warn_of_problems()
       {:ok, requests, %{state | open?: true, frame: frame}}
     end
   end
@@ -356,7 +365,11 @@ defmodule Hob.Window.Server do
 
   # Handles every input, then renders once. `events` are the native events among them.
   defp handle_inputs(inputs, events, state) do
-    state = %{state | send_due?: state.send_due? or Enum.any?(events, &edit?/1)}
+    state = %{
+      state
+      | send_due?: state.send_due? or Enum.any?(events, &edit?/1),
+        place: Place.note(state.place, events)
+    }
 
     case run(inputs, [], state) do
       {:open, steps} -> shown(show(steps, state))
@@ -711,7 +724,8 @@ defmodule Hob.Window.Server do
   defp expected?(message), do: CrashReport.ui_event?(message)
 
   # Every window is told, whether the app cares or not.
-  defp unhandled({:window, :focus}, _state), do: :ok
+  defp unhandled({:window, _what}, _state), do: :ok
+  defp unhandled({:window, _what, _value}, _state), do: :ok
 
   defp unhandled(message, %{dev_warnings: true} = state) do
     if CrashReport.ui_event?(message) do

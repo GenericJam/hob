@@ -201,8 +201,12 @@ defmodule Hob.Native.Facade do
         apply(Hob.Native.Backend.module(), :os_accessibility, [_runtime, _window_id])
       end
 
-      def window_process_open(_window) do
-        apply(Hob.Native.Backend.module(), :window_process_open, [_window])
+      def window_process_open(_window, _place) do
+        apply(Hob.Native.Backend.module(), :window_process_open, [_window, _place])
+      end
+
+      def window_process_displays() do
+        apply(Hob.Native.Backend.module(), :window_process_displays, [])
       end
 
       def window_process_update(_window_id, _tree, _commands) do

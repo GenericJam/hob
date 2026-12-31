@@ -76,6 +76,8 @@ pub(crate) enum NativeEvent {
         display: Option<u64>,
         scale: f64,
     },
+    #[cfg(feature = "real-gpui")]
+    WindowPlace { window_id: u64, value: Place },
     #[cfg(feature = "components")]
     VirtualRange { window_id: u64, event: String, first: u64, last: u64 },
     #[cfg(feature = "components")]
@@ -231,6 +233,10 @@ pub(crate) fn encode_native_event<'a>(
                 display,
                 scale,
             )
+        }
+        #[cfg(feature = "real-gpui")]
+        NativeEvent::WindowPlace { window_id, value } => {
+            encode_window_place_event(env, window_id, value)
         }
         #[cfg(feature = "components")]
         NativeEvent::VirtualRange { window_id, event, first, last } => {

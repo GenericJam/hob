@@ -34,6 +34,7 @@ defmodule Hob.Windows.ShortcutsE2ETest do
     def menus(assigns), do: assigns.menus
 
     @impl Hob.Window
+    def handle_info({:window, _what, _value}, socket), do: {:noreply, socket}
     def handle_info({:set, assigns}, socket), do: {:noreply, Socket.assign(socket, assigns)}
 
     def handle_info({:window, :focus}, socket) do
@@ -190,6 +191,8 @@ defmodule Hob.Windows.ShortcutsE2ETest do
       def shortcuts(assigns), do: assigns.shortcuts
 
       @impl Hob.Window
+      def handle_info({:window, _what, _value}, socket), do: {:noreply, socket}
+
       def handle_info(message, socket) do
         send(socket.assigns.test, {:heard, message})
         {:noreply, socket}

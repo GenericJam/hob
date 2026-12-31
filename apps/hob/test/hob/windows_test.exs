@@ -174,7 +174,12 @@ defmodule Hob.WindowsTest do
       assert_receive {:DOWN, ^monitor, :process, ^pid, _reason}
 
       assert {:error, _reason} =
-               Fake.open(1, Options.new!([]), %{tree: nil, menus: [], shortcuts: []}, pid)
+               Fake.open(
+                 1,
+                 Map.delete(Options.new!([]), :remember),
+                 %{tree: nil, menus: [], shortcuts: []},
+                 pid
+               )
 
       assert Fake.windows() == %{}
     end
@@ -740,7 +745,10 @@ defmodule Hob.WindowsTest do
       # The window was there all the time.
       assert Enum.any?(Fake.log(a), &match?({:take_over, %{tree: %{count: 7}}}, &1))
       refute Enum.any?(Fake.log(a), &match?({:close, _dropped, _by}, &1))
-      assert Fake.windows()[a].options == Options.new!(title: "A", size: {8, 9})
+
+      assert Fake.windows()[a].options ==
+               Map.delete(Options.new!(title: "A", size: {8, 9}), :remember)
+
       assert %{pid: ^b_pid, assigns: %{count: 1}} = state(windows, :b)
       # Restarting it doesn't bring it to the front.
       assert focused(windows) == :b
@@ -1285,7 +1293,7 @@ defmodule Hob.WindowsTest do
 
       Fake.click(a, &Socket.open_window(&1, :b, Scripted, %{count: 10}, title: "B"))
       assert_receive {:hob_fake, :open, b, %{tree: %{count: 10}}, 0}
-      assert Fake.windows()[b].options == Options.new!(title: "B")
+      assert Fake.windows()[b].options == Map.delete(Options.new!(title: "B"), :remember)
       await(fn -> focused(windows) == :b end)
 
       Fake.click(a, &Socket.focus_window(&1, :self))

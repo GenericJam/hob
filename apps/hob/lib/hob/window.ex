@@ -71,7 +71,15 @@ defmodule Hob.Window do
   @doc """
   Handles native input or any other message.
 
-  `{:window, :focus}` says that this window got the focus. It needs no clause.
+  These say something about the window itself, and need no clause:
+
+    * `{:window, :focus}` - it got the focus.
+    * `{:window, :appearance, :light}` or `:dark` - what the system is set to.
+    * `{:window, :state, state}` - a map with `:minimized`, `:maximized`, `:fullscreen` and `:scale`.
+    * `{:window, :place, placement}` - where it is, as a `Hob.WindowPlacement`. An app that only
+      wants its window back where it was opens it with `:remember` (`Hob.Window.Options`).
+
+  The last three come once the window is on the screen, and then with each change.
   """
   @callback handle_info(message :: term(), socket()) :: {:noreply, socket()}
 

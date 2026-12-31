@@ -203,8 +203,12 @@ defmodule Hob.Codegen.Native.DisabledWindow do
   defnif(os_accessibility(_runtime, _window_id), do: real_gpui_disabled())
 
   @nif schedule: :dirty_io
-  @spec window_process_open(term()) :: R.nif_result(term())
-  defnif(window_process_open(_window), do: real_gpui_disabled())
+  @spec window_process_open(term(), term()) :: R.nif_result(term())
+  defnif(window_process_open(_window, _place), do: real_gpui_disabled())
+
+  @nif schedule: :dirty_io
+  @spec window_process_displays() :: R.nif_result(term())
+  defnif(window_process_displays(), do: real_gpui_disabled())
 
   @nif schedule: :dirty_cpu
   @spec window_process_update(R.u64(), term(), [{String.t(), String.t(), boolean(), boolean()}]) ::

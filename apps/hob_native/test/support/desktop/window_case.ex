@@ -1,5 +1,8 @@
 defmodule Hob.TestSupport.Desktop.Told do
-  @moduledoc "Sends every message it gets to `:test`, and stays open while `:stay` is true."
+  @moduledoc """
+  Sends every message it gets to `:test`, but for the state and place each window is told, and
+  stays open while `:stay` is true.
+  """
   use Hob.Window
 
   @impl Hob.Window
@@ -12,6 +15,8 @@ defmodule Hob.TestSupport.Desktop.Told do
   end
 
   @impl Hob.Window
+  def handle_info({:window, _what, _value}, socket), do: {:noreply, socket}
+
   def handle_info(message, socket) do
     send(socket.assigns.test, {:told, self(), message})
     {:noreply, socket}

@@ -192,6 +192,8 @@ defmodule Hob.Windows.TypingE2ETest do
   defp open_busy(windows) do
     {:ok, _id, pid} = open(windows, :busy, Busy, %{})
     Linux.move_window!(Linux.window_id!("busy"), 500, 0)
+    # A new window gets the focus. Before it has, the field still seems to have it.
+    assert eventually(fn -> focused(windows) == [:busy] end)
     pid
   end
 

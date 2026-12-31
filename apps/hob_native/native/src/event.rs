@@ -1,4 +1,6 @@
 use crate::event_queue::{Pushed, Unheard};
+#[cfg(feature = "real-gpui")]
+use crate::window_place::{encode_window_place_event, Place};
 use crate::{atoms, SharedRuntime};
 #[cfg(feature = "components")]
 use crate::{TextPosition, TextSelection, TextTransaction};
@@ -161,8 +163,18 @@ pub(crate) fn queue_event(runtime: &SharedRuntime, event: NativeEvent) -> NifRes
     })
 }
 
+#[cfg(feature = "real-gpui")]
+fn about_window(event: &NativeEvent) -> Option<u64> {
+    match event {
+        NativeEvent::WindowPlace { window_id, .. }
+        | NativeEvent::WindowState { window_id, .. }
+        | NativeEvent::WindowAppearance { window_id, .. } => Some(*window_id),
+        _other => None,
+    }
+}
+
 /// The queued event that `event` makes out of date, if it is one of those of which only the
-/// latest counts: a drag or a pointer that moved on. No other event may ever take the place of
+/// latest counts: a drag, a pointer or a window that moved on. No other event may ever take the place of
 /// another.
 pub(crate) fn superseded(queued: &[NativeEvent], event: &NativeEvent) -> Option<usize> {
     #[cfg(feature = "components")]
@@ -185,6 +197,20 @@ pub(crate) fn superseded(queued: &[NativeEvent], event: &NativeEvent) -> Option<
                     && pending_value.session_id == value.session_id
                     && pending_value.target_id == value.target_id
             )
+        });
+    }
+
+    // Of a window that is being moved, resized or turned dark only the latest is worth telling.
+    #[cfg(feature = "real-gpui")]
+    if matches!(
+        event,
+        NativeEvent::WindowPlace { .. }
+            | NativeEvent::WindowState { .. }
+            | NativeEvent::WindowAppearance { .. }
+    ) {
+        return queued.iter().rposition(|pending| {
+            std::mem::discriminant(pending) == std::mem::discriminant(event)
+                && about_window(pending) == about_window(event)
         });
     }
 

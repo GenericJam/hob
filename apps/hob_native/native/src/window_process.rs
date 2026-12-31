@@ -21,6 +21,7 @@
 use crate::event_queue::{Closed, Pushed, Told};
 use crate::runtime::RuntimeState;
 use crate::window::{CommandBinding, SharedWindow, WindowCommandReply, WindowState};
+use crate::window_place::OpensAt;
 use crate::*;
 use rustler::{Error, LocalPid, OwnedEnv};
 use std::collections::HashMap;
@@ -192,7 +193,12 @@ impl ProcessWindow {
 
 /// Opens a window for the calling process and waits until it is there, or gives it the one that
 /// is kept for it: on a dirty IO scheduler.
-pub(crate) fn window_process_open_impl<'a>(env: Env<'a>, window: Term<'a>) -> NifResult<Term<'a>> {
+pub(crate) fn window_process_open_impl<'a>(
+    env: Env<'a>,
+    window: Term<'a>,
+    place: Term<'a>,
+) -> NifResult<Term<'a>> {
+    let place = place.decode::<Option<OpensAt>>()?;
     let mut config = readable(window.decode::<Decoded>().and_then(normalize))?;
     let commands = shortcuts(std::mem::take(&mut config.commands))?;
     let kept = find(config.id)
@@ -200,7 +206,7 @@ pub(crate) fn window_process_open_impl<'a>(env: Env<'a>, window: Term<'a>) -> Ni
         .filter(|window| window.process.is_none());
     match kept {
         Some(window) => take_over(env, &window, config.tree, commands),
-        None => open(env, config, commands),
+        None => open(env, config, commands, place),
     }
 }
 
@@ -257,6 +263,7 @@ fn open<'a>(
     env: Env<'a>,
     config: Config<'a>,
     commands: Vec<CommandBinding>,
+    place: Option<OpensAt>,
 ) -> NifResult<Term<'a>> {
     let id = config.id;
     let runtime = RuntimeResource::of_window(id, env.pid())
@@ -264,7 +271,11 @@ fn open<'a>(
     let tree = readable(ui_scale::decoding(runtime.state.ui_scale(), || {
         decode_tree(config.tree)
     }))?;
-    let state = Arc::new(WindowState::new(tree, commands).with_release_focus(config.release_focus));
+    let state = Arc::new(
+        WindowState::new(tree, commands)
+            .with_release_focus(config.release_focus)
+            .opening_at(place),
+    );
     // Room for every answer: the window's, its closing's, and that of the call that closes it.
     let (opened, answer) = std::sync::mpsc::sync_channel(3);
     let command = open_command(&runtime, config, state.clone(), opened.clone());
@@ -310,6 +321,20 @@ fn open<'a>(
     }
     forget(id, &window.runtime);
     Err(Error::Term(Box::new(reason)))
+}
+
+/// The displays there are. It starts GPUI, as the first window would: on a dirty IO scheduler.
+pub(crate) fn window_process_displays_impl(env: Env) -> NifResult<Term> {
+    let failed = |reason: &str| Error::Term(Box::new(reason.to_string()));
+    let (reply, answer) = std::sync::mpsc::sync_channel(1);
+    crate::runtime::gpui_command_sender()
+        .map_err(failed)?
+        .unbounded_send(WindowCommand::Displays { reply })
+        .map_err(|_| failed("hob_runtime_stopped"))?;
+    let displays = answer
+        .recv_timeout(OPEN_TIMEOUT)
+        .map_err(|_| failed("hob_command_timeout"))?;
+    Ok((atoms::ok(), displays).encode(env))
 }
 
 /// Takes window `id` out of `WINDOWS`, unless its ID is another window's by now.

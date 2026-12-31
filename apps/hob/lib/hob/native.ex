@@ -48,6 +48,14 @@ defmodule Hob.Native do
 
     * `{:window, :close_request}` - the user asked to close the window: its close button, the menu
       item Close or its shortcut, or the system's own way. The window stays until `c:close/1`.
+    * `{:window, :appearance, appearance}` - the system is `:light` or `:dark`.
+    * `{:window, :state, state}` - whether it is minimized, maximized or fullscreen, and the scale.
+    * `{:window, :place, placement}` - where it is and how large (`Hob.WindowPlacement`): the
+      corner of its frame, the size of its contents, its display and whether it is maximized.
+      While it is, or is minimized or fullscreen, the place is the one it returns to.
+
+  The last three are told to a window's process once its first frame is on the screen, to the next
+  process too, and then with each change. An older one that still waits gives way to a newer one.
 
   ## Menu items with an `os_action`
 
@@ -159,7 +167,8 @@ defmodule Hob.Native do
 
   @typedoc """
   How a window is opened; `Hob.Window.Options` says what each means. All of them are always there,
-  and checked. `nil` for `size` leaves it to the native side, and for `min_size` means none. Sizes
+  and checked. A `place` counts instead of `size`, and says where to open and whether maximized; it
+  is on one of the `c:displays/0`. `nil` for `size` leaves it to the native side, and for `min_size` means none. Sizes
   are in points before the UI scale.
   """
   @type options :: %{
@@ -167,7 +176,8 @@ defmodule Hob.Native do
           size: {pos_integer(), pos_integer()} | nil,
           min_size: {pos_integer(), pos_integer()} | nil,
           resizable: boolean(),
-          chrome: :system | :content
+          chrome: :system | :content,
+          place: Hob.WindowPlacement.t() | nil
         }
 
   @type modifier :: :primary | :ctrl | :alt | :shift
@@ -178,7 +188,19 @@ defmodule Hob.Native do
           {:click, tag :: term(), %{:modifiers => [modifier()], optional(:repeat) => true}}
           | {:change, tag :: term(), value :: term()}
 
-  @type window_event :: {:window, :close_request}
+  @type window_event ::
+          {:window, :close_request}
+          | {:window, :appearance, :light | :dark}
+          | {:window, :state, window_state()}
+          | {:window, :place, Hob.WindowPlacement.t()}
+
+  @typedoc "`minimized` is `nil` where the system doesn't tell, and `scale` that of the display."
+  @type window_state :: %{
+          minimized: boolean() | nil,
+          maximized: boolean(),
+          fullscreen: boolean(),
+          scale: float()
+        }
 
   @typedoc "`:unknown_window` means that no window with this ID is open for the caller."
   @type error :: {:error, :unknown_window | term()}
@@ -205,6 +227,14 @@ defmodule Hob.Native do
   error, and a window that was being restarted is given up.
   """
   @callback open(window_id(), options(), frame(), notify :: pid()) :: :ok | error()
+
+  @doc """
+  The displays there are now, the primary one first, by IDs that stay the same after a restart.
+
+  It is called by the process of a window that is about to open, and like `c:open/4` it may start
+  what draws and wait for it.
+  """
+  @callback displays() :: {:ok, [Hob.WindowPlacement.display()]} | error()
 
   @doc """
   Keeps the window of a process that has died, for the next one to take over with `c:open/4`.

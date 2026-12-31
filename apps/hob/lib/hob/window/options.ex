@@ -9,7 +9,8 @@ defmodule Hob.Window.Options do
 
   @max_title_bytes 512
 
-  @defaults [title: "", size: nil, min_size: nil, resizable: true, chrome: :system]
+  @defaults [title: "", size: nil, min_size: nil, resizable: true, chrome: :system] ++
+              [place: nil, remember: nil]
 
   @doc """
   Checks the app's options and adds the defaults.
@@ -20,13 +21,19 @@ defmodule Hob.Window.Options do
       native side chooses.
     * `:min_size` - the smallest size the user can make it, in the same way. None by default.
     * `:resizable` - `true` by default.
+    * `:remember` - a name under which the window's size and place are kept, an atom or a string.
+      It opens where it was when it was last closed, on the displays there are now
+      (`Hob.WindowPlacement`). The first time it has the `:size`. Two windows need two names.
+    * `:place` - a `Hob.WindowPlacement` to open at, for an app that keeps places itself. Its size
+      counts instead of `:size`, and a place that `:remember` finds instead of both. On Wayland
+      the system places windows, and only the size is of use.
     * `:chrome` - `:system`, the default, for the system's title bar, or `:content` to have the
       app draw there.
 
   Raises `ArgumentError` for any other option or value. The message doesn't quote the value: a
   title can come from the assigns.
   """
-  @spec new!(keyword()) :: Hob.Native.options()
+  @spec new!(keyword()) :: map()
   def new!(opts) do
     :ok = check_names!(opts, Keyword.keys(@defaults))
     options = Map.new(@defaults ++ opts)
@@ -69,12 +76,20 @@ defmodule Hob.Window.Options do
   defp valid?(name, {width, height}) when name in [:size, :min_size],
     do: is_integer(width) and width > 0 and is_integer(height) and height > 0
 
+  defp valid?(:place, nil), do: true
+  defp valid?(:place, place), do: is_struct(place, Hob.WindowPlacement)
+  defp valid?(:remember, name) when is_atom(name), do: not is_boolean(name)
+
+  defp valid?(:remember, name), do: is_binary(name) and name != "" and String.valid?(name)
+
   defp valid?(:resizable, resizable), do: is_boolean(resizable)
   defp valid?(:chrome, chrome), do: chrome in [:system, :content]
   defp valid?(_name, _value), do: false
 
   defp expected(:title), do: "valid UTF-8 text of at most #{@max_title_bytes} bytes"
   defp expected(:resizable), do: "a boolean"
+  defp expected(:place), do: "a Hob.WindowPlacement"
+  defp expected(:remember), do: "a name, an atom or a string that isn't empty"
   defp expected(:chrome), do: ":system or :content"
   defp expected(_size), do: "{width, height}, both positive integers"
 end

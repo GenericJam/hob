@@ -296,6 +296,8 @@ generate "native-stubs", "apps/hob/lib/hob/native/generated.ex" do
           observe_input: MetaAST.function!(Hob.Codegen.Native.Window, :observe_input),
           os_accessibility: MetaAST.function!(Hob.Codegen.Native.Window, :os_accessibility),
           window_process_open: MetaAST.function!(Hob.Codegen.Native.Window, :window_process_open),
+          window_process_displays:
+            MetaAST.function!(Hob.Codegen.Native.Window, :window_process_displays),
           window_process_update:
             MetaAST.function!(Hob.Codegen.Native.Window, :window_process_update),
           window_process_drain:

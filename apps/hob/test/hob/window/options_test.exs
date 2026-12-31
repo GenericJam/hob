@@ -4,7 +4,15 @@ defmodule Hob.Window.OptionsTest do
 
   alias Hob.Window.Options
 
-  @defaults %{title: "", size: nil, min_size: nil, resizable: true, chrome: :system}
+  @defaults %{
+    title: "",
+    size: nil,
+    min_size: nil,
+    resizable: true,
+    chrome: :system,
+    place: nil,
+    remember: nil
+  }
 
   property "valid options are kept, and the others get their defaults" do
     size = tuple({positive_integer(), positive_integer()})
@@ -15,7 +23,9 @@ defmodule Hob.Window.OptionsTest do
         size: one_of([constant(nil), size]),
         min_size: one_of([constant(nil), size]),
         resizable: boolean(),
-        chrome: member_of([:system, :content])
+        chrome: member_of([:system, :content]),
+        place: constant(%Hob.WindowPlacement{x: -5, y: 0.5, width: 10, height: 10}),
+        remember: member_of([nil, :main, "main window"])
       })
 
     check all(options <- valid, names <- list_of(member_of(Map.keys(@defaults)))) do
@@ -36,7 +46,12 @@ defmodule Hob.Window.OptionsTest do
       size: [10, 10],
       min_size: {10, -1},
       resizable: nil,
-      chrome: :none
+      chrome: :none,
+      place: %{x: 1, y: 1, width: 1, height: 1},
+      remember: true,
+      remember: "",
+      remember: {:secret, 1},
+      remember: "secret" <> <<255>>
     ]
 
     for {name, value} <- wrong do

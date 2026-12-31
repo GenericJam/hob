@@ -48,6 +48,10 @@ defmodule Hob.TestSupport.FakeNative do
     GenServer.start_link(__MODULE__, opts, name: __MODULE__)
   end
 
+  @doc "Sets the displays there are. None at first."
+  @spec set_displays([map()] | {:error, term()}) :: :ok
+  def set_displays(displays), do: GenServer.call(__MODULE__, {:set_displays, displays})
+
   @doc "Forgets every window, and who follows the focus."
   @spec reset() :: :ok
   def reset, do: GenServer.call(__MODULE__, :reset)
@@ -83,6 +87,11 @@ defmodule Hob.TestSupport.FakeNative do
   defp checked({:click, _tag, %{modifiers: held}} = event) when is_list(held), do: event
   defp checked({:change, _tag, _value} = event), do: event
   defp checked({:window, :close_request} = event), do: event
+  defp checked({:window, :appearance, mode} = event) when mode in [:light, :dark], do: event
+  defp checked({:window, :place, %Hob.WindowPlacement{}} = event), do: event
+
+  defp checked({:window, :state, %{minimized: _, maximized: _, fullscreen: _, scale: _}} = event),
+    do: event
 
   @doc """
   Makes the next `:drain`, `:update`, `:focus`, `:keep` or `:close` of the window return
@@ -126,8 +135,8 @@ defmodule Hob.TestSupport.FakeNative do
   @impl Hob.Native
   def open(window_id, options, tree, notify) do
     # As the contract has them: all of them, and no others.
-    %{title: _, size: _, min_size: _, resizable: _, chrome: _} = options
-    5 = map_size(options)
+    %{title: _, size: _, min_size: _, resizable: _, chrome: _, place: _} = options
+    6 = map_size(options)
 
     with {:ok, {:exit, reason}} <-
            GenServer.call(__MODULE__, {:open, window_id, options, tree, notify}),
@@ -152,6 +161,9 @@ defmodule Hob.TestSupport.FakeNative do
   @impl Hob.Native
   def follow_focus(pid), do: GenServer.call(__MODULE__, {:follow_focus, pid})
 
+  @impl Hob.Native
+  def displays, do: GenServer.call(__MODULE__, :displays)
+
   defp call(window_id, request) do
     case GenServer.call(__MODULE__, {:window, window_id, request}) do
       {:error, fun} when is_function(fun, 0) -> fun.()
@@ -167,6 +179,7 @@ defmodule Hob.TestSupport.FakeNative do
      %{
        subscriber: opts[:subscriber],
        follower: nil,
+       displays: [],
        exit_after_open: nil,
        focused: nil,
        # The windows that have had the focus and are open, newest first.
@@ -188,6 +201,14 @@ defmodule Hob.TestSupport.FakeNative do
 
   def handle_call({:exit_after_next_open, reason}, _from, state),
     do: {:reply, :ok, %{state | exit_after_open: {:exit, reason}}}
+
+  def handle_call({:set_displays, displays}, _from, state),
+    do: {:reply, :ok, %{state | displays: displays}}
+
+  def handle_call(:displays, _from, %{displays: {:error, _reason} = error} = state),
+    do: {:reply, error, state}
+
+  def handle_call(:displays, _from, state), do: {:reply, {:ok, state.displays}, state}
 
   def handle_call(:focused, _from, state), do: {:reply, state.focused, state}
 

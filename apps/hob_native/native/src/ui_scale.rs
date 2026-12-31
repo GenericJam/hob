@@ -462,6 +462,13 @@ pub(crate) fn content_origin(window: &crate::gpui::Window) -> Option<(f32, f32)>
     native::content_origin(window)
 }
 
+/// The top-left corner of the window's frame, title bar included, in screen points. `None` where the
+/// window system doesn't tell.
+pub(crate) fn frame_origin(window: &crate::gpui::Window) -> Option<(f32, f32)> {
+    let screen = native::screen(window)?;
+    Some((screen.frame.x / screen.scale, screen.frame.y / screen.scale))
+}
+
 /// Whether `id` is still one of the app's windows: work deferred past a window update
 /// (see `native::place`) checks before reaching for its native window.
 #[cfg(any(target_os = "macos", target_os = "windows"))]

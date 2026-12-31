@@ -28,6 +28,15 @@ defmodule Hob.Native.GPUI.Events do
 
   defp event(%{type: :window_close_request}), do: [{:window, :close_request}]
 
+  defp event(%{type: :window_appearance, value: appearance}),
+    do: [{:window, :appearance, appearance}]
+
+  defp event(%{type: :window_state, value: state}),
+    do: [{:window, :state, Map.take(state, [:minimized, :maximized, :fullscreen, :scale])}]
+
+  defp event(%{type: :window_place, value: place}),
+    do: [{:window, :place, struct!(Hob.WindowPlacement, place)}]
+
   # ── Any other ─────────────────────────────────────────────────────────────
 
   # A tree that asks for another is refused (`Hob.Window.Tree`), so none should come.

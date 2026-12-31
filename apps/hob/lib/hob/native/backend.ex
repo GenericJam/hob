@@ -281,9 +281,13 @@ defmodule Hob.Native.Backend do
 
   @doc """
   Opens a window for the calling process, which gets `{:hob_events, id}` when events wait
-  (`Hob.Native.GPUI`). `window` is what `open_window/2` takes.
+  (`Hob.Native.GPUI`). `window` is what `open_window/2` takes, and `place` where it was before,
+  `%{x:, y:, maximized:, display:}` with the display's ID, or nil.
   """
-  def window_process_open(window), do: call(:window_process_open, [window])
+  def window_process_open(window, place), do: call(:window_process_open, [window, place])
+
+  @doc "The displays there are, the primary one first. Starts the native application."
+  def window_process_displays, do: call(:window_process_displays, [])
 
   @doc """
   Gives the calling process's window a new tree, without waiting until it is drawn, and the

@@ -373,8 +373,17 @@ fn os_accessibility<'a>(
 }
 #[rustler::nif(schedule = "DirtyIo")]
 #[allow(unused_variables)]
-fn window_process_open<'a>(env: Env<'a>, window: Term<'a>) -> NifResult<Term<'a>> {
-    window_process_open_impl(env, window)
+fn window_process_open<'a>(
+    env: Env<'a>,
+    window: Term<'a>,
+    place: Term<'a>,
+) -> NifResult<Term<'a>> {
+    window_process_open_impl(env, window, place)
+}
+#[rustler::nif(schedule = "DirtyIo")]
+#[allow(unused_variables)]
+fn window_process_displays<'a>(env: Env<'a>) -> NifResult<Term<'a>> {
+    window_process_displays_impl(env)
 }
 #[rustler::nif(schedule = "DirtyCpu")]
 #[allow(unused_variables)]

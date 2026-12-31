@@ -92,6 +92,19 @@ pub(crate) fn state(window: &gpui::Window, cx: &gpui::App) -> WindowState {
     }
 }
 
+/// Whether the window's rectangle now is one the window system gave it for a while, and not the one
+/// it returns to.
+pub(crate) fn has_borrowed_place(window: &gpui::Window, state: &WindowState) -> bool {
+    #[cfg(target_os = "linux")]
+    if crate::headless::state(window.window_handle().window_id()).is_none()
+        && platform::filling(window) == Some(true)
+    {
+        return true;
+    }
+    let _ = window;
+    state.maximized || state.fullscreen || state.minimized == Some(true)
+}
+
 /// Does `op` to `window`. Most changes take effect on a later turn of the main loop, as
 /// the platform reports them; `state` reads the outcome.
 pub(crate) fn apply(
@@ -651,6 +664,7 @@ mod platform {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use x11rb::{
         protocol::xproto::{self, ConnectionExt as _},
+        rust_connection::RustConnection,
         wrapper::ConnectionExt as _,
     };
 
@@ -677,33 +691,62 @@ mod platform {
     pub(super) fn minimized(window: &gpui::Window) -> Option<bool> {
         let id = x11_window(window)?;
         let (connection, _screen) = x11rb::connect(None).ok()?;
-        let atom = |name: &[u8]| {
-            connection
-                .intern_atom(false, name)
-                .ok()?
-                .reply()
-                .ok()
-                .map(|reply| reply.atom)
-        };
-        let (wm_state, net_wm_state, hidden) = (
-            atom(b"WM_STATE")?,
-            atom(b"_NET_WM_STATE")?,
-            atom(b"_NET_WM_STATE_HIDDEN")?,
-        );
-        let property = |name, kind| {
-            connection
-                .get_property(false, id, name, kind, 0, 64)
-                .ok()?
-                .reply()
-                .ok()?
-                .value32()
-                .map(Iterator::collect::<Vec<u32>>)
-        };
-        let iconic =
-            property(wm_state, wm_state).is_some_and(|state| state.first() == Some(&ICONIC_STATE));
-        let hidden = property(net_wm_state, u32::from(xproto::AtomEnum::ATOM))
-            .is_some_and(|states| states.contains(&hidden));
-        Some(iconic || hidden)
+        let wm_state = atom(&connection, b"WM_STATE")?;
+        let iconic = property(&connection, id, wm_state, wm_state)
+            .is_some_and(|state| state.first() == Some(&ICONIC_STATE));
+        Some(iconic || has_state(&connection, id, &[b"_NET_WM_STATE_HIDDEN"])?)
+    }
+
+    /// Whether the window manager has made the window larger than it is by itself: maximized, also
+    /// one way only, or fullscreen. It says so before it moves the window, and GPUI hears of the
+    /// move first.
+    pub(super) fn filling(window: &gpui::Window) -> Option<bool> {
+        let id = x11_window(window)?;
+        let (connection, _screen) = x11rb::connect(None).ok()?;
+        has_state(
+            &connection,
+            id,
+            &[
+                b"_NET_WM_STATE_MAXIMIZED_VERT",
+                b"_NET_WM_STATE_MAXIMIZED_HORZ",
+                b"_NET_WM_STATE_FULLSCREEN",
+            ],
+        )
+    }
+
+    fn atom(connection: &RustConnection, name: &[u8]) -> Option<u32> {
+        let reply = connection.intern_atom(false, name).ok()?.reply().ok()?;
+        Some(reply.atom)
+    }
+
+    fn property(
+        connection: &RustConnection,
+        window: xproto::Window,
+        name: u32,
+        kind: u32,
+    ) -> Option<Vec<u32>> {
+        connection
+            .get_property(false, window, name, kind, 0, 64)
+            .ok()?
+            .reply()
+            .ok()?
+            .value32()
+            .map(Iterator::collect)
+    }
+
+    /// Whether the window has one of these in its `_NET_WM_STATE`.
+    fn has_state(
+        connection: &RustConnection,
+        window: xproto::Window,
+        states: &[&[u8]],
+    ) -> Option<bool> {
+        let name = atom(connection, b"_NET_WM_STATE")?;
+        let has = property(connection, window, name, xproto::AtomEnum::ATOM.into());
+        let asked = states
+            .iter()
+            .map(|state| atom(connection, state))
+            .collect::<Option<Vec<_>>>()?;
+        Some(has.is_some_and(|has| asked.iter().any(|state| has.contains(state))))
     }
 
     pub(super) fn maximized(window: &gpui::Window) -> bool {

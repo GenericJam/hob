@@ -36,10 +36,6 @@ defmodule Hob.Native.GPUI do
   something for, such as Copy and Quit. There are no file dialogs, and no announcements to screen
   readers.
 
-  ### Word of the window
-
-  A window isn't told that the system went dark, or that it was minimized or moved.
-
   ### Tools
 
   `Hob.Inspector` sees none of these windows. With `HOB_INSPECT=1` a warning says so.
@@ -58,6 +54,7 @@ defmodule Hob.Native.GPUI do
   alias Hob.Native.Environment
   alias Hob.Native.GPUI.Events
   alias Hob.Native.GPUI.Gaps
+  alias Hob.Native.GPUI.Places
   alias Hob.Native.GPUI.Shortcuts
 
   @default_size {800, 600}
@@ -66,22 +63,27 @@ defmodule Hob.Native.GPUI do
   def open(window_id, options, frame, notify) when notify == self() do
     :ok = Environment.put()
 
+    {size, place} = Places.to_native(options, @default_size)
+
     window = %{
       id: window_id,
       title: options.title,
-      size: Tuple.to_list(options.size || @default_size),
+      size: Tuple.to_list(size),
       min_size: options.min_size && Tuple.to_list(options.min_size),
       resizable: options.resizable,
       chrome: options.chrome,
-      lifecycle: [:close_request],
+      lifecycle: [:close_request, :appearance, :state],
       commands: Shortcuts.to_payload(frame),
       release_focus: true,
       root: %{tree: frame.tree}
     }
 
-    with :ok <- Backend.window_process_open(window),
+    with :ok <- Backend.window_process_open(window, place),
          do: Gaps.warn_of_menus(window_id, frame.menus)
   end
+
+  @impl Hob.Native
+  def displays, do: Backend.window_process_displays()
 
   @impl Hob.Native
   def keep(window_id), do: Backend.window_process_keep(window_id)

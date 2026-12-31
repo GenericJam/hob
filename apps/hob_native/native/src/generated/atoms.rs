@@ -121,6 +121,7 @@ mod atoms {
         viewport = "viewport", visibility = "visibility", white_space = "white_space",
         width = "width", window_blur = "window_blur", window_close_request =
         "window_close_request", window_closed = "window_closed", window_control =
-        "window_control", window_focus = "window_focus", window_id = "window_id"
+        "window_control", window_focus = "window_focus", window_id = "window_id",
+        window_place = "window_place"
     }
 }

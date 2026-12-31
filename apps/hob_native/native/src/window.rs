@@ -299,6 +299,8 @@ pub(crate) struct WindowState {
     /// Esc nothing else handles, and a click where nothing takes the focus, let go of the
     /// keyboard focus (`release_focus` in the window's spec; on unless turned off).
     release_focus: bool,
+    /// Where the window opens, if it was somewhere before (`crate::window_place`).
+    opens_at: Option<crate::window_place::OpensAt>,
 }
 
 #[cfg(feature = "real-gpui")]
@@ -321,7 +323,13 @@ impl WindowState {
             decorations: Mutex::default(),
             fit_target: Arc::default(),
             release_focus: true,
+            opens_at: None,
         }
+    }
+
+    pub(crate) fn opening_at(mut self, place: Option<crate::window_place::OpensAt>) -> Self {
+        self.opens_at = place;
+        self
     }
 
     pub(crate) fn with_release_focus(mut self, release_focus: bool) -> Self {
@@ -386,6 +394,11 @@ impl WindowState {
     /// Takes the window from the process that has it. Returns who has it from now on.
     pub(crate) fn next_owner(&self) -> u64 {
         self.owner.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1
+    }
+
+    /// Which of the processes it has had has the window (`next_owner`).
+    fn owner(&self) -> u64 {
+        self.owner.load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// Whether a `Redraw` has to be sent for the tree just replaced: not while one is waiting,
@@ -478,6 +491,13 @@ pub(crate) struct ElixirRoot {
     state_window: bool,
     /// The window's state as last reported (or seen first).
     reported_state: Option<crate::window_state::WindowState>,
+    /// For a window with a process: which of its processes was told about the window, and the
+    /// place it was told last.
+    told: Option<u64>,
+    told_place: Option<crate::window_place::Place>,
+    /// The window opens where it was before and isn't there yet: where it is now is nothing to
+    /// tell.
+    on_its_way: bool,
     observe_commands: bool,
     #[cfg(feature = "components")]
     dialog_focus: Option<gpui::FocusHandle>,
@@ -498,6 +518,7 @@ impl ElixirRoot {
         blur_window: bool,
         appearance_window: bool,
     ) -> Self {
+        let on_its_way = window_state.opens_at.is_some();
         Self {
             window_state,
             runtime,
@@ -519,6 +540,9 @@ impl ElixirRoot {
             appearance_window,
             state_window: false,
             reported_state: None,
+            told: None,
+            told_place: None,
+            on_its_way,
             observe_commands: true,
             #[cfg(feature = "components")]
             dialog_focus: None,
@@ -546,7 +570,8 @@ impl ElixirRoot {
         self.reported_state = Some(crate::window_state::state(window, cx));
         self.state_subscriptions = vec![
             cx.observe_window_bounds(window, |root, window, cx| {
-                root.report_window_state(window, cx)
+                root.report_window_state(window, cx);
+                root.report_place(window, cx);
             }),
             cx.observe_window_activation(window, |root, window, cx| {
                 root.report_window_state(window, cx)
@@ -560,9 +585,12 @@ impl ElixirRoot {
             return;
         }
         let state = crate::window_state::state(window, cx);
-        if self.reported_state.replace(state) == Some(state) {
-            return;
+        if self.reported_state.replace(state) != Some(state) {
+            self.tell_state(state);
         }
+    }
+
+    fn tell_state(&self, state: crate::window_state::WindowState) {
         let _ = push_event(
             &self.runtime,
             NativeEvent::WindowState {
@@ -572,6 +600,70 @@ impl ElixirRoot {
                 fullscreen: state.fullscreen,
                 display: state.display,
                 scale: state.scale as f64,
+            },
+        );
+    }
+
+    /// Tells the window's process where the window is, when that changed since it was told.
+    fn report_place(&mut self, window: &gpui::Window, cx: &gpui::App) {
+        // Before the first telling nothing is a change.
+        if self.told.is_none() || self.on_its_way {
+            return;
+        }
+        let place = self.place(window, cx);
+        if self.told_place.as_ref() != Some(&place) {
+            self.told_place = Some(place.clone());
+            let _ = push_event(
+                &self.runtime,
+                NativeEvent::WindowPlace {
+                    window_id: self.window_id,
+                    value: place,
+                },
+            );
+        }
+    }
+
+    fn place(&self, window: &gpui::Window, cx: &gpui::App) -> crate::window_place::Place {
+        let before = self.told_place.as_ref();
+        crate::window_place::place(window, cx, self.runtime.ui_scale(), before)
+    }
+
+    /// Tells each process the window gets how the window is, once its first tree is drawn: before
+    /// that it hears of nothing.
+    fn tell_new_process(&mut self, window: &gpui::Window, cx: &gpui::App) {
+        let owner = self.window_state.owner();
+        if self.runtime.own_window.is_none() || self.told == Some(owner) {
+            return;
+        }
+        let window_id = self.window_id;
+        let dark = matches!(
+            window.appearance(),
+            gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
+        );
+        // Refused while the window waits for its next process.
+        if push_event(
+            &self.runtime,
+            NativeEvent::WindowAppearance { dark, window_id },
+        )
+        .is_err()
+        {
+            return;
+        }
+        let opens_at = self.window_state.opens_at.as_ref();
+        let place = match opens_at.filter(|_| self.told.is_none()) {
+            Some(at) => crate::window_place::opening(window, cx, self.runtime.ui_scale(), at),
+            None => self.place(window, cx),
+        };
+        self.told = Some(owner);
+        let state = crate::window_state::state(window, cx);
+        self.reported_state = Some(state);
+        self.tell_state(state);
+        self.told_place = Some(place.clone());
+        let _ = push_event(
+            &self.runtime,
+            NativeEvent::WindowPlace {
+                window_id,
+                value: place,
             },
         );
     }
@@ -677,7 +769,10 @@ impl ElixirRoot {
             );
             let _ = push_event(&runtime, NativeEvent::WindowAppearance { dark, window_id });
         };
-        report(window);
+        // A window with a process is told once it has something on the screen (`tell_new_process`).
+        if self.runtime.own_window.is_none() {
+            report(window);
+        }
         self.appearance_subscription =
             Some(cx.observe_window_appearance(window, move |_root, window, _cx| report(window)));
     }
@@ -951,6 +1046,7 @@ impl gpui::Render for ElixirRoot {
         if !self.is_dialog() {
             if self.runtime.own_window.is_some() {
                 self.runtime.events.drawn(generation);
+                self.tell_new_process(_window, cx);
             }
             if let Ok(mut bounds) = self.runtime.element_bounds.lock() {
                 bounds.begin_frame(self.window_id);
@@ -1416,6 +1512,10 @@ pub(crate) enum WindowCommand {
         runtime_id: u64,
         window_id: u64,
     },
+    /// Which displays there are, for a window that is about to open.
+    Displays {
+        reply: std::sync::mpsc::SyncSender<Vec<crate::window_place::Display>>,
+    },
     /// A window that has a process got or lost the focus, or closed. `since`: it was looked at
     /// a moment ago, after that move, when none had it.
     FocusMoved {
@@ -1774,6 +1874,12 @@ impl OpeningWindow {
     ) {
         let result = opened.map_err(|error| error.to_string()).map(|handle| {
             crate::app_icon::attach(&handle, app_icon, cx);
+            if let Some(place) = &self.state.opens_at {
+                let _ = handle.update(cx, |_root, window, cx| {
+                    crate::window_place::put(window, cx, place)
+                });
+                self.view.update(cx, |root, _cx| root.on_its_way = false);
+            }
             if self.runtime.own_window.is_some() {
                 // It may have got the focus before it could be heard of.
                 focus_moved(None);
@@ -1891,6 +1997,9 @@ fn handle_window_command(
                 cx,
             );
             let _ = reply.send(result);
+        }
+        WindowCommand::Displays { reply } => {
+            let _ = reply.try_send(crate::window_place::displays(cx));
         }
         WindowCommand::Redraw {
             runtime_id,

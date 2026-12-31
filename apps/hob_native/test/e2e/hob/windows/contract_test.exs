@@ -15,25 +15,23 @@ defmodule Hob.Windows.ContractE2ETest do
     end
 
     test "one notice for a queue that fills, and the next only after a drain", %{id: id} do
-      :ok = GPUI.open(id, options("notices"), frame(1), self())
-      {:ok, runtime} = GPUI.runtime(id)
+      runtime = open_settled(id, "notices")
       queue(runtime, id, 1..3)
 
       assert_receive {:hob_events, ^id}
       refute_received {:hob_events, ^id}
       info = %{modifiers: []}
-      assert GPUI.drain(id) == {:ok, for(n <- 1..3, do: {:click, n, info})}
-      assert GPUI.drain(id) == {:ok, []}
+      assert drained(id) == for(n <- 1..3, do: {:click, n, info})
+      assert drained(id) == []
 
       queue(runtime, id, 4..4)
       assert_receive {:hob_events, ^id}
-      assert GPUI.drain(id) == {:ok, [{:click, 4, info}]}
+      assert drained(id) == [{:click, 4, info}]
     end
 
     test "an ID is one window at a time, and its events are its own", %{id: id} do
-      :ok = GPUI.open(id, options("once"), frame(1), self())
+      runtime = open_settled(id, "once")
       assert GPUI.open(id, options("twice"), frame(1), self()) == {:error, :already_open}
-      {:ok, runtime} = GPUI.runtime(id)
       queue(runtime, id, 1..3)
       before = GPUI.dropped_events()
 
@@ -49,7 +47,7 @@ defmodule Hob.Windows.ContractE2ETest do
       assert GPUI.dropped_events() == before + 4
 
       assert GPUI.open(id, options("again"), frame(1), self()) == :ok
-      assert GPUI.drain(id) == {:ok, []}
+      assert drained(id) == []
     end
 
     test "nobody else may update or drain a window, but anyone may close it", %{id: id} do
@@ -76,8 +74,10 @@ defmodule Hob.Windows.ContractE2ETest do
 
     test "only the window of a dead process can be kept, and the next one gets it", %{id: id} do
       assert GPUI.keep(id) == {:error, :unknown_window}
-      {pid, monitor} = spawn_monitor(fn -> window_for(id, 1) end)
-      {:ok, runtime} = await_window(id)
+      test = self()
+      {pid, monitor} = spawn_monitor(fn -> window_for(id, 1, test) end)
+      assert_receive {:settled, ^id}, 30_000
+      {:ok, runtime} = GPUI.runtime(id)
       assert GPUI.keep(id) == {:error, :process_is_alive}
 
       queue(runtime, id, 1..3)
@@ -101,7 +101,7 @@ defmodule Hob.Windows.ContractE2ETest do
       {:ok, _window_id} = Backend.await_frame(runtime, id, 5_000)
       queue(runtime, id, 5..5)
       assert_receive {:hob_events, ^id}
-      assert GPUI.drain(id) == {:ok, [{:click, 5, %{modifiers: []}}]}
+      assert drained(id) == [{:click, 5, %{modifiers: []}}]
     end
 
     test "a request to close that waited as the process died is passed on", %{id: id} do
@@ -185,7 +185,7 @@ defmodule Hob.Windows.ContractE2ETest do
   end
 
   defp options(title),
-    do: %{title: title, size: {200, 100}, min_size: nil, resizable: true, chrome: :system}
+    do: Hob.Window.Options.new!(title: title, size: {200, 100}) |> Map.delete(:remember)
 
   defp frame(number),
     do: %{
@@ -196,9 +196,35 @@ defmodule Hob.Windows.ContractE2ETest do
 
   defp text(text), do: %{type: :text, attrs: %{}, children: [text]}
 
+  # A window whose process has heard how the window is, so that nothing else waits.
+  defp open_settled(id, title) do
+    :ok = GPUI.open(id, options(title), frame(1), self())
+    runtime = settle(id)
+    assert_received {:hob_events, ^id}
+    runtime
+  end
+
+  defp settle(id) do
+    runtime = await_drawn(id)
+    {:ok, _about_the_window} = GPUI.drain(id)
+    runtime
+  end
+
+  # But for what a window is told about itself, which comes when the system pleases.
+  defp drained(id) do
+    {:ok, events} = GPUI.drain(id)
+    Enum.reject(events, &match?({:window, _what, _value}, &1))
+  end
+
   # Run in a process of its own, which has the window until it is killed.
-  defp window_for(id, number) do
+  defp window_for(id, number, test \\ nil) do
     :ok = GPUI.open(id, options("left"), frame(number), self())
+
+    if test do
+      settle(id)
+      send(test, {:settled, id})
+    end
+
     Process.sleep(:infinity)
   end
 

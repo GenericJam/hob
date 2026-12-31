@@ -337,8 +337,14 @@ defmodule Hob.Codegen.Native.Window do
   # Windows with a process of their own (`Hob.Native.GPUI`, `src/window_process.rs`). Only
   # opening waits for the thread that draws; an update decodes a whole tree.
   @nif schedule: :dirty_io
-  @spec window_process_open(term()) :: R.nif_result(term())
-  defnif(window_process_open(window), do: window_process_open_impl(nif_env(), window))
+  @spec window_process_open(term(), term()) :: R.nif_result(term())
+  defnif window_process_open(window, place) do
+    window_process_open_impl(nif_env(), window, place)
+  end
+
+  @nif schedule: :dirty_io
+  @spec window_process_displays() :: R.nif_result(term())
+  defnif(window_process_displays(), do: window_process_displays_impl(nif_env()))
 
   @nif schedule: :dirty_cpu
   @spec window_process_update(R.u64(), term(), [{String.t(), String.t(), boolean(), boolean()}]) ::

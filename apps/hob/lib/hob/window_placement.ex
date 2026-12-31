@@ -2,10 +2,10 @@ defmodule Hob.WindowPlacement do
   @moduledoc """
   Remembers where a window was: its size, position, display and whether it was maximised.
 
-  It is kept in `Hob.Settings`, so without a repo it is forgotten when the app stops.
+  A `Hob.Window` does this by itself when it is opened with `:remember` (`Hob.Window.Options`). An
+  app on `Hob.Runtime` can only use the size.
 
-  hob can't yet tell an app which displays there are, or open a window at a place. Until it can,
-  only the size is of use.
+  It is kept in `Hob.Settings`, so without a repo it is forgotten when the app stops.
 
   Displays come and go between two starts, so what was saved is not where the window should
   open. `restore/2` works that out from the displays there are now. What may surprise:
