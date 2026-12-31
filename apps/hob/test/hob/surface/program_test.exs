@@ -7,7 +7,7 @@ defmodule Hob.Surface.ProgramTest do
   import Hob.TestSupport.OSProcesses
 
   alias Hob.Surface
-  alias Hob.Surface.{Program, Protocol}
+  alias Hob.Surface.{Program, Protocol, Reader}
   alias Hob.TestSupport.SurfaceGenerators, as: Gen
 
   @programs Path.expand("../../support/programs", __DIR__)
@@ -445,6 +445,59 @@ defmodule Hob.Surface.ProgramTest do
 
       refute log =~ "not found"
       assert Path.wildcard(Path.join(System.tmp_dir!(), "hob-surface-*")) == []
+    end
+
+    test "starts though its guard is slow, as after a computer has stood still" do
+      with_mkfifo("sleep 6")
+      assert parrot(max_restarts: 0) |> await_running()
+    end
+
+    test "says so when its guard doesn't answer, and leaves nothing behind" do
+      with_mkfifo("sleep 1")
+      Process.flag(:trap_exit, true)
+      limits = %{max_frame_bytes: 1_000, max_message_bytes: 1_000}
+      reader = Reader.start_link(["true"], [guard_timeout: 100], limits)
+      assert_receive {^reader, {:not_started, :guard_timeout}}
+      assert_receive {:EXIT, ^reader, :normal}
+
+      # The guard finds its input ended, once it gets there.
+      Process.sleep(1_500)
+      assert Path.wildcard(Path.join(System.tmp_dir!(), "hob-surface-*")) == []
+    end
+
+    test "is started again when its guard didn't answer" do
+      surface = parrot()
+
+      log =
+        capture_log(fn ->
+          %{reader: reader} = :sys.get_state(surface)
+          send(surface, {reader, {:not_started, :guard_timeout}})
+
+          assert await(surface, &(elem(&1, 0) == :status && elem(&1, 1))) ==
+                   {:restarting, {:not_started, :guard_timeout}}
+
+          await_running(surface)
+        end)
+
+      assert log =~ "the shell that guards it didn't answer. Starting it again"
+      assert Program.info(surface).restarts == 1
+    end
+
+    # Guards take `mkfifo` from the PATH. This one does `first` before what it should.
+    defp with_mkfifo(first) do
+      path = System.get_env("PATH")
+      dir = Path.join(System.tmp_dir!(), "mkfifo-#{System.unique_integer([:positive])}")
+      File.mkdir_p!(dir)
+
+      on_exit(fn ->
+        System.put_env("PATH", path)
+        File.rm_rf!(dir)
+      end)
+
+      script = "#!/bin/sh\n#{first}\nexec #{System.find_executable("mkfifo")} \"$@\"\n"
+      File.write!(Path.join(dir, "mkfifo"), script)
+      File.chmod!(Path.join(dir, "mkfifo"), 0o755)
+      System.put_env("PATH", dir <> ":" <> path)
     end
 
     test "starts in another directory with a relative TMPDIR too" do
