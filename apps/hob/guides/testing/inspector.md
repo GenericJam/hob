@@ -1264,7 +1264,9 @@ password` (reads `HOB_SECRET_PASSWORD`, preferred) / `--secret password=...` (vi
 the process list) on `mix hob.smoke` and `mix hob.inspect run_flow`. `mix hob.gen.flow_test`
 turns secret steps into `System.fetch_env!("HOB_SECRET_<FIELD>")`.
 
-Your application may print, log or return a secret it was given. In the flow's report and
+Your application may print, log or return a secret it was given. Hob looks for it in the finished
+text and masks what it finds. That is a net and not a wall: if you need to be certain, use the
+password of a test account. In the flow's report and
 trace, and in what `mix hob.smoke` prints and writes, it is replaced by `[masked]`: as it is,
 as `inspect/1` or JSON quotes it, and its first part where a text was cut (`hunt…`). This has
 limits:

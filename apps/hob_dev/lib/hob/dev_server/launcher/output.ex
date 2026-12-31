@@ -7,6 +7,8 @@ defmodule Hob.DevServer.Launcher.Output do
 
   @doc "`lines` with `secrets` masked."
   @spec mask([String.t()], [String.t()]) :: [String.t()]
+  def mask([], _secrets), do: []
+
   def mask(lines, secrets),
     do: lines |> Enum.join("\n") |> Flow.scrub_values(secrets) |> String.split("\n")
 

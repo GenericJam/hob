@@ -224,7 +224,7 @@ defmodule Mix.Tasks.Hob.SmokeTest do
   test "a secret the app printed is masked when it stops, and when it doesn't start",
        %{tmp: tmp, flows: flows} do
     flow!(flows, "a_crash", [%{cmd: "settle", args: %{fake_crash: true}}])
-    secret = ["--secret", "password=hunter\nsecond \"line\""]
+    secret = ["--secret", "password=hunter\r\nsecond \"line\""]
 
     assert_raise Mix.Error, ~r/a_crash/, fn -> smoke(secret ++ [flows], tmp) end
     out = output()

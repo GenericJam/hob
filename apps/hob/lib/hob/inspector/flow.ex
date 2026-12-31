@@ -554,14 +554,16 @@ defmodule Hob.Inspector.Flow do
   @quoted_times 3
 
   defp spellings(secrets) do
+    # A captured program's output is read by lines, where `\r\n` becomes `\n`.
     quoted =
       secrets
-      |> Enum.flat_map(&Enum.uniq([&1, String.replace_invalid(&1)]))
+      |> Enum.flat_map(&[&1, String.replace(&1, "\r\n", "\n")])
+      |> Enum.flat_map(&Enum.uniq([&1, String.replace_invalid(&1) | erlang(&1)]))
       |> Stream.iterate(fn texts -> texts |> Enum.flat_map(&quoted/1) |> Enum.uniq() end)
       |> Enum.take(@quoted_times + 1)
       |> Enum.concat()
 
-    Enum.uniq(quoted ++ Enum.flat_map(secrets, &(bytes(&1) ++ erlang(&1))))
+    Enum.uniq(quoted ++ Enum.flat_map(secrets, &bytes/1))
   end
 
   defp quoted(text) do
@@ -594,7 +596,8 @@ defmodule Hob.Inspector.Flow do
   defp put_start(<<>>, starts), do: starts
 
   # Where the start of a spelling stands before a cut. The text is read once, and only as far before
-  # each cut as a spelling is long.
+  # each cut as a spelling is long. A secret that repeats itself, like `aaaa`, takes longer: each of
+  # its places can be where it begins.
   defp cut_short(text, known) do
     {cuts, _read} =
       text

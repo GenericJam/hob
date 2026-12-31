@@ -60,10 +60,11 @@ defmodule Hob.Inspector.FlowSecretsTest do
         format <- ["~p", "~tp"] do
       text = IO.chardata_to_string(:io_lib.format("bad: " <> format, [secret]))
       assert scrub(text, secret) in [~S(bad: <<"[masked]">>), ~S(bad: <<"[masked]"/utf8>>)]
+      assert scrub(inspect(text), secret) =~ ~S(bad: <<\"[masked]\")
     end
   end
 
-  test "the work grows with the text and the secret, not with one times the other" do
+  test "for a secret that doesn't repeat itself letter by letter, twice of both is twice the work" do
     work = fn times ->
       text = String.duplicate("hunter ..., x...", 100 * times)
       secret = String.duplicate(~S(hunter2"x\y), 5 * times)
@@ -75,6 +76,11 @@ defmodule Hob.Inspector.FlowSecretsTest do
     end
 
     assert work.(8) < 16 * work.(1)
+  end
+
+  test "a secret is masked where its line ends were changed" do
+    assert scrub("got pw_one\npw_two", "pw_one\r\npw_two") == "got [masked]"
+    assert scrub(inspect("pw_one\npw_two"), "pw_one\r\npw_two") == ~S("[masked]")
   end
 
   test "secrets that overlap leave nothing of each other" do
