@@ -87,6 +87,7 @@ defmodule Hob.Inspector do
   alias Hob.Runtime
 
   @settle_ms 60
+  @same_frame_ms 1_000
   @timeout 5_000
 
   # How long to look for whether a step's text belongs to a masked input. Unanswered
@@ -704,25 +705,41 @@ defmodule Hob.Inspector do
   @spec os_a11y(GenServer.server(), keyword()) :: map()
   def os_a11y(runtime, opts \\ []) do
     window_id = window_id(runtime, opts)
-
-    os =
-      case Runtime.os_accessibility(runtime, window_id) do
-        {:ok, read} ->
-          OSA11y.read(read)
-
-        {:error, {:unsupported, reason}} ->
-          raise ArgumentError, "os_a11y: #{reason}"
-
-        {:error, :unsupported} ->
-          raise ArgumentError, "os_a11y: this display has no operating system window to read"
-
-        {:error, reason} ->
-          raise ArgumentError, "os_a11y: #{inspect(reason)}"
-      end
-
-    model = model(runtime, window_id)
+    # Says first when there is nothing to read, and turns the app's accessibility on, which draws.
+    os_tree!(runtime, window_id)
+    deadline = System.monotonic_time(:millisecond) + @same_frame_ms
+    {os, model} = same_frame(runtime, window_id, model(runtime, window_id), deadline)
     nodes = Model.aria(model, 0, include_live_regions: true)
-    OSA11y.report(os, nodes, opts)
+
+    OSA11y.report(os, nodes, Keyword.put(opts, :out_of_view, Model.out_of_view(model)))
+  end
+
+  # The system's tree and the layout can't be read at once. A frame drawn between them would
+  # show up as differences, so they are read again; a window that never stops drawing gets the
+  # last pair.
+  defp same_frame(runtime, window_id, before, deadline) do
+    os = os_tree!(runtime, window_id)
+    model = model(runtime, window_id)
+
+    if model.frame == before.frame or System.monotonic_time(:millisecond) > deadline,
+      do: {os, model},
+      else: same_frame(runtime, window_id, model, deadline)
+  end
+
+  defp os_tree!(runtime, window_id) do
+    case Runtime.os_accessibility(runtime, window_id) do
+      {:ok, read} ->
+        OSA11y.read(read)
+
+      {:error, {:unsupported, reason}} ->
+        raise ArgumentError, "os_a11y: #{reason}"
+
+      {:error, :unsupported} ->
+        raise ArgumentError, "os_a11y: this display has no operating system window to read"
+
+      {:error, reason} ->
+        raise ArgumentError, "os_a11y: #{inspect(reason)}"
+    end
   end
 
   @doc """

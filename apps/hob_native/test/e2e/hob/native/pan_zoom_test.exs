@@ -67,6 +67,65 @@ defmodule Hob.Native.PanZoomE2ETest do
     end
   end
 
+  defmodule LaterView do
+    use Hob.View
+
+    alias Hob.UI
+
+    @impl Hob.View
+    def render(assigns) do
+      ~HOB"""
+      <div class="flex w-full h-full p-2 bg-white">
+        <div class="w-[100px]" />
+        <UI.pan_zoom :if={assigns.shown} id="page" label="Scanned page"
+          class="w-[200px] h-[150px] bg-slate-200" content_width={800} content_height={600}
+          phx-change="view">
+          <div id="paper" class="w-full h-full bg-[#f8fafc]" />
+        </UI.pan_zoom>
+      </div>
+      """
+    end
+
+    @impl Hob.View
+    def handle_event("toggle", _event, assigns),
+      do: {:noreply, %{assigns | shown: not assigns.shown}}
+  end
+
+  defmodule LaterApp do
+    use Hob.Application
+
+    @impl Hob.Application
+    def mount(_args) do
+      {:ok,
+       [
+         window "Hob Pan Zoom Later E2E #{System.unique_integer([:positive])}" do
+           size(440, 380)
+           root(LaterView, shown: false)
+         end
+       ]}
+    end
+  end
+
+  # Its size is known only once a frame is laid out; until then it is taken to be the window's.
+  # No pointer moves here, so nothing else draws the window a second time.
+  test "a viewport that appears later shows its content fitted", %{desktop: desktop} do
+    runtime = start_runtime!(desktop, app: LaterApp)
+
+    for _time <- 1..5 do
+      Hob.Test.click(runtime, "toggle")
+      Inspector.settle(runtime)
+
+      assert [%{x: x, y: y, width: 200.0, height: 150.0}] =
+               Inspector.find(runtime, test_id: "page")
+
+      assert [%{x: ^x, y: ^y, width: 200.0, height: 150.0}] =
+               Inspector.find(runtime, test_id: "paper")
+
+      Hob.Test.click(runtime, "toggle")
+      Inspector.settle(runtime)
+    end
+  end
+
   setup %{desktop: desktop} do
     runtime = start_runtime!(desktop, app: PageApp)
     Inspector.settle(runtime)

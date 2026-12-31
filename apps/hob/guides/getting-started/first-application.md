@@ -18,7 +18,6 @@ Enable the native display outside tests in your application's configuration:
 ```elixir
 # config/config.exs
 config :hob_native, build_native: config_env() != :test
-config :hob_native, Hob.Native, host: :gpui_component
 ```
 
 This keeps renderer-independent tests free of Rust and native-library
