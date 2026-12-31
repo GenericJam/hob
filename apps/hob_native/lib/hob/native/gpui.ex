@@ -47,7 +47,9 @@ defmodule Hob.Native.GPUI do
 
   require Logger
 
+  alias Hob.Element.RefusedError
   alias Hob.Native.Backend
+  alias Hob.Native.Controls
   alias Hob.Native.Environment
   alias Hob.Native.GPUI.Events
   alias Hob.Native.GPUI.Gaps
@@ -72,7 +74,7 @@ defmodule Hob.Native.GPUI do
       root: %{tree: frame.tree}
     }
 
-    with :ok <- Backend.window_process_open(window),
+    with :ok <- window |> Backend.window_process_open() |> name_controls(frame.tree),
          do: Gaps.warn_of_menus(window_id, frame.menus)
   end
 
@@ -81,7 +83,9 @@ defmodule Hob.Native.GPUI do
 
   @impl Hob.Native
   def update(window_id, frame) do
-    with :ok <- Backend.window_process_update(window_id, frame.tree),
+    drawn = Backend.window_process_update(window_id, frame.tree)
+
+    with :ok <- name_controls(drawn, frame.tree),
          do: Gaps.warn_of_menus(window_id, frame.menus)
   end
 
@@ -191,4 +195,16 @@ defmodule Hob.Native.GPUI do
   """
   @spec runtime(Hob.Native.window_id()) :: {:ok, reference()} | {:error, :unknown_window}
   def runtime(window_id), do: Backend.window_process_runtime(window_id)
+
+  # A library without controls says no more than this of a tree that has one.
+  defp name_controls({:error, :invalid_tree} = refused, tree) do
+    with {:ok, host} <- Backend.host_info(),
+         message when is_binary(message) <- Controls.refusal(tree, host) do
+      raise RefusedError, message
+    else
+      _another_cause -> refused
+    end
+  end
+
+  defp name_controls(drawn, _tree), do: drawn
 end

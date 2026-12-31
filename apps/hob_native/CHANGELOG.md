@@ -8,11 +8,11 @@
   and its process is told when events wait: hob polls nothing. Two idle windows need about a seventh
   of the processor time they need under `Hob.Runtime`. Its docs list what is still missing there.
   (GenericJam/hob#12)
+- The inspector sees and drives the windows of `Hob.Native.GPUI`, screenshots included.
+  (GenericJam/hob#66)
 - These windows show pictures (`Hob.Picture`) and streams (`Hob.Stream.open/2`), and are drawn at the
   user's text size. `Hob.Native.GPUI.pictures/0` says how many pictures there are and how much
   memory they take. (#64)
-- The inspector sees and drives the windows of `Hob.Native.GPUI`, screenshots included.
-  (GenericJam/hob#66)
 
 ### Changed
 
@@ -22,6 +22,8 @@
 
 ### Fixed
 
+- A `Hob.Window` with a control on a host without controls names the control and the setting.
+  `Hob.Windows.open/5` returned `{:error, :invalid_tree}`. (#83)
 - On Linux (X11) all files of a drop arrive. Of a long list only the first 4 KB did, some 60 files, the
   last with its name cut off, and nothing of a list that the other program sent in pieces. (#63)
 - A program that drags something over a window on Linux (X11) can't fill the app's memory, stop its drops
