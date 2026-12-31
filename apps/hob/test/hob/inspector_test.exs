@@ -538,11 +538,13 @@ defmodule Hob.InspectorTest do
   test "a window moves to screen points, or into a display's corner or centre",
        %{runtime: runtime} do
     assert %{screen: %{x: 140.0, y: 90.0}} = Inspector.move_window(runtime, {140, 90})
-    assert [%{kind: "place", x: 140, y: 90}] = injected([:kind, :x, :y])
+    assert [%{kind: "place", x: 140, y: 90} = place] = injected([:kind, :x, :y, :key])
+    refute place[:key]
 
     # From the other display's top-left corner.
     Inspector.move_window(runtime, {10, 20}, display: 7)
-    assert [%{x: 1450.0, y: 20.0}] = injected([:x, :y])
+    # The native side is told which display: another one can have the same points.
+    assert [%{x: 1450.0, y: 20.0, key: "7"}] = injected([:x, :y, :key])
 
     # Centred in its visible area: (1920 - 400) / 2 right of it, (1040 - 300) / 2 down.
     Inspector.move_window(runtime, nil, display: 7)

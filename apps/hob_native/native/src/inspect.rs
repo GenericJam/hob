@@ -1117,7 +1117,8 @@ pub(crate) struct InjectedInput {
     pub(crate) button: String,
     pub(crate) modifiers: Vec<String>,
     /// A keystroke (`key`), the text to type (`text`), the id to focus (`focus`), the lazy
-    /// collection to scroll (`reveal`), the phase of a gesture's step (`pinch`, `touch`
+    /// collection to scroll (`reveal`), the id of the display a window goes to (`place`;
+    /// empty: the one that has the point), the phase of a gesture's step (`pinch`, `touch`
     /// and `scroll`: `start`, `move`, `end` or `cancel`; a `scroll` without one is a
     /// wheel's turn) or the text an input method composes or commits (`compose_mark`,
     /// `compose_commit`).
@@ -1376,6 +1377,7 @@ pub(crate) fn platform_inputs(input: &InjectedInput) -> Result<Vec<InjectedActio
         "place" => Ok(vec![InjectedAction::Window(WindowOp::Place {
             x: input.x as f32,
             y: input.y as f32,
+            display: input.key.parse().ok(),
         })]),
         "display_scale" => Ok(vec![InjectedAction::Window(WindowOp::DisplayScale(
             (input.x != 0.0).then_some(input.x as f32),
@@ -2323,7 +2325,19 @@ mod tests {
         );
         assert_eq!(
             op(input("place", "", "", &[])),
-            WindowOp::Place { x: 10.0, y: 20.0 }
+            WindowOp::Place {
+                x: 10.0,
+                y: 20.0,
+                display: None
+            }
+        );
+        assert_eq!(
+            op(input("place", "", "7", &[])),
+            WindowOp::Place {
+                x: 10.0,
+                y: 20.0,
+                display: Some(7)
+            }
         );
 
         let mut scale = input("display_scale", "", "", &[]);

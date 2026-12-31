@@ -433,15 +433,18 @@ impl Platform for HeadlessPlatform {
         options.show = false;
         options.focus = false;
         #[cfg(target_os = "windows")]
-        let bounds = options.bounds;
+        let (bounds, display) = (options.bounds, options.display_id);
         let inner = self.inner.open_window(handle, options)?;
         // gpui_platform_windows creates windows at `CW_USEDEFAULT` and places them when first shown.
+        // The bounds are points of the display they are on, whose scale the window takes there.
         #[cfg(target_os = "windows")]
         win32::set_client_bounds(
             inner.get_raw_handle(),
             Some(bounds.origin),
             bounds.size,
-            inner.scale_factor(),
+            display
+                .and_then(|id| crate::dpi::display_scale(u64::from(id)))
+                .unwrap_or_else(|| inner.scale_factor()),
         );
 
         let executor = self.inner.foreground_executor();
