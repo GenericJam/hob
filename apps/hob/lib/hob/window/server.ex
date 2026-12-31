@@ -377,13 +377,7 @@ defmodule Hob.Window.Server do
 
   # A window that is gone stops at once: what is still in its mailbox would run for nothing.
   defp shown(%{gone?: true} = state), do: {:stop, {:update_failed, :unknown_window}, state}
-  defp shown(state), do: {:noreply, let_go_of_pictures(state)}
-
-  defp let_go_of_pictures(state) do
-    shown = Pictures.shown(state.frame.tree)
-    due? = state.collect_due? or Pictures.collect_later?(state.pictures, shown)
-    %{state | pictures: shown, collect_due?: due?}
-  end
+  defp shown(state), do: {:noreply, state}
 
   defp edit?({:change, _tag, _value}), do: true
   defp edit?(_event), do: false
@@ -531,6 +525,8 @@ defmodule Hob.Window.Server do
        do: state
 
   defp send_frame(frame, state, delays) do
+    state = let_go_of_pictures(frame, state)
+
     case state.native.update(state.window_id, frame) do
       :ok ->
         %{state | frame: frame, send_due?: false, retry: nil, gave_up?: false}
@@ -541,6 +537,12 @@ defmodule Hob.Window.Server do
       {:error, reason} ->
         retry_update(%{state | frame: frame, send_due?: true}, delays, reason)
     end
+  end
+
+  defp let_go_of_pictures(frame, state) do
+    shown = Pictures.shown(frame.tree)
+    due? = state.collect_due? or Pictures.collect_later?(state.pictures, shown)
+    %{state | pictures: shown, collect_due?: due?}
   end
 
   # A try that is planned already will send this frame.
