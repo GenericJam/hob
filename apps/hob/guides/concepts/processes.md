@@ -116,6 +116,9 @@ where it was when it was last closed, on the displays there are. Opening a name 
   menus is logged once, in development too, by its place and kind.
 - **`focus(socket, "title")` puts the caret in the field with that `id`,** also in one that this very
   change brings to the screen. It is the way in a `Hob.Window`; `focus_request` is for `Hob.Runtime`.
+- **`Hob.Windows.quit(MyApp.Windows)` asks every window,** through `handle_close/1`, and closes none
+  before all have agreed. Then the app stops. While developing it only says so in the log
+  (`:on_quit`).
 - **The system decides which window has the focus.** `focus_window` asks for it, and the window that gets it
   is sent `{:window, :focus}`.
 - **Slow work belongs in `start_async/3`.** A slow handler delays no other window, but its own

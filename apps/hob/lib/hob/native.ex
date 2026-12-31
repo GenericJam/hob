@@ -70,10 +70,9 @@ defmodule Hob.Native do
 
     * **Close** (`:close_window`) is the same as the close button. The window that has the focus
       gets `{:window, :close_request}`, and decides.
-    * **Quit** (`:quit`) asks every window in turn, the same way. One that stays open, for a note
-      that isn't saved, stops it: the windows after it aren't asked. When the system shuts down it
-      asks the same way, in the time the system gives. An app that doesn't answer isn't waited for
-      for ever.
+    * **Quit** (`:quit`) is told to `Hob.Windows`, the process given to `c:follow_focus/1`, as
+      `{:hob_quit}`. It asks the windows and stops the app if they agree. The native side asks no
+      window and closes none.
 
   `Hob.Native.GPUI` doesn't show menus yet, so nothing sends either.
 
