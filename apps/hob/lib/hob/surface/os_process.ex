@@ -108,7 +108,7 @@ defmodule Hob.Surface.OSProcess do
 
     cond do
       path == nil -> {:error, {:not_found, executable}}
-      opts[:cd] && not File.dir?(opts[:cd]) -> {:error, {:not_found, opts[:cd]}}
+      opts[:cd] && not File.dir?(opts[:cd], [:raw]) -> {:error, {:not_found, opts[:cd]}}
       true -> start(:os.type(), path, args, options, opts[:guard_timeout] || @guard_timeout)
     end
   end
