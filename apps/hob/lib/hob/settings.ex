@@ -9,7 +9,9 @@ defmodule Hob.Settings do
 
     * No call here holds a window up. Another copy of the app that is updating the database can
       keep it for seconds. After 200 ms every function here answers from memory instead, and
-      does so at once until the database is free again.
+      does so at once until the database is free again. Only who asks for a value before anything
+      was read, when the app has just started, can wait longer, but all who do so together not
+      over 5 seconds. A value that was stored or deleted since then is known.
     * So `:ok` from `put/2` means that the value counts from now on, in this copy of the app.
       Nearly always it is in the database too. If not, it is saved as soon as that is possible,
       the last value for each key. That it couldn't be saved is logged, and `flush/0` tells.
@@ -50,9 +52,7 @@ defmodule Hob.Settings do
   ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
   """
 
-  # How long a caller waits for the database, in milliseconds. Who asks for a value before the
-  # table was ever read waits longer, since there is nothing in memory yet. Reading doesn't have
-  # to wait for another copy that is writing.
+  # In milliseconds. "How long callers wait" below says what the first two are for.
   @patience 200
   @first_patience 5_000
   @retry_after 1_000
@@ -63,7 +63,7 @@ defmodule Hob.Settings do
 
   @doc "Starts the process. There is one, named `Hob.Settings`."
   @spec start_link(keyword()) :: GenServer.on_start()
-  def start_link(_opts \\ []), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
+  def start_link(opts \\ []), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
 
   @doc """
   The value stored under `key`, or `default` if there is none.
@@ -167,10 +167,10 @@ defmodule Hob.Settings do
   # Everything that uses the database does so in a round: a process of its own saves what isn't
   # saved yet and reads the whole table. There is one round at a time, and the first one only
   # reads. Callers wait for the first round that begins after they asked and does what they need,
-  # or for as long as they have patience.
+  # or for as long as the rule under "How long callers wait" lets them.
 
   @impl GenServer
-  def init(nil) do
+  def init(opts) do
     Process.flag(:trap_exit, true)
 
     {:ok,
@@ -185,14 +185,15 @@ defmodule Hob.Settings do
        round: nil,
        # The callers waiting for the next one.
        waiting: [],
-       # Whether the database has kept a caller waiting too long and hasn't answered since. An
-       # error that comes at once is no reason to stop asking.
-       behind?: false,
+       # How late the database is, see "How long callers wait": 0, @patience or @first_patience.
+       late: 0,
        # What went wrong in the last round.
        error: nil,
        retry: nil,
        warned?: false,
-       subscribers: %{}
+       subscribers: %{},
+       # The property test has a clock of its own.
+       send_after: Keyword.get(opts, :send_after, &Process.send_after/3)
      }}
   end
 
@@ -217,25 +218,68 @@ defmodule Hob.Settings do
       not repo_started?() ->
         {:reply, answer(request, %{state | error: :no_repo}), retry_later(state)}
 
-      state.behind? and request != :flush ->
-        {:reply, answer(request, state), state}
+      late?(request, state) ->
+        # What was just stored may be what somebody waits for.
+        {:reply, answer(request, state), state |> retry_later() |> let_go()}
 
       true ->
-        if request != :flush,
-          do: Process.send_after(self(), {:patience, from}, patience(request, state))
-
         {:noreply, begin_round(%{state | waiting: [{from, request} | state.waiting]})}
     end
   end
 
-  defp patience({:change, _name, _change}, _state), do: @patience
-  defp patience(_question, %{read?: true}), do: @patience
-  defp patience(_question, _state), do: @first_patience
+  # ── How long callers wait ─────────────────────────────────────────────────
+  #
+  # Nobody waits for a round that is older than 200 ms if memory has the answer, or older than 5
+  # seconds if it doesn't, which is so only before the first reading. Once a round has taken 5
+  # seconds, or has failed after more than 200 ms, every answer comes at once until a round has
+  # succeeded; `:retry` begins one each second. So before the first reading all callers together
+  # wait 5 seconds at most for a database that doesn't answer. A round that fails sooner changes
+  # nothing: the next caller may ask again.
+  #
+  # `flush/0` is the exception. It waits for the end of a round, however long that takes.
+  #
+  # `late` is all there is to know for this. Only a timer of the round and the round's end change it.
+
+  defp late?(:flush, _state), do: false
+
+  defp late?(request, state),
+    do: state.late >= if(known?(request, state), do: @patience, else: @first_patience)
+
+  # Whether memory has the answer. Before the first reading it has what was stored or deleted.
+  defp known?({:change, _name, _change}, _state), do: true
+  defp known?({:get, name}, state), do: loaded?(state) or is_map_key(state.unsaved, name)
+  defp known?(_question, state), do: loaded?(state)
+
+  defp round_is_late(state, age), do: let_go(%{state | late: max(state.late, age)})
+
+  defp round_failed(%{late: 0} = state), do: state
+  defp round_failed(state), do: %{state | late: @first_patience}
+
+  defp round_succeeded(state), do: %{state | late: 0}
+
+  # Answers everyone who has waited long enough.
+  defp let_go(%{round: {monitor, sent, callers}} = state) do
+    %{
+      state
+      | waiting: let_go(state.waiting, state),
+        round: {monitor, sent, let_go(callers, state)}
+    }
+  end
+
+  defp let_go(state), do: state
+
+  defp let_go(callers, state) do
+    {late, others} = Enum.split_with(callers, fn {_from, request} -> late?(request, state) end)
+    for {from, request} <- late, do: GenServer.reply(from, answer(request, state))
+    others
+  end
+
+  # ── Answers ───────────────────────────────────────────────────────────────
 
   defp answer(:loaded?, state), do: loaded?(state)
 
   defp answer({:get, name}, state) do
-    if loaded?(state) or is_map_key(state.values, name),
+    if known?({:get, name}, state),
       do: Map.fetch(state.values, name),
       else: {:not_loaded, state.error}
   end
@@ -300,7 +344,7 @@ defmodule Hob.Settings do
 
   defp retry_later(%{retry: nil} = state) do
     if repo() && (state.error != nil or state.unsaved != %{}),
-      do: %{state | retry: Process.send_after(self(), :retry, @retry_after)},
+      do: %{state | retry: state.send_after.(self(), :retry, @retry_after)},
       else: state
   end
 
@@ -315,6 +359,7 @@ defmodule Hob.Settings do
     round = fn -> exit({:round, round(repo, changes, rows)}) end
     # Linked, or an old value could still be written after this process has been started again.
     {_pid, monitor} = Process.spawn(round, [:link, :monitor])
+    state.send_after.(self(), {:late, monitor, @patience}, @patience)
     %{state | round: {monitor, changes, state.waiting}, waiting: []}
   end
 
@@ -342,29 +387,20 @@ defmodule Hob.Settings do
   def handle_info({:DOWN, _ref, :process, pid, _reason}, state),
     do: {:noreply, %{state | subscribers: Map.delete(state.subscribers, pid)}}
 
-  def handle_info({:patience, from}, %{round: {monitor, sent, callers}} = state) do
-    case List.keyfind(callers ++ state.waiting, from, 0) do
-      {^from, request} ->
-        GenServer.reply(from, answer(request, state))
-
-        {:noreply,
-         %{
-           state
-           | behind?: true,
-             waiting: List.keydelete(state.waiting, from, 0),
-             round: {monitor, sent, List.keydelete(callers, from, 0)}
-         }}
-
-      nil ->
-        {:noreply, state}
-    end
+  def handle_info({:late, monitor, @patience}, %{round: {monitor, _, _}} = state) do
+    left = @first_patience - @patience
+    state.send_after.(self(), {:late, monitor, @first_patience}, left)
+    {:noreply, round_is_late(state, @patience)}
   end
+
+  def handle_info({:late, monitor, age}, %{round: {monitor, _, _}} = state),
+    do: {:noreply, round_is_late(state, age)}
+
+  # That round has ended in time.
+  def handle_info({:late, _monitor, _age}, state), do: {:noreply, state}
 
   # The end of a round, for which there is the monitor.
   def handle_info({:EXIT, _pid, _reason}, state), do: {:noreply, state}
-
-  # The caller was answered in time.
-  def handle_info({:patience, _from}, state), do: {:noreply, state}
 
   def handle_info(:retry, state) do
     state = %{state | retry: nil}
@@ -390,7 +426,7 @@ defmodule Hob.Settings do
       )
 
     update_values(
-      %{state | rows: rows, unsaved: unsaved, read?: true, behind?: false, error: nil},
+      round_succeeded(%{state | rows: rows, unsaved: unsaved, read?: true, error: nil}),
       values,
       []
     )
@@ -411,7 +447,7 @@ defmodule Hob.Settings do
       )
     end
 
-    retry_later(%{state | error: error})
+    %{state | error: error} |> round_failed() |> retry_later()
   end
 
   defp describe(nil), do: "it doesn't answer"
