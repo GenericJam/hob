@@ -352,9 +352,30 @@ fn render_slot(
 ) -> gpui::AnyElement {
     use gpui::{IntoElement, ParentElement};
 
+    let inspecting = context.runtime.inspector.enabled();
+    let mut metas = Vec::new();
     let mut element = crate::apply_generated_render_styles(gpui::div(), style);
-    for child in children {
+    for (position, child) in children.into_iter().enumerate() {
+        // A control doesn't record itself: what holds it does, as a container does.
+        if inspecting {
+            if let Some(meta) = crate::inspect::component_meta(
+                &child,
+                context.tree_index,
+                context.window_id,
+                &context.id_namespace,
+            ) {
+                metas.push((position, meta));
+            }
+        }
         element = element.child(child.render(context));
+    }
+    if !metas.is_empty() {
+        element = element.on_children_prepainted(crate::inspect::children_recorder(
+            metas,
+            None,
+            context.runtime.clone(),
+            context.window_id,
+        ));
     }
     element.into_any_element()
 }

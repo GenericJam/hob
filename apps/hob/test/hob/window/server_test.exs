@@ -214,10 +214,10 @@ defmodule Hob.Window.ServerTest do
       log =
         capture_log(fn ->
           Fake.click(id, &count/1)
-          for _try <- 1..7, do: assert_receive({:hob_fake, :refused, ^id}, 2_000)
+          for _try <- 1..7, do: assert_receive({:hob_fake, :refused, ^id})
           # The next change is worth new tries, but not another line.
           Fake.click(id, &count/1)
-          for _try <- 1..7, do: assert_receive({:hob_fake, :refused, ^id}, 2_000)
+          for _try <- 1..7, do: assert_receive({:hob_fake, :refused, ^id})
           await_drained(windows, id)
         end)
 

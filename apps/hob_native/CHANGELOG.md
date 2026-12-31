@@ -4,6 +4,24 @@
 
 ### Changed
 
+- The default host is `:gpui_component`, which draws the controls of `hob_components`. It was
+  `:vanilla`, about 5 MB smaller to download; an app without controls can still choose it. (#71)
+
+### Fixed
+
+- Opening or updating a window with a control on a host without controls names the control and the
+  setting. It raised a bare "argument error". (#71)
+- `UI.pan_zoom` shows its content fitted as soon as it appears. In a viewport smaller than the window
+  the content was too large and off to one side until something else drew the window again.
+- The inspector finds a virtual list, a data table or a tree as soon as it is drawn. Now and then it
+  recorded one without a size, and `aria_snapshot` and `click` missed it until the next draw. (#33)
+- The inspector finds and clicks a control that is directly in the trigger or the content of a popover,
+  a menu, a tooltip or a dialog, such as the button that opens a menu. (#33)
+
+## 0.1.0-rc.1 - 2026-12-31
+
+### Changed
+
 - gpui 0.3.0 and gpui-component 1.2.0, the official crates. Building from source needs
   Rust 1.100. (#6) With them:
   - screen readers get a single-line `UI.input`'s text with the place of each character;
@@ -24,6 +42,13 @@
   or line break in it, or that isn't UTF-8, with `{:error, {:invalid_menu_text, text}}`.
   Tabs and line breaks became spaces, so choosing such an item sent another command; text
   that isn't UTF-8 stopped the display.
+
+### Security
+
+- On Linux: zbus 5.19.2 and 6.10.0 and zvariant 5.15.2, the libraries the native code talks to
+  D-Bus with (screen readers, portals, the keyring). With the versions before, a message from
+  another program could cut an app off from D-Bus, use up its memory or make it panic
+  (RUSTSEC-2026-0724, RUSTSEC-2026-0740, RUSTSEC-2026-0741).
 
 ### Added
 

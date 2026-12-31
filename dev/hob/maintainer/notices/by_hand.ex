@@ -210,7 +210,7 @@ defmodule Hob.Maintainer.Notices.ByHand do
           "github.com/golang/go at 64a77d9."
       ),
       decide(
-        ["zbus 6.3.0", "zgvariant 2.0.0", "zvariant 5.15.0"],
+        ["zbus 6.10.0", "zgvariant 2.0.0", "zvariant 5.15.2"],
         [],
         "All MIT. The function that prints a value says it is based on GLib's, which is " <>
           "LGPL-2.1-or-later. I compared them: it gives the same output format and keeps two of " <>
