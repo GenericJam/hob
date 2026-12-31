@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- The default host is `:gpui_component`, which draws the controls of `hob_components`. It was
+  `:vanilla`, about 5 MB smaller to download; an app without controls can still choose it. (#71)
+
+### Fixed
+
+- Opening or updating a window with a control on a host without controls names the control and the
+  setting. It raised a bare "argument error". (#71)
+
 ## 0.1.0-rc.1 - 2026-12-31
 
 ### Changed

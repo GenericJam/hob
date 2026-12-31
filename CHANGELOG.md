@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- An app gets the controls of `hob_components` without a setting. Before, the README's first example
+  crashed with "argument error" in a new app. `config :hob_native, Hob.Native, host: :vanilla` takes the
+  smaller library without them. (#71)
+
+### Fixed
+
+- A control in an app whose library has none is named in the message. It said "argument error". (#71)
+
 ## 0.1.0-rc.1 - 2026-12-31
 
 The first release of hob on Hex, to try out. Names and behaviour can still change before 0.1.0.

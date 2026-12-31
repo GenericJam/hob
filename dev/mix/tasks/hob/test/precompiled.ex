@@ -2,6 +2,9 @@ defmodule Mix.Tasks.Hob.Test.Precompiled do
   @moduledoc """
   Validates a published precompiled host in a clean, no-Cargo consumer.
 
+  The consumer for `gpui_component`, the default host, is the app of the README's "Your first
+  window", with no configuration; the one for `vanilla` checks that a control is refused by name.
+
   Run this after `checksum-Elixir.Hob.Native.NIF.exs` has been generated from
   the archives attached to the coordinated GitHub release.
   """
@@ -9,6 +12,8 @@ defmodule Mix.Tasks.Hob.Test.Precompiled do
   use Mix.Task
 
   import Hob.Maintainer.Command, only: [run!: 4]
+
+  alias Hob.Maintainer.Readme
 
   @shortdoc "Loads one published native host without a Rust toolchain"
   @switches [host: :string]
@@ -77,17 +82,22 @@ defmodule Mix.Tasks.Hob.Test.Precompiled do
       end)
 
     write_ast!(consumer, "mix.exs", consumer_mix_ast(dependencies))
-    write_ast!(consumer, "config/config.exs", consumer_config_ast(host))
+
+    if host != :gpui_component,
+      do: write_ast!(consumer, "config/config.exs", consumer_config_ast(host))
+
+    [_deps, app, _children] = "apps/hob/README.md" |> File.read!() |> Readme.first_window()
+    write!(consumer, "lib/counter_app.ex", app)
     write_ast!(consumer, "test/test_helper.exs", quote(do: ExUnit.start()))
     write_ast!(consumer, "test/precompiled_test.exs", consumer_test_ast(host))
 
-    run!("mix", ["deps.get"], consumer_env(host), consumer)
+    run!("mix", ["deps.get"], consumer_env(), consumer)
     # In one go. A second Mix makes the links to the priv of path dependencies again, and on
     # Windows it can't remove the one that is there. A package from Hex is linked once.
     run!(
       "mix",
       ["do", "compile", "--warnings-as-errors", "+", "test"],
-      consumer_env(host),
+      consumer_env(),
       consumer
     )
   end
@@ -116,7 +126,6 @@ defmodule Mix.Tasks.Hob.Test.Precompiled do
     quote generated: true do
       import Config
 
-      config :hob_native, build_native: true
       config :hob_native, Hob.Native, host: unquote(host)
     end
   end
@@ -134,14 +143,35 @@ defmodule Mix.Tasks.Hob.Test.Precompiled do
           assert %{artifact: _artifact, checksum: "sha256:" <> _} =
                    Hob.Native.Backend.precompiled()
         end
+
+        test "runs the README's first window" do
+          runtime = Hob.Test.start_runtime!(CounterApp)
+          Hob.Test.click(runtime, "increment")
+          assert %{count: 1} = Hob.Test.assigns(runtime)
+        end
+
+        unquote(refusal_test_ast(host))
+      end
+    end
+  end
+
+  defp refusal_test_ast(:gpui_component), do: nil
+
+  # It never gets as far as a window, so it needs no display.
+  defp refusal_test_ast(host) do
+    quote generated: true do
+      test "names the control the host lacks" do
+        Process.flag(:trap_exit, true)
+
+        assert {:error, reason} = Supervisor.start_link([CounterApp], strategy: :one_for_one)
+        message = inspect(reason, limit: :infinity, printable_limit: :infinity)
+        assert message =~ "no controls (its host is #{inspect(unquote(host))})"
+        assert message =~ "uses UI.button"
       end
     end
   end
 
   defp write_ast!(root, relative, ast) do
-    path = Path.join(root, relative)
-    File.mkdir_p!(Path.dirname(path))
-
     source =
       ast
       |> Macro.to_string()
@@ -149,15 +179,21 @@ defmodule Mix.Tasks.Hob.Test.Precompiled do
       |> then(&[&1, ?\n])
       |> IO.iodata_to_binary()
 
+    write!(root, relative, source)
+  end
+
+  defp write!(root, relative, source) do
+    path = Path.join(root, relative)
+    File.mkdir_p!(Path.dirname(path))
     File.write!(path, source)
   end
 
   defp package_env, do: [{"HOB_SKIP_NATIVE", "1"}]
 
-  defp consumer_env(host) do
+  defp consumer_env do
     [
       {"MIX_ENV", "test"},
-      {"HOB_NATIVE_HOST", Atom.to_string(host)},
+      {"HOB_NATIVE_HOST", nil},
       {"HOB_BUILD_FROM_SOURCE", "0"},
       {"HOB_SKIP_NATIVE", "0"},
       {"CARGO", Path.join(System.tmp_dir!(), "hob-no-cargo")}

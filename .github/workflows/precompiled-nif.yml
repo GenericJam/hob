@@ -171,8 +171,9 @@ jobs:
           merge-multiple: true
 
       # RustlerPrecompiled also lists each target's archive without a variant suffix
-      # (`mix rustler_precompiled.download --all`): the vanilla release build.
-      - name: Add the default archives
+      # (`mix rustler_precompiled.download --all`): a copy of the vanilla release build. hob_native
+      # always asks for a variant, so no app downloads it.
+      - name: Add the archives without a suffix
         working-directory: archives
         run: |
           for archive in *--vanilla.*; do cp "$archive" "${archive/--vanilla/}"; done
