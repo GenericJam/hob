@@ -1168,6 +1168,47 @@ defmodule Hob.Inspector.TraceTest do
       end
     end
 
+    test "a secret the application logs or answers with is masked, and nothing of the trace itself",
+         %{secret_runtime: runtime, secret_dir: dir} do
+      # "step" and "failure" are also words of the trace and the report.
+      for secret <- ["hunter2\"x", "step", "failure"] do
+        code = """
+        require Logger
+        Logger.error("no user " <> Hob.Inspector.assigns(runtime).password)
+        %{Hob.Inspector.assigns(runtime).password => 1}
+        """
+
+        flow = %{
+          "name" => "login",
+          "steps" => [
+            %{"cmd" => "fill", "args" => %{"target" => "password", "secret" => "password"}},
+            %{"cmd" => "eval", "args" => %{"code" => code}}
+          ],
+          "trace" => Path.join(dir, "inner"),
+          "screenshots" => false,
+          "secrets" => %{"password" => secret}
+        }
+
+        {:ok, trace} = Trace.start(runtime, path: Path.join(dir, "outer"), screenshots: false)
+        report = Trace.run(trace, "run_flow", flow)
+        Trace.stop(trace)
+
+        assert %{passed: false, failed: nil, executed: 2, health: %{findings: [finding]}} = report
+        assert finding.level == "failure"
+        assert finding.message =~ "no user [masked]"
+
+        assert {:ok, %{steps: [fill, eval]}} = Trace.read(Path.join(dir, "inner"))
+        assert fill["args"] == %{"target" => "password", "secret" => "password"}
+        assert [%{"message" => "no user [masked]"}] = eval["logs"]
+        refute inspect(eval["result"]) =~ secret
+
+        assert {:ok, %{steps: [%{"logs" => [log], "cmd" => "run_flow"}]}} =
+                 Trace.read(Path.join(dir, "outer"))
+
+        assert log["message"] == "no user [masked]"
+      end
+    end
+
     test "Trace.run fails closed when target masking is unknown (unresolved target)",
          %{secret_runtime: runtime, secret_dir: dir} do
       unknown_dir = Path.join(dir, "unknown-target")
