@@ -1,9 +1,35 @@
 # Changelog
 
-## 0.1.0-rc.2 - 2026-12-31
+## Unreleased
+
+### Added
+
+- The windows of `Hob.Window` are on the screen: `Hob.Native.GPUI` in `hob_native` shows them. A window
+  stays on the screen while its process is restarted. What it can't do yet is refused by name. (#12)
+- `on_click={tag}` and `on_change={tag}` in `~HOB`, with any term as the tag.
+- `use Hob.Window, title: "To-do", size: {420, 560}`: the options of `Hob.Window.Options` are the
+  window's own, and what it is opened with wins. They were ignored. Any other option is a compile
+  error that names the right ones. (#83)
+- `use Hob.Window` imports what `Hob.Socket` has for a socket: `assign`, `update`, `assign_new`,
+  `start_async`, `cancel_async`, `open_window`, `focus_window` and `close_window`. (#83)
+- A window's name is any term, such as `{:details, id}`, but no integer, which is a window's ID. (#83)
 
 ### Changed
 
+- `on_click` and `on_change` on an element of a `Hob.View` raise when it is rendered. They are for
+  a `Hob.Window`; a view got an event it couldn't read, or none.
+- A control given without an event it needs, or with one it doesn't have, raises
+  `Hob.Element.RefusedError`, which names both. It was an `ArgumentError`.
+- `handle_event/3` in a `Hob.Window` is a compile error that shows the right form, and so are
+  `handle_window_event/3`, `handle_params/3`, `handle_call/3`, `handle_cast/2` and
+  `handle_continue/2`. Nothing ever called them. (#83)
+- The arguments of `Hob.Windows.open/5` are a map, as those of `Hob.Socket.open_window/5` were. Anything
+  else raises. In a keyword list there, options such as `title:` were lost among the assigns. (#83)
+- Outside production the log tells a window's failure in full, where it said `:redacted` or "message
+  withheld", and the exception `Hob.Windows.open/5` returns has its message. Its shape is the same as in
+  production. In a production log a window's name is now reduced to its atoms. `:dev_warnings` decides,
+  and raises if it isn't a boolean. (#83)
+- `Hob.Windows.open/5` returns a `Hob.Element.RefusedError` as it is, no longer wrapped. (#83)
 - `@name` in `~HOB` is `assigns.name`, as in HEEx: in text, attributes, `:if`, `:for`, `:key`, components,
   slots and `<%= %>`. It was a module attribute, so the text stayed empty. `assigns.name` works as before.
 
@@ -13,6 +39,20 @@
 - A name that isn't in the assigns raises `Hob.Template.MissingAssignError`, with the names that are and the
   nearest one. The log of a `Hob.Window` shows it.
 - A template that reads no assign no longer causes the warning that `assigns` is unused.
+
+### Fixed
+
+- `Hob.Windows` starts in a script that can load Mix and doesn't run it. (#83)
+- In production, neither the reason why the native side couldn't be followed nor the file in a stacktrace
+  an app made up can bring data into a log. (#83)
+- A file that doesn't answer, as a pipe or one on a lost network drive, no longer stops all file
+  access of the app when `Hob.Image.load/1` reads it or `Hob.Surface` starts a program in such a
+  folder. The guide's example has it right now too. (#83)
+- `<%= expression %>` in `~HOB` works. It and any other EEx crashed the compiler; `<% %>` and EEx
+  blocks are now a compile error that says what to write. `<%!-- a comment --%>` draws nothing.
+- A syntax error in an expression of `~HOB` names the file. It said `nofile`.
+
+## 0.1.0-rc.2 - 2026-12-31
 
 ### Fixed
 
@@ -35,9 +75,6 @@
   couldn't find or click one. (#33)
 - `os_a11y` no longer reports a control the inspector knows and leaves out because it is scrolled out
   of view, or an unnamed region. (#33)
-- `<%= expression %>` in `~HOB` works. It and any other EEx crashed the compiler; `<% %>` and EEx
-  blocks are now a compile error that says what to write. `<%!-- a comment --%>` draws nothing.
-- A syntax error in an expression of `~HOB` names the file. It said `nofile`.
 
 ## 0.1.0-rc.1 - 2026-12-31
 
@@ -101,22 +138,13 @@
   dialogs, `dialogs/2`, `modal`, `tab_order`, `covering/3`, and `dialog_close` stay
   accurate. (#127)
 
-### Changed
-
-- `on_click` and `on_change` on an element of a `Hob.View` raise when it is rendered. They are for
-  a `Hob.Window`; a view got an event it couldn't read, or none.
-- A control given without an event it needs, or with one it doesn't have, raises
-  `Hob.Element.RefusedError`, which names both. It was an `ArgumentError`.
-
 ### Added
 
-- hob's new core. What an app uses today is unchanged. Its windows are on the screen; menus,
-  plugins and surfaces have nothing native yet.
+- The Elixir half of hob's new core. Nothing native shows it yet: it has only met a stand-in
+  in hob's tests, and what an app uses today is unchanged.
   - `Hob.Window`, `Hob.Windows` and `Hob.Socket`: one process for each window, opened by name
-    and restarted if it dies. The window stays on the screen meanwhile. Native input arrives in
-    `handle_info/2`; a click is always `{:click, tag, info}`, with the keys held in `info`.
-    `Hob.Native.GPUI` in `hob_native` shows them. What it can't do yet is refused by name. (#12)
-  - `on_click={tag}` and `on_change={tag}` in `~HOB`, with any term as the tag.
+    and restarted if it dies. Native input arrives in `handle_info/2`; a click is always
+    `{:click, tag, info}`, with the keys held in `info`.
   - `Hob.Menu`: menus described in `menus/1`, checked, and completed with each system's
     standard items. A menu with a mistake in it is still shown, without what can't work.
   - `Hob.History`: back and forward for a window or each pane, with each system's shortcuts.

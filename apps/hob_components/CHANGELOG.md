@@ -1,15 +1,17 @@
 # Changelog
 
-## 0.1.0-rc.2 - 2026-12-31
-
-Nothing changed here. The packages have one version.
-
-## 0.1.0-rc.1 - 2026-12-31
+## Unreleased
 
 ### Changed
 
 - `on_click` or `on_change` on a slot of a tooltip, dialog, popover or dropdown menu raises. A slot
   sends no events, so it did nothing.
+
+## 0.1.0-rc.2 - 2026-12-31
+
+Nothing changed here. The packages have one version.
+
+## 0.1.0-rc.1 - 2026-12-31
 
 ### Added
 

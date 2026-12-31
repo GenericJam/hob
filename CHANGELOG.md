@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Windows of the new core, `Hob.Window`, are on the screen through `Hob.Native.GPUI`, tried on Linux
+  (X11) only. Menus, plugins and surfaces have nothing native yet. The changelog of `apps/hob` has
+  the rest. (#12)
+
 ## 0.1.0-rc.2 - 2026-12-31
 
 Fixes for 0.1.0-rc.1. An app only changes the version. What 0.1.0-rc.1 says under "What to know" still
@@ -114,10 +122,9 @@ The first release of hob on Hex, to try out. Names and behaviour can still chang
 
 ### Added
 
-- The new core: a process for each window, on the screen through `Hob.Native.GPUI` and tried on
-  Linux (X11) only. Menus described from a window's state, back and forward, plugins, and regions
-  drawn by an outside program are there in Elixir, and nothing native shows them yet. The
-  changelog of `apps/hob` lists the modules. (#12)
+- The Elixir half of the new core: a process for each window, menus described from its state,
+  back and forward, plugins, and regions drawn by an outside program. Nothing native shows it
+  yet. The changelog of `apps/hob` lists the modules.
 - Classes `tabular-nums` (digits of one width, inherited, also in rich text and inputs),
   `normal-nums`, and `shadow-none` (a `UI.input` or `UI.Overlay.dialog` without its
   shadow). (#144)
