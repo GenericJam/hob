@@ -2765,7 +2765,7 @@ dependencies = [
 
 [[package]]
 name = "hob_components"
-version = "0.1.0-dev"
+version = "0.1.0-rc.1"
 dependencies = [
  "gpui",
  "gpui-component",
@@ -2774,7 +2774,7 @@ dependencies = [
 
 [[package]]
 name = "hob_core"
-version = "0.1.0-dev"
+version = "0.1.0-rc.1"
 dependencies = [
  "gpui",
  "image",
@@ -2783,7 +2783,7 @@ dependencies = [
 
 [[package]]
 name = "hob_nif"
-version = "0.1.0-dev"
+version = "0.1.0-rc.1"
 dependencies = [
  "accesskit_consumer",
  "accesskit_macos",

@@ -1,13 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-rc.1 - 2026-12-30
 
 - The fork is hob now: modules are `Hob.*`, the sigil is `~HOB`, the apps and their
   configuration are `hob`, `hob_components`, `hob_native` and `hob_dev`, Mix tasks
   `mix hob.*`, environment variables `HOB_*`, runtime messages `{:hob, ...}` and
   `{:hob_reload, ...}`, and the cache folder `hob`. There are no aliases for the old
   names; `docs/porting-from-gpui.md` lists what an app changes. Versions start again at
-  0.1.0-dev, and with no hob release yet the native library is always built from source.
+  0.1.0-rc.1, the first release on Hex.
 
 - Built on the official crates: gpui 0.3.0 and gpui-component 1.2.0 from crates.io, in place
   of pinned git revisions of Zed and gpui-component. Building from source needs Rust 1.100.

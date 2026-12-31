@@ -15,9 +15,7 @@ and rendered with
 One declarative application can run against a local native display, a
 deterministic test display, or a native display on another machine.
 
-It runs on x86-64 Linux, Apple silicon macOS and x86-64 Windows. There is no release
-yet: an app depends on the repository, and compiles the native library itself, with
-Rust. See
+It runs on x86-64 Linux, Apple silicon macOS and x86-64 Windows. See
 [Platform support and development status](guides/internals/platform-support.md).
 
 ## Write native UI like Elixir
@@ -161,26 +159,23 @@ an app's build doesn't run it.
 
 ## Installation
 
-hob isn't on Hex yet. Depend on the repository, once for each of its packages; they
-name each other by version, so each needs `override: true`:
+Add hob's packages to the application. This is a release candidate, and names can still
+change before 0.1.0:
 
 ```elixir
 def deps do
-  for app <- [:hob, :hob_components, :hob_native] do
-    {app,
-     git: "https://github.com/GenericJam/hob.git",
-     branch: "main",
-     subdir: "apps/#{app}",
-     override: true}
-  end
+  [
+    {:hob, "~> 0.1.0-rc.1"},
+    {:hob_components, "~> 0.1.0-rc.1"},
+    {:hob_native, "~> 0.1.0-rc.1"}
+  ]
 end
 ```
 
-With a checkout of hob next to the app, give `path: "../hob/apps/#{app}"` instead of
-`git:`, `branch:` and `subdir:`.
-
-`hob_native` compiles its library from source. That needs Rust and the system's build
-tools, and takes several minutes the first time; `mix hob.doctor` says what is missing.
+`hob_native` downloads its library ready-made for macOS on Apple silicon, for Linux on x86-64
+with glibc 2.35 or newer, and for Windows on x86-64. Elsewhere it is built from source, which
+needs Rust 1.100 and the system's build tools and takes several minutes the first time;
+`mix hob.doctor` says what is missing.
 A renderer-independent application or remote server needs only `:hob`, and no Rust.
 
 Select the `gpui-component` host when component elements are used:
