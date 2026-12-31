@@ -1612,6 +1612,12 @@ pub(crate) enum WindowCommand {
         runtime_id: u64,
         window_id: u64,
     },
+    /// Gives the element `id` the focus once the window's newest tree is drawn.
+    FocusElement {
+        runtime_id: u64,
+        window_id: u64,
+        id: String,
+    },
     /// Which displays there are, for a window that is about to open.
     Displays {
         reply: std::sync::mpsc::SyncSender<Vec<crate::window_place::Display>>,
@@ -2144,6 +2150,18 @@ fn handle_window_command(
                 let _ = redraw_gpui_window(window, false, cx);
             }
         }
+        WindowCommand::FocusElement {
+            runtime_id,
+            window_id,
+            id,
+        } => {
+            if let Some(window) = windows.get(&(runtime_id, window_id)) {
+                let runtime = window.runtime.clone();
+                let _ = window.handle.update(cx, |_root, window, _cx| {
+                    focus_once_drawn(window, runtime, window_id, id, FRAMES_FOR_FOCUS)
+                });
+            }
+        }
         WindowCommand::FocusMoved { since } => follow_focus(windows, since, cx),
         WindowCommand::Close {
             runtime_id,
@@ -2557,6 +2575,40 @@ fn redraw_stream(
             }
         });
     }
+}
+
+/// How many frames an element has to appear in: a dialog draws its contents a frame or two late.
+#[cfg(feature = "real-gpui")]
+const FRAMES_FOR_FOCUS: u8 = 4;
+
+/// Gives the element `id` the focus after one of the next `frames` frames, or tells the window that it
+/// isn't there. The frame that may be on its way now is not one of them: it can be of an older tree.
+#[cfg(feature = "real-gpui")]
+fn focus_once_drawn(
+    window: &mut gpui::Window,
+    runtime: SharedRuntime,
+    window_id: u64,
+    id: String,
+    frames: u8,
+) {
+    window.refresh();
+    window.on_next_frame(move |window, cx| {
+        let handle = runtime
+            .focus_handles
+            .lock()
+            .ok()
+            .and_then(|handles| handles.get(&(window_id, id.clone())).cloned())
+            // An element that is gone leaves its handle behind. GPUI finds an action from it only
+            // if it was drawn, and this one the app handles everywhere.
+            .filter(|handle| window.is_action_available_in(&MenuCommand::default(), handle, cx));
+        match handle {
+            Some(handle) if frames < FRAMES_FOR_FOCUS => handle.focus(window, cx),
+            _ if frames > 0 => focus_once_drawn(window, runtime, window_id, id, frames - 1),
+            _ => {
+                let _ = push_event(&runtime, NativeEvent::FocusMissed { window_id, id });
+            }
+        }
+    });
 }
 
 #[cfg(feature = "real-gpui")]

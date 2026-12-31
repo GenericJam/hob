@@ -221,6 +221,9 @@ defmodule Hob.Codegen.Native.DisabledWindow do
   @spec window_process_focus(R.u64()) :: R.nif_result(term())
   defnif(window_process_focus(_window_id), do: real_gpui_disabled())
 
+  @spec window_process_focus_element(R.u64(), String.t()) :: R.nif_result(term())
+  defnif(window_process_focus_element(_window_id, _id), do: real_gpui_disabled())
+
   @spec window_process_follow_focus(term()) :: R.nif_result(term())
   defnif(window_process_follow_focus(_process), do: real_gpui_disabled())
 

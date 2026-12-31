@@ -37,6 +37,8 @@ defmodule Hob.Native.GPUI.Events do
   defp event(%{type: :window_place, value: place}),
     do: [{:window, :place, struct!(Hob.WindowPlacement, place)}]
 
+  defp event(%{type: :focus_missed, id: id}), do: [{:window, :focus_missed, id}]
+
   # ── Any other ─────────────────────────────────────────────────────────────
 
   # A tree that asks for another is refused (`Hob.Window.Tree`), so none should come.

@@ -105,6 +105,9 @@ defmodule Hob.Native.GPUI do
   def focus(window_id), do: Backend.window_process_focus(window_id)
 
   @impl Hob.Native
+  def focus_element(window_id, id), do: Backend.window_process_focus_element(window_id, id)
+
+  @impl Hob.Native
   def follow_focus(pid) do
     with :ok <- Backend.window_process_follow_focus(pid), do: Gaps.warn_of_inspector()
   end

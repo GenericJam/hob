@@ -163,6 +163,22 @@ pub(crate) fn queue_event(runtime: &SharedRuntime, event: NativeEvent) -> NifRes
     })
 }
 
+/// `id` was to get the focus and isn't there to take it (`WindowCommand::FocusElement`).
+#[cfg(feature = "real-gpui")]
+pub(crate) fn encode_focus_missed_event(env: Env, window_id: u64, id: String) -> NifResult<Term> {
+    encode_event_map(
+        env,
+        vec![
+            (
+                atoms::type_atom(),
+                Atom::from_str(env, "focus_missed")?.to_term(env),
+            ),
+            (atoms::window_id(), window_id.encode(env)),
+            (atoms::id(), id.encode(env)),
+        ],
+    )
+}
+
 #[cfg(feature = "real-gpui")]
 fn about_window(event: &NativeEvent) -> Option<u64> {
     match event {

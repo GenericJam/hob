@@ -114,7 +114,9 @@ where it was when it was last closed, on the displays there are. Opening a name 
   process handles the edits one by one, so at 200 ms each it needs 200 seconds for 1,000 letters.
 - **A mistyped tag warns** in development, and does nothing in a release. A problem with the
   menus is logged once, in development too, by its place and kind.
-- **The system decides about the focus.** `focus_window` asks for it, and the window that gets it
+- **`focus(socket, "title")` puts the caret in the field with that `id`,** also in one that this very
+  change brings to the screen. It is the way in a `Hob.Window`; `focus_request` is for `Hob.Runtime`.
+- **The system decides which window has the focus.** `focus_window` asks for it, and the window that gets it
   is sent `{:window, :focus}`.
 - **Slow work belongs in `start_async/3`.** A slow handler delays no other window, but its own
   window doesn't answer until it is done.

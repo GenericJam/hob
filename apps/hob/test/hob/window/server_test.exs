@@ -283,6 +283,25 @@ defmodule Hob.Window.ServerTest do
                trace_of(pid)
     end
 
+    test "an element gets the focus after the tree it is in", %{windows: windows} do
+      {id, pid} = open(windows, Scripted, %{count: 0})
+      Fake.click(id, &(&1 |> Socket.focus("field") |> count()))
+      assert_receive {:hob_fake, :focus_element, ^id, "field"}
+      assert assigns(windows).count == 1
+
+      assert [{:update, %{tree: %{count: 1}}, 1}, {:focus_element, "field"}] =
+               id |> Fake.log() |> Enum.take(-2)
+
+      log =
+        capture_log(fn ->
+          Fake.push(id, {:window, :focus_missed, "field"})
+          assert assigns(windows).count == 1
+        end)
+
+      assert log =~ ~s(asked for the focus for "field")
+      assert Windows.whereis(windows, :main) == pid
+    end
+
     test "a drain that fails restarts the window, which would hear nothing more", %{
       windows: windows
     } do

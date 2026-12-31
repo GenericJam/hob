@@ -401,6 +401,22 @@ pub(crate) fn window_process_focus_impl(env: Env, id: u64) -> NifResult<Term> {
     Ok(atoms::ok().encode(env))
 }
 
+/// Gives an element of the window the focus once the newest tree is drawn. If it isn't there by then
+/// the window is told.
+pub(crate) fn window_process_focus_element_impl(
+    env: Env,
+    window_id: u64,
+    id: String,
+) -> NifResult<Term> {
+    let window = own(env, window_id)?;
+    window.command(WindowCommand::FocusElement {
+        runtime_id: window.runtime.id,
+        window_id,
+        id,
+    })?;
+    Ok(atoms::ok().encode(env))
+}
+
 /// Keeps the window of a process that has died for the next one. The calling process is told if
 /// the user asks to close it until then.
 pub(crate) fn window_process_keep_impl(env: Env, id: u64) -> NifResult<Term> {

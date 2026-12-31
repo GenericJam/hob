@@ -96,6 +96,8 @@
     term a window's name can be. (#17, #62)
   - A focused text field keeps all its editing keys, word movement too, whatever shortcut or command
     has them. On a dark Linux desktop the first window is dark from the start.
+  - `Hob.Socket.focus/2` gives an element the focus by its `id`. In development the log names an `id`
+    that isn't there. (#83)
   - `Hob.Menu`: menus described in `menus/1`, checked, and completed with each system's
     standard items. A menu with a mistake in it is still shown, without what can't work.
   - `Hob.History`: back and forward for a window or each pane, with each system's shortcuts.

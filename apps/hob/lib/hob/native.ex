@@ -54,7 +54,10 @@ defmodule Hob.Native do
       corner of its frame, the size of its contents, its display and whether it is maximized.
       While it is, or is minimized or fullscreen, the place is the one it returns to.
 
-  The last three are told to a window's process once its first frame is on the screen, to the next
+    * `{:window, :focus_missed, id}` - the answer to a `c:focus_element/2` for an element that isn't
+      in the window, or can't take the focus. The window's process logs it; the app isn't told.
+
+  Appearance, state and place are told to a window's process once its first frame is on the screen, to the next
   process too, and then with each change. An older one that still waits gives way to a newer one.
 
   ## Menu items with an `os_action`
@@ -193,6 +196,7 @@ defmodule Hob.Native do
           | {:window, :appearance, :light | :dark}
           | {:window, :state, window_state()}
           | {:window, :place, Hob.WindowPlacement.t()}
+          | {:window, :focus_missed, id :: String.t()}
 
   @typedoc "`minimized` is `nil` where the system doesn't tell, and `scale` that of the display."
   @type window_state :: %{
@@ -275,6 +279,15 @@ defmodule Hob.Native do
   logged, except `:unknown_window`: the window may have closed meanwhile.
   """
   @callback focus(window_id()) :: :ok | error()
+
+  @doc """
+  Gives the element with this ID the focus, once the newest frame is on the screen. The window itself
+  isn't brought to the front.
+
+  `:ok` only says that it was asked. If the element isn't there by then, or can't take the focus,
+  `{:window, :focus_missed, id}` is queued. Only the window's own process calls it.
+  """
+  @callback focus_element(window_id(), id :: String.t()) :: :ok | error()
 
   @doc """
   From now on `pid` is told which window gets the focus. Which one has it already is not told.

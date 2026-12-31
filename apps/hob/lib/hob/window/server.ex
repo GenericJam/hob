@@ -359,6 +359,7 @@ defmodule Hob.Window.Server do
   defp native_inputs(events) do
     Enum.map(events, fn
       {:window, :close_request} -> :close_button
+      {:window, :focus_missed, id} -> {:focus_missed, id}
       event -> {:message, event}
     end)
   end
@@ -403,6 +404,17 @@ defmodule Hob.Window.Server do
 
   defp run([{:close_refused, ref} | rest], steps, state) do
     send(state.coordinator, {:hob_close_refused, state.window_id, self(), ref})
+    run(rest, steps, state)
+  end
+
+  defp run([{:focus_missed, id} | rest], steps, state) do
+    if state.dev_warnings do
+      Logger.warning(
+        "[hob] window #{inspect(state.module)} asked for the focus for #{inspect(id)}, but it has no " <>
+          "element with this id that can take it"
+      )
+    end
+
     run(rest, steps, state)
   end
 
@@ -626,9 +638,9 @@ defmodule Hob.Window.Server do
     steps |> requests() |> without_tasks() |> perform(%{state | socket: socket})
   end
 
-  # They would be stopped before they had done anything.
+  # They would be stopped before they had done anything, and nothing is left to have the focus.
   defp without_tasks(requests) do
-    Enum.reject(requests, &(elem(&1, 0) in [:start_async, :cancel_async]))
+    Enum.reject(requests, &(elem(&1, 0) in [:start_async, :cancel_async, :focus]))
   end
 
   defp perform(requests, state), do: Enum.reduce(requests, state, &perform_one/2)
@@ -650,6 +662,18 @@ defmodule Hob.Window.Server do
     else
       ask_coordinator(request, state)
     end
+  end
+
+  defp perform_one({:focus, id}, state) do
+    with {:error, reason} when reason != :unknown_window <-
+           state.native.focus_element(state.window_id, id) do
+      Logger.warning(
+        "[hob] window #{inspect(state.module)} could not give an element the focus: " <>
+          CrashReport.format(reason)
+      )
+    end
+
+    state
   end
 
   defp perform_one({:focus_window, :self}, state) do

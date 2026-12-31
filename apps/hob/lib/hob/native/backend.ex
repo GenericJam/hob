@@ -302,6 +302,9 @@ defmodule Hob.Native.Backend do
   @doc "Asks for the focus for a window that has a process."
   def window_process_focus(window_id), do: call(:window_process_focus, [window_id])
 
+  def window_process_focus_element(window_id, id),
+    do: call(:window_process_focus_element, [window_id, id])
+
   @doc "Has `pid` told which window that has a process gets the focus."
   def window_process_follow_focus(pid), do: call(:window_process_follow_focus, [pid])
 

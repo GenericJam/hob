@@ -194,6 +194,10 @@ defmodule Hob.Native.Generated do
         :erlang.nif_error(:nif_not_loaded)
       end
 
+      def window_process_focus_element(_window_id, _id) do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
       def window_process_follow_focus(_process) do
         :erlang.nif_error(:nif_not_loaded)
       end

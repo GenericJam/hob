@@ -407,6 +407,15 @@ fn window_process_focus<'a>(env: Env<'a>, window_id: u64) -> NifResult<Term<'a>>
 }
 #[rustler::nif]
 #[allow(unused_variables)]
+fn window_process_focus_element<'a>(
+    env: Env<'a>,
+    window_id: u64,
+    id: String,
+) -> NifResult<Term<'a>> {
+    window_process_focus_element_impl(env, window_id, id)
+}
+#[rustler::nif]
+#[allow(unused_variables)]
 fn window_process_follow_focus<'a>(
     env: Env<'a>,
     process: Term<'a>,

@@ -38,6 +38,7 @@ defmodule Hob.TestSupport.FakeNative do
           | {:update, term(), non_neg_integer()}
           | {:refused, term(), non_neg_integer()}
           | :focus
+          | {:focus_element, String.t()}
           | {:keep, [Hob.Native.event()]}
           | {:unheard, Hob.Native.event()}
           | {:take_over, term()}
@@ -87,6 +88,7 @@ defmodule Hob.TestSupport.FakeNative do
   defp checked({:click, _tag, %{modifiers: held}} = event) when is_list(held), do: event
   defp checked({:change, _tag, _value} = event), do: event
   defp checked({:window, :close_request} = event), do: event
+  defp checked({:window, :focus_missed, id} = event) when is_binary(id), do: event
   defp checked({:window, :appearance, mode} = event) when mode in [:light, :dark], do: event
   defp checked({:window, :place, %Hob.WindowPlacement{}} = event), do: event
 
@@ -157,6 +159,9 @@ defmodule Hob.TestSupport.FakeNative do
 
   @impl Hob.Native
   def focus(window_id), do: call(window_id, :focus)
+
+  @impl Hob.Native
+  def focus_element(window_id, id), do: call(window_id, {:focus_element, id})
 
   @impl Hob.Native
   def follow_focus(pid), do: GenServer.call(__MODULE__, {:follow_focus, pid})
@@ -385,6 +390,11 @@ defmodule Hob.TestSupport.FakeNative do
   defp handle_request(:focus, window, state) do
     notify(state, {:hob_fake, :focus, window.id})
     {:ok, log(window, :focus)}
+  end
+
+  defp handle_request({:focus_element, id}, window, state) do
+    notify(state, {:hob_fake, :focus_element, window.id, id})
+    {:ok, log(window, {:focus_element, id})}
   end
 
   defp handle_request(:drain, window, _state) do
