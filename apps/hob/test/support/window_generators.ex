@@ -6,10 +6,10 @@ defmodule Hob.TestSupport.WindowGenerators do
   @doc "A valid window name."
   @spec window_name() :: StreamData.t(Hob.Socket.window_name())
   def window_name do
-    one_of([
-      filter(atom(:alphanumeric), &(&1 not in [nil, :self])),
-      string(:alphanumeric, min_length: 1, max_length: 16)
-    ])
+    atom = filter(atom(:alphanumeric), &(&1 not in [nil, :self]))
+    string = string(:alphanumeric, min_length: 1, max_length: 16)
+    part = one_of([atom, string, integer()])
+    one_of([atom, string, {atom, part}, map_of(atom, part, max_length: 3), list_of(part)])
   end
 
   @doc "A string that can't turn up in a log by chance."
