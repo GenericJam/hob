@@ -310,8 +310,8 @@ defmodule Hob.UI.Overlay do
       name = type |> Atom.to_string() |> String.trim_leading("ui_")
 
       raise ArgumentError,
-            "Hob.UI.Overlay.#{name}/1 requires :id to be a non-empty string; " <>
-              "got: #{inspect(id)}"
+            "Hob.UI.Overlay.#{name}/1 requires :id to be a non-empty string or an " <>
+              "integer; got: #{inspect(id)}"
     end
   end
 

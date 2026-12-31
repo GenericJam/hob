@@ -55,7 +55,9 @@ defmodule Hob.Template.ShapesTest do
   describe "an attribute of a lowercase tag" do
     test "with a value of the wrong shape raises" do
       wrong = [
-        {[id: 5], ~r/div :id must be a string; got: 5/},
+        {[id: 1.5], ~r/div :id must be a non-empty string or an integer; write .*got: 1.5/},
+        {[id: :five], ~r/div :id must be a non-empty string or an integer/},
+        {[id: {:row, 5}], ~r/div :id must be a non-empty string or an integer/},
         {[title: :save], ~r/div :title must be a string; got: :save/},
         {["phx-click": :save], ~r/div :phx-click must be a non-empty string; got: :save/},
         {[style: "p-4"], ~r/div :style must be a keyword list or a map; got: "p-4"/},
@@ -66,6 +68,17 @@ defmodule Hob.Template.ShapesTest do
         assert_raise ArgumentError, message, fn ->
           Element.to_payload(%Element{type: :div, attrs: attrs})
         end
+      end
+    end
+
+    test "that is an id may be an integer, and is its text" do
+      for tag <- [:div, :text, :img, :button] do
+        element = %Element{type: tag, attrs: [id: 5]}
+        assert %{attrs: %{id: "5"}} = Element.to_payload(element)
+      end
+
+      assert_raise ArgumentError, ~r/duplicate Hob component id "5"/, fn ->
+        Element.to_payload(~HOB(<div><text id={5}>a</text><text id="5">b</text></div>))
       end
     end
 

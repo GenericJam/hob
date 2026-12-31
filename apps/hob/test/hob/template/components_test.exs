@@ -275,9 +275,11 @@ defmodule Hob.Template.ComponentsTest do
   end
 
   test "native UI components require stable ids" do
-    assert_raise ArgumentError, ~r/requires :id to be a non-empty string; got: nil/, fn ->
-      Hob.UI.button(%{children: []})
-    end
+    assert_raise ArgumentError,
+                 ~r/requires :id to be a non-empty string or an integer; got: nil/,
+                 fn ->
+                   Hob.UI.button(%{children: []})
+                 end
   end
 
   test "option components validate values while allowing asynchronous combobox options" do

@@ -418,18 +418,12 @@ defmodule Hob.UI.Collection.Validation do
     do: raise(ArgumentError, "#{component} #{name} must identify a loaded child")
 
   def validate_tree_item!(assigns) do
-    validate_tree_item_id!(Map.get(assigns, :id))
     validate_tree_item_flags!(assigns.branch, assigns.expanded, assigns.disabled)
     validate_tree_item_level!(assigns.level)
     validate_tree_parent!(assigns.level, Map.get(assigns, :parent_id))
     validate_tree_expansion!(assigns.branch, assigns.expanded)
     validate_tree_set_position!(Map.get(assigns, :position), Map.get(assigns, :set_size))
   end
-
-  defp validate_tree_item_id!(id) when is_binary(id) and id != "", do: :ok
-
-  defp validate_tree_item_id!(_id),
-    do: raise(ArgumentError, "ui_tree_item requires a non-empty string id")
 
   defp validate_tree_item_flags!(branch, expanded, disabled)
        when is_boolean(branch) and is_boolean(expanded) and is_boolean(disabled),

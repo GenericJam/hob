@@ -45,6 +45,8 @@ defmodule Hob.Inspector.Locator do
   @doc false
   def parse({x, y}) when is_number(x) and is_number(y), do: {:point, {x / 1, y / 1}}
   def parse([x, y]) when is_number(x) and is_number(y), do: {:point, {x / 1, y / 1}}
+  # An element's id as the app may write it, `id={note.id}`.
+  def parse(id) when is_integer(id), do: parse(%{test_id: Hob.Schema.id_text(id)})
   def parse(text) when is_binary(text), do: {:string, text}
   def parse(selector) when is_list(selector) and selector != [], do: parse(Map.new(selector))
 

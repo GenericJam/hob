@@ -5,6 +5,7 @@ defmodule Hob.UI.TemplateTest do
 
   alias Hob.Element
   alias Hob.UI
+  alias Hob.UI.Overlay
 
   describe "text between the tags" do
     test "is the label of every control that shows one" do
@@ -65,6 +66,44 @@ defmodule Hob.UI.TemplateTest do
       assert_raise ArgumentError, ~r/Hob.UI.switch\/1 shows nothing that stands between/, fn ->
         ~HOB(<UI.switch id="a" label="On" phx-change="c"><img label="Disk" /></UI.switch>)
       end
+    end
+  end
+
+  test "an id may be an integer on every control, and is its text" do
+    trigger = [%Hob.Template.Component.Slot{children: ["Open"]}]
+    items = [%Hob.Template.Component.Slot{attrs: [value: "a"], children: ["A"]}]
+    menu = %{id: 1, label: "More", trigger: trigger, item: items}
+
+    controls = [
+      UI.button(%{id: 1, label: "Add"}),
+      UI.input(%{id: 1, label: "Name", "phx-change": "c"}),
+      UI.code_line(%{id: 1, text: "a"}),
+      UI.tree_item(%{id: 1}),
+      UI.edge_fade(%{id: 1, edges: [:top]}),
+      Overlay.dropdown_menu(menu),
+      UI.virtual_list(%{
+        id: 1,
+        label: "Notes",
+        selected: "7",
+        children: [UI.virtual_list_item(%{id: 7}), UI.virtual_list_item(%{id: 8})]
+      })
+    ]
+
+    for control <- controls, do: assert(%{attrs: %{id: "1"}} = Element.to_payload(control))
+
+    for id <- [1.5, :one, {:row, 1}, nil, ""],
+        build <- [&UI.button/1, &Overlay.dropdown_menu/1] do
+      assert_raise ArgumentError, ~r/:id .*non-empty string or an integer/, fn ->
+        build.(%{menu | id: id})
+      end
+    end
+
+    assert_raise ArgumentError, ~r/item IDs must be unique|unique/, fn ->
+      UI.virtual_list(%{
+        id: "l",
+        label: "Notes",
+        children: [UI.virtual_list_item(%{id: 7}), UI.virtual_list_item(%{id: "7"})]
+      })
     end
   end
 

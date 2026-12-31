@@ -459,7 +459,7 @@ defmodule Hob.Schema do
 
   def validate_component_assigns!(assigns, %Component{} = component, extra_attrs)
       when is_map(assigns) and is_list(extra_attrs) do
-    assigns = normalize_event_keys!(assigns, component)
+    assigns = assigns |> text_id() |> normalize_event_keys!(component)
     validate_known_attrs!(assigns, component, extra_attrs)
     validate_declared_attrs!(assigns, component)
     validate_component_contract!(assigns, component.tag)
@@ -479,6 +479,17 @@ defmodule Hob.Schema do
                               component.attrs ++
                               Enum.map(component.events, fn {_event, name} -> {name, :event} end)
                           )}
+
+  @doc """
+  The id of an element as the native side, events and tests have it: text. An app may write an
+  integer, as in `id={note.id}`. Any other term is left for the check of the attribute to refuse.
+  """
+  @spec id_text(term()) :: term()
+  def id_text(id) when is_integer(id), do: Integer.to_string(id)
+  def id_text(id), do: id
+
+  defp text_id(%{id: id} = assigns) when is_integer(id), do: %{assigns | id: id_text(id)}
+  defp text_id(assigns), do: assigns
 
   @doc """
   Raises for an attribute of a lowercase tag that hob would pass over in silence: an unknown name,
@@ -994,6 +1005,12 @@ defmodule Hob.Schema do
     do: "at most #{@max_block_projections} bounded Hob.Text.BlockProjection values"
 
   defp expected_attr_type(:paint_commands), do: "at most 256 bounded paint commands"
+
+  defp invalid_attr!(tag, :id, _expected, value) do
+    raise ArgumentError,
+          "#{tag} :id must be a non-empty string or an integer; write anything else as text, " <>
+            ~S(as in id={"note-#{note.name}"}; got: ) <> inspect(value)
+  end
 
   defp invalid_attr!(tag, name, expected, value) do
     raise ArgumentError,

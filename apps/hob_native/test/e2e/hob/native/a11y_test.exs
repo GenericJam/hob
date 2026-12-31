@@ -123,6 +123,42 @@ defmodule Hob.Native.A11yE2ETest do
     end
   end
 
+  # A button written as most people write one.
+  defmodule CounterView do
+    use Hob.View
+
+    import Hob.UI, only: [button: 1]
+
+    @impl Hob.View
+    def render(assigns) do
+      ~HOB"""
+      <div class="flex flex-col items-start w-full h-full gap-3 p-4 bg-white text-slate-900">
+        <.button id={1} phx-click="add">Add {@count}</.button>
+        <.button id={2} label={"Add #{@count}"} phx-click="add" />
+      </div>
+      """
+    end
+
+    @impl Hob.View
+    def handle_event("add", _event, assigns),
+      do: {:noreply, %{assigns | count: assigns.count * 1_000}}
+  end
+
+  defmodule CounterApp do
+    use Hob.Application
+
+    @impl Hob.Application
+    def mount(_args) do
+      {:ok,
+       [
+         window "Hob Text Between Tags E2E #{System.unique_integer([:positive])}" do
+           size(420, 200)
+           root(CounterView, count: 3)
+         end
+       ]}
+    end
+  end
+
   setup %{desktop: desktop} = context do
     # Component themes outlive runtimes; reproduce a preceding dark-themed test.
     if context[:dark_predecessor] do
@@ -204,6 +240,32 @@ defmodule Hob.Native.A11yE2ETest do
 
     assert %{announcements: [%{politeness: "polite", id: "status", previous: ""}]} =
              Inspector.announcements(runtime)
+  end
+
+  @tag app: CounterApp
+  @tag :tmp_dir
+  test "the text between a button's tags is shown, names it, and a click on it arrives",
+       %{runtime: runtime, tmp_dir: tmp} do
+    assert %{bounds: before} = Inspector.find(runtime, "1")
+    assert Inspector.aria_snapshot(runtime) =~ ~s(- button "Add 3" #1)
+    assert same_picture?(runtime, tmp)
+
+    Inspector.click(runtime, %{role: "button", name: "Add 3", nth: 0})
+    assert %{pass: true} = Inspector.expect(runtime, nil, assigns: [:count], equals: 3_000)
+    assert %{name: "Add 3000", bounds: grown} = Inspector.find(runtime, "1")
+    assert grown.width > before.width
+  end
+
+  # The button with its text between the tags is drawn as the one with `label=`.
+  defp same_picture?(runtime, tmp) do
+    [between, written] =
+      for id <- ["1", "2"] do
+        path = Path.join(tmp, "#{id}.png")
+        Inspector.screenshot(runtime, path, element: id)
+        File.read!(path)
+      end
+
+    between == written
   end
 
   @tag app: ModalApp, dark_predecessor: true

@@ -796,9 +796,8 @@ defmodule Hob.UI do
   def code_line(assigns) when is_map(assigns) do
     assigns = ComponentsSchema.apply_defaults(assigns, :ui_code_line)
 
-    unless is_binary(Map.get(assigns, :id)) and assigns.id != "" and
-             is_binary(assigns.text) do
-      raise ArgumentError, "ui_code_line requires non-empty string id and string text"
+    unless is_binary(assigns.text) do
+      raise ArgumentError, "ui_code_line requires string text"
     end
 
     if byte_size(assigns.text) > 100_000 do
@@ -1148,7 +1147,8 @@ defmodule Hob.UI do
     end
   end
 
-  defp component(type, %{id: id} = assigns) when is_binary(id) and id != "" do
+  defp component(type, %{id: id} = assigns)
+       when is_integer(id) or (is_binary(id) and id != "") do
     refuse_children!(assigns, type)
     assigns = ComponentsSchema.validate_component_assigns!(assigns, type)
 
@@ -1163,8 +1163,8 @@ defmodule Hob.UI do
     id = if is_map(assigns), do: Map.get(assigns, :id), else: nil
 
     raise ArgumentError,
-          "#{public_component_name(type)} requires :id to be a non-empty string; " <>
-            "got: #{inspect(id)}"
+          "#{public_component_name(type)} requires :id to be a non-empty string or an " <>
+            "integer; got: #{inspect(id)}"
   end
 
   defp public_component_name(type) do
