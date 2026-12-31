@@ -102,6 +102,8 @@ Start one `Hob.Windows` under your supervisor (a second one isn't started) and o
   `handle_info({:click, :row, %{modifiers: [:shift]}}, socket)`. A plain click has `[]`.
 - **To refuse an edit, change nothing.** After a `{:change, tag, value}` the tree is sent even
   if it is the same, and the field goes back to it.
+- **`on_submit={tag}` arrives as `{:submit, tag, value}`,** and so for every other event:
+  [Events of a window](events.md) has them all.
 - **A tag is any term,** and comes back as it was: `on_click={{:open, path}}`. `on_click={nil}` is
   no click at all.
 - **A slow window gets every edit, late.** The field shows what is typed at once. The window's
@@ -129,7 +131,7 @@ Start one `Hob.Windows` under your supervisor (a second one isn't started) and o
 
 Logs name the exception and the line, never its message, the arguments or the assigns. The one
 message they show is that of `Hob.Element.RefusedError`: an element that waits for an event it never
-gets, as `on_click` on a `<text>`, or one that can't work in a window yet, as a dropdown menu. It
+gets, as `on_click` on a `<text>`, or one that can't work in a window yet, as a drop target. It
 holds names from the template and no value.
 
 ## Closing

@@ -1,0 +1,152 @@
+# Events of a window
+
+What the elements of a `Hob.Window` can tell it. A `Hob.View` uses `phx-click` and `handle_event/3`
+instead; the other guides about controls show those names.
+
+One rule covers them all: **`on_click={tag}` arrives as `{:click, tag, info}`**. The word after `on_` is
+the first element of the message, the tag is any term and comes back as it was, and all of them
+come to `c:Hob.Window.handle_info/2`.
+
+```elixir
+~HOB"""
+<Hob.UI.input id="name" label="Name" value={assigns.name} on_change={:name} on_submit={:save} />
+"""
+
+def handle_info({:change, :name, name}, socket), do: {:noreply, Socket.assign(socket, :name, name)}
+def handle_info({:submit, :save, name}, socket), do: {:noreply, save(socket, name)}
+```
+
+## All of them
+
+The third element is a value, or `info`: a map of facts about what happened. `info` is always there,
+also when it is empty.
+
+| Attribute | On | Arrives as | When |
+|---|---|---|---|
+| `on_click` | `<div>`, `<button>`, `UI.button` and others | `{:click, tag, info}`, with the keys held in `info.modifiers` | A click, or Enter or Space on a button |
+| `on_change` | Every control that holds a value | `{:change, tag, value}` | The user edited it: a text, a choice, the chosen row, whether a dialog is open |
+| `on_submit` | `UI.input`, `<text_surface>` | `{:submit, tag, text}` | Enter |
+| `on_search` | `UI.combobox` | `{:search, tag, text}` | Its search text changed |
+| `on_release` | `UI.slider` | `{:release, tag, number}` | It was let go |
+| `on_select` | `Overlay.dropdown_menu` | `{:select, tag, value}` | An item was chosen |
+| `on_confirm` | `Overlay.dialog` | `{:confirm, tag, info}` | Enter, while no control in it has the focus |
+| `on_activate` | `UI.virtual_list`, `UI.data_table`, `UI.tree` | `{:activate, tag, id}` | A row was opened: Enter or a double click |
+| `on_toggle` | `UI.tree` | `{:toggle, tag, id}` | A branch should fold or unfold |
+| `on_sort` | `UI.data_table` | `{:sort, tag, column_id}` | The head of a sortable column was clicked |
+| `on_cell_change` | `UI.data_table` | `{:cell_change, tag, [row_id, column_id]}` | A cell was chosen |
+| `on_range` | Lists, tables, trees, `UI.code_viewer` | `{:range, tag, %{first: first, last: last}}` | Other rows are needed |
+| `on_link` | `UI.rich_text` | `{:link, tag, link}` | A link was followed |
+| `on_focus`, `on_blur` | `UI.input`, `<text_input>`, `<text_surface>`, `<button>` | `{:focus, tag, info}`, `{:blur, tag, info}` | It got the focus, or lost it |
+
+An attribute an element doesn't have, or a control without the event it needs, fails to render, and
+the log names it (`Hob.Element.RefusedError`). What no window hears of yet is listed in the docs of
+`Hob.Native.GPUI`.
+
+## What to know
+
+- **Only a change is answered.** After `{:change, tag, value}` the window is always drawn again, and
+  the control shows what your assigns say. To refuse an edit, change nothing.
+- **A control shows your assigns, not the event.** After `on_toggle` the branch stays as it was until
+  you render it with another `expanded`; `on_sort` sorts nothing by itself.
+- **The change comes first.** A double click on a row sends its `:change` and then its `:activate`, and
+  Enter in a field comes after the last edit. The order is the one it happened in.
+- **`{:window, :focus}` is the window's own**, and has no tag. `on_focus` is a field's.
+
+## One of each
+
+A field that is saved when the user leaves it:
+
+```elixir
+<Hob.UI.input id="title" label="Title" value={assigns.title} on_change={:title} on_blur={:save} />
+
+def handle_info({:blur, :save, _info}, socket), do: {:noreply, save(socket)}
+```
+
+`on_focus` is written the same way.
+
+A combobox that searches a database:
+
+```elixir
+<Hob.UI.combobox id="city" label="City" value={assigns.city} options={assigns.found} on_change={:city} on_search={:find} />
+
+def handle_info({:search, :find, text}, socket),
+  do: {:noreply, Socket.start_async(socket, :found, fn -> Cities.search(text) end)}
+```
+
+A slider that does the slow part once:
+
+```elixir
+<Hob.UI.slider id="size" label="Size" value={assigns.size} on_change={:size} on_release={:draw} />
+
+def handle_info({:release, :draw, size}, socket), do: {:noreply, make_thumbnails(socket, size)}
+```
+
+A dropdown menu. Its open state is a change like any other:
+
+```elixir
+<Hob.UI.Overlay.dropdown_menu id="more" label="More" open={assigns.open} on_change={:more} on_select={{:file, assigns.path}}>
+  <:trigger><button id="more-button"><text>More</text></button></:trigger>
+  <:item value="copy">Copy</:item>
+  <:item value="delete">Delete</:item>
+</Hob.UI.Overlay.dropdown_menu>
+
+def handle_info({:select, {:file, path}, "delete"}, socket), do: {:noreply, delete(socket, path)}
+```
+
+A dialog that Enter answers:
+
+```elixir
+<Hob.UI.Overlay.dialog id="sure" title="Delete it?" open={assigns.asking} on_change={:asking} on_confirm={:delete}>
+  <:content><text>It can't be undone.</text></:content>
+</Hob.UI.Overlay.dialog>
+
+def handle_info({:confirm, :delete, _info}, socket), do: {:noreply, delete(socket)}
+```
+
+A tree of folders:
+
+```elixir
+<Hob.UI.tree id="files" label="Files" selected={assigns.file} on_change={:file} on_toggle={:folder} on_activate={:open}>
+  {assigns.items}
+</Hob.UI.tree>
+
+def handle_info({:toggle, :folder, id}, socket), do: {:noreply, fold_or_unfold(socket, id)}
+def handle_info({:activate, :open, id}, socket), do: {:noreply, open(socket, id)}
+```
+
+A table that sorts:
+
+```elixir
+<Hob.UI.data_table id="files" label="Files" on_sort={:sort} on_change={:row} on_cell_change={:cell}>
+  {assigns.columns ++ assigns.rows}
+</Hob.UI.data_table>
+
+def handle_info({:sort, :sort, column}, socket), do: {:noreply, sort_by(socket, column)}
+def handle_info({:cell_change, :cell, [row, column]}, socket), do: {:noreply, Socket.assign(socket, :cell, {row, column})}
+```
+
+A list that loads as it scrolls. It asks for the rows it is about to show, as two numbers counted
+from 0, `last` not included. So a list of 100,000 rows costs what its visible ones cost:
+
+```elixir
+<Hob.UI.virtual_list
+  id="log"
+  label="Log"
+  total_count={assigns.count}
+  offset={assigns.offset}
+  on_range={:load}
+>
+  {assigns.items}
+</Hob.UI.virtual_list>
+
+def handle_info({:range, :load, %{first: first, last: last}}, socket),
+  do: {:noreply, Socket.assign(socket, offset: first, items: items(first, last - first))}
+```
+
+Text with a link (`Hob.Text.RichRun` says which part, and what its `link` is):
+
+```elixir
+<Hob.UI.rich_text id="about" label="About" text={assigns.text} runs={assigns.runs} on_link={:follow} />
+
+def handle_info({:link, :follow, link}, socket), do: {:noreply, follow(socket, link)}
+```

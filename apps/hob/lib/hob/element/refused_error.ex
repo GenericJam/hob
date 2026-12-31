@@ -15,18 +15,18 @@ defmodule Hob.Element.RefusedError do
   def never_sent(name, element),
     do: exception("#{name} on a #{element}: that element never sends it")
 
-  @doc "No `Hob.Window` hears of the event `name` yet."
+  @doc "A `Hob.Window` hears of no event `name`, a wrong name or one that can't be told yet."
   @spec not_heard(name(), name()) :: Exception.t()
   def not_heard(name, element),
-    do: exception("#{name} on a #{element}: a Hob.Window hears of on_click and on_change only")
+    do: exception("#{name} on a #{element}: a Hob.Window has no event of that name yet")
 
   @doc "`element` was given without the event `name`, which it needs."
   @spec required(name(), atom()) :: Exception.t()
   def required(element, name) do
     in_a_window =
-      case List.keyfind(Hob.Event.Tag.names(), name, 1) do
-        {on, _name} -> "or #{on} in a Hob.Window"
+      case Hob.Event.Tag.attribute(name) do
         nil -> "which a Hob.Window doesn't hear of yet"
+        on -> "or #{on} in a Hob.Window"
       end
 
     exception("#{element} requires #{name}, #{in_a_window}")

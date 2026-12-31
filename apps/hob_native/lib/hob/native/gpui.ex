@@ -4,8 +4,8 @@ defmodule Hob.Native.GPUI do
 
       children = [{Hob.Windows, native: Hob.Native.GPUI, name: MyApp.Windows, app_name: "Notes"}]
 
-  A window's `c:Hob.Window.render/1` returns what `~HOB` makes, with `on_click={tag}` and
-  `on_change={tag}` (`Hob.Event.Tag`). GPUI starts with the first window that opens. It is one per
+  A window's `c:Hob.Window.render/1` returns what `~HOB` makes, with `on_click={tag}`,
+  `on_change={tag}` and the others of `t:Hob.Native.element_event/0`. GPUI starts with the first window that opens. It is one per
   VM, and `Hob.Display.Native` uses the same: started beside the windows, without a window of its
   own, that sets the app's theme, fonts, name and icon for these windows too.
 
@@ -18,11 +18,10 @@ defmodule Hob.Native.GPUI do
 
   ### Events
 
-  A window hears of clicks, changes and the request to close. A tree that asks for another event,
-  with `phx-submit` or `phx-scroll` for example, fails to render. So does one with a control that
-  would need one: `Hob.UI.tree/1`, a dropdown menu with an item to choose, a drop target or
-  something to drag, a list or table that loads as it scrolls, a column that sorts, a link in rich
-  text, a button that copies, pastes or picks a file, and a multi-line input whose Enter submits.
+  A window doesn't hear of the pointer, of keys, of how far a `<scroll>` is scrolled or of where an
+  element is. A tree that asks for one, with `phx-scroll` for example, fails to render. So does one
+  with a control that would need one: a drop target or something to drag, and a button that copies,
+  pastes or picks a file. Of a `<text_surface>` it hears Enter and the focus, not the edits.
 
   ### Pictures
 

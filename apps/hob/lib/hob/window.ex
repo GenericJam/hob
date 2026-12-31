@@ -32,10 +32,11 @@ defmodule Hob.Window do
 
   @doc """
   The window's contents, in `~HOB`. `on_click={tag}` on an element that can be clicked, such as a
-  `<div>` or a `<button>`, and `on_change={tag}` on a control say what `c:handle_info/2` hears, with
-  any term as the tag. No other event reaches a window yet. A tree that waits for one that never
-  comes fails to render, and so does one with a control that would look alive and do nothing, as a
-  dropdown menu with items to choose. The log says which it was (`Hob.Element.RefusedError`).
+  `<div>` or a `<button>`, `on_change={tag}` on a control and so on say what `c:handle_info/2` hears,
+  with any term as the tag: `on_submit={tag}` is `{:submit, tag, value}`. `t:Hob.Native.element_event/0`
+  has them all. A tree that waits for one that never comes fails to render, and so does one with a
+  control that would look alive and do nothing, as a dropdown menu with items and no `on_select`. The
+  log says which it was (`Hob.Element.RefusedError`).
   """
   @callback render(assigns :: map()) :: tree()
 

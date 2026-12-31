@@ -196,10 +196,10 @@ defmodule Hob.UI.ComponentsTest do
 
   test "a control takes any term as the tag of its events" do
     input = UI.input(%{id: "name", label: "Name", value: "", on_change: {:name, <<255>>}})
-    assert Tag.decode(Tree.encode(input).attrs[:"phx-change"]) == {:name, <<255>>}
+    assert Tag.decode(Tree.encode(input).attrs[:"phx-change"]) == {:change, {:name, <<255>>}}
 
     button = UI.button(%{id: "save", label: "Save", on_click: :save})
-    assert Tag.decode(Tree.encode(button).attrs[:"phx-click"]) == :save
+    assert Tag.decode(Tree.encode(button).attrs[:"phx-click"]) == {:click, :save}
 
     item = UI.tree_item(%{id: "one", children: [%Element{type: :text, children: ["One"]}]})
 
@@ -207,11 +207,46 @@ defmodule Hob.UI.ComponentsTest do
       id: "tree",
       label: "Tree",
       on_change: :pick,
-      "phx-toggle": "toggle",
+      on_toggle: :fold,
       children: [item]
     }
 
     assert %Element{type: :ui_tree} = UI.tree(tree)
+  end
+
+  # What an element can send and a window can't hear is refused, so a new event that is missing
+  # in `Hob.Event.Tag` would be found out by the first app that asks for it.
+  test "a Hob.Window has an attribute for every event, but for those named here" do
+    components = Hob.Schema.components() ++ Hob.Components.Schema.components()
+    native = components |> Enum.flat_map(&Keyword.values(&1.events)) |> Enum.uniq()
+
+    assert Enum.sort(native -- Keyword.values(Tag.names())) == [
+             :"phx-bounds-change",
+             :"phx-clipboard-read",
+             :"phx-clipboard-write",
+             :"phx-copy",
+             :"phx-drag-enter",
+             :"phx-drag-leave",
+             :"phx-drag-move",
+             :"phx-drop",
+             :"phx-file-read",
+             :"phx-geometry-change",
+             :"phx-hit-test",
+             :"phx-item-drag-end",
+             :"phx-item-drag-over",
+             :"phx-item-drag-start",
+             :"phx-item-drop",
+             :"phx-keydown",
+             :"phx-keyup",
+             :"phx-pointer",
+             :"phx-range-geometry-change",
+             :"phx-scroll",
+             :"phx-selection-change",
+             :"phx-transaction",
+             :"phx-viewport-change"
+           ]
+
+    assert Keyword.values(Tag.names()) -- native == []
   end
 
   test "a slot, which sends no events, takes no tag" do
@@ -244,18 +279,18 @@ defmodule Hob.UI.ComponentsTest do
     input = %{id: "name", label: "Name", value: "", on_change: :name}
 
     refused = [
-      {fn -> UI.input(Map.put(input, :on_submit, "secret")) end,
-       "on_submit on a ui_input: a Hob.Window hears of on_click and on_change only"},
+      {fn -> UI.input(Map.put(input, :on_toggle, "secret")) end,
+       "on_toggle on a ui_input: that element never sends it"},
       {fn -> UI.input(Map.put(input, :"phx-scroll", "secret")) end,
        "phx-scroll on a ui_input: that element never sends it"},
       {fn -> UI.button(%{id: "save", label: "Save", on_press: "secret"}) end,
-       "on_press on a ui_button: a Hob.Window hears of on_click and on_change only"},
+       "on_press on a ui_button: a Hob.Window has no event of that name yet"},
       {fn -> UI.input(Map.delete(input, :on_change)) end,
        "ui_input requires phx-change, or on_change in a Hob.Window"},
       {fn -> UI.tree(%{id: "files", label: "Files", on_change: :file}) end,
-       "ui_tree requires phx-toggle, which a Hob.Window doesn't hear of yet"},
+       "ui_tree requires phx-toggle, or on_toggle in a Hob.Window"},
       {fn -> UI.virtual_list(%{id: "rows", label: "Rows", total_count: 9}) end,
-       "ui_virtual_list requires phx-range, which a Hob.Window doesn't hear of yet"}
+       "ui_virtual_list requires phx-range, or on_range in a Hob.Window"}
     ]
 
     for {build, message} <- refused, do: assert_raise(RefusedError, message, build)
@@ -268,11 +303,12 @@ defmodule Hob.UI.ComponentsTest do
 
     refused = [
       {Overlay.dropdown_menu(Map.put(menu, :item, [slot.(value: "a")])),
-       ~r/an item of a ui_dropdown_menu: .*phx-select/},
+       ~r/an item of a ui_dropdown_menu that has no on_select/},
       {UI.drop_target(%{id: "drop"}), ~r/a ui_drop_target: .*phx-drop/},
       {UI.button(%{id: "copy", label: "Copy", clipboard_text: "secret"}),
        ~r/^clipboard_text on a ui_button: it is copied with phx-clipboard-write/},
-      {UI.input(input), ~r/multiline on a ui_input: Enter .*submit_policy="newline"/}
+      {UI.input(input),
+       ~r/multiline on a ui_input that has no on_submit: .*submit_policy="newline"/}
     ]
 
     for {element, message} <- refused do
@@ -282,6 +318,8 @@ defmodule Hob.UI.ComponentsTest do
 
     for element <- [
           Overlay.dropdown_menu(Map.put(menu, :item, [slot.(value: "a", disabled: true)])),
+          Overlay.dropdown_menu(Map.merge(menu, %{item: [slot.(value: "a")], on_select: :do})),
+          UI.input(Map.put(input, :on_submit, :send)),
           UI.input(Map.put(input, :submit_policy, "newline")),
           UI.input(Map.put(input, :newlines, false)),
           UI.input(Map.delete(input, :multiline)),

@@ -9,6 +9,10 @@ defmodule Hob.UI do
   types before snapshots reach a display. Editable controlled components
   require `phx-change`; invalid contracts raise `ArgumentError` with the
   component, attribute, expectation, and received value.
+
+  The docs here name events as a `Hob.View` does. In a `Hob.Window` write `on_` for `phx-` and give
+  any term: `phx-cell-change="cell"` is `on_cell_change={:cell}`, and arrives as
+  `{:cell_change, :cell, value}`.
   """
 
   alias Hob.Components.Schema, as: ComponentsSchema

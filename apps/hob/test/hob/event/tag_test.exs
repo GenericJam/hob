@@ -8,11 +8,11 @@ defmodule Hob.Event.TagTest do
   alias Hob.Event.Tag
   alias Hob.Window.Tree
 
-  property "any tag comes back as it was, and travels as text" do
-    check all tag <- term() do
-      name = Tag.encode(tag)
+  property "any tag comes back as it was, with its kind, and travels as text" do
+    check all tag <- term(), kind <- member_of(Tag.kinds()) do
+      name = Tag.encode(kind, tag)
       assert String.valid?(name)
-      assert Tag.decode(name) === tag
+      assert Tag.decode(name) === {kind, tag}
     end
   end
 
@@ -23,14 +23,18 @@ defmodule Hob.Event.TagTest do
           make_ref(),
           &String.length/1,
           [1 | 2],
-          Tag.encode(1)
+          Tag.encode(:click, 1)
         ] do
-      assert Tag.decode(Tag.encode(tag)) === tag
+      assert Tag.decode(Tag.encode(:click, tag)) === {:click, tag}
     end
   end
 
-  test "a name that is no tag is its own" do
-    for name <- ["save", "", "hob-tag:save"], do: assert(Tag.decode(name) == name)
+  test "on_ and the kind is its attribute, and a native name's own string is a tag too" do
+    for {kind, {on, name}} <- Enum.zip(Tag.kinds(), Tag.names()) do
+      assert Atom.to_string(on) == "on_#{kind}"
+      assert Tag.put_names([{on, :a}]) == [{name, Tag.encode(kind, :a)}]
+      assert Tag.put_names([{name, "a"}]) == [{name, Tag.encode(kind, "a")}]
+    end
   end
 
   test "on_click and on_change are the events of an element, whatever the tag" do
@@ -47,13 +51,13 @@ defmodule Hob.Event.TagTest do
       """
       |> Tree.encode()
 
-    assert tag(payload, :"phx-click") == {:open, <<255>>}
+    assert tag(payload, :"phx-click") == {:click, {:open, <<255>>}}
     refute Map.has_key?(payload.attrs, :on_click)
 
     assert [name, save, old, nothing] = payload.children
-    assert tag(name, :"phx-change") == :name
-    assert tag(save, :"phx-click") == "save"
-    assert old.attrs == %{"phx-click": "old"}
+    assert tag(name, :"phx-change") == {:change, :name}
+    assert tag(save, :"phx-click") == {:click, "save"}
+    assert tag(old, :"phx-click") == {:click, "old"}
     assert nothing.attrs == %{}
   end
 

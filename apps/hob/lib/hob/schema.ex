@@ -573,9 +573,11 @@ defmodule Hob.Schema do
 
   # A tag is any term: `Hob.Window.Tree` turns it into the event's string.
   defp validate_required_events!(assigns, component) do
-    tagged = for {on, name} <- Hob.Event.Tag.names(), assigns[on] != nil, do: name
+    tagged? = &(assigns[Hob.Event.Tag.attribute(&1)] != nil)
 
-    Enum.each(component.required_events -- tagged, fn name ->
+    component.required_events
+    |> Enum.reject(tagged?)
+    |> Enum.each(fn name ->
       case Map.get(assigns, name) do
         nil -> raise RefusedError.required(component.tag, name)
         value when is_binary(value) and value != "" -> :ok
@@ -623,14 +625,14 @@ defmodule Hob.Schema do
   defp unheard(name, tag) do
     spelled_on? = String.starts_with?(Atom.to_string(name), "on_")
 
-    if spelled_on? and not Keyword.has_key?(Hob.Event.Tag.names(), name),
+    if spelled_on? and Hob.Event.Tag.native_name(name) == nil,
       do: RefusedError.not_heard(name, tag),
       else: RefusedError.never_sent(name, tag)
   end
 
   defp event_attrs(component) do
     names = Keyword.values(component.events)
-    for({on, name} <- Hob.Event.Tag.names(), name in names, do: on) ++ names
+    for(name <- names, on = Hob.Event.Tag.attribute(name), do: on) ++ names
   end
 
   defp validate_attr!(tag, name, {:default, type}, value),

@@ -5,8 +5,8 @@ defmodule Hob.Window.Tree do
   It is done as part of rendering, so that a tree with a mistake in it, such as an ID used twice,
   is treated like a `render/1` that raised.
 
-  What a window can't do yet is refused here by name (`Hob.Element.RefusedError`). It would look
-  alive on the screen and do nothing.
+  What a window can't do yet, and a control without the event it is for, is refused here by name
+  (`Hob.Element.RefusedError`). It would look alive on the screen and do nothing.
   """
 
   alias Hob.Element
@@ -28,9 +28,10 @@ defmodule Hob.Window.Tree do
   defp name_events(%Element{type: type, attrs: attrs, children: children} = element) do
     refuse_picture!(element)
     for {name, value} when value != nil <- attrs, do: check_event!(name, type)
+    element = %{element | attrs: Tag.put_names(attrs)}
     refuse_dead!(element)
 
-    %{element | attrs: Tag.put_names(attrs), children: Enum.map(children, &name_events/1)}
+    %{element | children: Enum.map(children, &name_events/1)}
   end
 
   defp name_events(text), do: text
@@ -50,12 +51,12 @@ defmodule Hob.Window.Tree do
     end
   end
 
-  # These act only through an event no window hears of yet, and may be written without naming it.
-  defp refuse_dead!(%Element{type: :ui_dropdown_menu, children: children}) do
-    if Enum.any?(children, &enabled_item?/1) do
+  # These do nothing without an event, and may be written without it.
+  defp refuse_dead!(%Element{type: :ui_dropdown_menu, attrs: attrs, children: children}) do
+    if attrs[:"phx-select"] == nil and Enum.any?(children, &enabled_item?/1) do
       raise RefusedError,
-            "an item of a ui_dropdown_menu: a Hob.Window doesn't hear of phx-select yet, so it " <>
-              "couldn't be chosen; use UI.select, or disable it"
+            "an item of a ui_dropdown_menu that has no on_select: choosing it would do nothing; " <>
+              "give the menu one, or disable the item"
     end
   end
 
@@ -77,8 +78,8 @@ defmodule Hob.Window.Tree do
 
       type == :ui_input and dead_enter?(attrs) ->
         raise RefusedError,
-              "multiline on a ui_input: Enter sends phx-submit, which a Hob.Window doesn't hear " <>
-                "of yet; give it submit_policy=\"newline\""
+              "multiline on a ui_input that has no on_submit: Enter would do nothing; give it " <>
+                "one, or submit_policy=\"newline\""
 
       true ->
         :ok
@@ -92,7 +93,7 @@ defmodule Hob.Window.Tree do
 
   # A field without line breaks is like a single-line one, where nobody expects more of Enter.
   defp dead_enter?(attrs) do
-    attrs[:multiline] == true and attrs[:newlines] != false and
+    attrs[:"phx-submit"] == nil and attrs[:multiline] == true and attrs[:newlines] != false and
       attrs[:submit_policy] != "newline"
   end
 

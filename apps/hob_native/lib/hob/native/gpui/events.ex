@@ -15,11 +15,12 @@ defmodule Hob.Native.GPUI.Events do
 
   # ── From an element ───────────────────────────────────────────────────────
 
-  defp event(%{type: :click, event: name} = click),
-    do: [{:click, Tag.decode(name), Map.get(click, :value, %{modifiers: []})}]
-
-  defp event(%{type: :change, event: name} = change),
-    do: [{:change, Tag.decode(name), change[:value]}]
+  # The tag knows what kind of event it is for. The native type doesn't always: a row that is
+  # opened or a branch that is unfolded comes as a change, Enter in a dialog as a click.
+  defp event(%{event: name} = native) do
+    {kind, tag} = Tag.decode(name)
+    [{kind, tag, value(kind, native)}]
+  end
 
   # ── About the window ──────────────────────────────────────────────────────
 
@@ -32,4 +33,9 @@ defmodule Hob.Native.GPUI.Events do
     Gaps.warn_of_event(type)
     []
   end
+
+  # ── Values ────────────────────────────────────────────────────────────────
+
+  defp value(:click, native), do: Map.get(native, :value, %{modifiers: []})
+  defp value(kind, native), do: if(Tag.info?(kind), do: %{}, else: native[:value])
 end

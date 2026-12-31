@@ -31,24 +31,20 @@ defmodule Hob.Window.CrashReport do
     end
   end
 
-  @ui_events [
-    :click,
-    :change,
-    :submit,
-    :select,
-    :focus,
-    :blur,
-    :keydown,
-    :keyup,
-    :drop,
-    :command,
-    :menu,
-    :scroll,
-    :pointer,
-    :window,
-    :appearance,
-    :ui_scale
-  ]
+  # What an element sends, and what comes from elsewhere or not yet.
+  @ui_events Hob.Event.Tag.kinds() ++
+               [
+                 :keydown,
+                 :keyup,
+                 :drop,
+                 :command,
+                 :menu,
+                 :scroll,
+                 :pointer,
+                 :window,
+                 :appearance,
+                 :ui_scale
+               ]
 
   @doc "Re-raises a callback's failure redacted, before it becomes the process's exit reason."
   @spec reraise(:error | :exit | :throw, term(), Exception.stacktrace()) :: no_return()

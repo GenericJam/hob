@@ -31,13 +31,36 @@ defmodule Hob.Native do
 
   ### From an element
 
+  `tag` is the term the frame gave the element for this kind of event. The third element is a value,
+  or `info`: a map of facts about what happened, which is always there and may be empty.
+
+  With `info`:
+
     * `{:click, tag, %{modifiers: modifiers}}` - a click on an element, or a menu item chosen
-      with the mouse, the keyboard or its shortcut. `tag` is the term the frame gave it, a list
-      of the keys held is always there, and `[]` is a plain click. The keys are `:primary`
-      (Command on a Mac, Ctrl elsewhere), `:ctrl` (on a Mac only), `:alt` and `:shift`.
-    * `{:change, tag, value}` - the user edited a control. `value` is the new value. A dialog's
-      open state is a value like any other: closing one is `{:change, tag, false}`, and it waits
-      for the answer.
+      with the mouse, the keyboard or its shortcut. A list of the keys held is always there, and
+      `[]` is a plain click. The keys are `:primary` (Command on a Mac, Ctrl elsewhere), `:ctrl` (on
+      a Mac only), `:alt` and `:shift`.
+    * `{:confirm, tag, %{}}` - Enter in a dialog, while no control in it has the focus.
+    * `{:focus, tag, %{}}` and `{:blur, tag, %{}}` - a field or button got the focus, or lost it.
+
+  With a value:
+
+    * `{:change, tag, value}` - the user edited a control. `value` is the new value. The row chosen
+      in a list is a value like any other, and so is a dialog's open state: closing one is
+      `{:change, tag, false}`, and it waits for the answer.
+    * `{:submit, tag, text}` - Enter in a text field, with the whole text.
+    * `{:search, tag, text}` - what is typed in the search field of a combobox.
+    * `{:release, tag, number}` - a slider was let go, after its changes.
+    * `{:select, tag, value}` - an item of a dropdown menu was chosen.
+    * `{:activate, tag, id}` - a row was opened, with Enter or a double click, after the change that
+      chose it.
+    * `{:toggle, tag, id}` - a branch of a tree is to be folded or unfolded.
+    * `{:sort, tag, column_id}` - the head of a column was clicked.
+    * `{:cell_change, tag, [row_id, column_id]}` - another cell of a table was chosen.
+    * `{:link, tag, link}` - a link in rich text was followed.
+    * `{:range, tag, %{first: first, last: last}}` - a list needs these rows, counted from 0,
+      without `last`. It is asked when the list is first drawn, and again as it scrolls. Two numbers,
+      however long the list is.
 
   ### About the window
 
@@ -170,7 +193,13 @@ defmodule Hob.Native do
 
   @type element_event ::
           {:click, tag :: term(), %{modifiers: [modifier()]}}
+          | {:confirm | :focus | :blur, tag :: term(), %{}}
           | {:change, tag :: term(), value :: term()}
+          | {:submit | :search | :select | :link, tag :: term(), String.t()}
+          | {:activate | :toggle | :sort, tag :: term(), id :: String.t()}
+          | {:cell_change, tag :: term(), [id :: String.t()]}
+          | {:release, tag :: term(), number()}
+          | {:range, tag :: term(), %{first: non_neg_integer(), last: non_neg_integer()}}
 
   @type window_event :: {:window, :close_request}
 

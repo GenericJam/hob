@@ -43,7 +43,7 @@ defmodule Hob.Window.ServerTest do
 
       assert_received {:hob_fake, :open, ^id, %{tree: %{type: :div, children: [a, _b]}}, 0}
       assert %{type: :button, attrs: %{id: "a", "phx-click": click}} = a
-      assert Tag.decode(click) == {:pick, "a"}
+      assert Tag.decode(click) == {:click, {:pick, "a"}}
     end
 
     test "with a mistake in it counts as a render/1 that raised", %{windows: windows} do
