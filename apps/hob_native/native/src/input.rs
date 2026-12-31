@@ -129,6 +129,9 @@ impl NativeTextInput {
 
     /// Takes what a tree gives the field, drawn after the view handled the events up to
     /// `acknowledged`. An older tree than the last edit doesn't change the text.
+    ///
+    /// A view may leave `value` alone and keep the text elsewhere: the value it gave before
+    /// doesn't undo an edit, as it does in a `UI.input`.
     pub(crate) fn update_props(
         &mut self,
         value: String,
@@ -139,7 +142,7 @@ impl NativeTextInput {
         // While text is being composed, the view's value is the one it was last told of
         // (the marked text isn't reported): the composition stays unless it is another.
         let composing_over = self.marked_range.is_some() && &value == self.binding.reported();
-        let apply_value = self.binding.reconcile(&value, acknowledged);
+        let apply_value = self.binding.reconcile_unless_repeated(&value, acknowledged);
 
         if apply_value && !composing_over && self.value() != value {
             set_input_value(&self.runtime, &self.id, value.clone());

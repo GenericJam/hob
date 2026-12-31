@@ -30,17 +30,25 @@ defmodule Hob.Test.Native.TextInputTest do
     assert_receive {:hob, ^ui, {:event, %{type: :change, event: "titled", value: "ab"}}}
   end
 
-  test "a text input goes back to the app's value when the app refuses an edit", %{ui: ui} do
+  # A `UI.input` goes back to the view's value here ("a view that keeps its value refuses the
+  # edit of a UI.input", in controls_test.exs).
+  test "a text input keeps what is typed until the view gives it another value", %{ui: ui} do
     render(ui, BannerView, banner: false, title: "")
     settle(ui)
     focus(ui, "title")
-    type(ui, "1")
-    assert_receive {:hob, ^ui, {:event, %{type: :change, event: "titled", value: "1"}}}
+    type(ui, "a")
+    assert_receive {:hob, ^ui, {:event, %{type: :change, event: "titled", value: "a"}}}
 
-    render(ui, BannerView, banner: false, title: "")
+    for _frame <- 1..2, do: render(ui, BannerView, banner: false, title: "")
     settle(ui)
     type(ui, "b")
-    assert_receive {:hob, ^ui, {:event, %{type: :change, event: "titled", value: "b"}}}
+    assert_receive {:hob, ^ui, {:event, %{type: :change, event: "titled", value: "ab"}}}
+
+    render(ui, BannerView, banner: false, title: "other")
+    settle(ui)
+    press(ui, "end")
+    type(ui, "c")
+    assert_receive {:hob, ^ui, {:event, %{type: :change, event: "titled", value: "otherc"}}}
   end
 
   defmodule AlignedView do

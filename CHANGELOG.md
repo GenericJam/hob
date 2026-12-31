@@ -28,8 +28,7 @@
 - `<text_input>` keeps every letter of fast typing with corrections in it. When the same text
   came twice, as after Backspace, it could take an older tree for the answer to its newest edit
   and go back to it: of 400 characters typed into a view that needs 20 ms for each edit, with a
-  wrong letter after every seventh taken back at once, 20 were lost and 14 came twice. A field
-  also shows the view's value again now when the view refuses an edit, as `UI.input` does.
+  wrong letter after every seventh taken back at once, 20 were lost and 14 came twice.
 - Source reload in development (`mix hob.dev`) ignores a file whose name isn't valid
   UTF-8 in a folder it watches. A change to one stopped the watcher. (#146)
 - Space and Enter on a focused radio of a `UI.radio_group` no longer also run a window

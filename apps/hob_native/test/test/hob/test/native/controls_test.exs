@@ -68,6 +68,18 @@ defmodule Hob.Test.Native.ControlsTest do
     )
   end
 
+  test "a view that keeps its value refuses the edit of a UI.input", %{ui: ui} do
+    render_input(ui, value: "")
+    settle(ui)
+    type(ui, "a")
+    assert_receive {:hob, ^ui, {:event, %{type: :change, event: "name_changed", value: "a"}}}
+
+    render_input(ui, value: "")
+    settle(ui)
+    type(ui, "b")
+    assert_receive {:hob, ^ui, {:event, %{type: :change, event: "name_changed", value: "b"}}}
+  end
+
   test "controlled input emits edits and reconciles the Elixir-owned value", %{ui: ui} do
     render_input(ui)
     settle(ui)
