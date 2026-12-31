@@ -69,13 +69,14 @@ mod atoms {
         nothing_to_redo = "nothing_to_redo", nothing_to_undo = "nothing_to_undo",
         notify_is_dead = "notify_is_dead", number = "number", offset = "offset", offset_x
         = "offset_x", offset_y = "offset_y", ok = "ok", opacity = "opacity", open =
-        "open", operation_id = "operation_id", options = "options", orientation =
-        "orientation", outline = "outline", overdraw = "overdraw", overflow = "overflow",
-        overlapping_edits = "overlapping_edits", overlay = "overlay", overscan =
-        "overscan", padding = "padding", padding_bottom = "padding_bottom", padding_left
-        = "padding_left", padding_right = "padding_right", padding_top = "padding_top",
-        padding_x = "padding_x", padding_y = "padding_y", pan_x = "pan_x", pan_y =
-        "pan_y", parent_id = "parent_id", phx_activate = "phx-activate", phx_blur =
+        "open", open_files = "open_files", open_folders = "open_folders", operation_id =
+        "operation_id", options = "options", orientation = "orientation", outline =
+        "outline", overdraw = "overdraw", overflow = "overflow", overlapping_edits =
+        "overlapping_edits", overlay = "overlay", overscan = "overscan", padding =
+        "padding", padding_bottom = "padding_bottom", padding_left = "padding_left",
+        padding_right = "padding_right", padding_top = "padding_top", padding_x =
+        "padding_x", padding_y = "padding_y", pan_x = "pan_x", pan_y = "pan_y", parent_id
+        = "parent_id", paths = "paths", phx_activate = "phx-activate", phx_blur =
         "phx-blur", phx_bounds_change = "phx-bounds-change", phx_cell_change =
         "phx-cell-change", phx_change = "phx-change", phx_click = "phx-click",
         phx_clipboard_read = "phx-clipboard-read", phx_clipboard_write =

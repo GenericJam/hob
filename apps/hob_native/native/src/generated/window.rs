@@ -416,6 +416,25 @@ fn window_process_focus_element<'a>(
 ) -> NifResult<Term<'a>> {
     window_process_focus_element_impl(env, window_id, id)
 }
+#[rustler::nif]
+#[allow(unused_variables)]
+fn window_process_ask_for_paths<'a>(
+    env: Env<'a>,
+    window_id: u64,
+    request: Term<'a>,
+) -> NifResult<Term<'a>> {
+    window_process_ask_for_paths_impl(env, window_id, request)
+}
+#[rustler::nif]
+#[allow(unused_variables)]
+fn window_process_announce<'a>(
+    env: Env<'a>,
+    window_id: u64,
+    text: String,
+    assertive: bool,
+) -> NifResult<Term<'a>> {
+    window_process_announce_impl(env, window_id, text, assertive)
+}
 #[rustler::nif(schedule = "DirtyIo")]
 #[allow(unused_variables)]
 fn window_process_quit_answer<'a>(env: Env<'a>, yes: bool) -> NifResult<Term<'a>> {

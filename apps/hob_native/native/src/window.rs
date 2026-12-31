@@ -504,7 +504,7 @@ impl WindowState {
     }
 
     /// Which of the processes it has had has the window (`next_owner`).
-    fn owner(&self) -> u64 {
+    pub(crate) fn owner(&self) -> u64 {
         self.owner.load(std::sync::atomic::Ordering::Acquire)
     }
 
@@ -1729,6 +1729,13 @@ pub(crate) enum WindowCommand {
         window_id: u64,
         id: String,
     },
+    /// Shows a dialog for files for a window that has a process (`crate::file_dialogs`).
+    AskForPaths {
+        runtime_id: u64,
+        window_id: u64,
+        owner: u64,
+        asked: crate::file_dialogs::Asked,
+    },
     /// Which displays there are, for a window that is about to open.
     Displays {
         reply: std::sync::mpsc::SyncSender<Vec<crate::window_place::Display>>,
@@ -2278,6 +2285,17 @@ fn handle_window_command(
                 let _ = window.handle.update(cx, |_root, window, _cx| {
                     focus_once_drawn(window, runtime, window_id, id, FRAMES_FOR_FOCUS)
                 });
+            }
+        }
+        WindowCommand::AskForPaths {
+            runtime_id,
+            window_id,
+            owner,
+            asked,
+        } => {
+            if let Some(window) = windows.get(&(runtime_id, window_id)) {
+                let (state, runtime) = (window.state.clone(), window.runtime.clone());
+                crate::file_dialogs::ask_for_window(asked, window_id, owner, state, runtime, cx);
             }
         }
         WindowCommand::FocusMoved { since } => follow_focus(windows, since, cx),
@@ -3442,40 +3460,19 @@ fn prompt_path(
         directory,
         name,
     } = request;
-    let some = |text: String| (!text.is_empty()).then_some(text);
-
-    let chosen: futures::future::BoxFuture<
-        'static,
-        Result<Option<Vec<std::path::PathBuf>>, String>,
-    > = match mode.as_str() {
-        "save" => {
-            let receiver =
-                cx.prompt_for_new_path(std::path::Path::new(&directory), some(name).as_deref());
-            Box::pin(async move {
-                match receiver.await {
-                    Ok(Ok(path)) => Ok(path.map(|path| vec![path])),
-                    Ok(Err(error)) => Err(error.to_string()),
-                    Err(error) => Err(error.to_string()),
-                }
-            })
-        }
-        "open" | "open_many" | "folder" => {
-            let receiver = cx.prompt_for_paths(gpui::PathPromptOptions {
-                files: mode != "folder",
-                directories: mode == "folder",
-                multiple: mode == "open_many",
-                prompt: None,
-            });
-            Box::pin(async move {
-                match receiver.await {
-                    Ok(Ok(paths)) => Ok(paths),
-                    Ok(Err(error)) => Err(error.to_string()),
-                    Err(error) => Err(error.to_string()),
-                }
-            })
-        }
+    let ask = match mode.as_str() {
+        "save" => crate::file_dialogs::Ask::Save {
+            directory: directory.into(),
+            name: (!name.is_empty()).then_some(name),
+        },
+        "open" | "open_many" | "folder" => crate::file_dialogs::Ask::Open {
+            folders: mode == "folder",
+            multiple: mode == "open_many",
+            button: None,
+        },
         other => return Err(format!("unknown_path_mode: {other}")),
     };
+    let chosen = crate::file_dialogs::show(ask, cx);
 
     let window_id = key.1;
     cx.foreground_executor()

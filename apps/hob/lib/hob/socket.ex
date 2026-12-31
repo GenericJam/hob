@@ -3,7 +3,7 @@ defmodule Hob.Socket do
   State passed through `Hob.Window` callbacks. A `Hob.View` has no socket, only its assigns.
 
   Adapted from `Mob.Socket`. What is surprising: nothing here acts at once. `start_async/3`,
-  `cancel_async/3`, `focus/2`, `open_window/5`, `focus_window/2` and `close_window/2` only note a request
+  `cancel_async/3`, `focus/2`, `open_files/3`, `announce/3`, `open_window/5`, `focus_window/2` and `close_window/2` only note a request
   in the socket. The window's process carries the requests out, in the order they were made,
   once the callback has returned and what it changed has been rendered. A callback that
   raises, or whose result can't be rendered, therefore leaves nothing behind: no task, no
@@ -24,6 +24,8 @@ defmodule Hob.Socket do
   @type request ::
           {:open_window, window_name(), module(), map(), Hob.Native.options()}
           | {:focus, id :: String.t()}
+          | {:ask_for_paths, Hob.Native.paths_kind(), tag :: term(), Hob.Native.paths_options()}
+          | {:announce, String.t(), :polite | :assertive}
           | {:focus_window, target()}
           | {:close_window, target()}
           | {:start_async, term(), (-> term())}
@@ -152,6 +154,59 @@ defmodule Hob.Socket do
           "expected the id of an element, a string that isn't empty, got: #{inspect(id)}"
   end
 
+  @doc """
+  Shows the system's dialog to choose a file. The answer comes as `{:open_files, tag, answer}`:
+
+      def handle_info({:click, :open, _info}, socket),
+        do: {:noreply, open_files(socket, :picture, multiple: true)}
+
+      def handle_info({:open_files, :picture, {:ok, paths}}, socket), do: ...
+      def handle_info({:open_files, :picture, _cancelled_or_error}, socket), do: {:noreply, socket}
+
+  `answer` is `{:ok, paths}`, always a list, `:cancelled` or `{:error, reason}`, a text for the log. A
+  path is a binary and needn't be UTF-8. The window goes on while the dialog is open, also for
+  minutes, and more than one can be open: the tag tells them apart. No answer comes if the window
+  closes or crashes first.
+
+  Options: `:multiple`, whether more than one file can be chosen, `false` by default, and `:button`, the
+  text of the button that opens them.
+  """
+  @spec open_files(t(), term(), keyword()) :: t()
+  def open_files(%__MODULE__{} = socket, tag, opts \\ []),
+    do: ask_for_paths(socket, :open_files, tag, opts, [:multiple, :button])
+
+  @doc "As `open_files/3`, for folders. The answer is `{:open_folders, tag, answer}`."
+  @spec open_folders(t(), term(), keyword()) :: t()
+  def open_folders(%__MODULE__{} = socket, tag, opts \\ []),
+    do: ask_for_paths(socket, :open_folders, tag, opts, [:multiple, :button])
+
+  @doc """
+  Shows the system's dialog to choose where to save a file. The answer comes as
+  `{:save_file, tag, answer}`, as for `open_files/3`, with one path in the list. The system has asked
+  already whether to replace a file that is there. Nothing is written: that is for the app.
+
+  Options: `:directory`, where the dialog starts, the user's home by default, and `:name`, the name it
+  suggests.
+  """
+  @spec save_file(t(), term(), keyword()) :: t()
+  def save_file(%__MODULE__{} = socket, tag, opts \\ []),
+    do: ask_for_paths(socket, :save_file, tag, opts, [:directory, :name])
+
+  @doc """
+  Has screen readers say `text`, for what happens without the focus moving there, as "3 files copied".
+  They finish what they are saying first; with `:assertive` they are interrupted, for what can't wait.
+  Saying the same again is heard again.
+  """
+  @spec announce(t(), String.t(), :polite | :assertive) :: t()
+  def announce(%__MODULE__{} = socket, text, politeness \\ :polite)
+      when politeness in [:polite, :assertive] do
+    unless is_binary(text) and String.valid?(text) and String.trim(text) != "" do
+      raise ArgumentError, "expected a text to announce, UTF-8 and not empty"
+    end
+
+    request(socket, {:announce, text, politeness})
+  end
+
   @doc "Asks for the window with this name or ID, or `:self`, to be focused."
   @spec focus_window(t(), target()) :: t()
   def focus_window(%__MODULE__{} = socket, target) do
@@ -183,6 +238,35 @@ defmodule Hob.Socket do
   defp request(%__MODULE__{__hob__: hob} = socket, request) do
     %{socket | __hob__: %{hob | requests: [request | hob.requests]}}
   end
+
+  defp ask_for_paths(_socket, kind, nil, _opts, _names),
+    do: raise(ArgumentError, "#{kind}/3 needs a tag to answer with, any term but nil")
+
+  defp ask_for_paths(socket, kind, tag, opts, names) do
+    :ok = Options.check_names!(opts, names)
+    defaults = %{multiple: false, button: nil, directory: nil, name: nil}
+    options = Map.merge(defaults, Map.new(opts))
+
+    # The values aren't quoted: they can come from the assigns.
+    for {name, value} <- options, not path_option?(name, value) do
+      raise ArgumentError, "the option #{inspect(name)} of #{kind}/3 must be #{expected(name)}"
+    end
+
+    request(socket, {:ask_for_paths, kind, tag, options})
+  end
+
+  defp path_option?(:multiple, value), do: is_boolean(value)
+  defp path_option?(_name, nil), do: true
+  defp path_option?(:directory, value), do: is_binary(value) and value != "" and no_nul?(value)
+
+  defp path_option?(_name, value),
+    do: is_binary(value) and value != "" and String.valid?(value) and no_nul?(value)
+
+  defp no_nul?(value), do: not String.contains?(value, <<0>>)
+
+  defp expected(:multiple), do: "true or false"
+  defp expected(:directory), do: "a path"
+  defp expected(_name), do: "UTF-8 text that isn't empty"
 
   defp valid_target!(target) do
     if target == :self or (is_integer(target) and target > 0) or valid_name?(target) do

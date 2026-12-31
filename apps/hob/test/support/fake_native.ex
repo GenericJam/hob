@@ -87,6 +87,11 @@ defmodule Hob.TestSupport.FakeNative do
   # Raises on an event the contract doesn't have.
   defp checked({:click, _tag, %{modifiers: held}} = event) when is_list(held), do: event
   defp checked({:change, _tag, _value} = event), do: event
+
+  defp checked({kind, _tag, _answer} = event)
+       when kind in [:open_files, :open_folders, :save_file],
+       do: event
+
   defp checked({:window, :close_request} = event), do: event
   defp checked({:window, :focus_missed, id} = event) when is_binary(id), do: event
   defp checked({:window, :appearance, mode} = event) when mode in [:light, :dark], do: event
@@ -165,6 +170,14 @@ defmodule Hob.TestSupport.FakeNative do
 
   @impl Hob.Native
   def follow_focus(pid), do: GenServer.call(__MODULE__, {:follow_focus, pid})
+
+  @impl Hob.Native
+  def ask_for_paths(window_id, kind, tag, options),
+    do: call(window_id, {:asked, {:ask_for_paths, kind, tag, options}})
+
+  @impl Hob.Native
+  def announce(window_id, text, politeness),
+    do: call(window_id, {:asked, {:announce, text, politeness}})
 
   @impl Hob.Native
   def quit_answer(answer), do: GenServer.call(__MODULE__, {:quit_answer, answer})
@@ -398,6 +411,11 @@ defmodule Hob.TestSupport.FakeNative do
   defp handle_request(:focus, window, state) do
     notify(state, {:hob_fake, :focus, window.id})
     {:ok, log(window, :focus)}
+  end
+
+  defp handle_request({:asked, request}, window, state) do
+    notify(state, {:hob_fake, :asked, window.id, request})
+    {:ok, window}
   end
 
   defp handle_request({:focus_element, id}, window, state) do

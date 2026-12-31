@@ -1,5 +1,7 @@
 use crate::event_queue::{Pushed, Unheard};
 #[cfg(feature = "real-gpui")]
+use crate::file_dialogs::{encode_paths_event, Answer};
+#[cfg(feature = "real-gpui")]
 use crate::window_place::{encode_window_place_event, Place};
 use crate::{atoms, SharedRuntime};
 #[cfg(feature = "components")]

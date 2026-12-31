@@ -24,6 +24,11 @@ defmodule Hob.Native.GPUI.Events do
   defp event(%{type: :change, event: name} = change),
     do: [{:change, Tag.decode(name), change[:value]}]
 
+  # ── From a dialog ─────────────────────────────────────────────────────────
+
+  defp event(%{type: :paths, kind: kind, event: name, value: answer}),
+    do: [{kind, Tag.decode(name), answer}]
+
   # ── About the window ──────────────────────────────────────────────────────
 
   defp event(%{type: :window_close_request}), do: [{:window, :close_request}]

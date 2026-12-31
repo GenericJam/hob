@@ -678,7 +678,10 @@ defmodule Hob.Window.Server do
 
   # They would be stopped before they had done anything, and nothing is left to have the focus.
   defp without_tasks(requests) do
-    Enum.reject(requests, &(elem(&1, 0) in [:start_async, :cancel_async, :focus]))
+    Enum.reject(
+      requests,
+      &(elem(&1, 0) in [:start_async, :cancel_async, :focus, :ask_for_paths, :announce])
+    )
   end
 
   defp perform(requests, state), do: Enum.reduce(requests, state, &perform_one/2)
@@ -707,6 +710,28 @@ defmodule Hob.Window.Server do
            state.native.focus_element(state.window_id, id) do
       Logger.warning(
         "[hob] window #{inspect(state.module)} could not give an element the focus: " <>
+          CrashReport.format(reason)
+      )
+    end
+
+    state
+  end
+
+  defp perform_one({:ask_for_paths, kind, tag, options}, state) do
+    with {:error, reason} when reason != :unknown_window <-
+           state.native.ask_for_paths(state.window_id, kind, tag, options) do
+      # The window waits for an answer.
+      send(self(), {kind, tag, {:error, CrashReport.format(reason)}})
+    end
+
+    state
+  end
+
+  defp perform_one({:announce, text, politeness}, state) do
+    with {:error, reason} when reason != :unknown_window <-
+           state.native.announce(state.window_id, text, politeness) do
+      Logger.warning(
+        "[hob] window #{inspect(state.module)} could not have a text announced: " <>
           CrashReport.format(reason)
       )
     end

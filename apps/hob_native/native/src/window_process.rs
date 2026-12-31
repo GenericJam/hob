@@ -430,6 +430,41 @@ pub(crate) fn window_process_focus_element_impl(
     Ok(atoms::ok().encode(env))
 }
 
+/// Shows a dialog for files. The answer is an event.
+pub(crate) fn window_process_ask_for_paths_impl<'a>(
+    env: Env<'a>,
+    window_id: u64,
+    request: Term<'a>,
+) -> NifResult<Term<'a>> {
+    let asked = request.decode::<crate::file_dialogs::Request>()?.asked()?;
+    let window = own(env, window_id)?;
+    window.command(WindowCommand::AskForPaths {
+        runtime_id: window.runtime.id,
+        window_id,
+        owner: window.owner,
+        asked,
+    })?;
+    Ok(atoms::ok().encode(env))
+}
+
+/// Has screen readers say a text (`crate::announce`).
+pub(crate) fn window_process_announce_impl(
+    env: Env,
+    window_id: u64,
+    text: String,
+    assertive: bool,
+) -> NifResult<Term> {
+    let window = own(env, window_id)?;
+    window.command(WindowCommand::Announce {
+        runtime_id: window.runtime.id,
+        window_id,
+        text,
+        assertive,
+        reply: nobody(),
+    })?;
+    Ok(atoms::ok().encode(env))
+}
+
 /// Keeps the window of a process that has died for the next one. The calling process is told if
 /// the user asks to close it until then.
 pub(crate) fn window_process_keep_impl(env: Env, id: u64) -> NifResult<Term> {

@@ -202,6 +202,14 @@ defmodule Hob.Native.Generated do
         :erlang.nif_error(:nif_not_loaded)
       end
 
+      def window_process_ask_for_paths(_window_id, _request) do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
+      def window_process_announce(_window_id, _text, _assertive) do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
       def window_process_follow_focus(_process) do
         :erlang.nif_error(:nif_not_loaded)
       end

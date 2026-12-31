@@ -32,8 +32,8 @@ defmodule Hob.Native.GPUI do
 
   ### Menus and dialogs
 
-  The icons of menu items. A warning says so once. There are no file dialogs, and no announcements to
-  screen readers.
+  The icons of menu items. A warning says so once. A dialog for files can't show only some types of
+  file.
 
   ### Tools
 
@@ -56,6 +56,7 @@ defmodule Hob.Native.GPUI do
   alias Hob.Native.GPUI.Events
   alias Hob.Native.GPUI.Gaps
   alias Hob.Native.GPUI.Menus
+  alias Hob.Native.GPUI.Paths
   alias Hob.Native.GPUI.Places
   alias Hob.Native.GPUI.Shortcuts
 
@@ -110,6 +111,14 @@ defmodule Hob.Native.GPUI do
 
   @impl Hob.Native
   def focus_element(window_id, id), do: Backend.window_process_focus_element(window_id, id)
+
+  @impl Hob.Native
+  def ask_for_paths(window_id, kind, tag, options),
+    do: Backend.window_process_ask_for_paths(window_id, Paths.to_payload(kind, tag, options))
+
+  @impl Hob.Native
+  def announce(window_id, text, politeness),
+    do: Backend.window_process_announce(window_id, text, politeness == :assertive)
 
   @impl Hob.Native
   def quit_answer(answer), do: Backend.window_process_quit_answer(answer == :yes)

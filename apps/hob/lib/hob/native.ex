@@ -44,6 +44,13 @@ defmodule Hob.Native do
       open state is a value like any other: closing one is `{:change, tag, false}`, and it waits
       for the answer.
 
+  ### From a dialog for files
+
+    * `{:open_files, tag, answer}`, `{:open_folders, tag, answer}` and `{:save_file, tag, answer}` - the
+      answer to `c:ask_for_paths/4`: `{:ok, paths}`, `:cancelled` or `{:error, reason}`. Paths are
+      binaries and needn't be UTF-8. Every dialog gets one, unless the window closes first or another
+      process has it by then.
+
   ### About the window
 
     * `{:window, :close_request}` - the user asked to close the window: its close button, the menu
@@ -199,7 +206,23 @@ defmodule Hob.Native do
 
   @type modifier :: :primary | :ctrl | :alt | :shift
 
-  @type event :: element_event() | window_event()
+  @type event :: element_event() | paths_event() | window_event()
+
+  @type paths_kind :: :open_files | :open_folders | :save_file
+  @type paths_event ::
+          {paths_kind(), tag :: term(),
+           {:ok, [binary()]} | :cancelled | {:error, reason :: String.t()}}
+
+  @typedoc """
+  `multiple` and `button`, the text of the button, are for opening; `directory`, where the dialog
+  starts, and `name`, which it suggests, for saving. `nil` leaves it to the native side.
+  """
+  @type paths_options :: %{
+          multiple: boolean(),
+          button: String.t() | nil,
+          directory: binary() | nil,
+          name: String.t() | nil
+        }
 
   @type element_event ::
           {:click, tag :: term(), %{:modifiers => [modifier()], optional(:repeat) => true}}
@@ -311,6 +334,18 @@ defmodule Hob.Native do
   `{:error, :already_followed}`, for the two would take the focus and the windows from each other.
   """
   @callback follow_focus(pid()) :: :ok | error()
+
+  @doc """
+  Shows the system's dialog to choose files or folders, or where to save one. It returns at once: the
+  dialog can be open for minutes. The answer is an event with `tag`. Several can be open.
+  """
+  @callback ask_for_paths(window_id(), paths_kind(), tag :: term(), paths_options()) ::
+              :ok | error()
+
+  @doc """
+  Has screen readers say `text`: when they have finished with `:polite`, at once with `:assertive`.
+  """
+  @callback announce(window_id(), text :: String.t(), :polite | :assertive) :: :ok | error()
 
   @doc """
   Answers `{:hob_quit, :system, within_ms}`: whether the app lets the session end. `:yes` can end the VM

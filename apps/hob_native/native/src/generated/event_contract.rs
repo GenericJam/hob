@@ -79,6 +79,8 @@ pub(crate) enum NativeEvent {
     #[cfg(feature = "real-gpui")]
     WindowPlace { window_id: u64, value: Place },
     #[cfg(feature = "real-gpui")]
+    Paths { window_id: u64, kind: String, event: String, answer: Answer },
+    #[cfg(feature = "real-gpui")]
     FocusMissed { window_id: u64, id: String },
     #[cfg(feature = "components")]
     VirtualRange { window_id: u64, event: String, first: u64, last: u64 },
@@ -239,6 +241,10 @@ pub(crate) fn encode_native_event<'a>(
         #[cfg(feature = "real-gpui")]
         NativeEvent::WindowPlace { window_id, value } => {
             encode_window_place_event(env, window_id, value)
+        }
+        #[cfg(feature = "real-gpui")]
+        NativeEvent::Paths { window_id, kind, event, answer } => {
+            encode_paths_event(env, window_id, &kind, event, answer)
         }
         #[cfg(feature = "real-gpui")]
         NativeEvent::FocusMissed { window_id, id } => {
