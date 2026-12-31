@@ -462,6 +462,7 @@ defmodule Hob.SettingsTest do
     capture_log(fn ->
       for _test <- 1..2 do
         owner = Sandbox.start_owner!(TestRepo, shared: true)
+        # On a busy machine a question alone may be answered from memory.
         :ok = Settings.flush()
         assert Settings.get(:theme) == nil
         put_saved(:theme, :dark)
@@ -513,6 +514,14 @@ defmodule Hob.SettingsTest do
     end
   end
 
+  defmodule SlowlyFailing do
+    # A repo whose database is locked, and that says so only after a while.
+    def query(_sql, _params, _opts) do
+      Process.sleep(600)
+      {:error, %RuntimeError{message: "database is locked"}}
+    end
+  end
+
   # hob takes a repo for started when there is a process with its name.
   defp use_repo(repo) do
     start_supervised!(%{id: repo, start: {Agent, :start_link, [fn -> nil end, [name: repo]]}})
@@ -531,7 +540,7 @@ defmodule Hob.SettingsTest do
     assert Settings.all() == %{"theme" => :dark, "zoom" => 2}
   end
 
-  test "a value just stored is known at once, and only the first question waits 5 seconds in vain" do
+  test "a value just stored is known soon, and only the first question waits 5 seconds in vain" do
     use_repo(Stuck)
     :ok = Settings.put(:size, 1)
     assert milliseconds(fn -> assert Settings.get(:size) == 1 end) < 1_500
@@ -547,6 +556,51 @@ defmodule Hob.SettingsTest do
       end)
 
     assert waited < 1_000
+  end
+
+  test "a value stored while somebody waits for it ends that wait, and nobody waits 5 seconds again" do
+    use_repo(Stuck)
+
+    waited =
+      milliseconds(fn ->
+        reader = Task.async(fn -> Settings.get(:zoom) end)
+        # The reader asks first.
+        wait_until(fn -> :sys.get_state(Settings).round != nil end)
+        :ok = Settings.put(:zoom, 2)
+        assert Task.await(reader, 20_000) == 2
+        refute Settings.loaded?()
+        assert_raise RuntimeError, fn -> Settings.get(:other) end
+      end)
+
+    # 5 seconds together, and not for each of them.
+    assert waited < 8_000
+  end
+
+  test "after an error that took long to come nobody waits for the next one" do
+    use_repo(SlowlyFailing)
+
+    capture_log(fn ->
+      waited =
+        milliseconds(fn ->
+          for _ <- 1..10, do: assert_raise(RuntimeError, fn -> Settings.get(:zoom) end)
+        end)
+
+      assert waited < 3_000
+    end)
+  end
+
+  test "a value deleted before anything was read is known to be missing" do
+    use_repo(Stuck)
+    :ok = Settings.delete(:zoom)
+    assert Settings.get(:zoom, :default) == :default
+    assert_raise RuntimeError, fn -> Settings.get(:other, :default) end
+  end
+
+  defp wait_until(fun) do
+    unless fun.() do
+      Process.sleep(5)
+      wait_until(fun)
+    end
   end
 
   test "what isn't saved when the database doesn't answer is told before the supervisor's patience ends" do

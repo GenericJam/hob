@@ -20,8 +20,7 @@ waits until it is in the database, and says why if it can't be. A failure is log
 
 Until the table has been read once, reading raises. Memory is empty then, and an app that takes "not
 there" for an answer, adds something and stores the result writes over what was there. `loaded?/0`
-tells, for the window that opens because the database can't be used. So a question before the first
-reading waits for up to 5 seconds, also when a `put/2` before it has gone on after 200 ms.
+tells, for the window that opens because the database can't be used.
 
 The repo has 2 connections, where mob has 1. With one, a setting waiting to be saved would keep the
 rest of the app from reading.

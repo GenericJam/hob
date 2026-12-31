@@ -7,6 +7,9 @@
 - `Hob.Settings.get/2` and `all/0` no longer raise at the start of an app on a slow disk or a busy
   machine. They did when a `put/2` came first and the settings took over 200 ms to read, and
   `Hob.WindowPlacement.load/1` then said that no placement was saved.
+- `Hob.Settings` waits only once for a database that doesn't answer when an app starts, 5 seconds for
+  all callers together. A slow error, or a value stored while another process asked for it, made the
+  next callers wait again. A setting deleted before anything was read counts as missing at once.
 - `os_a11y` compares one frame with itself. A frame drawn between its two readings appeared as
   differences. (#33)
 - The inspector has an accordion's headers, as buttons that are open or closed (`expanded`). An agent
