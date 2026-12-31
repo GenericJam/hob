@@ -20,6 +20,7 @@ defmodule Hob.Inspector.Model do
     ui_radio_option: "radio",
     ui_tabs: "tablist",
     ui_tab: "tab",
+    ui_accordion_item: "button",
     ui_dialog: "dialog",
     ui_dropdown_menu_item: "menuitem",
     button: "button",
@@ -155,6 +156,10 @@ defmodule Hob.Inspector.Model do
       nil ->
         if match?(%{type: :text}, nodes[index]), do: [], else: inner.()
 
+      # An accordion item is laid out as its header: its content can be in view without it.
+      %{visible: false, type: :ui_accordion_item} ->
+        inner.()
+
       %{visible: false} = element ->
         offscreen_aria(element, inner, nodes, live_states)
 
@@ -170,6 +175,24 @@ defmodule Hob.Inspector.Model do
       element ->
         [aria_node(element, unsaid(inner.(), element.name || ""))]
     end
+  end
+
+  @doc """
+  The ids of the elements `aria/3` leaves out only because they are scrolled out of view: laid
+  out with a size, not hidden by a style, and with an id no other element has. A platform's tree
+  has them, for a screen reader scrolls to them.
+  """
+  @spec out_of_view(map()) :: MapSet.t(String.t())
+  def out_of_view(model) do
+    states = Map.new(model.elements, &{&1.index, &1[:interaction]})
+    uses = Enum.frequencies_by(model.elements, & &1.id)
+
+    for %{visible: false, id: id} = element when is_binary(id) <- model.elements,
+        uses[id] == 1,
+        element.width > 0 and element.height > 0,
+        not Enum.any?([element.index | element.ancestors], &invisible?(&1, model.nodes, states)),
+        into: MapSet.new(),
+        do: id
   end
 
   defp offscreen_aria(_element, _inner, _nodes, nil), do: []
@@ -598,7 +621,7 @@ defmodule Hob.Inspector.Model do
       enabled: not disabled,
       checked: checked(attrs, role),
       selected: selected(attrs),
-      expanded: flag(attrs[:accessibility_expanded]),
+      expanded: expanded(node, nodes),
       live: attrs[:accessibility_live],
       masked: type == :ui_input and flag(attrs[:masked]) == true,
       value: value(element, type, attrs),
@@ -701,6 +724,11 @@ defmodule Hob.Inspector.Model do
       checked -> checked
     end
   end
+
+  defp expanded(%{type: :ui_accordion_item, attrs: attrs, ancestors: [accordion | _]}, nodes),
+    do: attrs[:id] in List.wrap(nodes[accordion].attrs[:expanded])
+
+  defp expanded(node, _nodes), do: flag(node.attrs[:accessibility_expanded])
 
   defp selected(attrs), do: flag(attrs[:selected]) || flag(attrs[:accessibility_selected])
 

@@ -706,7 +706,8 @@ defmodule Hob.Inspector do
     deadline = System.monotonic_time(:millisecond) + @same_frame_ms
     {os, model} = same_frame(runtime, window_id, model(runtime, window_id), deadline)
     nodes = Model.aria(model, 0, include_live_regions: true)
-    OSA11y.report(os, nodes, opts)
+
+    OSA11y.report(os, nodes, Keyword.put(opts, :out_of_view, Model.out_of_view(model)))
   end
 
   # The system's tree and the layout can't be read at once. A frame drawn between them would
