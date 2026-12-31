@@ -112,6 +112,28 @@ defmodule Hob.Windows.StreamsE2ETest do
     assert :ok = Hob.Stream.close(second)
   end
 
+  test "what an outside program draws is shown", %{windows: windows} do
+    script = Path.join(System.tmp_dir!(), "hob_red_#{System.unique_integer([:positive])}.py")
+    on_exit(fn -> File.rm(script) end)
+
+    File.write!(script, """
+    import hob_surface
+    surface = hob_surface.connect(label="Red square", state="A plain red square")
+    for event in surface.events():
+        if event["type"] == "draw":
+            surface.show(b"\\xff\\x00\\x00\\xff" * (surface.width * surface.height))
+    """)
+
+    {:ok, stream} = Hob.Stream.open("plot")
+    to = &Hob.Stream.push(stream, &1, &2)
+    {:ok, surface} = Hob.Surface.Program.start_link(script: script, label: "Red", to: to)
+    Hob.Surface.Program.tell(surface, {:resize, Hob.Surface.geometry(100, 100)})
+    id = view(windows, :plot, "plot")
+    assert eventually(fn -> pixel(id, {50.0, 50.0}) == @red end)
+    assert %{label: "Red square"} = Hob.Surface.Program.describe(surface)
+    GenServer.stop(surface)
+  end
+
   test "an owner that is dead is refused" do
     pid = spawn(fn -> :ok end)
     monitor = Process.monitor(pid)
