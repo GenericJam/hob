@@ -20,12 +20,11 @@ universe:
   `gpui-component` renderer library, assets, conventional controls, overlays,
   and theme integration.
 
-Select one host at compile time:
+`:gpui_component` is the default. An app that uses no control can take the smaller host at
+compile time:
 
 ```elixir
 config :hob_native, Hob.Native, host: :vanilla
-# or
-config :hob_native, Hob.Native, host: :gpui_component
 ```
 
 Exactly one final `cdylib` is loaded into `Elixir.Hob.Native.NIF`. These are

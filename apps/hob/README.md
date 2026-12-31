@@ -18,7 +18,24 @@ deterministic test display, or a native display on another machine.
 It runs on x86-64 Linux, Apple silicon macOS and x86-64 Windows. See
 [Platform support and development status](guides/internals/platform-support.md).
 
-## Write native UI like Elixir
+## Your first window
+
+You need Elixir 1.20 or later. Make a project with a supervision tree, `mix new counter --sup`, and
+change three files.
+
+1. Add hob's packages in `mix.exs`. This is a release candidate: names can still change before 0.1.0.
+
+```elixir
+defp deps do
+  [
+    {:hob, "~> 0.1.0-rc.1"},
+    {:hob_components, "~> 0.1.0-rc.1"},
+    {:hob_native, "~> 0.1.0-rc.1"}
+  ]
+end
+```
+
+2. Put a view and an application in `lib/counter_app.ex`:
 
 ```elixir
 defmodule CounterView do
@@ -54,9 +71,26 @@ defmodule CounterApp do
 end
 ```
 
+3. Start the application in `lib/counter/application.ex`:
+
+```elixir
+children = [CounterApp]
+```
+
+`mix deps.get` and then `mix run --no-halt` opens the window. 0.1.0-rc.1 itself also needs this line in
+`config/config.exs`, or it stops with "argument error"; later versions don't:
+`config :hob_native, Hob.Native, host: :gpui_component`.
+
 `assigns` remains authoritative Elixir state. Pointer, keyboard, and accessible
 activation return through the same typed event path; Rust does not become a
 second application state system.
+
+`hob_native` downloads its library ready-made for macOS on Apple silicon, for Linux on x86-64
+with glibc, and for Windows on x86-64. Elsewhere it is built from source, which needs Rust
+1.100 and the system's build tools and takes several minutes the first time; `mix hob.doctor`
+says what is missing. The library for Linux needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12).
+With an older one it doesn't load: set `HOB_BUILD_FROM_SOURCE=1` before you compile.
+A renderer-independent application or remote server needs only `:hob`, and no Rust.
 
 Run the progressive examples from the repository:
 
@@ -157,42 +191,19 @@ and one private maintainer application:
 RustQ runs only in the source umbrella. Generated Elixir and Rust are committed, so
 an app's build doesn't run it.
 
-## Installation
+## A smaller library, without controls
 
-Add hob's packages to the application. This is a release candidate, and names can still
-change before 0.1.0:
-
-```elixir
-def deps do
-  [
-    {:hob, "~> 0.1.0-rc.1"},
-    {:hob_components, "~> 0.1.0-rc.1"},
-    {:hob_native, "~> 0.1.0-rc.1"}
-  ]
-end
-```
-
-`hob_native` downloads its library ready-made for macOS on Apple silicon, for Linux on x86-64
-with glibc, and for Windows on x86-64. Elsewhere it is built from source, which needs Rust
-1.100 and the system's build tools and takes several minutes the first time; `mix hob.doctor`
-says what is missing. The library for Linux needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12).
-With an older one it doesn't load: set `HOB_BUILD_FROM_SOURCE=1` before you compile.
-A renderer-independent application or remote server needs only `:hob`, and no Rust.
-
-Select the `gpui-component` host when component elements are used:
+The library has the controls of `hob_components` (`UI.button`, `UI.input`, ...). An app that uses none
+of them can take one that is about 5 MB smaller to download:
 
 ```elixir
 # config/config.exs
-config :hob_native, Hob.Native, host: :gpui_component
+config :hob_native, Hob.Native, host: :vanilla
 ```
 
-Use `host: :vanilla` for the complete vanilla-GPUI host. Exactly one host
-artifact is loaded; the component-capable artifact statically links its
-renderer rather than attaching a second native library at runtime.
-Renderer-independent sessions, remote servers, and `Hob.Test`
-require neither Rust nor a native library or display server. See
+A window with a control then stops the app, with a message that names it. Sessions without a
+window, remote servers and `Hob.Test` need no native library and no display server. See
 [Native builds and deployment](guides/deployment/native-builds.md).
-
 
 ## Documentation
 
