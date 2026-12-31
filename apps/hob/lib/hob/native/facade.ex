@@ -201,6 +201,38 @@ defmodule Hob.Native.Facade do
         apply(Hob.Native.Backend.module(), :os_accessibility, [_runtime, _window_id])
       end
 
+      def window_process_open(_window) do
+        apply(Hob.Native.Backend.module(), :window_process_open, [_window])
+      end
+
+      def window_process_update(_window_id, _tree) do
+        apply(Hob.Native.Backend.module(), :window_process_update, [_window_id, _tree])
+      end
+
+      def window_process_drain(_window_id) do
+        apply(Hob.Native.Backend.module(), :window_process_drain, [_window_id])
+      end
+
+      def window_process_focus(_window_id) do
+        apply(Hob.Native.Backend.module(), :window_process_focus, [_window_id])
+      end
+
+      def window_process_follow_focus(_process) do
+        apply(Hob.Native.Backend.module(), :window_process_follow_focus, [_process])
+      end
+
+      def window_process_close(_window_id) do
+        apply(Hob.Native.Backend.module(), :window_process_close, [_window_id])
+      end
+
+      def window_process_runtime(_window_id) do
+        apply(Hob.Native.Backend.module(), :window_process_runtime, [_window_id])
+      end
+
+      def window_process_dropped() do
+        apply(Hob.Native.Backend.module(), :window_process_dropped, [])
+      end
+
       def put_resource(_runtime, _resource_id, _resource) do
         apply(Hob.Native.Backend.module(), :put_resource, [_runtime, _resource_id, _resource])
       end

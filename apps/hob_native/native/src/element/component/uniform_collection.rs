@@ -865,7 +865,7 @@ mod a11y_click_tests {
             }));
             cx.run_until_parked();
 
-            let events = runtime.take_events().expect("event queue");
+            let events = runtime.events.drain().expect("event queue");
             assert!(
                 matches!(
                     events.as_slice(),

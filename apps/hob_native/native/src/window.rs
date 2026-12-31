@@ -232,6 +232,9 @@ pub(crate) struct WindowState {
     tree_base: std::sync::atomic::AtomicUsize,
     commands: Vec<CommandBinding>,
     requested_generation: std::sync::atomic::AtomicU64,
+    /// A `Redraw` is on its way: a process that updates its window faster than it is drawn
+    /// asks once, so commands don't pile up.
+    redraw_asked: std::sync::atomic::AtomicBool,
     rendered_generation: std::sync::atomic::AtomicU64,
     scheduled_frame_generation: std::sync::atomic::AtomicU64,
     completed_frame_generation: std::sync::atomic::AtomicU64,
@@ -257,6 +260,7 @@ impl WindowState {
             tree_base: std::sync::atomic::AtomicUsize::new(0),
             commands,
             requested_generation: std::sync::atomic::AtomicU64::new(1),
+            redraw_asked: std::sync::atomic::AtomicBool::new(false),
             rendered_generation: std::sync::atomic::AtomicU64::new(0),
             scheduled_frame_generation: std::sync::atomic::AtomicU64::new(0),
             completed_frame_generation: std::sync::atomic::AtomicU64::new(0),
@@ -295,6 +299,14 @@ impl WindowState {
             .store(acknowledged_events, Ordering::Release);
         self.tree_generation.store(generation, Ordering::Release);
         Some(generation)
+    }
+
+    /// Whether a `Redraw` has to be sent for the tree just replaced: not while one is waiting,
+    /// which will draw that tree too.
+    pub(crate) fn ask_for_redraw(&self) -> bool {
+        !self
+            .redraw_asked
+            .swap(true, std::sync::atomic::Ordering::AcqRel)
     }
 
     /// Takes `tree`, part of the window's tree of `generation` (a dialog's content), at
@@ -534,7 +546,10 @@ impl ElixirRoot {
         window: &mut gpui::Window,
         cx: &mut gpui::Context<Self>,
     ) {
-        if self.activation_subscription.is_some() || (!self.focus_window && !self.blur_window) {
+        let has_process = self.runtime.notice.is_some();
+        if self.activation_subscription.is_some()
+            || !(self.focus_window || self.blur_window || has_process)
+        {
             return;
         }
 
@@ -545,6 +560,9 @@ impl ElixirRoot {
         self.activation_subscription = Some(cx.observe_window_activation(
             window,
             move |_root, window, _cx| {
+                if has_process {
+                    focus_moved(false);
+                }
                 let focused = window.is_window_active();
                 if (focused && focus_window) || (!focused && blur_window) {
                     let _ = push_event(&runtime, NativeEvent::WindowFocus { focused, window_id });
@@ -1305,6 +1323,16 @@ pub(crate) enum WindowCommand {
         /// Answered with the tree's generation.
         reply: WindowGenerationReply,
     },
+    /// Draws a window whose process gave it a new tree (`crate::window_process`).
+    Redraw {
+        runtime_id: u64,
+        window_id: u64,
+    },
+    /// A window that has a process got or lost the focus, or closed. `settled`: it was looked
+    /// at a moment ago, when none had it.
+    FocusMoved {
+        settled: bool,
+    },
     Close {
         runtime_id: u64,
         window_id: u64,
@@ -1647,6 +1675,10 @@ impl OpeningWindow {
         let result = opened.map_err(|error| error.to_string()).map(|handle| {
             attach_menu_bar(&self.view, cx);
             crate::app_icon::attach(&handle, app_icon, cx);
+            if self.runtime.notice.is_some() {
+                // It may have got the focus before it could be heard of.
+                focus_moved(false);
+            }
             windows.insert(
                 self.key,
                 ManagedWindow {
@@ -1759,6 +1791,20 @@ fn handle_window_command(
             );
             let _ = reply.send(result);
         }
+        WindowCommand::Redraw {
+            runtime_id,
+            window_id,
+        } => {
+            if let Some(window) = windows.get(&(runtime_id, window_id)) {
+                // First: a tree that comes from now on asks again.
+                window
+                    .state
+                    .redraw_asked
+                    .store(false, std::sync::atomic::Ordering::Release);
+                let _ = redraw_gpui_window(window, false, cx);
+            }
+        }
+        WindowCommand::FocusMoved { settled } => follow_focus(windows, settled, cx),
         WindowCommand::Close {
             runtime_id,
             window_id,
@@ -2471,10 +2517,7 @@ fn handle_platform_window_closed(
     if let Some(key) = key {
         if let Some(window) = windows.remove(&key) {
             forget_window_state(&window.runtime, key.1);
-            let _ = push_event(
-                &window.runtime,
-                NativeEvent::WindowClosed { window_id: key.1 },
-            );
+            let _ = window_closed(&window.runtime, key.1);
         }
     }
     crate::record::forget(platform_id);
@@ -2502,18 +2545,62 @@ fn update_gpui_window(
         .replace_tree(tree, acknowledged_events)
         .ok_or_else(|| "runtime_lock_failed".to_string())?;
 
-    let view = window.view.clone();
+    redraw_gpui_window(window, true, cx).map(|()| generation)
+}
 
-    let result = window.handle.update(cx, |_root, native_window, cx| {
-        native_window.defer(cx, move |native_window, cx| {
-            view.update(cx, |_view, cx| cx.notify());
-            native_window.refresh();
-            cx.refresh_windows();
-        });
-    });
-    result
-        .map(|()| generation)
+/// Draws `window`'s tree again and, for the old path, every other window too.
+#[cfg(feature = "real-gpui")]
+fn redraw_gpui_window(window: &ManagedWindow, all: bool, cx: &mut gpui::App) -> Result<(), String> {
+    let view = window.view.clone();
+    window
+        .handle
+        .update(cx, |_root, native_window, cx| {
+            native_window.defer(cx, move |native_window, cx| {
+                view.update(cx, |_view, cx| cx.notify());
+                native_window.refresh();
+                if all {
+                    cx.refresh_windows();
+                }
+            });
+        })
         .map_err(|error| error.to_string())
+}
+
+/// How long the app may be without the focus before that is told: a window loses it just
+/// before the next one gets it.
+#[cfg(feature = "real-gpui")]
+const FOCUS_SETTLES: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// Tells which window that has a process (`crate::window_process`) has the focus now.
+#[cfg(feature = "real-gpui")]
+fn follow_focus(windows: &HashMap<WindowKey, ManagedWindow>, settled: bool, cx: &mut gpui::App) {
+    let active = cx.active_window().map(|active| active.window_id());
+    let focused = windows
+        .iter()
+        .find(|(_key, window)| {
+            window.runtime.notice.is_some() && Some(window.handle.window_id()) == active
+        })
+        .map(|((_runtime_id, window_id), _window)| *window_id);
+
+    if focused.is_some() || settled {
+        crate::window_process::tell_focus(focused);
+    } else if crate::window_process::focus_is_told() {
+        let timer = cx.background_executor().timer(FOCUS_SETTLES);
+        cx.foreground_executor()
+            .spawn(async move {
+                timer.await;
+                focus_moved(true);
+            })
+            .detach();
+    }
+}
+
+/// Has the focus looked at once what is happening now is done.
+#[cfg(feature = "real-gpui")]
+fn focus_moved(settled: bool) {
+    if let Ok(commands) = crate::runtime::gpui_command_sender() {
+        let _ = commands.unbounded_send(WindowCommand::FocusMoved { settled });
+    }
 }
 
 #[cfg(feature = "real-gpui")]
@@ -2633,8 +2720,25 @@ fn close_gpui_window(
     let runtime = window.runtime.clone();
     forget_window_state(&runtime, key.1);
     close_managed_window(window, cx)?;
-    push_event(&runtime, NativeEvent::WindowClosed { window_id: key.1 })
-        .map_err(|_error| "runtime_lock_failed".to_string())
+    window_closed(&runtime, key.1)
+}
+
+/// Tells whoever hears `runtime`'s events that window `window_id` is gone: with an event, or,
+/// if the window has a process, by ending its queue. That process is told to look, unless it was
+/// the one that closed the window.
+#[cfg(feature = "real-gpui")]
+fn window_closed(runtime: &SharedRuntime, window_id: u64) -> Result<(), String> {
+    let Some(notice) = &runtime.notice else {
+        return push_event(runtime, NativeEvent::WindowClosed { window_id })
+            .map_err(|_error| "hob_runtime_stopped".to_string());
+    };
+    if let Ok(waiting) = runtime.events.close() {
+        crate::window_process::count_dropped(waiting);
+        notice.send();
+    }
+    crate::window_process::focused_window_closed(window_id);
+    focus_moved(false);
+    Ok(())
 }
 
 #[cfg(feature = "real-gpui")]
@@ -3004,6 +3108,8 @@ fn open_gpui_window(
             window_decorations,
             app_id,
             icon,
+            // `Hob.Windows` asks for the focus itself, once the window is open.
+            focus: runtime.notice.is_none(),
             ..Default::default()
         },
         move |native_window, cx| {

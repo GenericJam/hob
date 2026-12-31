@@ -1,3 +1,4 @@
+use crate::event_queue::{Closed, Pushed};
 use crate::{atoms, SharedRuntime};
 #[cfg(feature = "components")]
 use crate::{TextPosition, TextSelection, TextTransaction};
@@ -132,27 +133,47 @@ pub(crate) fn encode_window_state_event<'a>(
     )
 }
 
+#[cfg(feature = "real-gpui")]
 pub(crate) fn push_event(runtime: &SharedRuntime, event: NativeEvent) -> NifResult<()> {
     push_event_sequenced(runtime, event).map(|_sequence| ())
 }
 
 /// Queues `event` for the view and returns its sequence number: a rendered tree
 /// carrying a sequence at least this was drawn after the view handled the event.
+///
+/// Only for the thread that draws: the process of a window that has one is told from here
+/// (`crate::window_process::Notice`).
+#[cfg(feature = "real-gpui")]
 pub(crate) fn push_event_sequenced(runtime: &SharedRuntime, event: NativeEvent) -> NifResult<u64> {
-    let mut events = runtime
-        .events
-        .lock()
-        .map_err(|_| rustler::Error::Term(Box::new("runtime_lock_failed")))?;
+    let pushed = queue_event(runtime, event)?;
+    if let (true, Some(notice)) = (pushed.first, &runtime.notice) {
+        notice.send();
+    }
+    Ok(pushed.sequence)
+}
 
+/// Queues `event` and tells nobody.
+pub(crate) fn queue_event(runtime: &SharedRuntime, event: NativeEvent) -> NifResult<Pushed> {
+    runtime.events.push(event).map_err(|Closed| {
+        #[cfg(feature = "real-gpui")]
+        crate::window_process::count_dropped(1);
+        rustler::Error::Term(Box::new("window_closed"))
+    })
+}
+
+/// The queued event that `event` makes out of date, if it is one of those of which only the
+/// latest counts: a drag or a pointer that moved on. No other event may ever take the place of
+/// another.
+pub(crate) fn superseded(queued: &[NativeEvent], event: &NativeEvent) -> Option<usize> {
     #[cfg(feature = "components")]
     if let NativeEvent::Transfer {
         kind: InputKind::DragMove,
         window_id,
         value,
         ..
-    } = &event
+    } = event
     {
-        if let Some(pending) = events.iter_mut().rev().find(|pending| {
+        return queued.iter().rposition(|pending| {
             matches!(
                 pending,
                 NativeEvent::Transfer {
@@ -164,26 +185,21 @@ pub(crate) fn push_event_sequenced(runtime: &SharedRuntime, event: NativeEvent) 
                     && pending_value.session_id == value.session_id
                     && pending_value.target_id == value.target_id
             )
-        }) {
-            *pending = event;
-            return Ok(runtime.next_event_sequence());
-        }
+        });
     }
 
     // A pointer move replaces a queued move of the same pointer: the view only needs the latest.
     #[cfg(feature = "real-gpui")]
-    if let Some(key) = crate::element::pointer::is_move(&event) {
-        if let Some(last) = events.last_mut() {
-            if crate::element::pointer::is_move(last) == Some(key) {
-                *last = event;
-                return Ok(runtime.next_event_sequence());
-            }
-        }
+    if let Some(key) = crate::element::pointer::is_move(event) {
+        return queued
+            .len()
+            .checked_sub(1)
+            .filter(|last| crate::element::pointer::is_move(&queued[*last]) == Some(key));
     }
 
-    events.push(event);
-
-    Ok(runtime.next_event_sequence())
+    #[cfg(not(feature = "real-gpui"))]
+    let _ = (queued, event);
+    None
 }
 
 #[cfg(feature = "components")]
@@ -253,7 +269,7 @@ mod tests {
         push_event(&runtime, movement(11, "left", 4.0)).unwrap();
         push_event(&runtime, movement(10, "right", 5.0)).unwrap();
 
-        let events = runtime.events.lock().unwrap();
+        let events = runtime.events.waiting();
         assert_eq!(events.len(), 3);
         assert!(matches!(
             &events[0],
@@ -284,6 +300,6 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(runtime.events.lock().unwrap().len(), 2);
+        assert_eq!(runtime.events.waiting().len(), 2);
     }
 }

@@ -1,5 +1,5 @@
-use crate::event::NativeEvent;
-use std::sync::{Arc, Mutex};
+use crate::event_queue::EventQueue;
+use std::sync::Arc;
 
 #[cfg(feature = "real-gpui")]
 use crate::WindowCommand;
@@ -10,7 +10,7 @@ use std::{
     collections::HashMap,
     sync::{
         atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
-        OnceLock,
+        Mutex, OnceLock,
     },
 };
 
@@ -25,11 +25,11 @@ static NEXT_RUNTIME_ID: AtomicU64 = AtomicU64::new(1);
 static HOB_COMMANDS: OnceLock<mpsc::UnboundedSender<WindowCommand>> = OnceLock::new();
 
 pub(crate) struct RuntimeState {
-    pub(crate) events: Mutex<Vec<NativeEvent>>,
-    /// How many events were ever queued (an event's sequence number is the count after
-    /// it), and how many of them the view has been given, under the `events` lock.
-    event_sequence: std::sync::atomic::AtomicU64,
-    delivered_events: std::sync::atomic::AtomicU64,
+    pub(crate) events: EventQueue,
+    /// The process to tell of waiting events, if this is the runtime of one window that has a
+    /// process of its own (`crate::window_process`). Without one a timer drains the queue.
+    #[cfg(feature = "real-gpui")]
+    pub(crate) notice: Option<crate::window_process::Notice>,
     #[cfg(feature = "components")]
     component_host: OnceLock<hob_components::host::ComponentHost>,
     #[cfg(feature = "real-gpui")]
@@ -90,9 +90,9 @@ pub(crate) type SharedRuntime = Arc<RuntimeState>;
 impl RuntimeState {
     pub(crate) fn new() -> Self {
         Self {
-            events: Mutex::new(Vec::new()),
-            event_sequence: std::sync::atomic::AtomicU64::new(0),
-            delivered_events: std::sync::atomic::AtomicU64::new(0),
+            events: EventQueue::default(),
+            #[cfg(feature = "real-gpui")]
+            notice: None,
             #[cfg(feature = "components")]
             component_host: OnceLock::new(),
             #[cfg(feature = "real-gpui")]
@@ -145,31 +145,6 @@ impl RuntimeState {
         })
     }
 
-    /// The sequence number of an event just queued, `events` lock held.
-    pub(crate) fn next_event_sequence(&self) -> u64 {
-        self.event_sequence
-            .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
-            + 1
-    }
-
-    /// Takes the queued events for the view. A tree the view renders after handling them
-    /// has seen every event up to `delivered_events`.
-    pub(crate) fn take_events(&self) -> Option<Vec<NativeEvent>> {
-        let mut events = self.events.lock().ok()?;
-        self.delivered_events.store(
-            self.event_sequence
-                .load(std::sync::atomic::Ordering::Acquire),
-            std::sync::atomic::Ordering::Release,
-        );
-        Some(std::mem::take(&mut *events))
-    }
-
-    /// The sequence number of the last event the view has been given.
-    pub(crate) fn delivered_events(&self) -> u64 {
-        self.delivered_events
-            .load(std::sync::atomic::Ordering::Acquire)
-    }
-
     /// The display's UI scale: how much bigger than written its templates' lengths are.
     #[cfg(feature = "real-gpui")]
     pub(crate) fn ui_scale(&self) -> f32 {
@@ -198,8 +173,22 @@ impl rustler::Resource for RuntimeResource {}
 impl RuntimeResource {
     #[cfg(feature = "real-gpui")]
     pub(crate) fn new() -> Result<Self, &'static str> {
+        Self::with_state(RuntimeState::new())
+    }
+
+    /// The runtime of one window whose process is told of its events.
+    #[cfg(feature = "real-gpui")]
+    pub(crate) fn of_window(notice: crate::window_process::Notice) -> Result<Self, &'static str> {
+        Self::with_state(RuntimeState {
+            notice: Some(notice),
+            ..RuntimeState::new()
+        })
+    }
+
+    #[cfg(feature = "real-gpui")]
+    fn with_state(state: RuntimeState) -> Result<Self, &'static str> {
         Ok(Self {
-            state: Arc::new(RuntimeState::new()),
+            state: Arc::new(state),
             id: NEXT_RUNTIME_ID.fetch_add(1, Ordering::Relaxed),
             command_tx: gpui_command_sender()?,
             stopped: AtomicBool::new(false),

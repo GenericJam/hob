@@ -2802,6 +2802,7 @@ dependencies = [
  "image",
  "libc",
  "objc",
+ "proptest",
  "raw-window-handle",
  "rustler",
  "smallvec",
