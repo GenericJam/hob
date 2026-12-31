@@ -13,6 +13,8 @@
 
 ### Fixed
 
+- A `Hob.Window` with a control on a host without controls names the control and the setting.
+  `Hob.Windows.open/5` returned `{:error, :invalid_tree}`. (#83)
 - On Linux (X11) all files of a drop arrive. Of a long list only the first 4 KB did, some 60 files, the
   last with its name cut off, and nothing of a list that the other program sent in pieces. (#63)
 - A program that drags something over a window on Linux (X11) can't fill the app's memory, stop its drops
