@@ -453,12 +453,12 @@ pub(crate) fn render(
     let observer = control.clone();
     let capture = control.clone();
     let watched = canvas(
-        move |bounds, _window, cx| {
+        move |bounds, window, cx| {
             let mut state = observer.state.borrow_mut();
             let resized = state.bounds.size != bounds.size;
             state.bounds = bounds;
             if resized {
-                cx.notify(observer.root);
+                crate::element::scroll::redraw_after_frame(window, cx);
             }
         },
         move |_bounds, _prepaint, window, _cx| {

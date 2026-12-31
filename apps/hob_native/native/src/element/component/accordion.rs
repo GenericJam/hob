@@ -14,7 +14,7 @@ pub(crate) fn render(
     node: AccordionComponentNode,
     context: &mut ElementRenderContext<'_, '_>,
 ) -> gpui::AnyElement {
-    use gpui::{InteractiveElement, IntoElement, ParentElement};
+    use gpui::{InteractiveElement, IntoElement, ParentElement, Styled};
     use gpui_component::{accordion::Accordion, Sizable};
     use std::collections::HashSet;
 
@@ -32,9 +32,20 @@ pub(crate) fn render(
         let is_open = expanded.contains(&item_id);
         let item_disabled = item.disabled || node.disabled;
         let name = item.title.clone().unwrap_or_default();
+        // The header is what the item records: its content records itself.
+        let observer = crate::element::item_observer(
+            index,
+            &item_id,
+            "ui_accordion_item",
+            !item_disabled,
+            &context.runtime,
+            context.window_id,
+        );
         let title = crate::element::register_test_target(
             gpui::div()
                 .id(format!("{item_id}-test-target"))
+                .relative()
+                .children(observer)
                 .child(name.clone()),
             item_id.clone(),
             None,

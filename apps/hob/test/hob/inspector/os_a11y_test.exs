@@ -347,6 +347,24 @@ defmodule Hob.Inspector.OSA11yTest do
                OSA11y.diff([Map.put(scroll, :id, "panel")], os(read)).differences
     end
 
+    test "a node the inspector knows to be scrolled out of view is no difference" do
+      [_first | rest] = inspector_nodes()
+      assert [%{kind: "extra", element: element}] = OSA11y.diff(rest, os()).differences
+
+      [%{id: id} | _others] =
+        extra_control = [%{role: "button", name: "Far down", id: "far-down"}]
+
+      os = %{os() | nodes: os().nodes ++ extra_control}
+
+      assert [%{kind: "extra", element: %{id: ^id}}] =
+               OSA11y.diff(inspector_nodes(), os).differences
+
+      assert [] = OSA11y.diff(inspector_nodes(), os, out_of_view: MapSet.new([id])).differences
+      # Without an id it can't be known, and stays a difference.
+      assert [%{kind: "extra", element: ^element}] =
+               OSA11y.diff(rest, os(), out_of_view: MapSet.new([id])).differences
+    end
+
     test "pairs nodes without ids by role and name in order, then by name" do
       nodes = [%{role: "heading", name: "Profile"} | tl(inspector_nodes())]
       assert %{differences: []} = OSA11y.diff(nodes, os())
