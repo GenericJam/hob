@@ -13,6 +13,11 @@
 - `use Hob.Window` imports what `Hob.Socket` has for a socket: `assign`, `update`, `assign_new`,
   `start_async`, `cancel_async`, `open_window`, `focus_window` and `close_window`. (#83)
 - A window's name is any term, such as `{:details, id}`, but no integer, which is a window's ID. (#83)
+- Every event of every element reaches a `Hob.Window`, each under its own name: `on_submit={tag}` arrives as
+  `{:submit, tag, text}`, and so do `on_range`, `on_drop`, `on_transaction` and the others. The guide
+  "Events of a window" has the table. (#63)
+- `<list>` and `<item>` can be dragged and take a drop, as a `<div>` can: `drag_id`, `on_drop` and the
+  others, or `phx-item-drop` in a `Hob.View`. (#63)
 
 ### Changed
 
@@ -69,6 +74,16 @@
 - `<div {@rest}>` is a compile error; the attributes were ignored.
 - The message about a value of the wrong shape says what kind of value it is, not the value, which can be the
   user's.
+- A text that is shown may hold any bytes, as the name of a file does: `\uFFFD` is drawn for what isn't
+  UTF-8. That goes for texts, labels, names for screen readers, values of fields and titles of windows. It
+  ended a `Hob.View`'s app. An ID or an event's name that isn't UTF-8 raises
+  `Hob.Element.RefusedError`, which names the attribute. (#63)
+- Up to 100,000 files can be dropped at once, and their paths are binaries that needn't be UTF-8. More than
+  64, or one such path, was refused without a word. A drop or a paste of more than that, or than 16 MiB,
+  isn't given, and `Hob.Transfer.Payload` says so in `refused`; a paste of more than 1 MiB looked like an
+  empty clipboard. Copied files are in `external_paths` of a paste on macOS and Windows. (#63)
+- The `name` of a file picked with `phx-file-read` is the system's own bytes, and needn't be UTF-8 on
+  Linux. What wasn't came as `\uFFFD`, so it wasn't the file's name. (#63)
 
 ### Fixed
 

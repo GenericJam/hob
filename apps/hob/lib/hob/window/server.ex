@@ -27,6 +27,7 @@ defmodule Hob.Window.Server do
 
   require Logger
 
+  alias Hob.Event.Tag
   alias Hob.Socket
   alias Hob.Window.Async
   alias Hob.Window.CrashReport
@@ -704,9 +705,12 @@ defmodule Hob.Window.Server do
   # info, the shape is what the author has to see.
   defp clause(message) do
     case CrashReport.message(message) do
-      {:click, tag, _info} -> "{:click, #{inspect(tag)}, info}"
-      {event, tag, _value} -> "{#{inspect(event)}, #{inspect(tag)}, value}"
-      other -> inspect(other)
+      {event, tag, _third} ->
+        third = if Tag.info?(event), do: "info", else: "value"
+        "{#{inspect(event)}, #{inspect(tag)}, #{third}}"
+
+      other ->
+        inspect(other)
     end
   end
 

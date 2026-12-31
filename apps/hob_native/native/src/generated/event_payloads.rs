@@ -32,5 +32,6 @@ pub(crate) struct TransferEventValue {
 #[cfg_attr(not(feature = "components"), allow(dead_code))]
 pub(crate) struct TransferPayload {
     pub(crate) text: Option<String>,
-    pub(crate) external_paths: Vec<String>,
+    pub(crate) external_paths: Vec<ExternalPath>,
+    pub(crate) refused: Option<TransferRefusal>,
 }

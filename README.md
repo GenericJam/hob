@@ -26,9 +26,9 @@ The plan and its order are in
 | **Written in Elixir, not yet shown by anything native** | Menus described from a window's state, back and forward, plugins, and regions drawn by a Python program |
 | **Being built** | The native half of that, and the rest described below |
 
-To see windows of the new core: `mix run apps/hob/examples/two_windows/run.exs`. They have no
-menus, file dialogs or inspector yet, and hear of clicks and edits only, so apps still use `Hob.Application`, `Hob.View` and
-`Hob.Runtime`, which stay as they are.
+To see windows of the new core: `mix run apps/hob/examples/two_windows/run.exs`. The docs of
+`Hob.Native.GPUI` say what they still lack. Until they have it apps use `Hob.Application`,
+`Hob.View` and `Hob.Runtime`, which stay as they are.
 
 ## A window
 

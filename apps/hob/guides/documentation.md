@@ -34,6 +34,7 @@ Its windows are on the screen, tried on Linux (X11) only, and lack much of what 
 
 - [Windows and their processes](processes.html): `Hob.Window`, one process for each window.
   `Hob.Native.GPUI` lists what is missing.
+- [Events of a window](events.html): `on_click`, `on_submit` and all the others, in one table.
 - [Menus](menus.html), described from the window's state. Nothing shows them yet.
 
 These don't need the window core:

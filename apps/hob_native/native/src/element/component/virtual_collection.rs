@@ -5,6 +5,12 @@ use crate::{gpui, VirtualCollectionComponentNode, VirtualItemComponentNode};
 use super::render_component_fallback;
 #[cfg(feature = "components")]
 use crate::element::ElementNode;
+#[cfg(feature = "components")]
+use crate::event_queue::Reported;
+
+/// The rows on the screen as last told: the scroll handler tells them as well.
+#[cfg(feature = "components")]
+type SharedRange = std::sync::Arc<std::sync::Mutex<Reported<std::ops::Range<usize>>>>;
 
 #[cfg(feature = "components")]
 pub(crate) struct ComponentVirtualCollection {
@@ -16,7 +22,7 @@ pub(crate) struct ComponentVirtualCollection {
     last_follow_request: u64,
     follow: String,
     range_event: Option<String>,
-    last_visible_range: std::sync::Arc<std::sync::Mutex<Option<std::ops::Range<usize>>>>,
+    last_visible_range: SharedRange,
     item_states: std::collections::HashMap<String, VirtualItemState>,
 }
 
@@ -86,7 +92,7 @@ impl ComponentVirtualCollection {
             last_follow_request: 0,
             follow: "none".to_string(),
             range_event: node.range.clone(),
-            last_visible_range: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            last_visible_range: std::sync::Arc::default(),
             item_states: std::collections::HashMap::new(),
         }
     }
@@ -119,7 +125,7 @@ impl ComponentVirtualCollection {
         if self.range_event != node.range {
             self.range_event = node.range.clone();
             if let Ok(mut last_range) = self.last_visible_range.lock() {
-                *last_range = None;
+                *last_range = Reported::default();
             }
         }
 
@@ -414,7 +420,7 @@ fn install_scroll_handler(
     runtime: crate::SharedRuntime,
     window_id: u64,
     event: Option<String>,
-    last_visible_range: std::sync::Arc<std::sync::Mutex<Option<std::ops::Range<usize>>>>,
+    last_visible_range: SharedRange,
 ) {
     state.set_scroll_handler(move |scroll, _window, _cx| {
         let Some(event) = event.as_deref() else {
@@ -438,7 +444,7 @@ fn schedule_visible_range(
     runtime: crate::SharedRuntime,
     window_id: u64,
     event: Option<String>,
-    last_visible_range: std::sync::Arc<std::sync::Mutex<Option<std::ops::Range<usize>>>>,
+    last_visible_range: SharedRange,
     window: &gpui::Window,
     cx: &mut gpui::Context<'_, crate::ElixirRoot>,
 ) {
@@ -469,16 +475,15 @@ fn emit_visible_range(
     window_id: u64,
     event: &str,
     range: std::ops::Range<usize>,
-    last_visible_range: &std::sync::Arc<std::sync::Mutex<Option<std::ops::Range<usize>>>>,
+    last_visible_range: &SharedRange,
 ) {
     let mut last_range = match last_visible_range.lock() {
         Ok(last_range) => last_range,
         Err(_poisoned) => return,
     };
-    if last_range.as_ref() == Some(&range) {
+    if !last_range.is_news(runtime.events.listener(), event, range.clone()) {
         return;
     }
-    *last_range = Some(range.clone());
     let _ = crate::push_event(
         runtime,
         crate::NativeEvent::VirtualRange {
