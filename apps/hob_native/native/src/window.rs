@@ -1553,6 +1553,11 @@ pub(crate) fn run_gpui(
 ) {
     use gpui::App;
 
+    #[cfg(target_os = "macos")]
+    if !crate::app_nap::allowed() {
+        crate::app_nap::prevent();
+    }
+
     let platform = native_platform();
     let platform = if crate::headless::enabled() {
         crate::headless::platform(platform)

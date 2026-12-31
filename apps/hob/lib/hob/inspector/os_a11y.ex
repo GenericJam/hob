@@ -38,7 +38,8 @@ defmodule Hob.Inspector.OSA11y do
   `diff/3` lines the two trees up in reading order (depth first). Unnamed containers
   without an id (`group`, `pane`, `generic`, `custom`), the platform's grouping, are left
   out on both sides, and so is text a named node already says, as `aria_snapshot/2`
-  leaves it out. Nodes with the same `id` pair first; the rest pair in order by role and
+  leaves it out. Focus on such a container counts for the node around it: an open
+  dialog's focus is on the group with its content. Nodes with the same `id` pair first; the rest pair in order by role and
   name, then by name alone. Each difference has a `kind`:
 
     * `missing` - the inspector has the node; the platform doesn't expose it;
@@ -209,9 +210,24 @@ defmodule Hob.Inspector.OSA11y do
 
       true ->
         name = node[:name] || ""
-        [Map.delete(node, :children) | Enum.flat_map(children, &walk(&1, name, offscreen))]
+
+        [
+          node |> Map.delete(:children) |> focus_in_grouping(children)
+          | Enum.flat_map(children, &walk(&1, name, offscreen))
+        ]
     end
   end
+
+  # Focus on grouping that is left out counts for the node around it, not for one inside:
+  # focus around a dialog isn't in the dialog.
+  defp focus_in_grouping(node, children) do
+    if Enum.any?(children, &grouping_focused?/1), do: Map.put(node, :focused, true), else: node
+  end
+
+  defp grouping_focused?(node),
+    do:
+      container?(node) and node[:offscreen] != true and
+        (node[:focused] == true or Enum.any?(node[:children] || [], &grouping_focused?/1))
 
   defp container?(node),
     do:
