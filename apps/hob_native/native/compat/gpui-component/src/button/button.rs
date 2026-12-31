@@ -1172,34 +1172,12 @@ impl ButtonVariant {
                 }
             }
             Self::Ghost => cx.theme().secondary_foreground,
-            Self::Danger => {
-                if outline {
-                    cx.theme().danger
-                } else {
-                    cx.theme().button_danger_foreground
-                }
-            }
-            Self::Warning => {
-                if outline {
-                    cx.theme().warning
-                } else {
-                    cx.theme().button_warning_foreground
-                }
-            }
-            Self::Success => {
-                if outline {
-                    cx.theme().success
-                } else {
-                    cx.theme().button_success_foreground
-                }
-            }
-            Self::Info => {
-                if outline {
-                    cx.theme().info
-                } else {
-                    cx.theme().button_info_foreground
-                }
-            }
+            // HOB PATCH: an outlined button of these four has the text colour of a filled one,
+            // which can be read on the tint. Upstream has the colour of the tint itself.
+            Self::Danger => cx.theme().button_danger_foreground,
+            Self::Warning => cx.theme().button_warning_foreground,
+            Self::Success => cx.theme().button_success_foreground,
+            Self::Info => cx.theme().button_info_foreground,
             Self::Link => cx.theme().link,
             Self::Text => cx.theme().foreground.opacity(0.9),
             Self::Custom(colors) => colors.foreground,
@@ -2281,8 +2259,18 @@ mod tests {
 
             assert_eq!(selected_style.bg, active_style.bg);
             assert_eq!(selected_style.border, active_style.border);
-            assert_eq!(selected_style.fg, cx.theme().danger);
             assert_ne!(selected_style.bg, cx.theme().tokens.danger_active.into());
+
+            // HOB PATCH: the text colour of a filled button.
+            for (variant, text) in [
+                (ButtonVariant::Danger, cx.theme().button_danger_foreground),
+                (ButtonVariant::Warning, cx.theme().button_warning_foreground),
+                (ButtonVariant::Success, cx.theme().button_success_foreground),
+                (ButtonVariant::Info, cx.theme().button_info_foreground),
+            ] {
+                assert_eq!(variant.normal(true, cx).fg, text);
+                assert_eq!(variant.selected(true, cx).fg, text);
+            }
         });
     }
 
