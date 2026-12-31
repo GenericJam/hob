@@ -76,6 +76,8 @@ use os_accessibility::os_accessibility_impl;
 mod perf;
 #[cfg(feature = "real-gpui")]
 use perf::frame_times_impl;
+#[cfg(feature = "components")]
+mod menus;
 #[cfg(feature = "real-gpui")]
 mod quitting;
 #[cfg(feature = "real-gpui")]

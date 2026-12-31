@@ -72,8 +72,6 @@ defmodule Hob.Native do
       gets `{:window, :close_request}`, and decides.
     * **Quit** (`:quit`) is told to `Hob.Windows`, as `{:hob_quit, :user}` ("Quitting" below).
 
-  `Hob.Native.GPUI` doesn't show menus yet, so nothing sends either.
-
   ## Quitting
 
   The native side asks no window and closes none. It tells the process given to `c:follow_focus/1`,

@@ -124,9 +124,23 @@ fn watch_alt(bar: WeakEntity<AppMenuBar>, window: &mut Window) {
     });
 }
 
+// HOB PATCH: a menu of a bar that has its own (`AppMenuBar::of`), not the application's.
+#[derive(Clone)]
+pub struct BarMenu {
+    pub title: SharedString,
+    /// The letter that opens it, with Alt or once the bar has the keyboard, and its byte in `title`.
+    pub letter: Option<(usize, SharedString)>,
+    #[allow(clippy::type_complexity)]
+    pub build: std::rc::Rc<
+        dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu,
+    >,
+}
+
 /// The application menu bar, for Windows and Linux.
 pub struct AppMenuBar {
     menus: Vec<Entity<AppMenu>>,
+    // HOB PATCH: see `BarMenu`.
+    own: Option<Vec<BarMenu>>,
     /// The open menu.
     selected_index: Option<usize>,
     action_context: Option<FocusHandle>,
@@ -151,6 +165,7 @@ impl AppMenuBar {
                 selected_index: None,
                 action_context: None,
                 menus: Vec::new(),
+                own: None,
                 scroll_handle: ScrollHandle::new(),
                 focus_handle: cx.focus_handle(),
                 keyboard: false,
@@ -164,6 +179,38 @@ impl AppMenuBar {
         })
     }
 
+    // HOB PATCH: a bar with menus of its own, for a window whose menus are not the application's.
+    pub fn of(menus: Vec<BarMenu>, cx: &mut App) -> Entity<Self> {
+        let bar = Self::new(cx);
+        bar.update(cx, |bar, cx| bar.set_own(menus, cx));
+        bar
+    }
+
+    // HOB PATCH: as `of`. An open menu stays as it is until the user leaves it.
+    pub fn set_own(&mut self, menus: Vec<BarMenu>, cx: &mut Context<Self>) {
+        self.own = Some(menus);
+        self.reload(cx);
+    }
+
+    // HOB PATCH: opens the menu with this letter. Whether there is one.
+    pub fn open_by_letter(&mut self, typed: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let found = self.own.iter().flatten().position(|menu| {
+            menu.letter.as_ref().is_some_and(|(_at, letter)| letter.as_ref() == typed)
+        });
+        if let Some(ix) = found.filter(|ix| *ix < self.menus.len()) {
+            self.alt_used = true;
+            self.keyboard = true;
+            self.set_selected_index(Some(ix), window, cx);
+            return true;
+        }
+        false
+    }
+
+    // HOB PATCH: whether the keys go to the titles of the bar, with no menu open.
+    pub fn is_on_titles(&self, window: &Window) -> bool {
+        self.keyboard && self.selected_index.is_none() && self.focus_handle.is_focused(window)
+    }
+
     /// Reload the menus from the app; with a menu open or the keyboard on the bar, once it lets go.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         self.reload_pending = self.is_active();
@@ -172,6 +219,16 @@ impl AppMenuBar {
         }
 
         let menu_bar = cx.entity();
+        // HOB PATCH: see `BarMenu`.
+        if let Some(own) = self.own.clone() {
+            self.menus = own
+                .into_iter()
+                .enumerate()
+                .map(|(ix, menu)| AppMenu::of(ix, menu, menu_bar.clone(), cx))
+                .collect();
+            cx.notify();
+            return;
+        }
         let menus: Vec<OwnedMenu> = GlobalState::global(cx)
             .app_menus()
             .iter()
@@ -389,6 +446,8 @@ pub(super) struct AppMenu {
     ix: usize,
     name: SharedString,
     menu: OwnedMenu,
+    // HOB PATCH: see `BarMenu`.
+    own: Option<BarMenu>,
     popup_menu: Option<Entity<PopupMenu>>,
 
     _subscription: Option<Subscription>,
@@ -407,6 +466,20 @@ impl AppMenu {
             menu_bar,
             name,
             menu: menu.clone(),
+            own: None,
+            popup_menu: None,
+            _subscription: None,
+        })
+    }
+
+    // HOB PATCH: see `BarMenu`.
+    fn of(ix: usize, menu: BarMenu, menu_bar: Entity<AppMenuBar>, cx: &mut App) -> Entity<Self> {
+        cx.new(|_| Self {
+            ix,
+            menu_bar,
+            name: menu.title.clone(),
+            menu: gpui::Menu::new(menu.title.clone()).owned(),
+            own: Some(menu),
             popup_menu: None,
             _subscription: None,
         })
@@ -428,13 +501,19 @@ impl AppMenu {
                 let items = self.menu.items.clone();
                 let name = self.name.clone();
                 let context = action_context.clone();
+                // HOB PATCH: see `BarMenu`.
+                let own = self.own.clone();
                 // The menu asks which items are handled from where the focus is, and another menu may hold it.
                 if let Some(context) = context.as_ref() {
                     context.focus(window, cx);
                 }
                 let popup_menu = PopupMenu::build(window, cx, |menu, window, cx| {
-                    menu.accessibility_label(name)
-                        .with_menu_items(items, context, window, cx)
+                    let menu = menu.accessibility_label(name);
+                    // HOB PATCH: see `BarMenu`.
+                    match own {
+                        Some(own) => (own.build)(menu, window, cx),
+                        None => menu.with_menu_items(items, context, window, cx),
+                    }
                 });
                 popup_menu.update(cx, |menu, cx| {
                     // Like a context menu, a menu bar menu holds commands, and
@@ -525,6 +604,12 @@ impl Render for AppMenu {
         }
         let bar = self.menu_bar.read(cx);
         let on_cursor = bar.keyboard && bar.cursor(window) == Some(self.ix);
+        // HOB PATCH: the letters are underlined while the bar has the keyboard.
+        let letter = self
+            .own
+            .as_ref()
+            .and_then(|own| own.letter.clone())
+            .filter(|_| bar.keyboard);
 
         div()
             .id(self.ix)
@@ -539,7 +624,13 @@ impl Render for AppMenu {
                     .aria_expanded(is_open)
                     // The bar keeps the focus; the title the keys stand on is what a screen reader reads.
                     .active_descendant(on_cursor && !is_open)
-                    .label(self.name.clone())
+                    // HOB PATCH: the letter underlined.
+                    .map(|this| match &letter {
+                        Some(letter) => this
+                            .accessibility_label(self.name.clone())
+                            .child(super::popup_menu::underlined(&self.name, Some(letter))),
+                        None => this.label(self.name.clone()),
+                    })
                     .open(is_open || on_cursor)
                     .on_mouse_down(
                         MouseButton::Left,
@@ -604,6 +695,8 @@ mod tests {
             TestRoot {
                 menu_bar: cx.new(|cx| AppMenuBar {
                     menus: Vec::new(),
+                    // HOB PATCH: the field.
+                    own: None,
                     selected_index: None,
                     action_context: None,
                     scroll_handle: ScrollHandle::new(),

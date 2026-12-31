@@ -377,8 +377,9 @@ fn window_process_open<'a>(
     env: Env<'a>,
     window: Term<'a>,
     place: Term<'a>,
+    menus: Term<'a>,
 ) -> NifResult<Term<'a>> {
-    window_process_open_impl(env, window, place)
+    window_process_open_impl(env, window, place, menus)
 }
 #[rustler::nif(schedule = "DirtyIo")]
 #[allow(unused_variables)]
@@ -392,8 +393,9 @@ fn window_process_update<'a>(
     window_id: u64,
     tree: Term<'a>,
     commands: Vec<(String, String, bool, bool)>,
+    menus: Term<'a>,
 ) -> NifResult<Term<'a>> {
-    window_process_update_impl(env, window_id, tree, commands)
+    window_process_update_impl(env, window_id, tree, commands, menus)
 }
 #[rustler::nif]
 #[allow(unused_variables)]

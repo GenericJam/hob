@@ -2,8 +2,8 @@ defmodule Hob.Native.GPUI.Shortcuts do
   @moduledoc """
   Makes the commands the native side takes of the shortcuts in a frame, its menu items' included.
 
-  An item the system or hob does something for, as Copy or Quit, isn't among them: that comes with
-  the menus (`t:Hob.Menu.os_action/0`).
+  An item the system or hob does something for, as Copy or Quit, isn't among them: the native side finds
+  its shortcut in the menus (`Hob.Native.GPUI.Menus`).
   """
 
   alias Hob.Event.Tag

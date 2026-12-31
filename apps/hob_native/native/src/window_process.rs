@@ -19,6 +19,7 @@
 //! process that has the window (`WindowState::replace_frame`).
 
 use crate::event_queue::{Closed, Pushed, Told};
+use crate::menus::Menu;
 use crate::runtime::RuntimeState;
 use crate::window::{CommandBinding, SharedWindow, WindowCommandReply, WindowState};
 use crate::window_place::OpensAt;
@@ -197,7 +198,9 @@ pub(crate) fn window_process_open_impl<'a>(
     env: Env<'a>,
     window: Term<'a>,
     place: Term<'a>,
+    menus: Term<'a>,
 ) -> NifResult<Term<'a>> {
+    let menus = menus.decode::<Vec<Menu>>()?;
     let place = place.decode::<Option<OpensAt>>()?;
     let mut config = readable(window.decode::<Decoded>().and_then(normalize))?;
     let commands = shortcuts(std::mem::take(&mut config.commands))?;
@@ -205,8 +208,8 @@ pub(crate) fn window_process_open_impl<'a>(
         .ok()
         .filter(|window| window.process.is_none());
     match kept {
-        Some(window) => take_over(env, &window, config.tree, commands),
-        None => open(env, config, commands, place),
+        Some(window) => take_over(env, &window, config.tree, commands, menus),
+        None => open(env, config, commands, menus, place),
     }
 }
 
@@ -217,6 +220,7 @@ fn take_over<'a>(
     kept: &Arc<ProcessWindow>,
     tree: Term<'a>,
     commands: Vec<CommandBinding>,
+    menus: Vec<Menu>,
 ) -> NifResult<Term<'a>> {
     let runtime = &kept.runtime.state;
     let tree = readable(ui_scale::decoding(runtime.ui_scale(), || decode_tree(tree)))?;
@@ -236,7 +240,12 @@ fn take_over<'a>(
         }
         let generation = kept
             .state
-            .replace_frame(kept.owner, tree, Some(commands), runtime.events.drained())
+            .replace_frame(
+                kept.owner,
+                tree,
+                Some((commands, menus)),
+                runtime.events.drained(),
+            )
             .ok_or_else(unknown_window)?;
         runtime
             .events
@@ -263,6 +272,7 @@ fn open<'a>(
     env: Env<'a>,
     config: Config<'a>,
     commands: Vec<CommandBinding>,
+    menus: Vec<Menu>,
     place: Option<OpensAt>,
 ) -> NifResult<Term<'a>> {
     let id = config.id;
@@ -274,6 +284,7 @@ fn open<'a>(
     let state = Arc::new(
         WindowState::new(tree, commands)
             .with_release_focus(config.release_focus)
+            .with_menus(menus)
             .opening_at(place),
     );
     // Room for every answer: the window's, its closing's, and that of the call that closes it.
@@ -355,8 +366,10 @@ pub(crate) fn window_process_update_impl<'a>(
     id: u64,
     tree: Term<'a>,
     commands: Vec<(String, String, bool, bool)>,
+    menus: Term<'a>,
 ) -> NifResult<Term<'a>> {
     let window = own(env, id)?;
+    let menus = menus.decode::<Vec<Menu>>()?;
     let commands = shortcuts(commands)?;
     let runtime = &window.runtime.state;
     // Before the decoding: the tree was drawn after the events drained up to this call.
@@ -368,7 +381,7 @@ pub(crate) fn window_process_update_impl<'a>(
     // None as well if the window is another process's by now.
     window
         .state
-        .replace_frame(window.owner, tree, Some(commands), drained)
+        .replace_frame(window.owner, tree, Some((commands, menus)), drained)
         .ok_or_else(unknown_window)?;
     window.redraw()?;
     Ok(atoms::ok().encode(env))

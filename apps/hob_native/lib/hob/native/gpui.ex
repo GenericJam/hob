@@ -32,10 +32,8 @@ defmodule Hob.Native.GPUI do
 
   ### Menus and dialogs
 
-  What `c:Hob.Window.menus/1` returns is checked, but not shown. A warning says so once, when a
-  window first has some. The shortcuts of its items work, but for those the system or hob does
-  something for, such as Copy and Quit. There are no file dialogs, and no announcements to screen
-  readers.
+  The icons of menu items. A warning says so once. There are no file dialogs, and no announcements to
+  screen readers.
 
   ### Tools
 
@@ -57,6 +55,7 @@ defmodule Hob.Native.GPUI do
   alias Hob.Native.Environment
   alias Hob.Native.GPUI.Events
   alias Hob.Native.GPUI.Gaps
+  alias Hob.Native.GPUI.Menus
   alias Hob.Native.GPUI.Places
   alias Hob.Native.GPUI.Shortcuts
 
@@ -81,8 +80,8 @@ defmodule Hob.Native.GPUI do
       root: %{tree: frame.tree}
     }
 
-    with :ok <- Backend.window_process_open(window, place),
-         do: Gaps.warn_of_menus(window_id, frame.menus)
+    with :ok <- Backend.window_process_open(window, place, Menus.to_payload(frame.menus)),
+         do: Gaps.warn_of_icons(window_id, frame.menus)
   end
 
   @impl Hob.Native
@@ -93,8 +92,11 @@ defmodule Hob.Native.GPUI do
 
   @impl Hob.Native
   def update(window_id, frame) do
-    with :ok <- Backend.window_process_update(window_id, frame.tree, Shortcuts.to_payload(frame)),
-         do: Gaps.warn_of_menus(window_id, frame.menus)
+    menus = Menus.to_payload(frame.menus)
+    shortcuts = Shortcuts.to_payload(frame)
+
+    with :ok <- Backend.window_process_update(window_id, frame.tree, shortcuts, menus),
+         do: Gaps.warn_of_icons(window_id, frame.menus)
   end
 
   @impl Hob.Native

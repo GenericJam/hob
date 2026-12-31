@@ -337,9 +337,9 @@ defmodule Hob.Codegen.Native.Window do
   # Windows with a process of their own (`Hob.Native.GPUI`, `src/window_process.rs`). Only
   # opening waits for the thread that draws; an update decodes a whole tree.
   @nif schedule: :dirty_io
-  @spec window_process_open(term(), term()) :: R.nif_result(term())
-  defnif window_process_open(window, place) do
-    window_process_open_impl(nif_env(), window, place)
+  @spec window_process_open(term(), term(), term()) :: R.nif_result(term())
+  defnif window_process_open(window, place, menus) do
+    window_process_open_impl(nif_env(), window, place, menus)
   end
 
   @nif schedule: :dirty_io
@@ -347,10 +347,14 @@ defmodule Hob.Codegen.Native.Window do
   defnif(window_process_displays(), do: window_process_displays_impl(nif_env()))
 
   @nif schedule: :dirty_cpu
-  @spec window_process_update(R.u64(), term(), [{String.t(), String.t(), boolean(), boolean()}]) ::
-          R.nif_result(term())
-  defnif window_process_update(window_id, tree, commands) do
-    window_process_update_impl(nif_env(), window_id, tree, commands)
+  @spec window_process_update(
+          R.u64(),
+          term(),
+          [{String.t(), String.t(), boolean(), boolean()}],
+          term()
+        ) :: R.nif_result(term())
+  defnif window_process_update(window_id, tree, commands, menus) do
+    window_process_update_impl(nif_env(), window_id, tree, commands, menus)
   end
 
   @spec window_process_drain(R.u64()) :: R.nif_result(term())

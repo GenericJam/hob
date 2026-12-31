@@ -21,7 +21,6 @@ pub(crate) enum Quit {
 static UNHEARD: Mutex<Option<Quit>> = Mutex::new(None);
 
 /// Tells `Hob.Windows`, or keeps it for the next one. From the thread that draws.
-#[allow(dead_code)]
 pub(crate) fn tell(quit: Quit) {
     let heard = window_process::follower().is_some_and(|process| {
         OwnedEnv::new()

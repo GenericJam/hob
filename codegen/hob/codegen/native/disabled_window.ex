@@ -203,17 +203,21 @@ defmodule Hob.Codegen.Native.DisabledWindow do
   defnif(os_accessibility(_runtime, _window_id), do: real_gpui_disabled())
 
   @nif schedule: :dirty_io
-  @spec window_process_open(term(), term()) :: R.nif_result(term())
-  defnif(window_process_open(_window, _place), do: real_gpui_disabled())
+  @spec window_process_open(term(), term(), term()) :: R.nif_result(term())
+  defnif(window_process_open(_window, _place, _menus), do: real_gpui_disabled())
 
   @nif schedule: :dirty_io
   @spec window_process_displays() :: R.nif_result(term())
   defnif(window_process_displays(), do: real_gpui_disabled())
 
   @nif schedule: :dirty_cpu
-  @spec window_process_update(R.u64(), term(), [{String.t(), String.t(), boolean(), boolean()}]) ::
-          R.nif_result(term())
-  defnif(window_process_update(_window_id, _tree, _commands), do: real_gpui_disabled())
+  @spec window_process_update(
+          R.u64(),
+          term(),
+          [{String.t(), String.t(), boolean(), boolean()}],
+          term()
+        ) :: R.nif_result(term())
+  defnif(window_process_update(_window_id, _tree, _commands, _menus), do: real_gpui_disabled())
 
   @spec window_process_drain(R.u64()) :: R.nif_result(term())
   defnif(window_process_drain(_window_id), do: real_gpui_disabled())
