@@ -164,6 +164,8 @@ defmodule Hob.Native.MixProject do
     [
       main: "Hob.Display.Native",
       source_ref: "v#{@version}",
+      # The packages are folders of one repository.
+      source_url_pattern: "#{@source_url}/blob/v#{@version}/apps/hob_native/%{path}#L%{line}",
       filter_modules: &documented_module?/2,
       groups_for_modules: [
         Native: [Hob.Display.Native, Hob.Image]

@@ -71,6 +71,8 @@ defmodule Hob.MixProject do
     [
       main: "readme",
       source_ref: "v#{@version}",
+      # The packages are folders of one repository.
+      source_url_pattern: "#{@source_url}/blob/v#{@version}/apps/hob/%{path}#L%{line}",
       filter_modules: &documented_module?/2,
       extras: [
         "README.md",

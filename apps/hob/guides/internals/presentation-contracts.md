@@ -41,7 +41,7 @@ missing, malformed, and mismatched versions are rejected.
 
 An incompatible field or command change increments the contract version. A new
 capability must not silently broaden an existing closed version when it changes
-the wire schema. Before the first release, contracts may instead be redesigned
+the wire schema. Before 0.1.0, contracts may instead be redesigned
 or replaced directly because no historical payloads are supported.
 
 ## Capabilities and fallbacks

@@ -157,41 +157,43 @@ jobs:
           name: ${{ steps.build.outputs.file-name }}
           path: ${{ steps.build.outputs.file-path }}
 
+  # One job for all archives: twelve at once would each make the release of the tag. A dry run
+  # does everything here but that.
+  publish:
+    name: Publish the archives
+    needs: build_release
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: archives
+          merge-multiple: true
+
       # RustlerPrecompiled also lists each target's archive without a variant suffix
       # (`mix rustler_precompiled.download --all`): the vanilla release build.
-      - name: Prepare default archive
-        if: matrix.variant.name == 'vanilla'
-        shell: bash
-        env:
-          ARCHIVE: ${{ steps.build.outputs.file-path }}
+      - name: Add the default archives
+        working-directory: archives
         run: |
-          mkdir -p default-archives
-          name=$(basename "$ARCHIVE")
-          cp "$ARCHIVE" "default-archives/${name/--vanilla/}"
+          for archive in *--vanilla.*; do cp "$archive" "${archive/--vanilla/}"; done
+          ls -l
+          test "$(ls | wc -l)" -eq 15
 
-      - name: Publish default archive
-        if: env.PUBLISH == 'true' && matrix.variant.name == 'vanilla'
-        uses: softprops/action-gh-release@v2
-        with:
-          prerelease: ${{ steps.version.outputs.prerelease }}
-          make_latest: false
-          tag_name: ${{ github.ref_name }}
-          files: default-archives/*
-
-      - name: Publish variant archive
+      - name: Publish them
         if: env.PUBLISH == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          prerelease: ${{ steps.version.outputs.prerelease }}
+          prerelease: ${{ needs.build_release.outputs.prerelease }}
           make_latest: false
-          name: v${{ steps.version.outputs.version }}
+          name: v${{ needs.build_release.outputs.version }}
           tag_name: ${{ github.ref_name }}
-          files: ${{ steps.build.outputs.file-path }}
+          fail_on_unmatched_files: true
+          files: archives/*
 
   checksum:
     name: Generate RustlerPrecompiled checksums
     if: startsWith(github.ref, 'refs/tags/') && !inputs.dry_run
-    needs: build_release
+    needs: [build_release, publish]
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:

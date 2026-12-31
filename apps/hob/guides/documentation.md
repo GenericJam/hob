@@ -59,6 +59,6 @@ application-authoring workflow:
 - [Declarative motion decision](declarative-motion.html)
 - [Window chrome decision](window-chrome.html)
 
-The project is unreleased. Internal payloads may change directly;
+Before 0.1.0 anything may change. Internal payloads may change directly;
 version fields detect mismatched running components rather than promise support
 for historical revisions.
