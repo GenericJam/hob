@@ -94,7 +94,7 @@ defmodule Hob.Windows.ShortcutsE2ETest do
       ]
     })
 
-    press(~w(ctrl+r r alt+Left F2 ctrl+exclam ctrl+minus ctrl+shift+n ctrl+n ctrl+c))
+    press(~w(ctrl+r r alt+Left F2 ctrl+! ctrl+- ctrl+shift+n ctrl+n ctrl+c))
 
     assert heard() ==
              for(

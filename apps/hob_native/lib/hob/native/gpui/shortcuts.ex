@@ -16,13 +16,10 @@ defmodule Hob.Native.GPUI.Shortcuts do
   def to_payload(%{menus: menus, shortcuts: shortcuts}) do
     items =
       for %{key: key, os_action: nil, tag: tag} when key != nil <- Hob.Menu.enabled_items(menus),
-          do: {Tag.encode(tag), key, false, repeat?(key)}
+          do: %{key: key, tag: tag, priority: :control, repeat: repeat?(key)}
 
-    own =
-      for %{key: key, tag: tag, priority: priority, repeat: repeat} <- shortcuts,
-          do: {Tag.encode(tag), key, priority == :window, repeat}
-
-    items ++ own
+    for %{key: key, tag: tag, priority: priority, repeat: repeat} <- items ++ shortcuts,
+        do: {Tag.encode(tag), key, priority == :window, repeat}
   end
 
   defp repeat?(key), do: Hob.Command.repeat?(%Hob.Command{id: "", shortcut: key})
