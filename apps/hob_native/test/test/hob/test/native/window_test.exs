@@ -72,7 +72,7 @@ defmodule Hob.Test.Native.WindowTest do
     assert %{x: 0.0} = bounds(ui, "next")
 
     {:ok, page} = Hob.Picture.new(Hob.Raster.new(30, 20, :binary.copy(<<255, 0, 0, 255>>, 600)))
-    send_message(window, {:page, page})
+    send_view(window, {:page, page})
     assert %{x: 30.0} = bounds(ui, "next")
     assert %{children: [%{attrs: %{raster: ^page}}, _next]} = tree(window)
   end

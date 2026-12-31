@@ -102,10 +102,11 @@ defmodule Hob.Native.GPUI do
   def follow_focus(pid), do: Backend.window_process_follow_focus(pid)
 
   @impl Hob.Native
-  def set_ui_scale(scale) do
-    scale = if scale == :system, do: 0.0, else: scale
-    with {:ok, _now} <- Backend.window_process_ui_scale("set", scale), do: :ok
-  end
+  def set_ui_scale(:system), do: set_native_ui_scale(0.0)
+  def set_ui_scale(scale), do: set_native_ui_scale(scale / 1)
+
+  defp set_native_ui_scale(scale),
+    do: with({:ok, _now} <- Backend.window_process_ui_scale("set", scale), do: :ok)
 
   @impl Hob.Native
   def close(window_id) do
@@ -149,11 +150,8 @@ defmodule Hob.Native.GPUI do
          do: {:ok, %{ui_scale: scale, system: system?}}
   end
 
-  def tool(window_id, :environment, [{:ui_scale, scale}])
-      when scale == :system or (is_number(scale) and scale > 0) do
-    with :ok <- set_ui_scale(if(scale == :system, do: :system, else: scale / 1)),
-         do: tool(window_id, :environment, [:ui_scale])
-  end
+  def tool(window_id, :environment, [{:ui_scale, scale}]),
+    do: with(:ok <- set_ui_scale(scale), do: tool(window_id, :environment, [:ui_scale]))
 
   def tool(window_id, :generation, []), do: Backend.window_process_generation(window_id)
 
