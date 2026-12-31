@@ -90,7 +90,8 @@ Start one `Hob.Windows` under your supervisor (a second one isn't started) and o
 {:ok, _id, _pid} = Hob.Windows.open(windows, :note, MyApp.Note, %{path: "note.txt"}, title: "Note", size: {600, 400})
 ```
 
-`Hob.Window.Options` lists the options. A wrong one raises. Opening a name that is open focuses that window. From inside a window use
+`Hob.Window.Options` lists the options. A wrong one raises. With `remember: :note` the window opens
+where it was when it was last closed, on the displays there are. Opening a name that is open focuses that window. From inside a window use
 `Hob.Socket.open_window/5`, `focus_window/2` and `close_window/2`.
 
 ## What to know
@@ -102,6 +103,9 @@ Start one `Hob.Windows` under your supervisor (a second one isn't started) and o
   `handle_info({:click, :row, %{modifiers: [:shift]}}, socket)`. A plain click has `[]`.
 - **A shortcut is a click too.** `shortcuts/1` describes them from the assigns:
   `{"primary-r", :refresh}` sends `{:click, :refresh, info}`.
+- **A window is told how it is:** `{:window, :appearance, :dark}`, `{:window, :state, state}` and
+  `{:window, :place, placement}` come when it is on the screen and with each change. Leave out the
+  clauses you don't need.
 - **To refuse an edit, change nothing.** After a `{:change, tag, value}` the tree is sent even
   if it is the same, and the field goes back to it.
 - **A tag is any term,** and comes back as it was: `on_click={{:open, path}}`. `on_click={nil}` is

@@ -1,6 +1,7 @@
 defmodule Hob.Windows.PlaceE2ETest do
   use Hob.TestSupport.Desktop.WindowCase, async: false
 
+  alias Hob.Native.Backend
   alias Hob.Native.GPUI
   alias Hob.Settings
   alias Hob.TestSupport.Desktop.Linux
@@ -67,6 +68,20 @@ defmodule Hob.Windows.PlaceE2ETest do
     assert_receive {:told, next, {:window, :appearance, ^appearance}} when next != pid, 5_000
     assert_receive {:told, ^next, {:window, :state, ^state}}, 5_000
     assert place(last_told(next, :place)) == {130, 70, 510, 290}
+  end
+
+  test "a window hears that the system went dark, once for each change", %{windows: windows} do
+    {id, pid} = shows(windows, :dark, [])
+    now = last_told(pid, :appearance)
+    other = if now == :dark, do: :light, else: :dark
+    runtime = await_drawn(id)
+    on_exit(fn -> Backend.appearance(runtime, "system") end)
+
+    for mode <- [other, now] do
+      {:ok, _appearance} = Backend.appearance(runtime, "#{mode}")
+      assert_receive {:told, ^pid, {:window, :appearance, ^mode}}, 5_000
+      assert last_told(pid, :appearance) == nil
+    end
   end
 
   @tag x11()

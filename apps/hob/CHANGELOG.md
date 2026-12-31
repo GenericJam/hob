@@ -80,6 +80,8 @@
   - `on_click={tag}` and `on_change={tag}` in `~HOB`, with any term as the tag.
   - `shortcuts/1`: a window's shortcuts described from its assigns. Each sends a click with its
     tag, and so does the shortcut of a menu item. (#62)
+  - A window is told when the system goes dark, when it is minimized, maximized or fullscreen, and
+    where it is. Opened with `remember: :main` it comes back where it was. (#17, #62)
   - `Hob.Menu`: menus described in `menus/1`, checked, and completed with each system's
     standard items. A menu with a mistake in it is still shown, without what can't work.
   - `Hob.History`: back and forward for a window or each pane, with each system's shortcuts.
@@ -90,8 +92,8 @@
 - `Hob.Storage`: the app's SQLite database through Ecto, updated when the app starts, first on a
   copy. Needs the optional dependency `ecto_sqlite3`. `Hob.Settings` keeps small settings in it,
   `Hob.WindowPlacement` where a window was, and `Hob.Paths` knows the app's folders. hob starts
-  the process of `Hob.Settings` itself; without a database it only waits. hob can't open a
-  window at a place yet, so of a placement only the size is of use.
+  the process of `Hob.Settings` itself; without a database it only waits. Under `Hob.Runtime` only
+  the size of a placement is of use.
 - `Hob.Native` is the behaviour the native half has to implement. `available?/0` is in it, as
   before.
 - `Hob.Application.Icon` gains optional `:small_source`, `default_small_source/0`

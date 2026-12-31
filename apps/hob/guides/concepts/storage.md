@@ -111,8 +111,8 @@ setting changes, and reads it again.
 
 ## Where a window was
 
-hob can't yet tell an app which displays there are, or open a window at a place. So today only the
-size is of use, for a window's `size`; the rest is ready for when it can.
+A `Hob.Window` does all of this when it is opened with `remember: :main`. An app on `Hob.Runtime`
+can't open a window at a place, so for it only the size is of use. By hand it goes like this:
 
 ```elixir
 placement = %Hob.WindowPlacement{x: 100, y: 80, width: 1024, height: 768, display: display}
