@@ -70,11 +70,28 @@ defmodule Hob.Native do
 
     * **Close** (`:close_window`) is the same as the close button. The window that has the focus
       gets `{:window, :close_request}`, and decides.
-    * **Quit** (`:quit`) is told to `Hob.Windows`, the process given to `c:follow_focus/1`, as
-      `{:hob_quit}`. It asks the windows and stops the app if they agree. The native side asks no
-      window and closes none.
+    * **Quit** (`:quit`) is told to `Hob.Windows`, as `{:hob_quit, :user}` ("Quitting" below).
 
   `Hob.Native.GPUI` doesn't show menus yet, so nothing sends either.
+
+  ## Quitting
+
+  The native side asks no window and closes none. It tells the process given to `c:follow_focus/1`,
+  which asks the windows and stops the app if they agree:
+
+    * `{:hob_quit, :user}` - the user chose Quit in a menu, or pressed its key.
+    * `{:hob_quit, :system, within_ms}` - the session ends: the user logs out, or the system shuts
+      down. `within_ms` is how long the native side can hold the system back. It differs: Windows wants
+      an answer on the window's thread within about 5 seconds, so there it is 3,000.
+
+  To the second one `c:quit_answer/1` is the reply. `:no` comes as soon as one window stays. `:yes` comes
+  when every window is closed and its process has ended, and what `:on_quit` does is done. The native
+  side may end the VM at once then, as macOS does. With `on_quit: :stop`, the default of a release,
+  no `:yes` comes: the VM ends by itself, after everything else in the app has stopped. That is the
+  yes. With no answer in time the native side stops holding the system back.
+
+  If no such process is alive, the native side keeps the message for the next one, and says yes to the
+  system when the time is over.
 
   ## The notice
 
@@ -296,6 +313,12 @@ defmodule Hob.Native do
   `{:error, :already_followed}`, for the two would take the focus and the windows from each other.
   """
   @callback follow_focus(pid()) :: :ok | error()
+
+  @doc """
+  Answers `{:hob_quit, :system, within_ms}`: whether the app lets the session end. `:yes` can end the VM
+  before it returns. It does nothing if the system isn't waiting.
+  """
+  @callback quit_answer(:yes | :no) :: :ok
 
   @doc """
   Closes the window. Its queued events are dropped and counted, and so are those that still come for

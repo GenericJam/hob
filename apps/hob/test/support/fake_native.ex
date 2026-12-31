@@ -167,6 +167,9 @@ defmodule Hob.TestSupport.FakeNative do
   def follow_focus(pid), do: GenServer.call(__MODULE__, {:follow_focus, pid})
 
   @impl Hob.Native
+  def quit_answer(answer), do: GenServer.call(__MODULE__, {:quit_answer, answer})
+
+  @impl Hob.Native
   def displays, do: GenServer.call(__MODULE__, :displays)
 
   defp call(window_id, request) do
@@ -216,6 +219,11 @@ defmodule Hob.TestSupport.FakeNative do
   def handle_call(:displays, _from, state), do: {:reply, {:ok, state.displays}, state}
 
   def handle_call(:focused, _from, state), do: {:reply, state.focused, state}
+
+  def handle_call({:quit_answer, answer}, _from, state) do
+    notify(state, {:hob_fake, :quit_answer, answer})
+    {:reply, :ok, state}
+  end
 
   def handle_call(:user_leaves, _from, state), do: {:reply, :ok, focus(state, nil)}
 

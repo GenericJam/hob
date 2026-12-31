@@ -513,6 +513,7 @@ pub(crate) fn window_process_follow_focus_impl<'a>(
         }
         follower.process = Some(process);
     }
+    crate::quitting::tell_unheard(env, &process);
     let left_behind = with_windows(|windows| {
         let left = |window: &Arc<ProcessWindow>| {
             !window.process.is_some_and(|process| process.is_alive(env))
@@ -525,6 +526,11 @@ pub(crate) fn window_process_follow_focus_impl<'a>(
         let _ = window.close();
     }
     Ok(atoms::ok().encode(env))
+}
+
+/// `Hob.Windows`, if there has been one. It may have died.
+pub(crate) fn follower() -> Option<LocalPid> {
+    lock(&FOLLOWER).process
 }
 
 #[derive(Debug, PartialEq)]

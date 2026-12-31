@@ -7,7 +7,7 @@
 
 ## Decision
 
-- **The native side only says that the user wants to quit,** `{:hob_quit}`, to `Hob.Windows`. That
+- **The native side only says that the user wants to quit,** `{:hob_quit, :user}`, to `Hob.Windows`. That
   knows already which window refused, crashed or is gone.
 - **First all are asked, one after the other, then all are closed.** `handle_close/1` answers as for the
   close button, but after `{:close, socket}` the window stays, with the new socket. The first that
@@ -21,7 +21,14 @@
   is closed with the others: the user has insisted, and Quit must not be impossible for good.
 - **Then `System.stop/0`,** which lets supervisors and `terminate/2` finish. While developing, with
   Mix running outside `:prod` or in `iex`, hob only logs it: a click on Quit must not end the shell.
-  `:on_quit` sets it.
+  `:on_quit` sets it. In a test it never ends the VM.
+- **The end of the session asks too,** with `{:hob_quit, :system, within_ms}`. The native side sends the
+  limit along, as each system has its own patience. Half of it is for the answers, and every window
+  gets an equal part, so a stuck one doesn't take away the others' say. No answer counts as agreed:
+  the system kills an app that keeps it waiting. The reply is `c:Hob.Native.quit_answer/1`.
+- **`:yes` may end the VM at once,** as macOS does, so it comes last. With `on_quit: :stop` it doesn't
+  come at all: the VM would be gone before the rest of the app, the settings for example, has saved.
+  There the end of the VM is the yes.
 
 Turned down:
 
@@ -34,5 +41,8 @@ Turned down:
   that belongs in `terminate/2`.
 - What the user types in a window that has agreed, while another is asked, can be lost. Only a window
   that is slow to answer makes that time longer than a moment.
-- **When the system ends the session, nobody is asked yet.** On Linux the VM gets SIGTERM and stops in
-  order, so `terminate/2` runs. On macOS and Windows GPUI agrees at once.
+- **No system is held back yet.** The Mac and the Windows half have their place in `quitting.rs`; until
+  then those two end the app at once.
+- On Linux the VM gets SIGTERM at the end of a session. Tried with two windows whose `terminate/2` takes
+  200 ms: both ran, and the VM ended after 252 ms with status 0. No window is asked. That would need
+  the session monitor of the desktop portal.

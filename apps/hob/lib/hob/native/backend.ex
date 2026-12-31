@@ -307,6 +307,9 @@ defmodule Hob.Native.Backend do
   def window_process_focus_element(window_id, id),
     do: call(:window_process_focus_element, [window_id, id])
 
+  @doc "Tells the system whether the app lets the session end, if it waits for that."
+  def window_process_quit_answer(yes), do: call(:window_process_quit_answer, [yes])
+
   @doc "Has `pid` told which window that has a process gets the focus."
   def window_process_follow_focus(pid), do: call(:window_process_follow_focus, [pid])
 

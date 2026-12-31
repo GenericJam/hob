@@ -36,6 +36,9 @@ defmodule Hob.Windows do
   answer within the `:close_timeout` ends the quit. If it still hasn't answered when the user asks to
   quit again, it is not asked any more, and closed with the others.
 
+  When the system ends the session, a window that gives no answer in the short time there is counts as
+  agreed: the app would be killed otherwise. One that stays still keeps the app, if the system lets it.
+
   Inside a window's callback, use `Hob.Socket.open_window/5` and `Hob.Socket.close_window/2`,
   which don't wait. `open/5` and `close/3` do, and two windows that wait for each other wait
   for ever. Where the window would wait for itself they return `{:error, :own_window}`.
@@ -81,6 +84,8 @@ defmodule Hob.Windows do
     :dev_warnings,
     # `nil`, or how far a quit is: `{:asking, asked}` or `{:closing, ids}`.
     quit: nil,
+    # When the system wants to be done with the app, in monotonic time, if it is what quits it.
+    system_waits_until: nil,
     # The windows that didn't answer a quit in time, and still haven't.
     silent: MapSet.new(),
     windows: %{},
@@ -128,7 +133,7 @@ defmodule Hob.Windows do
     * `:on_quit` - what happens once every window has agreed to quit and is closed: `:stop`, for
       `System.stop/0`, or a function without arguments. By default `:stop`, but while developing,
       with Mix running outside `:prod` or in `iex`, a line in the log says that a release would
-      stop here.
+      stop here. In `:test` it is never more than that line.
     * `:app_name` - the app's name in the menu items hob adds, such as About. `"App"` by default.
     * `:read_menus` - a function that turns what `menus/1` returned into the menus for the
       native side, and says what was wrong with it: `term -> {[map], [menu_problem]}`. By
@@ -276,7 +281,7 @@ defmodule Hob.Windows do
   def quit(server) do
     send(
       GenServer.whereis(server) || raise(ArgumentError, "no Hob.Windows runs there"),
-      {:hob_quit}
+      {:hob_quit, :user}
     )
 
     :ok
@@ -579,11 +584,32 @@ defmodule Hob.Windows do
   end
 
   # From the native side, or `quit/1`.
-  defp handle_message({:hob_quit}, %{quit: nil} = state), do: ask_next(state, [])
-  defp handle_message({:hob_quit}, state), do: state
+  defp handle_message({:hob_quit, :user}, %{quit: nil} = state), do: ask_next(state, [])
+  defp handle_message({:hob_quit, :user}, state), do: state
+
+  # It takes over a quit of the user's that is under way.
+  defp handle_message({:hob_quit, :system, within_ms}, state) do
+    state = %{state | system_waits_until: now() + within_ms}
+
+    case state.quit do
+      nil -> ask_next(state, [])
+      {:asking, asked} -> put_in(state.quit, {:asking, start_ask_timer(asked, state)})
+      {:closing, _ids} -> state
+    end
+  end
 
   defp handle_message({:hob_quit_answer, id, pid, ref, answer}, state) do
     with_entry(state, id, pid, &quit_answered(state, &1, ref, answer))
+  end
+
+  defp handle_message(
+         {:quit_timeout, ref},
+         %{quit: {:asking, %{ref: ref, id: id} = asked}, system_waits_until: until} = state
+       )
+       when until != nil do
+    entry = Map.fetch!(state.windows, id)
+    Logger.warning("[hob] window #{describe(entry)} did not answer before the session ends")
+    state |> take_ask(entry, ref) |> ask_next([id | asked.agreed])
   end
 
   defp handle_message({:quit_timeout, ref}, %{quit: {:asking, %{ref: ref, id: id}}} = state) do
@@ -849,12 +875,28 @@ defmodule Hob.Windows do
         entry = Map.fetch!(state.windows, Enum.min(left))
         ref = make_ref()
         Server.ask_to_quit(entry.pid, ref)
-        timer = start_timer({:quit_timeout, ref}, state.close_timeout)
-        asked = %{id: entry.id, ref: ref, timer: timer, agreed: agreed}
+        asked = %{id: entry.id, ref: ref, timer: nil, agreed: agreed, left: length(left)}
+        asked = start_ask_timer(asked, state)
         # Among its other asks: if its process dies of this one it stays closed.
         put(%{state | quit: {:asking, asked}}, add_ask(entry, ref, nil, nil))
     end
   end
+
+  # For the system half of the time is for the answers, and each window that is left gets the same of
+  # it: one that is stuck mustn't take away the others' say.
+  defp start_ask_timer(asked, state) do
+    cancel_timer(asked.timer)
+
+    timeout =
+      if state.system_waits_until,
+        do: div(time_left(state), 2 * asked.left),
+        else: state.close_timeout
+
+    %{asked | timer: start_timer({:quit_timeout, asked.ref}, timeout)}
+  end
+
+  defp time_left(state), do: max(state.system_waits_until - now(), 0)
+  defp now, do: System.monotonic_time(:millisecond)
 
   defp quit_answered(state, entry, ref, answer) do
     state = %{state | silent: MapSet.delete(state.silent, entry.id)}
@@ -880,22 +922,39 @@ defmodule Hob.Windows do
 
   # It probably shows a question now.
   defp call_off(state, id) do
-    state = %{state | quit: nil}
+    if state.system_waits_until, do: state.native.quit_answer(:no)
+    state = %{state | quit: nil, system_waits_until: nil}
     move_focus(state, id) || state
   end
 
   defp close_all(state) do
     ids = Map.keys(state.windows)
+    # A timeout can be `:infinity`, which is more than any number.
+    timeout =
+      if state.system_waits_until,
+        do: min(state.close_timeout, time_left(state)),
+        else: state.close_timeout
 
     Enum.reduce(ids, %{state | quit: {:closing, ids}}, fn id, state ->
-      close_entry(state, state.windows[id], {true, state.close_timeout}, make_ref(), nil)
+      close_entry(state, state.windows[id], {true, timeout}, make_ref(), nil)
     end)
     |> stop_if_closed()
   end
 
   defp stop_if_closed(%{quit: {:closing, []}} = state) do
-    on_quit(state.on_quit)
-    %{state | quit: nil}
+    # The answer to the system can end the VM at once. If the app stops by itself its end is the answer,
+    # and what else the app has to save is saved.
+    answer =
+      if state.system_waits_until,
+        do: fn -> state.native.quit_answer(:yes) end,
+        else: fn -> :ok end
+
+    on_quit(
+      if(state.on_quit == :stop and mix_env() == :test, do: :log, else: state.on_quit),
+      answer
+    )
+
+    %{state | quit: nil, system_waits_until: nil}
   end
 
   defp stop_if_closed(state), do: state
@@ -911,17 +970,27 @@ defmodule Hob.Windows do
 
   defp quit_without(state, _id), do: state
 
-  defp on_quit(:stop), do: System.stop()
+  defp on_quit(:stop, _answer), do: System.stop()
 
-  defp on_quit(:log) do
+  defp on_quit(:log, answer) do
     Logger.info(
       "[hob] every window has agreed to quit and is closed; a release would stop here. " <>
         "The option on_quit: :stop of Hob.Windows does it while developing too"
     )
+
+    answer.()
   end
 
   # Not in this process, which the function may want to stop.
-  defp on_quit(fun), do: spawn(fun)
+  defp on_quit(fun, answer) do
+    spawn(fn ->
+      try do
+        fun.()
+      after
+        answer.()
+      end
+    end)
+  end
 
   defp default_on_quit,
     do: if(mix_env() not in [nil, :prod] or iex?(), do: :log, else: :stop)

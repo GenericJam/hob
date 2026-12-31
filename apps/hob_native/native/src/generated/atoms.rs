@@ -42,27 +42,28 @@ mod atoms {
         "gpui_component", group = "group", hard_tabs = "hard_tabs", header_height =
         "header_height", headless = "headless", height = "height", hit_test = "hit_test",
         hob_close_request = "hob_close_request", hob_events = "hob_events", hob_focus =
-        "hob_focus", hoverable = "hoverable", id = "id", indeterminate = "indeterminate",
-        inline_projections = "inline_projections", inset = "inset", inset_x = "inset_x",
-        inset_y = "inset_y", invalid_position = "invalid_position", invalid_range =
-        "invalid_range", invalid_selection = "invalid_selection", invalid_shortcut =
-        "invalid_shortcut", invalid_tree = "invalid_tree", item_drag_end =
-        "item_drag_end", item_drag_over = "item_drag_over", item_drag_start =
-        "item_drag_start", item_drop = "item_drop", item_height = "item_height",
-        justify_content = "justify_content", keyboard = "keyboard", keydown = "keydown",
-        keyup = "keyup", kind = "kind", label = "label", last = "last", left = "left",
-        level = "level", light = "light", line_height = "line_height", link = "link",
-        loading = "loading", margin = "margin", margin_bottom = "margin_bottom",
-        margin_left = "margin_left", margin_right = "margin_right", margin_top =
-        "margin_top", margin_x = "margin_x", margin_y = "margin_y", masked = "masked",
-        max = "max", max_columns = "max_columns", max_height = "max_height", max_lines =
-        "max_lines", max_scale = "max_scale", max_sizes = "max_sizes", max_width =
-        "max_width", menu = "menu", menu_width = "menu_width", min = "min", min_height =
-        "min_height", min_lines = "min_lines", min_scale = "min_scale", min_sizes =
-        "min_sizes", min_width = "min_width", missing_resource = "missing_resource", mode
-        = "mode", motion_delay = "motion_delay", motion_duration = "motion_duration",
-        motion_easing = "motion_easing", motion_from_opacity = "motion_from_opacity",
-        motion_from_x = "motion_from_x", motion_from_y = "motion_from_y", motion_policy =
+        "hob_focus", hob_quit = "hob_quit", hoverable = "hoverable", id = "id",
+        indeterminate = "indeterminate", inline_projections = "inline_projections", inset
+        = "inset", inset_x = "inset_x", inset_y = "inset_y", invalid_position =
+        "invalid_position", invalid_range = "invalid_range", invalid_selection =
+        "invalid_selection", invalid_shortcut = "invalid_shortcut", invalid_tree =
+        "invalid_tree", item_drag_end = "item_drag_end", item_drag_over =
+        "item_drag_over", item_drag_start = "item_drag_start", item_drop = "item_drop",
+        item_height = "item_height", justify_content = "justify_content", keyboard =
+        "keyboard", keydown = "keydown", keyup = "keyup", kind = "kind", label = "label",
+        last = "last", left = "left", level = "level", light = "light", line_height =
+        "line_height", link = "link", loading = "loading", margin = "margin",
+        margin_bottom = "margin_bottom", margin_left = "margin_left", margin_right =
+        "margin_right", margin_top = "margin_top", margin_x = "margin_x", margin_y =
+        "margin_y", masked = "masked", max = "max", max_columns = "max_columns",
+        max_height = "max_height", max_lines = "max_lines", max_scale = "max_scale",
+        max_sizes = "max_sizes", max_width = "max_width", menu = "menu", menu_width =
+        "menu_width", min = "min", min_height = "min_height", min_lines = "min_lines",
+        min_scale = "min_scale", min_sizes = "min_sizes", min_width = "min_width",
+        missing_resource = "missing_resource", mode = "mode", motion_delay =
+        "motion_delay", motion_duration = "motion_duration", motion_easing =
+        "motion_easing", motion_from_opacity = "motion_from_opacity", motion_from_x =
+        "motion_from_x", motion_from_y = "motion_from_y", motion_policy =
         "motion_policy", motion_request = "motion_request", multiline = "multiline",
         multiple = "multiple", name = "name", newlines = "newlines", nil = "nil",
         nothing_to_redo = "nothing_to_redo", nothing_to_undo = "nothing_to_undo",
@@ -111,16 +112,16 @@ mod atoms {
         "sort_arrow", sort_column = "sort_column", sort_direction = "sort_direction",
         sortable = "sortable", stale_revision = "stale_revision", states = "states",
         status = "status", step = "step", stride = "stride", style = "style", style_runs
-        = "style_runs", submit = "submit", submit_policy = "submit_policy", tab_size =
-        "tab_size", tab_width = "tab_width", text = "text", text_align = "text_align",
-        text_buffer_lock_failed = "text_buffer_lock_failed", text_overflow =
-        "text_overflow", title = "title", toggle = "toggle", top = "top", total_count =
-        "total_count", transaction = "transaction", transaction_conflict =
+        = "style_runs", submit = "submit", submit_policy = "submit_policy", system =
+        "system", tab_size = "tab_size", tab_width = "tab_width", text = "text",
+        text_align = "text_align", text_buffer_lock_failed = "text_buffer_lock_failed",
+        text_overflow = "text_overflow", title = "title", toggle = "toggle", top = "top",
+        total_count = "total_count", transaction = "transaction", transaction_conflict =
         "transaction_conflict", truncate = "truncate", type_atom = "type", unknown_window
-        = "unknown_window", value = "value", vanilla = "vanilla", variant = "variant",
-        viewport = "viewport", visibility = "visibility", white_space = "white_space",
-        width = "width", window_blur = "window_blur", window_close_request =
-        "window_close_request", window_closed = "window_closed", window_control =
+        = "unknown_window", user = "user", value = "value", vanilla = "vanilla", variant
+        = "variant", viewport = "viewport", visibility = "visibility", white_space =
+        "white_space", width = "width", window_blur = "window_blur", window_close_request
+        = "window_close_request", window_closed = "window_closed", window_control =
         "window_control", window_focus = "window_focus", window_id = "window_id",
         window_place = "window_place"
     }

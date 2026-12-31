@@ -272,6 +272,11 @@ fn window_process_focus_element<'a>(
 ) -> NifResult<Term<'a>> {
     real_gpui_disabled()
 }
+#[rustler::nif(schedule = "DirtyIo")]
+#[allow(unused_variables)]
+fn window_process_quit_answer<'a>(_yes: bool) -> NifResult<Term<'a>> {
+    real_gpui_disabled()
+}
 #[rustler::nif]
 #[allow(unused_variables)]
 fn window_process_follow_focus<'a>(_process: Term<'a>) -> NifResult<Term<'a>> {

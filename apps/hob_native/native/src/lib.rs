@@ -77,6 +77,10 @@ mod perf;
 #[cfg(feature = "real-gpui")]
 use perf::frame_times_impl;
 #[cfg(feature = "real-gpui")]
+mod quitting;
+#[cfg(feature = "real-gpui")]
+use quitting::window_process_quit_answer_impl;
+#[cfg(feature = "real-gpui")]
 mod record;
 #[cfg(feature = "real-gpui")]
 use record::observe_input_impl;

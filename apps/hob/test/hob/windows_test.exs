@@ -1517,12 +1517,82 @@ defmodule Hob.WindowsTest do
       refute_received :quit
     end
 
+    test "of the system asks each window, and answers yes when all is done", %{windows: windows} do
+      a = open_asked(windows, :a)
+      b = open_asked(windows, :b)
+      send(windows, {:hob_quit, :system, 60_000})
+      answer(:a, :close)
+      assert_receive {:asked, :b, ^b}
+      refute_received {:hob_fake, :quit_answer, _answer}
+      send(b, {:answer, :close})
+      assert_receive {:hob_fake, :quit_answer, :yes}
+      assert_received :quit
+      refute Process.alive?(a) or Process.alive?(b)
+    end
+
+    test "of the system is told no as soon as one stays", %{windows: windows} do
+      for name <- [:a, :b], do: open_asked(windows, name)
+      send(windows, {:hob_quit, :system, 60_000})
+      answer(:a, :stay)
+      assert_receive {:hob_fake, :quit_answer, :no}
+      assert %{status: :ok} = state(windows, :a)
+      refute_received {:asked, :b, _pid}
+
+      # The user's own quit has nothing to answer.
+      :ok = Windows.quit(windows)
+      answer(:a, :stay)
+      assert %{assigns: %{asked: 2}} = state(windows, :a)
+      refute_received {:hob_fake, :quit_answer, _answer}
+    end
+
+    test "of the system goes on without a stuck window, and still hears the others", %{
+      windows: windows
+    } do
+      stuck = open_asked(windows, :stuck)
+      open_asked(windows, :b)
+      started = System.monotonic_time(:millisecond)
+      send(windows, {:hob_quit, :system, 1_000})
+      assert_receive {:asked, :stuck, ^stuck}
+      answer(:b, :stay)
+      assert_receive {:hob_fake, :quit_answer, :no}
+      assert Process.alive?(stuck)
+
+      send(windows, {:hob_quit, :system, 1_000})
+      answer(:b, :close)
+      assert_receive {:hob_fake, :quit_answer, :yes}, 5_000
+      refute Process.alive?(stuck)
+      # Once for the first quit's share, and the second one doesn't ask it.
+      assert System.monotonic_time(:millisecond) - started < 10_000
+    end
+
+    test "of the system takes over one of the user's", %{windows: windows} do
+      stuck = open_asked(windows, :stuck)
+      :ok = Windows.quit(windows)
+      assert_receive {:asked, :stuck, ^stuck}
+      send(windows, {:hob_quit, :system, 100})
+      assert_receive {:hob_fake, :quit_answer, :yes}
+      assert_received :quit
+      refute Process.alive?(stuck)
+    end
+
     test "without a window just stops, and while developing only says so", %{windows: windows} do
       :ok = Windows.quit(windows)
       assert_receive :quit
 
       :ok = stop_supervised(:quitting)
       windows = start_supervised!({Windows, native: Fake}, id: :developing)
+
+      log =
+        capture_log(fn ->
+          :ok = Windows.quit(windows)
+          assert Windows.list(windows) == []
+        end)
+
+      assert log =~ "a release would stop here"
+      :ok = stop_supervised(:developing)
+
+      # Whatever the app asks for, a test's VM goes on.
+      windows = start_supervised!({Windows, native: Fake, on_quit: :stop}, id: :stops)
 
       log =
         capture_log(fn ->

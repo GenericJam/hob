@@ -43,7 +43,9 @@ defmodule Hob.Native.GPUI do
 
   ### Quitting
 
-  Nobody is told that the last window has closed. A window whose process hangs without dying can't
+  The system isn't held back when the session ends, so `:system` is never said: on macOS and Windows
+  the app is ended at once, on Linux it stops in order without asking the windows. Nobody is told that
+  the last window has closed. A window whose process hangs without dying can't
   be closed.
   """
 
@@ -106,6 +108,9 @@ defmodule Hob.Native.GPUI do
 
   @impl Hob.Native
   def focus_element(window_id, id), do: Backend.window_process_focus_element(window_id, id)
+
+  @impl Hob.Native
+  def quit_answer(answer), do: Backend.window_process_quit_answer(answer == :yes)
 
   @impl Hob.Native
   def follow_focus(pid) do

@@ -414,6 +414,11 @@ fn window_process_focus_element<'a>(
 ) -> NifResult<Term<'a>> {
     window_process_focus_element_impl(env, window_id, id)
 }
+#[rustler::nif(schedule = "DirtyIo")]
+#[allow(unused_variables)]
+fn window_process_quit_answer<'a>(env: Env<'a>, yes: bool) -> NifResult<Term<'a>> {
+    window_process_quit_answer_impl(env, yes)
+}
 #[rustler::nif]
 #[allow(unused_variables)]
 fn window_process_follow_focus<'a>(

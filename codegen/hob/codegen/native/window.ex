@@ -368,6 +368,12 @@ defmodule Hob.Codegen.Native.Window do
     do: window_process_focus_element_impl(nif_env(), window_id, id)
   )
 
+  @nif schedule: :dirty_io
+  @spec window_process_quit_answer(boolean()) :: R.nif_result(term())
+  defnif(window_process_quit_answer(yes),
+    do: window_process_quit_answer_impl(nif_env(), yes)
+  )
+
   @spec window_process_follow_focus(term()) :: R.nif_result(term())
   defnif(window_process_follow_focus(process),
     do: window_process_follow_focus_impl(nif_env(), process)
