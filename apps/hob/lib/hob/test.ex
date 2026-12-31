@@ -177,7 +177,7 @@ defmodule Hob.Test do
   def drag(%Hob.Test.UI{} = ui, from, to), do: Hob.Test.NativeSession.drag(ui, from, to)
 
   @doc "Clicks a stable element ID or logical point in an interactive deterministic UI."
-  @spec click(Hob.Test.UI.t(), String.t() | {number(), number()}) :: Hob.Test.UI.t()
+  @spec click(Hob.Test.UI.t(), String.t() | integer() | {number(), number()}) :: Hob.Test.UI.t()
   def click(%Hob.Test.UI{} = ui, target), do: Hob.Test.NativeSession.click(ui, target)
 
   @doc """
@@ -185,11 +185,11 @@ defmodule Hob.Test do
   person resting the mouse on it does (its `title` tooltip shows after the delay, see
   `advance/2`).
   """
-  @spec hover(Hob.Test.UI.t(), String.t()) :: Hob.Test.UI.t()
+  @spec hover(Hob.Test.UI.t(), String.t() | integer()) :: Hob.Test.UI.t()
   def hover(%Hob.Test.UI{} = ui, target), do: Hob.Test.NativeSession.hover(ui, target)
 
   @doc "Scrolls a stable target by a bounded logical-pixel delta."
-  @spec scroll(Hob.Test.UI.t(), String.t(), keyword()) :: Hob.Test.UI.t()
+  @spec scroll(Hob.Test.UI.t(), String.t() | integer(), keyword()) :: Hob.Test.UI.t()
   def scroll(%Hob.Test.UI{} = ui, target, opts),
     do: Hob.Test.NativeSession.scroll(ui, target, opts)
 
@@ -202,7 +202,7 @@ defmodule Hob.Test do
   def resize(%Hob.Test.UI{} = ui, size), do: Hob.Test.NativeSession.resize(ui, size)
 
   @doc "Moves native keyboard focus to a stable element ID."
-  @spec focus(Hob.Test.UI.t(), String.t()) :: Hob.Test.UI.t()
+  @spec focus(Hob.Test.UI.t(), String.t() | integer()) :: Hob.Test.UI.t()
   def focus(%Hob.Test.UI{} = ui, target), do: Hob.Test.NativeSession.focus(ui, target)
 
   @doc """
@@ -218,7 +218,7 @@ defmodule Hob.Test do
     do: Hob.Test.NativeSession.press(ui, key, opts)
 
   @doc "Returns the rendered bounds for a stable element ID."
-  @spec bounds(Hob.Test.UI.t(), String.t()) :: map()
+  @spec bounds(Hob.Test.UI.t(), String.t() | integer()) :: map()
   def bounds(%Hob.Test.UI{} = ui, target), do: Hob.Test.NativeSession.bounds(ui, target)
 
   @doc "Runs native UI work until GPUI is parked."
@@ -276,7 +276,8 @@ defmodule Hob.Test do
       assert %{id: "pro"} = accessible(ui, :focused)
       assert %{live: "polite", name: "Saved"} = accessible(ui, role: :status)
   """
-  @spec accessible(Hob.Test.UI.t(), String.t() | :focused | keyword() | map()) :: map() | nil
+  @spec accessible(Hob.Test.UI.t(), String.t() | integer() | :focused | keyword() | map()) ::
+          map() | nil
   def accessible(%Hob.Test.UI{} = ui, target) do
     ui
     |> Hob.Test.NativeSession.accessibility()
@@ -307,9 +308,11 @@ defmodule Hob.Test do
   Opens the item `id` of a list, table or tree: its `phx-activate`, as Enter and a
   double-click send it.
   """
-  @spec activate(GenServer.server(), String.t(), String.t(), keyword()) :: Snapshot.t()
-  def activate(runtime, event, id, opts \\ []) when is_binary(id) and id != "",
-    do: change(runtime, event, id, opts)
+  @spec activate(GenServer.server(), String.t(), String.t() | integer(), keyword()) ::
+          Snapshot.t()
+  def activate(runtime, event, id, opts \\ [])
+      when is_integer(id) or (is_binary(id) and id != ""),
+      do: change(runtime, event, Hob.Schema.id_text(id), opts)
 
   @doc "Dispatches an input submission with its current string value."
   @spec submit(GenServer.server(), String.t(), String.t(), keyword()) :: Snapshot.t()

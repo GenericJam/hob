@@ -30,7 +30,7 @@ defmodule Hob.Template.BindingsTest do
       ~HOB"""
       <div>
         <button id="save" phx-click="save">Save</button>
-        <text_input id="name" value={assigns.name} phx-change="named" phx-submit="save" />
+        <text_input id="name" value={assigns.name} phx-change="named" phx-blur="left" />
         <button :if={assigns.admin} id="purge" phx-click="purge">Purge</button>
         <button :else id="request" phx-click="request_admin">Ask</button>
         <button :for={id <- assigns.ids} id={"row-#{id}"} phx-click={"select:#{id}"}>Row</button>
@@ -76,8 +76,8 @@ defmodule Hob.Template.BindingsTest do
     assert for(b <- bindings, do: {b.line, b.attr, b.event, b.tag}) == [
              {10, "phx-click", "tool_save", "button"},
              {32, "phx-click", "save", "button"},
+             {33, "phx-blur", "left", "text_input"},
              {33, "phx-change", "named", "text_input"},
-             {33, "phx-submit", "save", "text_input"},
              {34, "phx-click", "purge", "button"},
              {35, "phx-click", "request_admin", "button"},
              {37, "phx-click", "row_menu", "div"},

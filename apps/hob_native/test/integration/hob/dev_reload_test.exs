@@ -159,8 +159,8 @@ defmodule Hob.Dev.ReloadTest do
     assert_receive {:hob_snapshot, %{windows: [main, details]}}, 5_000
     assert %{id: 1, key: nil, root: %{assigns: %{count: 8}, tree: main_tree}} = main
     assert %{id: 2, key: "details", root: %{assigns: %{count: 1}, tree: details_tree}} = details
-    assert text(main_tree) == "after main8"
-    assert text(details_tree) == "after details1"
+    assert text(main_tree) == "after main 8"
+    assert text(details_tree) == "after details 1"
 
     {_event, %{windows: [_, updated_details]}} = dispatch(runtime, 2, "increment")
     assert updated_details.root.assigns.count == 11
@@ -212,8 +212,8 @@ defmodule Hob.Dev.ReloadTest do
 
     assert_receive {:hob_reload, ^watcher, _canonical_path, {:ok, [^module]}}, 5_000
     assert_receive {:hob_snapshot, %{windows: [main, details]}}, 5_000
-    assert text(main.root.tree) == "recovered main8"
-    assert text(details.root.tree) == "recovered details0"
+    assert text(main.root.tree) == "recovered main 8"
+    assert text(details.root.tree) == "recovered details 0"
   end
 
   test "runtime refresh failure publishes nothing and retains every dynamic window" do

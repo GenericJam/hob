@@ -59,6 +59,8 @@ jobs:
       # run puts on the code path.
       - name: Rust tests
         run: mix do compile + rust.test
+      - name: Generator and maintainer tool tests
+        run: mix hob.test.codegen
       - name: Native harness tests
         run: mix hob.test.native
 

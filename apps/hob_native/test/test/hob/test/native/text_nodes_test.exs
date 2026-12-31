@@ -17,7 +17,7 @@ defmodule Hob.Test.Native.TextNodesTest do
         <UI.field label="Display name" required={true} error={assigns.error}>
           <UI.input id="display-name" label="Display name" value="" phx-change="name_changed" />
         </UI.field>
-        <UI.button id="save" label="Save" phx-click="save">Save</UI.button>
+        <UI.button id="save" phx-click="save">Save</UI.button>
         <text class="text-sm">{assigns.status}</text>
       </div>
       """
@@ -38,7 +38,7 @@ defmodule Hob.Test.Native.TextNodesTest do
         <button id="scan" phx-click="scan">Scan</button>
         <button id="pdf" phx-click="pdf" accessibility_label="Save as PDF">Save</button>
         <button id="close" phx-click="close" accessibility_label="Close">×</button>
-        <UI.checkbox id="copy" label="Send copy" checked={false} phx-change="copy">Send copy</UI.checkbox>
+        <UI.checkbox id="copy" checked={false} phx-change="copy">Send copy</UI.checkbox>
         <div class="flex gap-2"><text>Total:</text> <text>  42   items </text></div>
         <text class="hidden">Not shown</text>
       </div>

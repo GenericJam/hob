@@ -15,9 +15,6 @@ defmodule Hob.Template.MissingAssignError do
 
   defexception [:name, :not_a_map, keys: [], string_key?: false]
 
-  # How alike two names must be for one to be suggested; what `KeyError` uses.
-  @alike 0.77
-
   @impl true
   def exception(options) do
     name = Keyword.fetch!(options, :name)
@@ -28,7 +25,7 @@ defmodule Hob.Template.MissingAssignError do
       string_key? = is_map_key(assigns, Atom.to_string(name))
       %__MODULE__{name: name, keys: Enum.sort(keys), string_key?: string_key?}
     else
-      %__MODULE__{name: name, not_a_map: kind(assigns)}
+      %__MODULE__{name: name, not_a_map: Hob.ValueKind.name(assigns)}
     end
   end
 
@@ -43,26 +40,10 @@ defmodule Hob.Template.MissingAssignError do
       "the assigns its caller gives it."
   end
 
-  defp kind(nil), do: "nil"
-  defp kind([]), do: "an empty list"
-
-  defp kind(list) when is_list(list),
-    do: if(Keyword.keyword?(list), do: "a keyword list", else: "a list")
-
-  defp kind(text) when is_binary(text), do: "text"
-  defp kind(number) when is_number(number), do: "a number"
-  defp kind(atom) when is_atom(atom), do: "an atom"
-  defp kind(tuple) when is_tuple(tuple), do: "a tuple"
-  defp kind(_other), do: "no map"
-
   defp suggestion(name, keys) do
-    {distance, nearest} =
-      keys
-      |> Enum.filter(&(Macro.classify_atom(&1) == :identifier))
-      |> Enum.map(&{String.jaro_distance(Atom.to_string(name), Atom.to_string(&1)), &1})
-      |> Enum.max_by(&elem(&1, 0), fn -> {0.0, nil} end)
-
-    if distance >= @alike, do: " Did you mean @#{nearest}?", else: ""
+    readable = Enum.filter(keys, &(Macro.classify_atom(&1) == :identifier))
+    nearest = Hob.Nearest.find(name, readable)
+    if nearest, do: " Did you mean @#{nearest}?", else: ""
   end
 
   defp there_are([]), do: "There are none."
