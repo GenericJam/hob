@@ -1,3 +1,4 @@
+use crate::event::push_event_sequenced;
 use crate::gpui::{
     actions, div, fill, point, px, rgba, size, App, Bounds, ClipboardItem, Context, CursorStyle,
     Element, ElementId, ElementInputHandler, Entity, EntityInputHandler, FocusHandle, Focusable,
@@ -5,8 +6,9 @@ use crate::gpui::{
     MouseButton, MouseDownEvent, PaintQuad, ParentElement, Pixels, Render, ShapedLine, Style,
     Styled, TextAlign, TextRun, UTF16Selection, UnderlineStyle, Window,
 };
-use crate::{gpui, push_event, EventValue, InputKind, NativeEvent, SharedRuntime};
-use std::{collections::VecDeque, ops::Range};
+use crate::{gpui, EventValue, InputKind, NativeEvent, SharedRuntime};
+use hob_core::controlled::ControlledBinding;
+use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 
 #[cfg(feature = "real-gpui")]
@@ -81,14 +83,12 @@ pub(crate) struct NativeTextInput {
     id: String,
     runtime: SharedRuntime,
     window_id: u64,
-    change: Option<String>,
+    binding: ControlledBinding<String>,
     placeholder: String,
     focus_handle: FocusHandle,
     selected_range: Range<usize>,
     selection_reversed: bool,
     marked_range: Option<Range<usize>>,
-    confirmed_value: String,
-    pending_values: VecDeque<String>,
     last_layout: Option<ShapedLine>,
     last_bounds: Option<Bounds<Pixels>>,
     /// Where the painted line starts: the bounds' origin moved by the text alignment.
@@ -110,15 +110,13 @@ impl NativeTextInput {
             id,
             runtime,
             window_id,
-            change,
             placeholder: placeholder.unwrap_or_default(),
             // The field itself is the Tab stop, so typing after Tab lands in it.
             focus_handle: cx.focus_handle().tab_stop(true),
             selected_range: value.len()..value.len(),
             selection_reversed: false,
             marked_range: None,
-            confirmed_value: value,
-            pending_values: VecDeque::new(),
+            binding: ControlledBinding::new(change, value),
             last_layout: None,
             last_bounds: None,
             last_text_origin: None,
@@ -129,16 +127,19 @@ impl NativeTextInput {
         self.focus_handle.clone()
     }
 
+    /// Takes what a tree gives the field, drawn after the view handled the events up to
+    /// `acknowledged`. An older tree than the last edit doesn't change the text.
     pub(crate) fn update_props(
         &mut self,
         value: String,
         placeholder: Option<String>,
         change: Option<String>,
+        acknowledged: u64,
     ) {
         // While text is being composed, the view's value is the one it was last told of
         // (the marked text isn't reported): the composition stays unless it is another.
-        let composing_over = self.marked_range.is_some() && value == self.reported_value();
-        let apply_value = self.reconcile_value(&value);
+        let composing_over = self.marked_range.is_some() && &value == self.binding.reported();
+        let apply_value = self.binding.reconcile(&value, acknowledged);
 
         if apply_value && !composing_over && self.value() != value {
             set_input_value(&self.runtime, &self.id, value.clone());
@@ -149,13 +150,7 @@ impl NativeTextInput {
         }
 
         self.placeholder = placeholder.unwrap_or_default();
-        self.change = change;
-    }
-
-    /// The value the view was last told of: the newest change sent, else the value it
-    /// rendered.
-    fn reported_value(&self) -> &str {
-        self.pending_values.back().unwrap_or(&self.confirmed_value)
+        self.binding.event = change;
     }
 
     fn value(&self) -> String {
@@ -167,45 +162,20 @@ impl NativeTextInput {
             .unwrap_or_default()
     }
 
-    // Key events can rerender the view before their associated change event is handled.
-    // Do not let those stale snapshots overwrite newer local edits.
-    fn reconcile_value(&mut self, value: &str) -> bool {
-        if let Some(index) = self
-            .pending_values
-            .iter()
-            .position(|pending| pending == value)
-        {
-            self.pending_values.drain(..=index);
-            self.confirmed_value = value.to_string();
-            return false;
-        }
-
-        if !self.pending_values.is_empty() && value == self.confirmed_value {
-            return false;
-        }
-
-        self.pending_values.clear();
-        self.confirmed_value = value.to_string();
-        true
-    }
-
     fn emit_change(&mut self, value: String) {
-        if let Some(event) = self.change.as_ref() {
-            self.pending_values.push_back(value.clone());
-
-            if push_event(
+        if let Some(event) = self.binding.event.clone() {
+            let sequence = push_event_sequenced(
                 &self.runtime,
                 NativeEvent::Input {
                     kind: InputKind::Change,
                     window_id: self.window_id,
-                    event: event.clone(),
-                    value: Some(EventValue::String(value)),
+                    event,
+                    value: Some(EventValue::String(value.clone())),
                     masked: false,
                 },
-            )
-            .is_err()
-            {
-                self.pending_values.pop_back();
+            );
+            if let Ok(sequence) = sequence {
+                self.binding.push_pending(value, sequence);
             }
         }
     }
@@ -510,7 +480,7 @@ impl EntityInputHandler for NativeTextInput {
     fn unmark_text(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {
         if self.marked_range.take().is_some() {
             let value = self.value();
-            if value != self.reported_value() {
+            if &value != self.binding.reported() {
                 self.emit_change(value);
             }
         }
@@ -530,7 +500,7 @@ impl EntityInputHandler for NativeTextInput {
             .unwrap_or_else(|| self.selected_range.clone());
         let composed = self.marked_range.take().is_some();
         if let Some((value, _inserted)) = self.replace_value(range, text) {
-            if !composed || value != self.reported_value() {
+            if !composed || &value != self.binding.reported() {
                 self.emit_change(value);
             }
         }
@@ -824,6 +794,34 @@ impl Render for NativeTextInput {
 #[cfg(test)]
 mod tests {
     use super::NativeTextInput;
+    use crate::gpui;
+
+    /// Types an "a", takes it back and types it again. The app has seen one edit, then two:
+    /// neither of those trees may undo what was typed after it.
+    #[gpui::test]
+    fn a_tree_older_than_the_last_edit_never_changes_the_text(cx: &mut gpui::TestAppContext) {
+        use gpui::EntityInputHandler;
+
+        let runtime = std::sync::Arc::new(crate::runtime::RuntimeState::new());
+        let change = || Some("changed".to_string());
+        let (input, cx) = cx.add_window_view(|_window, cx| {
+            let id = "field".to_string();
+            NativeTextInput::new(id, runtime.clone(), 1, String::new(), None, change(), cx)
+        });
+        input.update_in(cx, |input, window, cx| {
+            input.replace_text_in_range(None, "a", window, cx);
+            input.replace_text_in_range(Some(0..1), "", window, cx);
+            input.replace_text_in_range(None, "a", window, cx);
+
+            for (value, acknowledged) in [("a", 1), ("", 2), ("a", 3)] {
+                input.update_props(value.to_string(), None, change(), acknowledged);
+                assert_eq!(input.value(), "a", "after {acknowledged} edits were seen");
+            }
+            // The app's answer to all of them counts, whatever it is.
+            input.update_props("refused".to_string(), None, change(), 3);
+            assert_eq!(input.value(), "refused");
+        });
+    }
 
     #[test]
     fn aligned_text_origin_is_shared_by_paint_caret_hit_testing_and_ime() {

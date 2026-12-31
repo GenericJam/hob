@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod controlled;
 pub mod image_decode;
 pub mod keyboard;
 pub mod raster;
