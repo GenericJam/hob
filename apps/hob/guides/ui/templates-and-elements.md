@@ -164,6 +164,12 @@ Lowercase tags are renderer primitives such as `div`, `text`, `input`, and
 compile time instead of bypassing their public builder contracts. Duplicate
 attributes and unknown tags are also compile errors.
 
+`<.name>` calls the function `name/1` as Elixir finds it: one of the module's own, private or
+not, or an imported one. So `<.button>` works after `import Hob.UI`, and `<.dialog>` after
+`import Hob.UI.Overlay`. When there is no such function, the compile error says which module has
+one. If the module defines a function that it also imports, Elixir refuses the call; leave it out
+of the import (`import Hob.UI, except: [button: 1]`).
+
 Component events use `phx-*` attributes because the template and callback
 vocabulary intentionally follows Phoenix conventions familiar to Elixir users;
 there is no Phoenix process or browser event behind them. The attribute value is

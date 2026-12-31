@@ -60,6 +60,21 @@ defmodule Hob.UI.ComponentsTest do
     assert %{attrs: %{label: "Paste", value: "Paste", disabled: true}} = paste
   end
 
+  test "a control used without its import names the module to import" do
+    for {tag, module} <- [{"button", "Hob.UI"}, {"dialog", "Hob.UI.Overlay"}] do
+      source = """
+      defmodule Hob.UI.ComponentsTest.NoImport do
+        import Hob.Template, only: [sigil_HOB: 2]
+        def render(_assigns), do: ~HOB(<.#{tag} id="a" />)
+      end
+      """
+
+      assert_raise CompileError, ~r/#{module} has one: write import #{module}$/, fn ->
+        Code.compile_string(source)
+      end
+    end
+  end
+
   test "builds bounded edge fades with closed edge values" do
     fade =
       UI.edge_fade(%{

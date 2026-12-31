@@ -239,11 +239,89 @@ defmodule Hob.Template do
         [{:component, from, remote_component_target(name, caller)} | bindings]
 
       :local_component ->
-        [{:component, from, {caller.module, compile_time_atom(name)}} | bindings]
+        function = compile_time_atom(name)
+        module = local_component_module(function, fallback, caller)
+        [{:component, from, {module, function}} | bindings]
 
       _tag_or_slot ->
         bindings
     end
+  end
+
+  @local_components :__hob_local_components__
+
+  # `<.name>` is a call to `name/1` as anyone writes it in Elixir, so the module's own functions,
+  # private ones too, and the imported ones are found. Here only the module that has it is asked
+  # for. A function of the module itself may stand below the template, so whether there is one is
+  # known when the module ends.
+  defp local_component_module(function, line, caller) do
+    case Macro.Env.lookup_import(caller, {function, 1}) do
+      [{_kind, module} | _others] ->
+        module
+
+      [] ->
+        unless Module.has_attribute?(caller.module, @local_components) do
+          Module.register_attribute(caller.module, @local_components, accumulate: true)
+          Module.put_attribute(caller.module, :before_compile, {__MODULE__, :__components__})
+        end
+
+        Module.put_attribute(caller.module, @local_components, {function, line, caller.file})
+        caller.module
+    end
+  end
+
+  @doc false
+  # The end of a module with templates: every `<.name>` in them must have its function. Elixir
+  # would say so too, but not where to get it.
+  @spec __components__(Macro.Env.t()) :: nil
+  def __components__(env) do
+    env.module
+    |> Module.get_attribute(@local_components)
+    |> Enum.reverse()
+    |> Enum.find(fn {function, _line, _file} ->
+      not Module.defines?(env.module, {function, 1})
+    end)
+    |> case do
+      nil -> nil
+      {function, line, file} -> no_component!(function, line, file, env)
+    end
+  end
+
+  @spec no_component!(atom(), pos_integer(), String.t(), Macro.Env.t()) :: no_return()
+  defp no_component!(function, line, file, env) do
+    raise CompileError,
+      file: file,
+      line: line,
+      description:
+        "no component <.#{function}>: neither #{inspect(env.module)} nor what it imports has " <>
+          "a function #{function}/1. #{component_hint(function, env)}"
+  end
+
+  defp component_hint(function, env) do
+    aliased = for {_alias, module} <- env.aliases, do: module
+
+    has_it =
+      Enum.find(Enum.uniq([Hob.UI, Hob.UI.Overlay | aliased]), fn module ->
+        Code.ensure_loaded?(module) and function_exported?(module, function, 1)
+      end)
+
+    nearest = Hob.Nearest.find(function, component_names(env))
+
+    cond do
+      has_it -> "#{inspect(has_it)} has one: write import #{inspect(has_it)}"
+      nearest -> "Did you mean <.#{nearest}>?"
+      true -> "Write def #{function}(assigns), or import the module that has it"
+    end
+  end
+
+  defp component_names(env) do
+    imported =
+      for {module, functions} <- env.functions,
+          module != Kernel,
+          {name, 1} <- functions,
+          do: name
+
+    for({name, 1} <- Module.definitions_in(env.module), do: name) ++ imported
   end
 
   # A heredoc's content starts on the line after the one holding the sigil.
@@ -376,14 +454,15 @@ defmodule Hob.Template do
     end
   end
 
-  defp compile_element({:block, component_type, name, attrs, children, _open, _close}, caller) do
+  defp compile_element({:block, component_type, name, attrs, children, meta, _close}, caller) do
     {slots, children} = Enum.split_with(children, &slot_node?/1)
     children = compile_children(children, caller)
-    component_call(component_type, name, attrs, children, compile_slots(slots, caller), caller)
+    slots = compile_slots(slots, caller)
+    component_call({component_type, name, meta}, attrs, children, slots, caller)
   end
 
-  defp compile_element({:self_close, component_type, name, attrs, _meta}, caller) do
-    component_call(component_type, name, attrs, [], [], caller)
+  defp compile_element({:self_close, component_type, name, attrs, meta}, caller) do
+    component_call({component_type, name, meta}, attrs, [], [], caller)
   end
 
   # Takes `:if`, `:else`, `:for` and `:key` out of a node's attributes. `:key` becomes
@@ -641,32 +720,25 @@ defmodule Hob.Template do
 
   defp apply_directives(ast, _none), do: ast
 
-  defp component_call(:remote_component, name, attrs, children, slots, caller) do
-    {module, function} = remote_component_target(name, caller)
+  defp component_call({type, name, meta}, attrs, children, slots, caller) do
+    line = meta_line(meta, caller.line)
 
-    quote do
-      unquote(module).unquote(function)(
+    assigns =
+      quote do
         Hob.Template.Component.assigns(
           unquote(compile_attrs(attrs, caller)),
           List.flatten(unquote(children)),
           unquote(slots)
         )
-      )
-    end
-  end
+      end
 
-  defp component_call(:local_component, name, attrs, children, slots, caller) do
-    function = compile_time_atom(name)
-    module = caller.module
+    case type do
+      :remote_component ->
+        {module, function} = remote_component_target(name, caller)
+        quote(line: line, do: unquote(module).unquote(function)(unquote(assigns)))
 
-    quote do
-      unquote(module).unquote(function)(
-        Hob.Template.Component.assigns(
-          unquote(compile_attrs(attrs, caller)),
-          List.flatten(unquote(children)),
-          unquote(slots)
-        )
-      )
+      :local_component ->
+        {compile_time_atom(name), [line: line], [assigns]}
     end
   end
 
