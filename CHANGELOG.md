@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0-rc.1 - 2026-12-30
+## 0.1.0-rc.1 - 2026-12-31
 
 - The fork is hob now: modules are `Hob.*`, the sigil is `~HOB`, the apps and their
   configuration are `hob`, `hob_components`, `hob_native` and `hob_dev`, Mix tasks
