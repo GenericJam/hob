@@ -142,7 +142,13 @@ impl NativeTextInput {
         // While text is being composed, the view's value is the one it was last told of
         // (the marked text isn't reported): the composition stays unless it is another.
         let composing_over = self.marked_range.is_some() && &value == self.binding.reported();
-        let apply_value = self.binding.reconcile_unless_repeated(&value, acknowledged);
+        // In a window with a process it does (`Hob.Native`): there the same value again is how an
+        // app refuses an edit, whatever the control.
+        let apply_value = if self.runtime.own_window.is_some() {
+            self.binding.reconcile(&value, acknowledged)
+        } else {
+            self.binding.reconcile_unless_repeated(&value, acknowledged)
+        };
 
         if apply_value && !composing_over && self.value() != value {
             set_input_value(&self.runtime, &self.id, value.clone());
