@@ -277,6 +277,8 @@ intentionally unsupported.
 
 Use `<text_input>` only for an unlabelled low-level single-line primitive.
 Ordinary forms should prefer `<UI.input>`; revisioned editor and composer
-surfaces should use `<text_surface>`. Give it an `id` so it keeps its focus and caret
-when elements above it come and go. It draws its placeholder in its text colour,
+surfaces should use `<text_surface>`. A view may leave its `value` alone and keep the
+text elsewhere: what the user typed stays until the view renders another `value`. In a
+`<UI.input>` the same value again refuses the edit. Give it an `id` so it keeps its focus
+and caret when elements above it come and go. It draws its placeholder in its text colour,
 faded, and aligns its text with `text-center` / `text-right`.
