@@ -483,6 +483,40 @@ defmodule Hob.Surface.ProgramTest do
       assert Program.info(surface).restarts == 1
     end
 
+    test "isn't started again for ever when no guard answers, however far apart that is" do
+      with_mkfifo("sleep 5")
+      surface = parrot(max_restarts: 2)
+
+      for _ <- 1..2 do
+        no_answer(surface)
+        assert await(surface, &(&1 == {:status, :starting}))
+        # More than a minute goes by: none of the runs before are recent.
+        :sys.replace_state(
+          surface,
+          &%{&1 | ended_at: Enum.map(&1.ended_at, fn at -> at - 61_000 end)}
+        )
+      end
+
+      no_answer(surface)
+      assert await_stopped(surface) == {:not_started, :guard_timeout}
+      assert Program.info(surface).restarts == 2
+    end
+
+    test "counts guards that didn't answer from the start when one has" do
+      with_mkfifo("sleep 5")
+      surface = parrot(max_restarts: 1)
+      no_answer(surface)
+      assert await(surface, &(&1 == {:status, :starting}))
+      :sys.replace_state(surface, &%{&1 | ended_at: []})
+
+      send(surface, {:sys.get_state(surface).reader, {:started, nil}})
+      no_answer(surface)
+      assert await(surface, &(&1 == {:status, :starting}))
+    end
+
+    defp no_answer(surface),
+      do: send(surface, {:sys.get_state(surface).reader, {:not_started, :guard_timeout}})
+
     # Guards take `mkfifo` from the PATH. This one does `first` before what it should.
     defp with_mkfifo(first) do
       path = System.get_env("PATH")
@@ -690,6 +724,23 @@ defmodule Hob.Surface.ProgramTest do
       assert_ends(os_pid)
     end
 
+    test "but not for the time in which the whole computer stood still" do
+      surface = parrot(timeout: 1_000, max_restarts: 0)
+      os_pid = await_running(surface)
+      signal(-os_pid, "STOP")
+      ask(surface, ["echo", 1])
+      :sys.get_state(surface)
+
+      # The clock goes on. Then the surface runs again a little before its program does.
+      :sys.suspend(surface)
+      Process.sleep(1_500)
+      :sys.resume(surface)
+      Process.sleep(200)
+      signal(-os_pid, "CONT")
+      await_message(surface, &(&1 == 1))
+      assert Program.info(surface).status == :running
+    end
+
     test "but not for being busy a while" do
       surface = parrot(timeout: 1_000, max_restarts: 0)
       await_running(surface)
@@ -703,6 +754,14 @@ defmodule Hob.Surface.ProgramTest do
   end
 
   describe "the end of the window" do
+    test "doesn't wait for a program that hasn't started" do
+      with_mkfifo("sleep 3")
+      surface = parrot(close_timeout: 20_000)
+      :sys.get_state(surface)
+      {took, :ok} = :timer.tc(fn -> GenServer.stop(surface) end, :millisecond)
+      assert took < 2_000
+    end
+
     test "ends the program and what it started, asking first" do
       surface = parrot()
       await_running(surface)

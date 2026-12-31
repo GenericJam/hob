@@ -18,8 +18,9 @@ defmodule Hob.Surface.OSProcess do
     a name only until the program has opened it. On Windows standard error isn't read here.
   - The program's messages come from `port`. Whatever the guard's port sends is standard
     error, and may still come after the program has ended.
-  - There the program starts only when its guard knows of it, so there is no moment in which it
-    could be left behind. On Windows there is one, just after the start.
+  - There the program starts only when its guard knows of it. The process it starts in isn't
+    the leader of a group from the first moment, so the guard kills that process by itself
+    when there is no group yet. On Windows a program can be left behind just after the start.
   - There a `cat` that belongs to the program's group goes with it too. It never reads
     anything, but keeps the other end of the program's input open: when a program ends while
     it is written to, ERTS would otherwise close the port and lose its status and what it
@@ -38,6 +39,10 @@ defmodule Hob.Surface.OSProcess do
   # program's ID, or the input's end, is the sign to kill. Without the ID nothing was started.
   # The shell doesn't die of a broken pipe, or it would leave the named ones behind. A child
   # that left the group may hold standard error open, so `cat` gets a second and no more.
+  # When the input has ended, the program may only just have been forked and have no group:
+  # then it is killed itself, and the group again, in case it came about in between and
+  # something was started in it. Not after a line, which says that the program has ended: its
+  # number could be another's by then.
   @unix_guard """
   trap 'rm -f "$0" "$0-guard"' EXIT
   trap 'exit 1' HUP INT TERM
@@ -49,8 +54,11 @@ defmodule Hob.Surface.OSProcess do
   exec 4<&-
   echo ready
   read -r pid || exit
-  read -r _
-  [ -n "$pid" ] && kill -9 "-$pid"
+  read -r _; ended=$?
+  if [ -n "$pid" ] && ! kill -9 "-$pid" && [ "$ended" != 0 ]; then
+    kill -9 "$pid"
+    kill -9 "-$pid"
+  fi
   exec 3>&-
   { sleep 1; kill "$cat"; } >/dev/null &
   wait "$cat"

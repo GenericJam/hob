@@ -11,7 +11,10 @@
 ### Fixed
 
 - A surface's program is started again when the computer stood still during its start. Before, the
-  surface gave up for good after five seconds.
+  surface gave up for good after five seconds. A program that is already running isn't taken for
+  hung because of such a time either.
+- A surface that ended within milliseconds of its start could leave its program running, on Linux
+  and probably on macOS.
 - A control in an app whose library has none is named in the message. It said "argument error". (#71)
 
 ## 0.1.0-rc.1 - 2026-12-31
