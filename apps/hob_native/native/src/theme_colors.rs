@@ -55,15 +55,17 @@ impl AppColors {
 /// `background`, by WCAG's contrast ratio.
 fn readable_on(background: Hsla) -> Hsla {
     let dark = Hsla::from(gpui::rgb(0x0A0A0A));
-    let contrast = |text: Hsla| {
-        let (text, background) = (luminance(text), luminance(background));
-        (text.max(background) + 0.05) / (text.min(background) + 0.05)
-    };
-    if contrast(gpui::white()) >= contrast(dark) {
+    if contrast(gpui::white(), background) >= contrast(dark, background) {
         gpui::white()
     } else {
         dark
     }
+}
+
+/// WCAG's contrast ratio of two opaque colours.
+fn contrast(a: Hsla, b: Hsla) -> f32 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
 fn luminance(color: Hsla) -> f32 {
@@ -186,6 +188,7 @@ fn release(colors: &mut ThemeConfigColors, name: &str) {
             colors.switch = None;
         }
         "danger" => {
+            colors.button_danger_foreground = None;
             colors.danger_active = None;
             colors.danger_hover = None;
         }
@@ -274,7 +277,7 @@ fn hex_with_alpha(color: Hsla, alpha: f32) -> SharedString {
 
 #[cfg(test)]
 mod tests {
-    use super::{apply, AppColors};
+    use super::{apply, contrast, AppColors};
     use crate::gpui;
     use gpui::Hsla;
     use gpui_component::{ActiveTheme, Theme, ThemeMode};
@@ -380,6 +383,7 @@ mod tests {
                     ("switch", theme.switch),
                     ("danger_hover", theme.danger_hover),
                     ("danger_active", theme.danger_active),
+                    ("button_danger_foreground", theme.button_danger_foreground),
                     ("button_danger_hover", theme.button_danger_hover),
                     ("scrollbar_thumb_hover", theme.scrollbar_thumb_hover),
                 ] {
@@ -415,6 +419,94 @@ mod tests {
                 assert_eq!(hex(cx.theme().overlay), 0x0000FF);
                 assert!((cx.theme().overlay.a - alpha).abs() < 0.01);
             }
+        });
+    }
+
+    // WCAG 2.2, 1.4.3: 4.5 to 1 for text of the size controls have.
+    #[gpui::test]
+    fn text_of_the_default_themes_is_readable(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            let mut faint = Vec::new();
+            for mode in [ThemeMode::Light, ThemeMode::Dark] {
+                apply(mode, &[], None, cx).unwrap();
+                let t = cx.theme();
+                macro_rules! pairs {
+                    ($($text:ident on $($background:ident)+;)+) => {
+                        [$($((stringify!($text), t.colors.$text, stringify!($background), t.colors.$background)),+),+]
+                    };
+                }
+                // As `outline_background` of gpui-component's buttons tints them.
+                macro_rules! outlined {
+                    ($($text:ident $normal:ident $hover:ident $active:ident;)+) => {
+                        [$(
+                            (stringify!($text), t.colors.$text, "outlined", t.colors.$normal.opacity(0.1)),
+                            (stringify!($text), t.colors.$text, "outlined, hover", t.colors.$hover.opacity(0.2)),
+                            (stringify!($text), t.colors.$text, "outlined, pressed", t.colors.$active.opacity(0.4)),
+                        )+]
+                    };
+                }
+                let outlined = outlined! {
+                    primary primary primary_hover primary_active;
+                    secondary_foreground secondary secondary_hover secondary_active;
+                    button_danger_foreground danger danger_hover danger_active;
+                    button_warning_foreground warning warning_hover warning_active;
+                    button_success_foreground success success_hover success_active;
+                    button_info_foreground info info_hover info_active;
+                };
+                for (text, color, name, background) in pairs! {
+                    foreground on background popover list list_even list_hover list_active group_box
+                        accordion table table_hover table_active table_even table_foot;
+                    muted_foreground on background popover muted list group_box;
+                    accent_foreground on accent;
+                    popover_foreground on popover;
+                    group_box_foreground on group_box;
+                    description_list_label_foreground on description_list_label;
+                    link on background;
+                    link_hover on background;
+                    link_active on background;
+                    list_highlight_foreground on list popover;
+                    button_foreground on button button_hover button_active;
+                    button_primary_foreground on button_primary button_primary_hover
+                        button_primary_active;
+                    button_secondary_foreground on button_secondary button_secondary_hover
+                        button_secondary_active;
+                    button_danger_foreground on button_danger button_danger_hover
+                        button_danger_active;
+                    button_warning_foreground on button_warning button_warning_hover
+                        button_warning_active;
+                    button_success_foreground on button_success button_success_hover
+                        button_success_active;
+                    button_info_foreground on button_info button_info_hover button_info_active;
+                    danger on background;
+                    warning on background;
+                    success on background;
+                    info on background;
+                    primary_foreground on primary;
+                    secondary_foreground on secondary background;
+                    danger_foreground on danger;
+                    warning_foreground on warning;
+                    success_foreground on success;
+                    info_foreground on info;
+                    sidebar_foreground on sidebar;
+                    sidebar_accent_foreground on sidebar_accent;
+                    sidebar_primary_foreground on sidebar_primary;
+                    tab_foreground on tab_bar tab tab_bar_segmented;
+                    tab_active_foreground on tab_active;
+                    table_head_foreground on table_head;
+                    table_foot_foreground on table_foot;
+                }
+                .into_iter()
+                .chain(outlined)
+                {
+                    let background = t.background.blend(background);
+                    let ratio = contrast(background.blend(color), background);
+                    if ratio < 4.5 {
+                        faint.push(format!("{mode:?}: {text} on {name} {ratio:.2}"));
+                    }
+                }
+            }
+            assert!(faint.is_empty(), "\n{}", faint.join("\n"));
         });
     }
 
