@@ -25,19 +25,67 @@ defmodule Hob.Template.ShapesTest do
       end
     end
 
-    test "stands beside a style" do
-      element = ~HOB(<div class={["p-4", "opacity-50"]} style={[opacity: 1.0]} />)
-      assert [padding: [:px, 16.0], opacity: 1.0] = Element.to_payload(element).attrs.style
-      assert Element.to_payload(~HOB(<div class={["p-4"]} style={nil} />)).attrs.style != []
+    test "goes with every style, which wins as in HTML" do
+      styles = %{none: nil, empty: [], keyword: [opacity: 0.5], map: %{opacity: 0.5}}
+
+      for class <- [:absent, "opacity-25 flex", ["opacity-25", "flex"], nil, []],
+          {kind, style} <- [{:absent, nil} | Map.to_list(styles)] do
+        assigns = %{class: class, style: style}
+
+        element =
+          case {class, kind} do
+            {:absent, :absent} ->
+              ~HOB(<div />)
+
+            {:absent, _given} ->
+              ~HOB(<div style={@style} />)
+
+            {text, :absent} when is_binary(text) ->
+              ~HOB(<div class="opacity-25 flex" />)
+
+            {text, _given} when is_binary(text) ->
+              ~HOB(<div class="opacity-25 flex" style={@style} />)
+
+            {_dynamic, :absent} ->
+              ~HOB(<div class={@class} />)
+
+            {_dynamic, _given} ->
+              ~HOB(<div class={@class} style={@style} />)
+          end
+
+        wanted =
+          if(class in [:absent, nil, []], do: %{}, else: %{opacity: 0.25, display: :flex})
+          |> Map.merge(Map.new(style || []))
+
+        attrs = Element.to_payload(element).attrs
+        assert Map.new(attrs[:style] || []) == wanted, "class #{inspect(class)}, style #{kind}"
+        # The native side refuses a tree with a style that is no list.
+        assert attrs == %{} or is_list(attrs.style)
+      end
+
+      assert %{style: [padding: [:px, 99.0]]} =
+               Element.to_payload(~HOB(<div class="p-4" style={[padding: {:px, 99.0}]} />)).attrs
+
+      assert_raise ArgumentError, ~r/style must be a keyword list or a map; it is text/, fn ->
+        ~HOB(<div class="p-4" style="p-4" />)
+      end
     end
 
     test "raises by name for anything else, however deep" do
-      for class <- [true, :flex, 5, ~c"p-4", %{"p-4" => true}, ["p-4", ["flex", :gap]]] do
+      for {class, kind} <- [
+            {true, "a boolean"},
+            {:flex, "an atom"},
+            {~c"p-4", "an integer"},
+            {%{"secret" => true}, "a map"},
+            {["p-4", ["flex", {"secret"}]], "a tuple"},
+            {["p-4" | "secret"], "a list"}
+          ] do
         error =
           assert_raise ArgumentError, fn -> Element.to_payload(~HOB(<div class={class} />)) end
 
         assert error.message =~ "div :class must be text, or a list of text"
-        assert error.message =~ inspect(class)
+        assert error.message =~ ~s|class={["p-4", @on && "bg-red-500"]}; it has #{kind}|
+        refute error.message =~ "secret"
       end
     end
 
@@ -55,12 +103,12 @@ defmodule Hob.Template.ShapesTest do
   describe "an attribute of a lowercase tag" do
     test "with a value of the wrong shape raises" do
       wrong = [
-        {[id: 1.5], ~r/div :id must be a non-empty string or an integer; write .*got: 1.5/},
+        {[id: 1.5], ~r/div :id must be a non-empty string or an integer; write .*it is a float/},
         {[id: :five], ~r/div :id must be a non-empty string or an integer/},
         {[id: {:row, 5}], ~r/div :id must be a non-empty string or an integer/},
-        {[title: :save], ~r/div :title must be a string; got: :save/},
-        {["phx-click": :save], ~r/div :phx-click must be a non-empty string; got: :save/},
-        {[style: "p-4"], ~r/div :style must be a keyword list or a map; got: "p-4"/},
+        {[title: :save], ~r/div :title must be a string; it is an atom/},
+        {["phx-click": :save], ~r/div :phx-click must be a non-empty string; it is an atom/},
+        {[style: "p-4"], ~r/div :style must be a keyword list or a map; it is text/},
         {[drop_axis: "up"], ~r/div :drop_axis must be one of/}
       ]
 
@@ -82,17 +130,35 @@ defmodule Hob.Template.ShapesTest do
       end
     end
 
-    test "that hob doesn't know raises, with the nearest it knows" do
-      assert_raise ArgumentError, ~r/div received unsupported attributes: :colour$/, fn ->
-        Element.to_payload(~HOB(<div colour="red" />))
-      end
+    test "that hob doesn't know is a compile error at its line, before any window has it" do
+      wrong = [
+        {~S|<div colour="red" />|, "a <div> has no colour. It has accessibility_checked, "},
+        {~S|<div tilte={@title} />|, "a <div> has no tilte; did you mean title?"},
+        {~S|<div phx-clik="save" />|, "a <div> has no phx-clik; did you mean phx-click?"},
+        {~S|<div focus_request={0} />|,
+         "a <div> has no focus_request. It is on: <button>, <text_inp"},
+        {~S|<text on_click={:a}>a</text>|,
+         "a <text> has no on_click. It is on: <button>, <div>, "},
+        {~S|<div data-testid="a" />|, "A test finds an element by its id"},
+        {~S|<div aria-label="Close" />|, "In place of aria-* there are accessibility_role, "},
+        {~S|<div phx-value-id={5} />|,
+         ~S|on_click={{:open, @id}} in a Hob.Window, phx-click={"open:#{@id}"}|}
+      ]
 
-      assert_raise ArgumentError, ~r/:tilte; did you mean :title\?/, fn ->
-        Element.to_payload(~HOB(<div tilte="Hello" />))
-      end
+      for {source, message} <- wrong do
+        error =
+          assert_raise CompileError, fn ->
+            Hob.Template.compile("<div>\n  #{source}\n</div>", __ENV__, line: 10)
+          end
 
-      assert_raise Element.RefusedError, ~r/phx-clik/, fn ->
-        Element.to_payload(~HOB(<div phx-clik="save" />))
+        assert error.line == 11
+        assert error.description =~ message
+      end
+    end
+
+    test "that hob doesn't know raises in an element made by hand" do
+      assert_raise ArgumentError, "a <div> has no tilte; did you mean title?", fn ->
+        Element.to_payload(%Element{type: :div, attrs: [tilte: "a"]})
       end
     end
 
@@ -116,6 +182,77 @@ defmodule Hob.Template.ShapesTest do
     end
   end
 
+  describe "white space between two parts" do
+    test "is one space, across lines too, and none at the ends" do
+      assigns = %{first: "Ada", last: "Lovelace", none: nil, empty: ""}
+
+      same = [
+        ~HOB(<text>{@first} {@last}</text>),
+        ~HOB(<text> {@first}   {@none} {@empty} {@last} </text>),
+        ~HOB(<text>{@first} <%!-- and --%> {@last}</text>),
+        ~HOB(<text><template>{@first} </template>{@last}</text>),
+        ~HOB(<text><template>{@first} {@last}</template></text>),
+        ~HOB(<text>{@first} <template :if={@none}>no</template> Lovelace</text>),
+        ~HOB"""
+        <text>
+          {@first}
+          {@last}
+        </text>
+        """,
+        ~HOB"""
+        <text>
+          Ada
+          Lovelace
+        </text>
+        """
+      ]
+
+      for element <- same, do: assert(Enum.join(element.children) == "Ada Lovelace")
+      assert ~HOB(<text>{@first}{@last}</text>).children == ["Ada", "Lovelace"]
+    end
+
+    test "is no child of its own, and nothing between two elements" do
+      assigns = %{icon: %Element{type: :img}, name: "Ada"}
+
+      assert [%{type: :text}, %{type: :img}, " Ada"] =
+               ~HOB(<div><text>a</text> {@icon} {@name} </div>).children
+
+      assert ["Ada ", %{type: :img}, " and", %{type: :div}] =
+               ~HOB(<div>{@name} {@icon} and<div /> </div>).children
+    end
+
+    test "that an expression gives stays as it is" do
+      assigns = %{code: "a  b\n  c "}
+      assert ~HOB(<text>{@code}</text>).children == ["a  b\n  c "]
+      assert ~HOB(<text>{"Ada "}{"Lovelace"}</text>).children == ["Ada ", "Lovelace"]
+    end
+
+    property "reads as HTML does" do
+      space = member_of([" ", "\n", "  \n\t"])
+      word = string(?a..?z, min_length: 1, max_length: 4)
+
+      part =
+        one_of([
+          map(word, &{&1, &1}),
+          map(space, &{&1, &1}),
+          map(word, &{"{" <> inspect(&1) <> "}", &1}),
+          member_of([{"{nil}", ""}, {~S({""}), ""}, {"<%!-- c --%>", ""}]),
+          map({space, word}, fn {space, word} ->
+            {"<template>" <> space <> word <> "</template>", space <> word}
+          end)
+        ])
+
+      check all(parts <- list_of(part, min_length: 1, max_length: 8)) do
+        source = Enum.map_join(parts, &elem(&1, 0))
+        wanted = parts |> Enum.map_join(&elem(&1, 1)) |> String.split() |> Enum.join(" ")
+        code = "import Hob.Template; ~HOB|<text>#{source}</text>|"
+        assert {%Element{children: children}, _binding} = Code.eval_string(code)
+        assert Enum.join(children) == wanted
+        assert Hob.Template.Text.join(children) == wanted
+      end
+    end
+  end
+
   describe "a child" do
     test "may be text, a number or an atom, and nil is nothing" do
       assigns = %{none: nil, count: 3, price: 1.5}
@@ -124,25 +261,9 @@ defmodule Hob.Template.ShapesTest do
                ["3", "1.5", "ok"]
     end
 
-    test "after another on the same line keeps the space between them, if both are text" do
-      assigns = %{first: "Ada", last: "Lovelace", none: nil, icon: %Element{type: :text}}
-
-      assert ~HOB(<text>{@first} {@last}</text>).children == ["Ada", " ", "Lovelace"]
-      assert ~HOB(<text>{@first} {@none} {@last}</text>).children == ["Ada", nil, "Lovelace"]
-
-      assert ~HOB(<text>{@first} <%!-- and --%> {@last}</text>).children == [
-               "Ada",
-               " ",
-               "Lovelace"
-             ]
-
-      assert ~HOB(<text>{@icon} {@last}</text>).children == [assigns.icon, "Lovelace"]
-      assert ~HOB(<div>{@first} {@last}</div>).children == ["Ada", "Lovelace"]
-    end
-
     test "that can't be shown raises and says what to write" do
       for value <- [%{a: 1}, ~D[2026-12-31], {:a, 1}] do
-        assert_raise ArgumentError, ~r/turn anything else into text, as with to_string\/1/, fn ->
+        assert_raise ArgumentError, ~r/turn anything else into text, .*; it is a /, fn ->
           Element.to_payload(~HOB(<text>{value}</text>))
         end
       end

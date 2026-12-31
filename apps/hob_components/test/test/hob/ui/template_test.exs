@@ -41,14 +41,16 @@ defmodule Hob.UI.TemplateTest do
       end
 
       assert_raise ArgumentError,
-                   ~r/either text between its tags, as its label, or elements/,
+                   ~r/takes its label from plain text .* write label=/,
                    fn ->
                      ~HOB(<UI.button id="a"><img label="Disk" />Save</UI.button>)
                    end
 
-      assert_raise ArgumentError, ~r/ui_button :label must be a non-empty string/, fn ->
-        ~HOB(<UI.button id="a">{nil}</UI.button>)
-      end
+      assert_raise ArgumentError,
+                   ~r/ui_button :label must be a non-empty string; it is nil/,
+                   fn ->
+                     ~HOB(<UI.button id="a">{nil}</UI.button>)
+                   end
 
       assert %{attrs: %{label: "Save"}, children: [%{type: :img}]} =
                Element.to_payload(
@@ -56,11 +58,56 @@ defmodule Hob.UI.TemplateTest do
                )
     end
 
+    test "says what is wrong when there is none, or only styled text" do
+      assigns = %{}
+
+      assert_raise ArgumentError, ~r/has empty text between its tags, and needs a label/, fn ->
+        ~HOB(<UI.button id="a">{""}</UI.button>)
+      end
+
+      assert_raise ArgumentError, ~r/such as a <text> with a class; write label= and put/, fn ->
+        ~HOB(<UI.button id="a"><text class="font-bold">Save</text></UI.button>)
+      end
+
+      # `label=""` is no label.
+      assert %{attrs: %{label: "Text"}} =
+               Element.to_payload(~HOB(<UI.separator id="s" label="">Text</UI.separator>))
+    end
+
+    test "has one space where the template has white space, in a menu's item as well" do
+      assigns = %{first: "Ada", last: "Lovelace", none: nil}
+
+      assert %{children: [_trigger | items]} =
+               Element.to_payload(~HOB"""
+               <Overlay.dropdown_menu id="m" label="Names">
+                 <:trigger>Open</:trigger>
+                 <:item value="a">
+                   {@first}
+                   {@last}
+                 </:item>
+                 <:item value="b">{@first} {@none} {@last}</:item>
+                 <:item value="c"><text>Ada</text> <text>Lovelace</text></:item>
+               </Overlay.dropdown_menu>
+               """)
+
+      labels = [
+        ~HOB(<UI.button id="a"><text>Ada</text> <text>Lovelace</text></UI.button>),
+        ~HOB(<UI.button id="a"><template>{@first} {@last}</template></UI.button>)
+      ]
+
+      for control <- items ++ Enum.map(labels, &Element.to_payload/1),
+          do: assert(control.attrs.label == "Ada Lovelace")
+    end
+
     test "is refused by a control that would not show it" do
       assigns = %{}
 
       assert_raise ArgumentError, ~r/Hob.UI.input\/1 shows nothing that stands between/, fn ->
         ~HOB(<UI.input id="a" label="Name" phx-change="c">Ada</UI.input>)
+      end
+
+      assert_raise ArgumentError, ~r/Hob.UI.paint\/1 shows nothing that stands between/, fn ->
+        ~HOB(<UI.paint id="p" commands={[]}>hello</UI.paint>)
       end
 
       assert_raise ArgumentError, ~r/Hob.UI.switch\/1 shows nothing that stands between/, fn ->

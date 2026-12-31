@@ -39,7 +39,7 @@ defmodule Hob.Element do
   def to_payload(value) do
     raise ArgumentError,
           "what stands between the tags must be an element, text, a number or an atom; turn " <>
-            "anything else into text, as with to_string/1; got: #{inspect(value)}"
+            "anything else into text, as with to_string/1; it is #{Hob.ValueKind.name(value)}"
   end
 
   defp payload(%__MODULE__{} = element) do
@@ -205,23 +205,38 @@ defmodule Hob.Element do
         text = Hob.Tailwind.join!(class, "#{type} :class")
         %{style: class_style, unknown: unknown} = Hob.Tailwind.normalize(text)
         :ok = Hob.Tailwind.handle_unknown!(unknown)
-        style = merge_styles(class_style, Keyword.get(attrs, :style) || [])
+        style = merge_styles(class_style, attrs[:style])
 
         attrs
-        |> Keyword.delete(:class)
+        |> Keyword.drop([:class, :style])
         |> put_attr(:style, style, style != [])
         |> put_attr(:class, Enum.join(unknown, " "), unknown != [])
 
       :error ->
-        # The native side takes a style as a list.
-        if is_map(attrs[:style]), do: Keyword.update!(attrs, :style, &Map.to_list/1), else: attrs
+        # The native side takes a style as a list, and none as no attribute.
+        case Keyword.fetch(attrs, :style) do
+          {:ok, nil} -> Keyword.delete(attrs, :style)
+          {:ok, style} when is_map(style) -> Keyword.put(attrs, :style, Map.to_list(style))
+          _list_or_none -> attrs
+        end
     end
   end
 
-  defp merge_styles(class_style, style) when is_list(style), do: Keyword.merge(class_style, style)
+  @doc """
+  The style of a `class` with the value of `style=` over it, which wins as in HTML: a keyword list, a
+  map, or `nil` for none.
+  """
+  @spec merge_styles(keyword(), keyword() | map() | nil) :: keyword()
+  def merge_styles(class_style, nil), do: class_style
+  def merge_styles(class_style, style) when is_list(style), do: Keyword.merge(class_style, style)
 
-  defp merge_styles(class_style, style) when is_map(style),
-    do: class_style |> Map.new() |> Map.merge(style) |> Map.to_list()
+  def merge_styles(class_style, style) when is_map(style),
+    do: Keyword.merge(class_style, Map.to_list(style))
+
+  def merge_styles(_class_style, style) do
+    raise ArgumentError,
+          "style must be a keyword list or a map; it is #{Hob.ValueKind.name(style)}"
+  end
 
   defp put_attr(attrs, _key, _value, false), do: attrs
   defp put_attr(attrs, key, value, true), do: Keyword.put(attrs, key, value)

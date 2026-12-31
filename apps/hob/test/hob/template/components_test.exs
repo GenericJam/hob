@@ -276,7 +276,7 @@ defmodule Hob.Template.ComponentsTest do
 
   test "native UI components require stable ids" do
     assert_raise ArgumentError,
-                 ~r/requires :id to be a non-empty string or an integer; got: nil/,
+                 ~r/requires :id to be a non-empty string or an integer; it is nil/,
                  fn ->
                    Hob.UI.button(%{children: []})
                  end

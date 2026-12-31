@@ -70,12 +70,26 @@ nested. That goes for every element, control and slot that takes a class:
 """
 ```
 
-- Any other value raises, and so does an attribute that an element doesn't have
-  (`<div colour="red">`) or whose value has the wrong shape: an `id` is text, so write
-  `id={"note-#{note.id}"}`. An attribute that is `nil` counts as not written.
-- Between the tags go elements, text, numbers and atoms. `nil` shows nothing. Turn anything else
-  into text first, as with `to_string/1`.
+- Any other value raises. `style=` wins over what a class says, as in HTML.
+- An attribute that a lowercase tag doesn't have (`<div colour="red">`) is a compile error, which names
+  the nearest one or the tags that have it. There is no `data-*`, `aria-*` or `phx-value-*`: a test
+  finds an element by its `id`, accessibility has `accessibility_label` and others, and a value goes
+  into the event (`on_click={{:open, @id}}`, or `phx-click={"open:#{@id}"}` in a `Hob.View`).
+- A value of the wrong shape raises when the element is drawn. An attribute that is `nil` counts as
+  not written.
+- An `id` is text or an integer: `id={@note.id}` is the text `"5"`, and events and tests have that text.
 - Attributes can't be spread (`<div {@rest}>`); it is a compile error.
+
+## Text between the tags
+
+Between the tags go elements, text, numbers and atoms. Turn anything else into text first, as with
+`to_string/1`.
+
+- Only `nil` and `""` show nothing. `false` shows "false", as in HEEx, so write `:if` and not `&&`:
+  `<text :if={@new}>New</text>`.
+- White space in the template follows the rule of HTML. Between two parts it is one space, a line
+  break too, and at the ends it is nothing. So a long text can go over several lines. Text from an
+  expression stays as it is: `{"  indented"}`.
 
 ## Conditional and repeated elements
 

@@ -6,7 +6,7 @@ defmodule Hob.Template.LocalComponentsTest do
   defmodule Kit do
     import Hob.Template, only: [sigil_HOB: 2]
 
-    def badge(assigns), do: ~HOB(<text phx-click="kit_badge">{@children}</text>)
+    def badge(assigns), do: ~HOB(<div phx-click="kit_badge">{@children}</div>)
   end
 
   @import "import Hob.Template.LocalComponentsTest.Kit"
@@ -14,7 +14,7 @@ defmodule Hob.Template.LocalComponentsTest do
   test "<.name> calls an imported function, and its events are listed" do
     module = compile("#{@import}\ndef render(_assigns), do: ~HOB(<.badge>New</.badge>)")
 
-    assert %Element{type: :text, children: ["New"]} = module.render(%{})
+    assert %Element{type: :div, children: ["New"]} = module.render(%{})
     assert ["kit_badge"] = for(binding <- Hob.Template.bindings(module), do: binding.event)
   end
 
@@ -22,7 +22,7 @@ defmodule Hob.Template.LocalComponentsTest do
     module =
       compile("""
       def render(_assigns), do: ~HOB(<div><.card title="A" /><.shared title="B" /></div>)
-      defp card(assigns), do: ~HOB(<text phx-click="card">{@title}</text>)
+      defp card(assigns), do: ~HOB(<div phx-click="card">{@title}</div>)
       def shared(assigns), do: ~HOB(<text>{@title}</text>)
       """)
 

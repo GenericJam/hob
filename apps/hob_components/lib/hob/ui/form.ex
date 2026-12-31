@@ -58,27 +58,15 @@ defmodule Hob.UI.Form do
   end
 
   defp wrapper_attrs(assigns) do
-    style = Map.get(assigns, :style, [])
-
-    unless is_list(style) or is_map(style) do
-      raise ArgumentError,
-            "Hob.UI.field/1 :style must be a keyword list or map; got: #{inspect(style)}"
-    end
-
     class = Hob.Tailwind.join!(Map.get(assigns, :class), "Hob.UI.field/1 :class")
     %{style: class_style, unknown: unknown} = Hob.Tailwind.normalize(class)
     :ok = Hob.Tailwind.handle_unknown!(unknown)
-    merged_style = merge_styles(class_style, style)
+    style = Element.merge_styles(class_style, Map.get(assigns, :style))
 
     []
-    |> put_attr(:style, merged_style, merged_style not in [[], %{}])
+    |> put_attr(:style, style, style != [])
     |> put_attr(:class, Enum.join(unknown, " "), unknown != [])
   end
-
-  defp merge_styles(class_style, style) when is_list(style), do: Keyword.merge(class_style, style)
-
-  defp merge_styles(class_style, style) when is_map(style),
-    do: Map.merge(Map.new(class_style), style)
 
   defp put_attr(attrs, _name, _value, false), do: attrs
   defp put_attr(attrs, name, value, true), do: Keyword.put(attrs, name, value)

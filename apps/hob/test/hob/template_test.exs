@@ -617,9 +617,9 @@ defmodule Hob.TemplateTest do
     assert %Hob.Element{
              attrs: [
                style: [
-                 background: {:rgb, 0xFFFFFF},
                  display: :flex,
-                 gap: {:px, 8.0}
+                 gap: {:px, 8.0},
+                 background: {:rgb, 0xFFFFFF}
                ]
              ]
            } =
@@ -1175,16 +1175,16 @@ defmodule Hob.TemplateTest do
       <div class="flex flex-wrap">
         <template :for={{crumb, index} <- Enum.with_index(crumbs)}>
           <text :if={index > 0}>/</text>
-          <button id={"crumb-" <> crumb.id} label={crumb.name} />
+          <button id={"crumb-" <> crumb.id} title={crumb.name} />
         </template>
       </div>
       """
 
       assert directive == ~HOB"""
              <div class="flex flex-wrap">
-               <button id="crumb-home" label="Home" />
+               <button id="crumb-home" title="Home" />
                <text>/</text>
-               <button id="crumb-docs" label="Docs" />
+               <button id="crumb-docs" title="Docs" />
              </div>
              """
 
@@ -1213,17 +1213,17 @@ defmodule Hob.TemplateTest do
 
       keyed = ~HOB"""
       <div>
-        <div :for={item <- items} phx-click="open" :key={item.id} label={item.name} />
+        <div :for={item <- items} phx-click="open" :key={item.id} title={item.name} />
       </div>
       """
 
       written =
         for item <- items,
-            do: ~HOB'<div phx-click="open" id={to_string(item.id)} label={item.name} />'
+            do: ~HOB'<div phx-click="open" id={to_string(item.id)} title={item.name} />'
 
       assert keyed == ~HOB"<div>{written}</div>"
 
-      assert [%{attrs: [{:"phx-click", "open"}, {:id, "7"}, {:label, "Seven"}]} | _] =
+      assert [%{attrs: [{:"phx-click", "open"}, {:id, "7"}, {:title, "Seven"}]} | _] =
                keyed.children
     end
 
@@ -1325,7 +1325,7 @@ defmodule Hob.TemplateTest do
 
     assert [%Hob.Element{attrs: bare}, %Hob.Element{attrs: merged}] = element.children
     assert bare[:style] == [box_shadow: shadow, states: states]
-    assert merged[:style] == [opacity: 1.0, box_shadow: shadow, states: states]
+    assert merged[:style] == [box_shadow: shadow, states: states, opacity: 1.0]
   end
 
   test "state variant classes compile into the states style, statically and at runtime" do

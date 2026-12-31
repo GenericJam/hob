@@ -13,6 +13,7 @@ defmodule Hob.UI do
 
   alias Hob.Components.Schema, as: ComponentsSchema
   alias Hob.Element
+  alias Hob.Template.Text
   alias Hob.UI.Collection.Validation
 
   require ComponentsSchema
@@ -182,6 +183,8 @@ defmodule Hob.UI do
       |> ComponentsSchema.apply_defaults(:ui_paint)
       |> then(&ComponentsSchema.validate_component_assigns!(&1, :ui_paint))
 
+    refuse_children!(assigns, :ui_paint)
+
     commands =
       Enum.map(Map.fetch!(assigns, :commands), fn command ->
         kind = command.type |> to_string()
@@ -206,7 +209,7 @@ defmodule Hob.UI do
 
     %Element{
       type: :ui_paint,
-      attrs: assigns |> Map.put(:commands, commands) |> Map.to_list(),
+      attrs: assigns |> Map.delete(:children) |> Map.put(:commands, commands) |> Map.to_list(),
       children: []
     }
   end
@@ -1104,22 +1107,30 @@ defmodule Hob.UI do
   # `<UI.button>Save</UI.button>` is `label="Save"`, for a control that shows its label. Screen
   # readers and the inspector get it as they get any label.
   defp label_between_tags(assigns, type) do
-    {text, elements} = assigns |> Map.get(:children, []) |> Enum.split_with(&text?/1)
-    text = text |> Enum.map_join(&text/1) |> String.split() |> Enum.join(" ")
+    {texts, elements} =
+      assigns |> Map.get(:children, []) |> Enum.reject(&is_nil/1) |> Enum.split_with(&text?/1)
+
+    text = Text.join(texts)
+    label? = Map.get(assigns, :label) not in [nil, ""]
 
     cond do
-      text == "" ->
-        Map.put(assigns, :children, elements)
-
-      Map.get(assigns, :label) != nil ->
+      label? and text != "" ->
         raise ArgumentError,
               "#{public_component_name(type)} has a label and text between its tags, and would " <>
                 "show both; give it one of them"
 
+      label? or (texts == [] and elements == []) ->
+        Map.put(assigns, :children, elements)
+
       elements != [] ->
         raise ArgumentError,
-              "#{public_component_name(type)} takes either text between its tags, as its label, " <>
-                "or elements beside label=; it got both between its tags"
+              "#{public_component_name(type)} takes its label from plain text between its tags. " <>
+                "It has an element there, such as a <text> with a class; write label= and put a " <>
+                "class on the control itself"
+
+      text == "" ->
+        raise ArgumentError,
+              "#{public_component_name(type)} has empty text between its tags, and needs a label"
 
       true ->
         Map.merge(assigns, %{label: text, children: []})
@@ -1130,11 +1141,7 @@ defmodule Hob.UI do
   defp text?(%Element{type: :text, attrs: [], children: children}),
     do: Enum.all?(children, &text?/1)
 
-  defp text?(%Element{}), do: false
-  defp text?(_text), do: true
-
-  defp text(%Element{children: children}), do: Enum.map_join(children, &text/1)
-  defp text(text), do: text |> Element.to_payload() |> to_string()
+  defp text?(child), do: Text.text?(child)
 
   # Nothing would show them, and nobody would hear of it.
   defp refuse_children!(assigns, type) do
@@ -1164,7 +1171,7 @@ defmodule Hob.UI do
 
     raise ArgumentError,
           "#{public_component_name(type)} requires :id to be a non-empty string or an " <>
-            "integer; got: #{inspect(id)}"
+            "integer; it is #{Hob.ValueKind.name(id)}"
   end
 
   defp public_component_name(type) do

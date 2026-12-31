@@ -516,7 +516,7 @@ defmodule Hob.Schema do
       %{^name => :style} -> validate_style!(tag, value)
       %{^name => :event} -> validate_event!(tag, name, value)
       %{^name => type} -> validate_attr!(tag, name, type, value)
-      _unknown -> unknown_attr!(types, tag, name)
+      _unknown -> unknown_attr!(tag, name)
     end
   end
 
@@ -530,20 +530,68 @@ defmodule Hob.Schema do
   defp validate_event!(tag, name, event),
     do: invalid_attr!(tag, name, "a non-empty string", event)
 
-  defp unknown_attr!(types, tag, name) do
+  defp unknown_attr!(tag, name) do
     # `Hob.Element` has words of its own for the tags of a `Hob.Window`.
-    cond do
-      Keyword.has_key?(Hob.Event.Tag.names(), name) ->
-        :ok
+    unless Keyword.has_key?(Hob.Event.Tag.names(), name) do
+      raise ArgumentError, unknown_attribute(tag, Atom.to_string(name))
+    end
+  end
 
-      Hob.Event.Tag.event?(name) ->
-        raise unheard(name, tag)
+  # The names as a template has them, `on_click` beside `phx-click`.
+  @attribute_names Map.new(@primitive_attrs, fn {tag, types} ->
+                     tags = for {on, name} <- Hob.Event.Tag.names(), types[name], do: on
+                     {tag, Enum.sort(Map.keys(types) ++ tags)}
+                   end)
+  @known_attributes Map.new(@attribute_names, fn {tag, names} ->
+                      {tag, MapSet.new(names, &Atom.to_string/1)}
+                    end)
+
+  @doc """
+  What to say about an attribute that the lowercase tag `tag` doesn't have, or `nil` if it has it. A
+  template asks when it is compiled, so that no window finds out.
+  """
+  @spec unknown_attribute(atom(), String.t()) :: String.t() | nil
+  def unknown_attribute(tag, name) do
+    case @known_attributes do
+      %{^tag => names} -> if name not in names, do: no_attribute(tag, name)
+      _a_component_or_unknown -> nil
+    end
+  end
+
+  defp no_attribute(_tag, "data-" <> _rest = name) do
+    "hob has no #{name}: nothing reads data-* attributes. A test finds an element by its id"
+  end
+
+  defp no_attribute(_tag, "aria-" <> _rest = name) do
+    "hob has no #{name}. In place of aria-* there are accessibility_role, accessibility_label, " <>
+      "accessibility_description and others, on #{tags_with("accessibility_label")}"
+  end
+
+  defp no_attribute(_tag, "phx-value-" <> rest = name) do
+    "hob has no #{name}. Put the value in the event: on_click={{:open, @#{rest}}} in a " <>
+      ~s(Hob.Window, phx-click={"open:\#{@#{rest}}"} in a Hob.View)
+  end
+
+  defp no_attribute(tag, name) do
+    elsewhere = tags_with(name)
+    nearest = Hob.Nearest.find(name, @known_attributes[tag])
+
+    cond do
+      elsewhere != "" ->
+        "a <#{tag}> has no #{name}. It is on: #{elsewhere}"
+
+      nearest ->
+        "a <#{tag}> has no #{name}; did you mean #{nearest}?"
 
       true ->
-        nearest = Hob.Nearest.find(name, Map.keys(types))
-        hint = if nearest, do: "; did you mean #{inspect(nearest)}?", else: ""
-        raise ArgumentError, "#{tag} received unsupported attributes: #{inspect(name)}#{hint}"
+        "a <#{tag}> has no #{name}. It has #{Enum.map_join(@attribute_names[tag], ", ", &Atom.to_string/1)}"
     end
+  end
+
+  defp tags_with(name) do
+    for({tag, names} <- @known_attributes, name in names, do: "<#{tag}>")
+    |> Enum.sort()
+    |> Enum.join(", ")
   end
 
   defp validate_declared_attrs!(assigns, component) do
@@ -1009,12 +1057,12 @@ defmodule Hob.Schema do
   defp invalid_attr!(tag, :id, _expected, value) do
     raise ArgumentError,
           "#{tag} :id must be a non-empty string or an integer; write anything else as text, " <>
-            ~S(as in id={"note-#{note.name}"}; got: ) <> inspect(value)
+            ~S(as in id={"note-#{note.name}"}; it is ) <> Hob.ValueKind.name(value)
   end
 
   defp invalid_attr!(tag, name, expected, value) do
     raise ArgumentError,
-          "#{tag} :#{name} must be #{expected}; got: #{inspect(value)}"
+          "#{tag} :#{name} must be #{expected}; it is #{Hob.ValueKind.name(value)}"
   end
 
   @doc "Returns all schema-owned versioned presentation contracts."

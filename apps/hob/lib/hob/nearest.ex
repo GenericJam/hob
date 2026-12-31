@@ -5,11 +5,11 @@ defmodule Hob.Nearest do
   @alike 0.77
 
   @doc "The one of `names` most like `name`, or `nil` when none is near."
-  @spec find(atom(), Enumerable.t(atom())) :: atom() | nil
+  @spec find(name, Enumerable.t(name)) :: name | nil when name: atom() | String.t()
   def find(name, names) do
     {distance, nearest} =
       names
-      |> Enum.map(&{String.jaro_distance(Atom.to_string(name), Atom.to_string(&1)), &1})
+      |> Enum.map(&{String.jaro_distance(to_string(name), to_string(&1)), &1})
       |> Enum.max_by(&elem(&1, 0), fn -> {0.0, nil} end)
 
     if distance >= @alike, do: nearest

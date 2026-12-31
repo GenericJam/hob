@@ -25,7 +25,7 @@ defmodule Hob.Template.MissingAssignError do
       string_key? = is_map_key(assigns, Atom.to_string(name))
       %__MODULE__{name: name, keys: Enum.sort(keys), string_key?: string_key?}
     else
-      %__MODULE__{name: name, not_a_map: kind(assigns)}
+      %__MODULE__{name: name, not_a_map: Hob.ValueKind.name(assigns)}
     end
   end
 
@@ -39,18 +39,6 @@ defmodule Hob.Template.MissingAssignError do
       "In ~HOB, @#{name} is assigns.#{name} and never a module attribute. A component has only " <>
       "the assigns its caller gives it."
   end
-
-  defp kind(nil), do: "nil"
-  defp kind([]), do: "an empty list"
-
-  defp kind(list) when is_list(list),
-    do: if(Keyword.keyword?(list), do: "a keyword list", else: "a list")
-
-  defp kind(text) when is_binary(text), do: "text"
-  defp kind(number) when is_number(number), do: "a number"
-  defp kind(atom) when is_atom(atom), do: "an atom"
-  defp kind(tuple) when is_tuple(tuple), do: "a tuple"
-  defp kind(_other), do: "no map"
 
   defp suggestion(name, keys) do
     readable = Enum.filter(keys, &(Macro.classify_atom(&1) == :identifier))

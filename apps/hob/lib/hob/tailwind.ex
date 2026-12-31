@@ -78,17 +78,18 @@ defmodule Hob.Tailwind do
   @spec join!(classes(), String.t()) :: String.t()
   def join!(classes, _owner) when is_binary(classes), do: classes
 
-  def join!(classes, owner) do
-    # Only a list may be nested, and `nil` and `false` stand for nothing at any depth.
-    parts = classes |> List.wrap() |> List.flatten() |> Enum.reject(&(&1 in [nil, false]))
+  def join!(classes, owner), do: classes |> texts(owner) |> Enum.join(" ")
 
-    if Enum.all?(parts, &is_binary/1) do
-      Enum.join(parts, " ")
-    else
-      raise ArgumentError,
-            "#{owner} must be text, or a list of text in which nil and false are left out, as in " <>
-              ~s(class={["p-4", @on && "bg-red-500"]}; got: ) <> inspect(classes)
-    end
+  defp texts(text, _owner) when is_binary(text), do: [text]
+  defp texts(nothing, _owner) when nothing in [nil, false, []], do: []
+
+  defp texts([class | rest], owner) when is_list(rest),
+    do: texts(class, owner) ++ texts(rest, owner)
+
+  defp texts(other, owner) do
+    raise ArgumentError,
+          "#{owner} must be text, or a list of text in which nil and false are left out, as in " <>
+            ~s|class={["p-4", @on && "bg-red-500"]}; it has #{Hob.ValueKind.name(other)}|
   end
 
   @doc "Applies the configured warning or error policy to unsupported classes."

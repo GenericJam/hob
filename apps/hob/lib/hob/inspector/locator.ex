@@ -16,7 +16,7 @@ defmodule Hob.Inspector.Locator do
       * `name:` its accessible name (label, else its text);
       * `text:` a text run's text (or a control's label);
       * `label:` its accessibility label;
-      * `test_id:` its `id`, exactly;
+      * `test_id:` its `id`, exactly (an integer as the target is short for it);
       * `tag:` its tag (`"div"`, `"ui_button"`, `"input"`, ...);
       * `has_text:` text anywhere inside it;
       * `within:` another target the element must be inside;
@@ -36,7 +36,7 @@ defmodule Hob.Inspector.Locator do
   @keys ~w(role name text label test_id tag has_text within nth exact position)a
   @id_separators ~r/[-_:.]/
 
-  @type t :: String.t() | {number(), number()} | map() | keyword()
+  @type t :: String.t() | integer() | {number(), number()} | map() | keyword()
 
   @doc "The selector keys a target map may use."
   @spec keys() :: [atom()]

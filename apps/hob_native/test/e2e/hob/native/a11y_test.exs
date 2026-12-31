@@ -243,29 +243,24 @@ defmodule Hob.Native.A11yE2ETest do
   end
 
   @tag app: CounterApp
-  @tag :tmp_dir
   test "the text between a button's tags is shown, names it, and a click on it arrives",
-       %{runtime: runtime, tmp_dir: tmp} do
-    assert %{bounds: before} = Inspector.find(runtime, "1")
-    assert Inspector.aria_snapshot(runtime) =~ ~s(- button "Add 3" #1)
-    assert same_picture?(runtime, tmp)
+       %{runtime: runtime} do
+    assert [%{role: "button", name: "Add 3", width: before}] = Inspector.find(runtime, 1)
 
-    Inspector.click(runtime, %{role: "button", name: "Add 3", nth: 0})
-    assert %{pass: true} = Inspector.expect(runtime, nil, assigns: [:count], equals: 3_000)
-    assert %{name: "Add 3000", bounds: grown} = Inspector.find(runtime, "1")
-    assert grown.width > before.width
-  end
+    assert %{snapshot: ~s(- button "Add 3" #1\n- button "Add 3" #2\n)} =
+             Inspector.aria_snapshot(runtime)
 
-  # The button with its text between the tags is drawn as the one with `label=`.
-  defp same_picture?(runtime, tmp) do
+    # It is drawn as the one with `label=`, to the pixel.
     [between, written] =
-      for id <- ["1", "2"] do
-        path = Path.join(tmp, "#{id}.png")
-        Inspector.screenshot(runtime, path, element: id)
-        File.read!(path)
-      end
+      for id <- [1, 2], do: Inspector.screenshot(runtime, nil, target: id)
 
-    between == written
+    assert between == written
+    assert between.width < 100
+
+    Inspector.click(runtime, role: "button", name: "Add 3", nth: 0)
+    assert %{pass: true} = Inspector.expect(runtime, nil, assigns: [:count], equals: 3_000)
+    assert [%{name: "Add 3000", width: grown}] = Inspector.find(runtime, 1)
+    assert grown > before
   end
 
   @tag app: ModalApp, dark_predecessor: true

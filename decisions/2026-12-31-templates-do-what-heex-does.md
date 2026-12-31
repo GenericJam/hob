@@ -20,9 +20,16 @@ What failed in silence cost the most. A compile error was put right at once.
 
 - **Where hob can do what HEEx does, it does.** Lists in `class`, imported components, text between the
   tags of a control. Hob's own way (`label=`) stays.
-- **Where it doesn't, it raises and says what to write.** An attribute of a lowercase tag that hob doesn't
-  know, or with a value of the wrong shape, raises now. The schema had the shapes, and only some features
-  asked for the check.
+- **Where it doesn't, it says so, and as early as it can.** The names of attributes are known when a template
+  is compiled, so a wrong one on a lowercase tag is a compile error: no app in use loses its window
+  over a name. What only shows when it is drawn raises then: a value of the wrong shape, or an
+  element made by hand.
+- **The checks of an attribute name the kind of its value, never the value.** A `Hob.View`'s errors go to the
+  log as they are. Some older messages of `Hob.UI` still have the value.
+- **White space follows HTML's rule,** worked out in one place (`Hob.Template.Text`). A space joins the text
+  before it, because a child of its own would take a gap in a flex row.
+- **`false` between the tags is "false",** as in HEEx. We could have left it out, as `class` does, but the
+  same template would then mean two things.
 - **`<.name>` is an ordinary Elixir call,** as in HEEx. So Elixir decides which function is meant. If a
   module defines a function it also imports, Elixir refuses the call. We turned down letting the module's
   own win: that would depend on whether it stands above or below the template.
@@ -35,7 +42,9 @@ What failed in silence cost the most. A compile error was put right at once.
 
 ## Consequences
 
-- An app with a mistyped or useless attribute on a lowercase tag raises where it ran before.
-- An `id` has to be text also on a lowercase tag. We didn't turn numbers into text: events and tests
-  would then hear another id than the app wrote.
+- An app with a mistyped or useless attribute on a lowercase tag doesn't compile where it did before.
+- An integer is an `id`, as its text. Floats, atoms and tuples raise: their text is not what anyone expects.
+  Attributes that point at an id, as `selected=`, still take text only.
+- `<.name>` for a function that a `@before_compile` hook defines is refused if the `use` that sets the hook
+  stands below the first template. Put it above, as everyone does.
 - Attributes can't be spread, and EEx blocks and `:let` aren't there. Each is a compile error.
