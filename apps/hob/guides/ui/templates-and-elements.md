@@ -51,6 +51,9 @@ end
 - A name that isn't in the assigns raises `Hob.Template.MissingAssignError`, which lists the
   names that are and suggests the nearest. A component has only what its caller gives it;
   `assigns[:name]` reads one that may be missing.
+- `<%= @name %>` between the tags is the same as `{@name}`. Other EEx (`<% %>`, `<%= if ... do %>`)
+  is a compile error; use `:if` and `:for`. `<%!-- a comment --%>` draws nothing.
+- `@name` can't stand in a pattern. Bind it to a variable before the template.
 - As in HEEx, `@name` never reads a module attribute. For a constant, call a function that
   returns it (`defp colours, do: @colours`, and `{colours()}` in the template).
 

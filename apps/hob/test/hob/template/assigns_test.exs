@@ -104,10 +104,48 @@ defmodule Hob.Template.AssignsTest do
       assert [%Element{children: ["a"]}, %Element{children: ["b"]}] = inner
     end
 
+    test "a key and a value of a map" do
+      # A `case` in a map's key crashes the compiler of OTP 29.1.
+      assigns = %{k: :a, v: 1, k2: :b, v2: 2}
+
+      assert %Element{attrs: [title: "%{a: 1}"], children: [%{a: 1}, %{a: 1, b: 2}]} =
+               ~HOB"""
+               <text title={inspect(%{@k => @v})}>
+                 {%{@k => @v}}
+                 {%{@k => @v, @k2 => @v2}}
+               </text>
+               """
+    end
+
+    test "quoted code, where it is assigns.name" do
+      assigns = %{name: "Ada"}
+
+      assert [{{:., _, [{:assigns, _, _}, :name]}, _, []}, "Ada"] =
+               ~HOB|<text>{quote(do: @name)}{quote(do: unquote(@name))}</text>|.children
+    end
+
     test "text that isn't an expression stays text" do
       assert %Element{attrs: [title: "@name"], children: ["ada@name"]} =
                ~HOB(<text title="@name">ada@name</text>)
     end
+  end
+
+  test "a comment draws nothing" do
+    assigns = %{a: "a", on: false}
+
+    assert ~HOB(<text><%!-- @x --%>ok</text>).children == ["ok"]
+    assert ~HOB(<text><%!-- @x --%><%= @a %></text>).children == ["a"]
+    assert ~HOB(<text><%!-- @x --%></text>).children == []
+
+    assert %Element{type: :div, children: [%Element{children: ["else"]}]} =
+             ~HOB"""
+             <%!-- before the root --%>
+             <div title="t">
+               <text :if={@on}>if</text>
+               <%!-- between the two --%>
+               <text :else>else</text>
+             </div>
+             """
   end
 
   property "an expression means the same with @ as with assigns." do
@@ -174,6 +212,37 @@ defmodule Hob.Template.AssignsTest do
       assert Exception.message(error) =~ "There are none."
     end
 
+    test "as an atom, but as a string, says so" do
+      assigns = %{"name" => "secret", :"nam e" => 1}
+      error = assert_raise MissingAssignError, fn -> ~HOB(<text>{@name}</text>) end
+
+      message = Exception.message(error)
+      assert message =~ ~s(There is a string key "name"; @name reads the atom :name.)
+      refute message =~ "Did you mean"
+      refute inspect(error) =~ "secret"
+    end
+
+    test "of a struct leaves out :__struct__" do
+      assigns = %URI{}
+      error = assert_raise MissingAssignError, fn -> ~HOB(<text>{@struct}</text>) end
+      refute :__struct__ in error.keys
+      refute Exception.message(error) =~ "__struct__"
+    end
+
+    test "because the assigns are no map says what they are, without a value" do
+      for {assigns, kind} <- [
+            {[name: "secret"], "a keyword list"},
+            {["secret"], "a list"},
+            {nil, "nil"},
+            {"secret", "text"},
+            {{:secret}, "a tuple"}
+          ] do
+        error = assert_raise MissingAssignError, fn -> ~HOB(<text>{@name}</text>) end
+        assert Exception.message(error) =~ "must be a map, as %{name: ...}. They are #{kind}."
+        refute inspect(error) =~ "secret"
+      end
+    end
+
     test "is reported at its line of the template" do
       {[{module, _binary}], _diagnostics} =
         compile("""
@@ -194,7 +263,9 @@ defmodule Hob.Template.AssignsTest do
           MissingAssignError -> __STACKTRACE__
         end
 
-      assert [{^module, _function, _arity, location} | _callers] = stacktrace
+      assert {^module, _function, _arity, location} =
+               Enum.find(stacktrace, &(elem(&1, 0) == module))
+
       assert location[:file] == ~c"assigns_probe.ex"
       assert location[:line] == 7
     end
@@ -222,6 +293,30 @@ defmodule Hob.Template.AssignsTest do
       assert error.description =~ "def render(assigns)"
       assert error.description =~ "assigns = %{colour: ...}"
       assert error.description =~ "module attribute"
+    end
+
+    test "for @name in a pattern says to bind it first" do
+      for code <- [
+            "for @x <- [1], do: 1",
+            "for ^@x <- [1], do: 1",
+            "case 1 do ^@x -> 1 end",
+            "(fn {@x, _} -> 1 end).({1, 2})"
+          ] do
+        error =
+          assert_raise CompileError, fn ->
+            compile("def render(assigns), do: ~HOB|<text>{#{code}}</text>|")
+          end
+
+        assert %{file: "assigns_probe.ex", line: 3} = error
+        assert error.description =~ "@x can't stand in a pattern"
+        assert error.description =~ "x = assigns.x, and write ^x"
+      end
+    end
+
+    test "for quoted code where there is no variable assigns" do
+      assert_raise CompileError, ~r/no variable assigns/, fn ->
+        compile("def render(_assigns), do: ~HOB|<text>{inspect(quote(do: @x))}</text>|")
+      end
     end
 
     test "for the EEx that isn't taken" do

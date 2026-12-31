@@ -67,7 +67,8 @@ defmodule Hob.Template do
         file: caller.file || "nofile",
         line: source_line(meta, caller),
         indentation: Keyword.get(meta, :indentation, 0),
-        tag_handler: Hob.Template.Engine
+        tag_handler: Hob.Template.Engine,
+        strip_eex_comments: true
       )
 
     ast =
@@ -93,33 +94,85 @@ defmodule Hob.Template do
   # Every expression of a template is parsed here.
   defp expression!(source, meta, caller) do
     source
-    |> Code.string_to_quoted!(file: caller.file, line: meta.line, column: meta.column)
-    |> Macro.prewalk(&read_assign/1)
+    |> Code.string_to_quoted!(
+      file: caller.file || "nofile",
+      line: meta.line,
+      column: meta.column
+    )
+    |> Macro.prewalk(&read_assign(&1, caller))
   end
 
   # `@name`, but not `@name value`, as in HEEx.
-  defp read_assign({:@, meta, [{name, _meta, context}]}) when is_atom(name) and is_atom(context),
+  defguardp is_assign(name, context) when is_atom(name) and is_atom(context)
+
+  defp read_assign({:@, meta, [{name, _meta, context}]}, _caller) when is_assign(name, context),
     do: quote(line: meta[:line], do: Hob.Template.__assign__(unquote(name)))
 
-  defp read_assign(ast), do: ast
+  # Elixir expands nothing behind a `^`, so a pin has a macro of its own.
+  defp read_assign({:^, meta, [{:@, _at, [{name, _meta, context}]}]}, _caller)
+       when is_assign(name, context),
+       do: quote(line: meta[:line], do: Hob.Template.__pin__(unquote(name)))
+
+  # Quoted code may be used where there is no `Hob.Template`. It gets `assigns.name`, as in HEEx.
+  defp read_assign({:quote, meta, args}, caller) when is_list(args) do
+    args =
+      Macro.prewalk(args, fn
+        {:@, meta, [{name, _meta, context}]} when is_assign(name, context) ->
+          unless assigns?(caller), do: no_assigns!(name, %{caller | line: meta[:line]})
+          quote(do: unquote(@assigns).unquote(name))
+
+        ast ->
+          ast
+      end)
+
+    {:quote, meta, args}
+  end
+
+  defp read_assign(ast, _caller), do: ast
 
   @doc false
   # `@name`. A macro, because only where it is expanded is it known whether there is a
-  # variable `assigns` and whether this is a guard, which can't raise.
+  # variable `assigns` and whether this is a guard, where no function can be called.
   defmacro __assign__(name) do
     unless assigns?(__CALLER__), do: no_assigns!(name, __CALLER__)
 
-    if __CALLER__.context do
-      quote(do: unquote(@assigns).unquote(name))
-    else
-      # Generated: where the assigns are known, one of the clauses never matches.
-      quote generated: true, line: __CALLER__.line do
-        case unquote(@assigns) do
-          %{unquote(name) => value} -> value
-          assigns -> raise Hob.Template.MissingAssignError, name: unquote(name), assigns: assigns
-        end
-      end
+    case __CALLER__.context do
+      nil ->
+        quote line: __CALLER__.line,
+              do: Hob.Template.__fetch__(unquote(@assigns), unquote(name))
+
+      :guard ->
+        quote(do: unquote(@assigns).unquote(name))
+
+      :match ->
+        in_a_pattern!(name, __CALLER__)
     end
+  end
+
+  @doc false
+  # `^@name`, a mistake in a pattern. Elsewhere it is for a macro that reads it, as Ecto's are.
+  defmacro __pin__(name) do
+    if __CALLER__.context == :match, do: in_a_pattern!(name, __CALLER__)
+    quote(do: ^Hob.Template.__assign__(unquote(name)))
+  end
+
+  @doc false
+  @spec __fetch__(term(), atom()) :: term()
+  def __fetch__(assigns, name) do
+    case assigns do
+      %{^name => value} -> value
+      _missing -> raise Hob.Template.MissingAssignError, name: name, assigns: assigns
+    end
+  end
+
+  @spec in_a_pattern!(atom(), Macro.Env.t()) :: no_return()
+  defp in_a_pattern!(name, caller) do
+    directive_error!(
+      [],
+      caller,
+      "@#{name} can't stand in a pattern. Bind it to a variable before the template, " <>
+        "#{name} = assigns.#{name}, and write ^#{name} in the pattern"
+    )
   end
 
   defp assigns?(caller), do: Macro.Env.has_var?(caller, {:assigns, nil})
@@ -460,7 +513,10 @@ defmodule Hob.Template do
 
       {":key", {{:expr, expr, meta}, attr_meta}}, acc ->
         key = expression!(expr, meta, caller)
-        location = "#{Path.relative_to_cwd(caller.file)}:#{meta_line(attr_meta, caller.line)}"
+
+        location =
+          "#{Path.relative_to_cwd(caller.file || "nofile")}:#{meta_line(attr_meta, caller.line)}"
+
         Map.put(acc, :key, {key, location})
     end)
   end
