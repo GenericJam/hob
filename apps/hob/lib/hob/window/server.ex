@@ -100,6 +100,14 @@ defmodule Hob.Window.Server do
   @spec ask_to_close(pid(), reference()) :: :ok
   def ask_to_close(pid, ref), do: GenServer.cast(pid, {:close_request, ref})
 
+  @doc """
+  Asks whether the window may close, through its `handle_close/1`, without closing it: the app quits
+  only if every window agrees. The answer is `{:hob_quit_answer, window_id, pid, ref, answer}`,
+  `:agreed` or `:refused`, to the coordinator.
+  """
+  @spec ask_to_quit(pid(), reference()) :: :ok
+  def ask_to_quit(pid, ref), do: GenServer.cast(pid, {:quit_request, ref})
+
   # ── GenServer callbacks ───────────────────────────────────────────────────
 
   # As in mob, every callback that can run app code redacts its failure here, before it
@@ -151,6 +159,15 @@ defmodule Hob.Window.Server do
   def handle_call(request, _from, state), do: unknown_request("call", request, state)
 
   @impl GenServer
+  def handle_cast({:quit_request, ref}, state) do
+    case state.native.drain(state.window_id) do
+      {:ok, events} -> handle_inputs(native_inputs(events) ++ [{:quit, ref}], events, state)
+      {:error, reason} -> drain_failed(reason, state)
+    end
+  catch
+    kind, reason -> CrashReport.reraise(kind, reason, __STACKTRACE__)
+  end
+
   def handle_cast({:close_request, ref}, state) do
     with {:ok, events} <- state.native.drain(state.window_id),
          {:noreply, state} <-
@@ -402,6 +419,19 @@ defmodule Hob.Window.Server do
     run_one(:close, [{:close_refused, ref} | rest], drawable(steps, state), state)
   end
 
+  # Asked like a close, but whatever the answer the window stays, in the state it returned.
+  defp run([{:quit, ref} | rest], steps, state) do
+    steps = drawable(steps, state)
+    result = call(:close, newest_socket(steps, state), state)
+    answer = if match?({:close, _socket}, result), do: :agreed, else: :refused
+    send(state.coordinator, {:hob_quit_answer, state.window_id, self(), ref, answer})
+
+    case result do
+      {_close_or_keep, socket} -> keep(socket, rest, steps, state)
+      :ignore -> run(rest, steps, state)
+    end
+  end
+
   defp run([{:close_refused, ref} | rest], steps, state) do
     send(state.coordinator, {:hob_close_refused, state.window_id, self(), ref})
     run(rest, steps, state)
@@ -425,12 +455,7 @@ defmodule Hob.Window.Server do
 
     case call(input, socket, state) do
       {:keep, socket} ->
-        {requests, socket} = Socket.take_requests(socket)
-        steps = [{socket, requests} | steps]
-
-        if closes_self?(requests, state),
-          do: {:closing, steps, rest},
-          else: run(rest, steps, state)
+        keep(socket, rest, steps, state)
 
       {:close, socket} ->
         {requests, socket} = Socket.take_requests(socket)
@@ -439,6 +464,15 @@ defmodule Hob.Window.Server do
       :ignore ->
         run(rest, steps, state)
     end
+  end
+
+  defp keep(socket, rest, steps, state) do
+    {requests, socket} = Socket.take_requests(socket)
+    steps = [{socket, requests} | steps]
+
+    if closes_self?(requests, state),
+      do: {:closing, steps, rest},
+      else: run(rest, steps, state)
   end
 
   defp newest_socket([{socket, _requests} | _older], _state), do: socket

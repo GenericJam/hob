@@ -90,7 +90,8 @@ defmodule Hob.Window do
   @doc """
   Answers a request to close the window, from its close button (the native event
   `{:window, :close_request}`), `Hob.Windows.close/3` or another window. Without it the
-  window closes. If it raises, the window stays open. If the window's process dies of it, the
+  window closes. When the app is to quit every window is asked too. Then one that answers `:close` stays
+  until all have agreed, and may be asked again. If it raises, the window stays open. If the window's process dies of it, the
   window stays closed.
   """
   @callback handle_close(socket()) :: {:close, socket()} | {:stay, socket()}

@@ -1367,6 +1367,173 @@ defmodule Hob.WindowsTest do
     end
   end
 
+  describe "quitting" do
+    setup do
+      :ok = stop_supervised(Windows)
+      test = self()
+      options = [native: Fake, close_timeout: 200, on_quit: fn -> send(test, :quit) end]
+      %{windows: start_supervised!({Windows, options}, id: :quitting)}
+    end
+
+    # Asks the test, which answers with `{pid, answer}`.
+    defp asks(test, name) do
+      fn socket ->
+        send(test, {:asked, name, self()})
+
+        receive do
+          {:answer, answer} -> {answer, Socket.update(socket, :asked, &(&1 + 1))}
+        end
+      end
+    end
+
+    defp open_asked(windows, name, args \\ %{}) do
+      args = Map.merge(%{close: asks(self(), name), asked: 0}, args)
+      {:ok, _id, pid} = Windows.open(windows, name, Scripted, args)
+      pid
+    end
+
+    defp answer(name, answer) do
+      assert_receive {:asked, ^name, pid}
+      send(pid, {:answer, answer})
+      pid
+    end
+
+    test "asks one after the other, and closes none before all agree", %{windows: windows} do
+      test = self()
+      terminate = fn reason, _socket -> send(test, {:terminated, self(), reason}) end
+      pids = for name <- [:a, :b], do: open_asked(windows, name, %{terminate: terminate})
+      :ok = Windows.quit(windows)
+      assert_receive {:asked, :a, a}
+      refute_receive {:asked, :b, _pid}, 20
+
+      # Another quit starts nothing new.
+      :ok = Windows.quit(windows)
+      send(a, {:answer, :close})
+      assert_receive {:asked, :b, b}
+      assert [a, b] == pids
+      assert Process.alive?(a)
+      assert Enum.all?(Fake.windows(), fn {_id, window} -> window.open? end)
+      refute_received {:terminated, _pid, _reason}
+
+      send(b, {:answer, :close})
+      assert_receive :quit
+      # Everything a window has to do as it closes is done by then.
+      for pid <- pids, do: assert_received({:terminated, ^pid, :shutdown})
+      refute Enum.any?(Fake.windows(), fn {_id, window} -> window.open? end)
+      assert Windows.list(windows) == []
+      refute_received :quit
+    end
+
+    test "is called off by the first that stays, which gets the focus", %{windows: windows} do
+      [a, b, c] = for name <- [:a, :b, :c], do: open_asked(windows, name)
+      assert focused(windows) == :c
+      :ok = Windows.quit(windows)
+      assert answer(:a, :close) == a
+      assert answer(:b, :stay) == b
+      await(fn -> focused(windows) == :b end)
+      assert %{status: :ok, assigns: %{asked: 1}} = state(windows, :a)
+      assert %{assigns: %{asked: 1}} = state(windows, :b)
+      refute_received {:asked, :c, _pid}
+      refute_received :quit
+
+      # As if nobody had asked: each can still refuse to close, and all are asked again.
+      closing = Task.async(fn -> Windows.close(windows, :a) end)
+      answer(:a, :stay)
+      assert Task.await(closing) == {:error, :refused}
+      :ok = Windows.quit(windows)
+      for name <- [:a, :b, :c], do: answer(name, :close)
+      assert_receive :quit
+      for pid <- [a, b, c], do: refute(Process.alive?(pid))
+    end
+
+    test "asks a window opened meanwhile, and not one that closed by itself", %{windows: windows} do
+      a = open_asked(windows, :a)
+      b = open_asked(windows, :b)
+      :ok = Windows.quit(windows)
+      assert_receive {:asked, :a, ^a}
+      open_asked(windows, :late)
+      send(b, {:run, &Socket.close_window/1})
+      await(fn -> Windows.whereis(windows, :b) == nil end)
+      send(a, {:answer, :close})
+      answer(:late, :close)
+      assert_receive :quit
+      refute_received {:asked, :b, _pid}
+    end
+
+    test "goes on without a window that closes or crashes as it is asked", %{windows: windows} do
+      crash = fn _socket -> exit(:kill_me) end
+      dies = fn _socket -> Process.exit(self(), :kill) end
+      closes = &{:close, Socket.close_window(&1)}
+      for {name, fun} <- [a: dies, b: closes], do: open_asked(windows, name, %{close: fun})
+      open_asked(windows, :last)
+      :ok = Windows.quit(windows)
+      answer(:last, :close)
+      assert_receive :quit
+
+      # One whose handle_close/1 only fails stays, as with its close button.
+      open_asked(windows, :fails, %{close: crash})
+      :ok = Windows.quit(windows)
+      refute_receive :quit, 50
+      assert %{status: :ok} = state(windows, :fails)
+    end
+
+    test "is given up for a window that doesn't answer, and does without it the next time", %{
+      windows: windows
+    } do
+      a = open_asked(windows, :a)
+      stuck = open_asked(windows, :stuck)
+
+      log =
+        capture_log(fn ->
+          :ok = Windows.quit(windows)
+          answer(:a, :close)
+          assert_receive {:asked, :stuck, ^stuck}
+          await(fn -> focused(windows) == :stuck end)
+          Process.sleep(300)
+        end)
+
+      assert log =~ "did not answer in time whether the app may quit"
+      assert Process.alive?(a) and Process.alive?(stuck)
+      refute_received :quit
+
+      :ok = Windows.quit(windows)
+      answer(:a, :close)
+      assert_receive :quit, 2_000
+      refute Process.alive?(stuck)
+    end
+
+    test "asks one again that has answered late", %{windows: windows} do
+      late = open_asked(windows, :late)
+      :ok = Windows.quit(windows)
+      assert_receive {:asked, :late, ^late}
+      Process.sleep(300)
+      send(late, {:answer, :close})
+      assert %{status: :ok, assigns: %{asked: 1}} = state(windows, :late)
+      refute_received :quit
+      :ok = Windows.quit(windows)
+      answer(:late, :stay)
+      assert %{status: :ok, assigns: %{asked: 2}} = state(windows, :late)
+      refute_received :quit
+    end
+
+    test "without a window just stops, and while developing only says so", %{windows: windows} do
+      :ok = Windows.quit(windows)
+      assert_receive :quit
+
+      :ok = stop_supervised(:quitting)
+      windows = start_supervised!({Windows, native: Fake}, id: :developing)
+
+      log =
+        capture_log(fn ->
+          :ok = Windows.quit(windows)
+          assert Windows.list(windows) == []
+        end)
+
+      assert log =~ "a release would stop here"
+      assert_raise ArgumentError, fn -> Windows.start_link(native: Fake, on_quit: :halt) end
+    end
+  end
+
   describe "stopping the coordinator" do
     test "waits for every window's terminate/2 and keeps its own reason", %{windows: windows} do
       test = self()
