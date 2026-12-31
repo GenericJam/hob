@@ -53,7 +53,8 @@ in `../gpui-base`. Seeing the changes: `diff -r` against the published crate.
   `PopupMenuItem::letter` underlines the letter that chooses an item.
 - **Menu bar** (`src/menu/app_menu_bar.rs`): `AppMenuBar::of` and `set_own` give a bar menus of its own
   (`BarMenu`); upstream has one set for the whole application. `open_by_letter` opens one by its
-  letter, `is_on_titles` says whether the keys go to the titles.
+  letter, `is_on_titles` says whether the keys go to the titles. A submenu that is opened
+  and entered in one step, as by its letter, keeps the focus, though it isn't drawn yet.
 - **Native menus** (`src/native_menu/mod.rs`): `native_menu::set_drawn_menus(true)` draws
   `NativeMenu` in the window on every platform, as on Linux. The menus of macOS and Windows block
   the app until a person dismisses them, which a headless window or an agent can't.

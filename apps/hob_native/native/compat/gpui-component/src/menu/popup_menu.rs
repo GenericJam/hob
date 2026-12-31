@@ -1083,6 +1083,14 @@ impl PopupMenu {
         None
     }
 
+    // HOB PATCH: for the menu bar. Also of a submenu that isn't drawn yet.
+    pub(super) fn submenu_has_focus(&self, window: &Window, cx: &App) -> bool {
+        self.active_submenu().is_some_and(|submenu| {
+            let submenu = submenu.read(cx);
+            submenu.focus_handle.is_focused(window) || submenu.submenu_has_focus(window, cx)
+        })
+    }
+
     pub fn is_empty(&self) -> bool {
         self.menu_items.is_empty()
     }

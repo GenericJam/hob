@@ -536,7 +536,11 @@ impl AppMenu {
         };
 
         let focus_handle = popup_menu.read(cx).focus_handle(cx);
-        if !focus_handle.contains_focused(window, cx) {
+        // HOB PATCH: nor from a submenu opened and entered in one step, by its letter. It isn't drawn
+        // yet, so the menu doesn't contain it.
+        if !focus_handle.contains_focused(window, cx)
+            && !popup_menu.read(cx).submenu_has_focus(window, cx)
+        {
             focus_handle.focus(window, cx);
         }
 
