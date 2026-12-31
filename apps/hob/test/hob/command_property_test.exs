@@ -43,8 +43,9 @@ defmodule Hob.CommandPropertyTest do
         WindowSpec.new(title, key: key, size: size, commands: [Command.new(id, "primary-s")])
       end
 
-      with {:ok, _window} <- refusable(window) do
-        assert String.valid?(title)
+      with {:ok, window} <- refusable(window) do
+        assert String.valid?(window.title)
+        assert window.title == title or not String.valid?(title)
         assert {:ok, _event} = Event.normalize(%{type: :command, window_id: 1, event: id})
       end
     end
@@ -54,9 +55,9 @@ defmodule Hob.CommandPropertyTest do
     assert_raise ArgumentError, ~r/one lowercase key/, fn -> Command.new("save", "s\n") end
   end
 
-  test "text that isn't UTF-8 is refused" do
+  test "a command's ID must be UTF-8, and a title is shown as well as it can be" do
     assert_raise ArgumentError, ~r/command id/, fn -> Command.new(<<255>>, "s") end
-    assert_raise ArgumentError, ~r/window title/, fn -> WindowSpec.new(<<255>>) end
+    assert WindowSpec.new(<<"caf", 233, ".jpg">>).title == "caf\uFFFD.jpg"
   end
 
   # Refusing is raising `ArgumentError`; anything else raised fails the test.

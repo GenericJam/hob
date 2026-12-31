@@ -106,18 +106,13 @@ pub(crate) fn render_button_component(
                 }
             }
             if let Some(event) = clipboard_event.as_ref() {
-                let text = super::display::bounded_clipboard_text(
-                    cx.read_from_clipboard().and_then(|item| item.text()),
-                );
+                let payload = super::display::clipboard_payload(cx.read_from_clipboard());
                 let _ = push_event(
                     &runtime,
                     NativeEvent::ClipboardRead {
                         window_id,
                         event: event.clone(),
-                        payload: crate::TransferPayload {
-                            text,
-                            external_paths: Vec::new(),
-                        },
+                        payload,
                     },
                 );
             }

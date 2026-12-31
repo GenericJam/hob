@@ -75,6 +75,11 @@ makes the app and its windows report light or dark and runs the appearance obser
 change of the system's setting does. `App::set_window_appearance` isn't that: it sets the
 window chrome, on macOS only. Tested in `src/hob_patch_tests.rs` and `environment_test.exs`.
 
+**`ExternalPaths::too_large`** (`src/interactive.rs`). Stands for files whose list was longer than the
+platform takes, so that a drop target can say so. It is one path with a zero in it, which no real one has:
+the crates for macOS and Windows build the struct, so it can't have another field. Used by
+`gpui_platform_linux` and `hob_nif`'s `drop_target.rs`.
+
 **`App::end_external_paths_drag`** (`src/app.rs`). Ends a drag of files from outside whose
 window closed under it and so never hears `FileDropEvent::Exited`; the next drag kept its paths
 otherwise. Tested in `hob_nif`'s `src/window.rs`.

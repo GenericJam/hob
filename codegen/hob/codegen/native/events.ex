@@ -38,7 +38,7 @@ defmodule Hob.Codegen.Native.Events do
   @spec encode_file_dialog_selected(
           Env.t(R.lifetime(:a)),
           R.u64(),
-          String.t(),
+          ExternalPath.t(),
           R.u64(),
           Term.t(R.lifetime(:a))
         ) :: R.nif_result(Term.t(R.lifetime(:a)))

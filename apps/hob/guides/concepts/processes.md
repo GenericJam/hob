@@ -1,11 +1,9 @@
 # Windows and their processes
 
 This is hob's new window core. Its windows are on the screen since 30 December 2026, tried on Linux
-(X11) only. They hear of clicks, edits and the close button, which is enough for text fields,
-buttons and most other controls. Menus, shortcuts, images by reference, file dialogs, the inspector
-and every other event are missing. What asks for one of them says so in the log and isn't shown, so
-no control looks alive and does nothing. `Hob.Native.GPUI` has the whole list. An app that needs
-those uses `Hob.Application` and `Hob.Runtime`
+(X11) only. Much is still missing, and `Hob.Native.GPUI` has the list. What asks for something
+missing says so in the log and isn't shown, so no control looks alive and does nothing. An app that
+needs more uses `Hob.Application` and `Hob.Runtime`
 ([Your first application](first-application.md)), which stay as they are.
 
 To see one: `mix run apps/hob/examples/two_windows/run.exs`.
@@ -114,6 +112,8 @@ over those after `use Hob.Window`.
   `handle_info({:click, :row, %{modifiers: [:shift]}}, socket)`. A plain click has `[]`.
 - **To refuse an edit, change nothing.** After a `{:change, tag, value}` the tree is sent even
   if it is the same, and the field goes back to it.
+- **`on_submit={tag}` arrives as `{:submit, tag, value}`,** and so for every other event:
+  [Events of a window](events.md) has them all.
 - **A tag is any term,** and comes back as it was: `on_click={{:open, path}}`. `on_click={nil}` is
   no click at all.
 - **A slow window gets every edit, late.** The field shows what is typed at once. The window's
@@ -152,7 +152,8 @@ are left. The reason in full is in the log.
 Two exceptions keep their message everywhere, and come as they are. They hold names from the app's code
 and no value. `Hob.Template.MissingAssignError` is a `@name` that isn't in the assigns.
 `Hob.Element.RefusedError` is an element that waits for an event it never gets, as `on_click` on a
-`<text>`, or one that can't work in a window yet, as a dropdown menu.
+`<text>`, or one that can't work in a window yet, as an image by
+reference.
 
 ## Closing
 

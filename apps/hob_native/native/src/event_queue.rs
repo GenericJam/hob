@@ -34,6 +34,10 @@ struct Queued<P> {
     /// The tree generation last drawn, and the one from which on events are heard.
     drawn: u64,
     heard_from: u64,
+    /// See `EventQueue::listener`.
+    listener: u64,
+    /// The process is new, and nothing has been drawn for it yet.
+    new_listener: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -91,6 +95,8 @@ impl<P> EventQueue<P> {
             reader,
             drawn: 0,
             heard_from: 0,
+            listener: 0,
+            new_listener: false,
         }))
     }
 
@@ -187,13 +193,25 @@ impl<P: Copy> EventQueue<P> {
         }
         queue.reader = Some(Reader::Process(process));
         queue.heard_from = generation;
+        queue.new_listener = true;
         Ok(())
     }
 
     /// The window is being drawn from its tree of `generation`: from now on that is what the user
     /// sees and acts on.
     pub(crate) fn drawn(&self, generation: u64) {
-        self.lock().drawn = generation;
+        let mut queue = self.lock();
+        queue.drawn = generation;
+        if queue.new_listener && generation >= queue.heard_from {
+            queue.new_listener = false;
+            queue.listener += 1;
+        }
+    }
+
+    /// Another number once a new process hears of what is drawn: it knows nothing of what the one
+    /// before was told. See `Reported`.
+    pub(crate) fn listener(&self) -> u64 {
+        self.lock().listener
     }
 
     /// Ends the queue: how many events nobody will see, and the process that has to be told, if
@@ -217,6 +235,38 @@ impl<P: Copy> EventQueue<P> {
     #[cfg(test)]
     pub(crate) fn waiting(&self) -> Vec<NativeEvent> {
         self.lock().events.clone()
+    }
+}
+
+/// What was last told of something that is told only when it changes, such as where an element is,
+/// and as which event: another one is about something else to the app.
+#[cfg(feature = "real-gpui")]
+#[derive(Clone, Debug)]
+pub(crate) struct Reported<T>(Option<(u64, String, T)>);
+
+#[cfg(feature = "real-gpui")]
+impl<T> Default for Reported<T> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+#[cfg(feature = "real-gpui")]
+impl<T: PartialEq> Reported<T> {
+    /// Whether `value` is news to `listener` (`EventQueue::listener`), which is told it then as
+    /// `event`.
+    pub(crate) fn is_news(&mut self, listener: u64, event: &str, value: T) -> bool {
+        if self.knows(listener, event, &value) {
+            return false;
+        }
+        self.0 = Some((listener, event.to_string(), value));
+        true
+    }
+
+    pub(crate) fn knows(&self, listener: u64, event: &str, value: &T) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|(told, name, last)| *told == listener && name == event && last == value)
     }
 }
 
@@ -282,6 +332,39 @@ mod tests {
 
         queue.drawn(7);
         assert_eq!(tell(&queue, edit(4)), Some(("second", Told::Events)));
+    }
+
+    #[test]
+    fn a_new_process_is_a_new_listener_from_its_first_picture_on() {
+        let queue = Queue::of_window("first");
+        queue.drawn(6);
+        let first = queue.listener();
+        queue.keep("windows").unwrap();
+        // Its tree may be drawn before it has the window. What that told nobody heard.
+        queue.drawn(7);
+        assert_eq!(queue.listener(), first);
+        queue.take_over("second", 7).unwrap();
+        assert_eq!(queue.listener(), first);
+
+        queue.drawn(7);
+        let second = queue.listener();
+        assert_ne!(second, first);
+        queue.drawn(7);
+        queue.drawn(8);
+        assert_eq!(queue.listener(), second);
+    }
+
+    #[cfg(feature = "real-gpui")]
+    #[test]
+    fn a_report_is_news_once_for_each_listener_and_event() {
+        let mut reported = Reported::default();
+        assert!(reported.is_news(0, "a", "here"));
+        assert!(!reported.is_news(0, "a", "here"));
+        assert!(reported.is_news(1, "a", "here"));
+        assert!(!reported.is_news(1, "a", "here"));
+        assert!(reported.is_news(1, "a", "there"));
+        assert!(reported.is_news(1, "b", "there"));
+        assert!(!reported.is_news(1, "b", "there"));
     }
 
     proptest! {

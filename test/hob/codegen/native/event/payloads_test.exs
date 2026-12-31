@@ -9,7 +9,7 @@ defmodule Hob.Codegen.Native.Event.PayloadsTest do
     items = Map.new(Payloads.items(), &{&1.name, &1})
     fields = fn name -> Enum.map(items[name].fields, & &1.name) end
     assert fields.(:ElementBoundsGeometry) == [:id, :x, :y, :width, :height, :coordinate_space]
-    assert fields.(:TransferPayload) == [:text, :external_paths]
+    assert fields.(:TransferPayload) == [:text, :external_paths, :refused]
 
     assert fields.(:TransferEventValue) == [
              :session_id,

@@ -158,8 +158,8 @@ endpoint against the app's.
 
 The result's `outcome` says what happened: `dropped on attachments`; `no drop: released
 over sidebar, which is no drop target for files`; `no drop: drop target attachments has
-no phx-drop handler`; `rejected: drop target attachments took no drop` (over 64 paths,
-or paths too long); or `cancelled: ...`. In layouts and `at`, a drop target for files
+no phx-drop handler`; `rejected: drop target attachments took no drop`; `refused:
+drop target attachments was offered more than 100,000 files or 16 MiB of paths`; or `cancelled: ...`. In layouts and `at`, a drop target for files
 has the feature `file_drop`. The same on macOS, Linux X11 and Wayland and Windows,
 headless too.
 

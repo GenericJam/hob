@@ -214,6 +214,23 @@ defmodule Hob.TestSupport.Desktop.Linux do
   def resize!(window_id, width, height),
     do: command!(["windowsize", window_id, to_string(width), to_string(height)])
 
+  # Files dragged from another program (the driver) and dropped at a point of the window, through
+  # the X server. `how` is one of the driver's words, for a source that behaves or for one that
+  # doesn't. Returns what the window told that program: `"taken"` or `"refused"`.
+  def drag_files!(window_id, x, y, paths, how \\ "at-once") do
+    path = Path.join(System.tmp_dir!(), "hob-drag-#{System.unique_integer([:positive])}")
+    plain? = &(&1 == ?/ or URI.char_unreserved?(&1))
+    File.write!(path, Enum.map(paths, &["file://", URI.encode(&1, plain?), "\r\n"]))
+
+    try do
+      "drag-files"
+      |> driver_output!([window_id, to_string(x), to_string(y), path, how])
+      |> String.trim()
+    after
+      File.rm(path)
+    end
+  end
+
   def capabilities do
     MapSet.new([
       :window_system,
