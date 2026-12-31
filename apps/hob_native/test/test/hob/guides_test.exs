@@ -85,7 +85,7 @@ defmodule Hob.GuidesTest do
     assert undefined =~ "no_such_function"
     assert [attribute] = Snippet.problems(~s|<div colour="red" />|)
     assert attribute =~ "colour"
-    assert [_syntax] = Snippet.problems("<div>")
+    assert [_syntax] = Snippet.problems("Hob.Runtime.snapshot(")
     assert Snippet.problems(~s|<UI.button id={file.id} label="Open" phx-click="open" />|) == []
   end
 

@@ -55,7 +55,14 @@ defmodule Hob.Maintainer.Snippet do
     _modules = Code.compile_string(source, "snippet.ex")
     :ok
   rescue
-    error -> {:error, Exception.message(error)}
+    error in [
+      ArgumentError,
+      CompileError,
+      MismatchedDelimiterError,
+      SyntaxError,
+      TokenMissingError
+    ] ->
+      {:error, Exception.message(error)}
   end
 
   # An example may have several elements, and a template has one.
