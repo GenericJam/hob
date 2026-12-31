@@ -49,6 +49,34 @@ defmodule Hob.Test.Native.WindowTest do
     def handle_info({:count, count}, socket), do: {:noreply, Socket.assign(socket, :count, count)}
   end
 
+  defmodule Page do
+    @moduledoc false
+    use Hob.Window
+
+    @impl Hob.Window
+    def render(assigns) do
+      ~HOB"""
+      <div class="flex w-full h-full">
+        <img :if={@page} id="page" raster={@page} />
+        <div id="next" class="w-[10px] h-[10px]"></div>
+      </div>
+      """
+    end
+
+    @impl Hob.Window
+    def handle_info({:page, page}, socket), do: {:noreply, Socket.assign(socket, :page, page)}
+  end
+
+  test "a picture is drawn at its size, and a tree has it", %{ui: ui} do
+    window = open_window!(ui, Page, %{page: nil})
+    assert %{x: 0.0} = bounds(ui, "next")
+
+    {:ok, page} = Hob.Picture.new(Hob.Raster.new(30, 20, :binary.copy(<<255, 0, 0, 255>>, 600)))
+    send_message(window, {:page, page})
+    assert %{x: 30.0} = bounds(ui, "next")
+    assert %{children: [%{attrs: %{raster: ^page}}, _next]} = tree(window)
+  end
+
   test "a click goes to the window's process, and its answer is drawn", %{ui: ui} do
     window = open_window!(ui, Notes, %{count: 1})
     assert_raise NativeError, fn -> bounds(ui, "reset") end

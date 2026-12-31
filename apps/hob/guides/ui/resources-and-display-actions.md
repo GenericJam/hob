@@ -205,8 +205,8 @@ the application decides what a drop means.
 - `drag_id` makes the container draggable once the pointer moves a few pixels;
   a press without movement remains a click. The preview follows just below and
   right of the pointer: `drag_label` is its text (default: the drag ID) and
-  `drag_image`, a raster resource id, shows that image (scaled to fit about
-  96 × 124 points) above it.
+  `drag_image` shows an image (scaled to fit about 96 × 124 points) above it: a
+  `Hob.Picture`, a `Hob.Raster`, or in a `Hob.View` the ID of a raster resource.
 - `phx-item-drag-start` and `phx-item-drag-end` are emitted on the source with
   `value: [drag_id]`. The end event follows every drag, whether or not a target
   accepted the drop, so applications can clear transient state.
@@ -254,7 +254,7 @@ end
 ```
 
 ```elixir
-<img raster={assigns.page} label="Page 1" class="w-[400px] h-[600px]" />
+<img raster={@page} label="Page 1" class="w-[400px] h-[600px]" />
 ```
 
 `page.width` and `page.height` are its size in pixels. While the assign is `nil` the `img` keeps its

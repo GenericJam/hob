@@ -3,6 +3,7 @@ defmodule Hob.Window.TreeTest do
 
   import Hob.Template, only: [sigil_HOB: 2]
 
+  alias Hob.Element
   alias Hob.Element.RefusedError
   alias Hob.Event.Tag
   alias Hob.Window.Tree
@@ -63,6 +64,7 @@ defmodule Hob.Window.TreeTest do
 
     assert shown == Hob.Picture.to_payload(picture)
     assert %{__type__: :picture, name: "#Hob.Picture<2x1>"} = shown
+    assert %{attrs: %{drag_image: ^shown}} = Tree.encode(~HOB|<item drag_image={@page}></item>|)
     assert %{type: :img} = Tree.encode(~HOB"<img raster={nil} />")
 
     assert_raise ArgumentError, ~r/drag_image/, fn ->

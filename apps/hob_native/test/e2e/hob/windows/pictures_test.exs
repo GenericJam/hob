@@ -4,10 +4,12 @@ defmodule Hob.Windows.PicturesE2ETest do
   import ExUnit.CaptureLog
   import Hob.Template, only: [sigil_HOB: 2]
 
+  alias Hob.Inspector
   alias Hob.Native.Backend
   alias Hob.Native.GPUI
   alias Hob.Picture
   alias Hob.Raster
+  alias Hob.Runtime
   alias Hob.Windows
 
   @red {255, 0, 0}
@@ -150,6 +152,35 @@ defmodule Hob.Windows.PicturesE2ETest do
       end)
 
     assert [_before, _after] = String.split(log, "grey box: no stream is called \"page 7\"")
+  end
+
+  test "the process after a crash is told of the grey box again", %{windows: windows} do
+    pages = start_supervised!({Agent, fn -> Hob.ResourceRef.new("page 7", :raster) end})
+
+    log =
+      capture_log(fn ->
+        {:ok, id, pid} = open(windows, :missing, Album, %{pages: pages})
+        assert_receive {:mounted, ^pid}, 5_000
+        assert {grey, grey, grey} = pixel(id, {50.0, 50.0})
+        assert assigns(windows, :missing).edits == 0
+        Process.exit(pid, :kill)
+        assert_receive {:mounted, next} when next != pid, 5_000
+        assert eventually(fn -> Windows.whereis(windows, :missing) == next end)
+        for _edit <- 1..5, do: send(next, :edit) && pixel(id, {50.0, 50.0})
+        assert assigns(windows, :missing).edits == 5
+      end)
+
+    assert length(String.split(log, "grey box: no stream is called \"page 7\"")) == 3
+  end
+
+  test "the tools show which picture an img has", %{windows: windows} do
+    page = picture(@red, 30)
+    {:ok, _id, _pid} = open(windows, :tools, Album, %{page: page})
+    assert %Picture{width: 30} = Inspector.assigns(windows).page
+    %{windows: [%{root: %{tree: %{children: [img | _text]}}}]} = Runtime.snapshot!(windows)
+    assert %{name: "#Hob.Picture<30x30>"} = img.attrs.raster
+    # As it goes over the endpoint and to an agent.
+    assert Inspector.Server.encode!(Inspector.Server.jsonable(img)) =~ "#Hob.Picture<30x30>"
   end
 
   test "a picture whose pixels are in another VM is a grey box, and the log says which",

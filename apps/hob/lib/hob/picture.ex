@@ -17,7 +17,7 @@ defmodule Hob.Picture do
       end
 
       # In render/1. An img whose raster is nil draws nothing, and keeps the size of its class.
-      <img raster={assigns.page} label="Page 1" class="w-[400px] h-[600px]" />
+      <img raster={@page} label="Page 1" class="w-[400px] h-[600px]" />
 
   Send it, keep it in assigns, in a cache process or in `:persistent_term`; it isn't copied. There
   is nothing to name and nothing to free: a picture goes once no process holds it and no window
