@@ -28,9 +28,15 @@ in `../gpui-base`. Seeing the changes: `diff -r` against the published crate.
   - The style's own minimum and maximum size count as far as the window holds them. Upstream
     lets a minimum height (its own 6rem too) run off a small window and ignores `max_h`.
 - **Buttons** (`src/button/button.rs`): `Button::observer` draws an element over the button that
-  isn't its content, so an icon button stays one. The dialog's close button uses it.
+  isn't its content, so an icon button stays one. The dialog's close button uses it. Outlined
+  danger, warning, success and info buttons have the text colour of the filled ones.
 - **Inputs** (`src/input/input.rs`): `Input::value_exposed(false)` keeps the text out of the
   accessibility tree. Upstream gives a masked field's once the eye button shows it.
+- **Default themes** (`src/theme/default-theme.json`, which can't have a mark): text has a contrast
+  of at least 4.5 to 1. Light: `danger`, `warning`, `success` and `info` are darker shades, and
+  their buttons have text of their own (`button.*.foreground`); so has `muted.foreground`. Dark:
+  text on a filled tag, the text of those buttons, and table headings. Upstream has 1.5 to 4.4.
+  A test in `hob_nif`'s `theme_colors.rs` measures them.
 - **Radio** (`src/radio.rs`): `Radio::focus_handle` tracks a handle its group owns, so the group
   can move the focus with the check.
 - **Switch** (`src/switch.rs`): `Switch::track_focus` tracks a handle the app keeps, as
