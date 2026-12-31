@@ -218,6 +218,10 @@ defmodule Hob.Native.Generated do
         :erlang.nif_error(:nif_not_loaded)
       end
 
+      def window_process_generation(_window_id) do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
       def window_process_dropped do
         :erlang.nif_error(:nif_not_loaded)
       end

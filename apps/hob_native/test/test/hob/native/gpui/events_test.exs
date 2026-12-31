@@ -20,6 +20,15 @@ defmodule Hob.Native.GPUI.EventsTest do
     assert %{phase: :up} = up
   end
 
+  test "what was typed into a masked field is marked" do
+    typed = native(:change, :secret, "hunter2")
+
+    assert Events.from_native([Map.put(typed, :masked, true), typed]) == [
+             {:masked, {:change, :secret, "hunter2"}},
+             {:change, :secret, "hunter2"}
+           ]
+  end
+
   test "a file that was picked, or wasn't" do
     selected = %{operation_id: 1, status: :selected, name: "a.png", size: 2, data: <<1, 2>>}
 

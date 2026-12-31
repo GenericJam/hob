@@ -7,6 +7,7 @@ defmodule Hob.Native.GPUI.Events do
   """
 
   alias Hob.Event.Tag
+  alias Hob.Event.Value
   alias Hob.Native.GPUI.Gaps
   alias Hob.Native.GPUI.TextEvents
   alias Hob.Native.RefusedTransfer
@@ -21,7 +22,7 @@ defmodule Hob.Native.GPUI.Events do
   Of a range, a selection, a place and a scroll position only the newest for each tag is there. A window that
   takes long to load rows would otherwise load all those that were scrolled past.
   """
-  @spec from_native([map()]) :: [Hob.Native.event()]
+  @spec from_native([map()]) :: [Hob.Native.drained()]
   def from_native(events) do
     Enum.each(events, &RefusedTransfer.log/1)
     events |> Enum.flat_map(&event/1) |> newest_states()
@@ -56,7 +57,8 @@ defmodule Hob.Native.GPUI.Events do
   # opened or a branch that is unfolded comes as a change, Enter in a dialog as a click.
   defp event(%{event: name} = native) do
     {kind, tag} = Tag.decode(name)
-    [{kind, tag, value(kind, native)}]
+    event = {kind, tag, value(kind, native)}
+    [if(native[:masked] == true, do: {:masked, event}, else: event)]
   end
 
   # ── About the window ──────────────────────────────────────────────────────
@@ -89,8 +91,7 @@ defmodule Hob.Native.GPUI.Events do
   defp value(:bounds, native), do: Map.take(native.value, [:x, :y, :width, :height])
 
   defp value(:pointer, %{value: [phase, x, y, width, height]}) do
-    phase = elem({:down, :move, :up}, trunc(phase))
-    %{phase: phase, x: x, y: y, width: width, height: height}
+    {:down, :move, :up} |> elem(trunc(phase)) |> Value.pointer({x, y}, {width, height})
   end
 
   defp value(kind, native) when kind in [:keydown, :keyup], do: %{key: native[:value]}

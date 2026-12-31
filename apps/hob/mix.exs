@@ -1,7 +1,7 @@
 defmodule Hob.MixProject do
   use Mix.Project
 
-  @version "0.1.0-rc.1"
+  @version "0.1.0-rc.2"
   @source_url "https://github.com/GenericJam/hob"
   @umbrella_root __DIR__ |> Path.dirname() |> Path.dirname()
   # False when the package is fetched as a dependency (parent directory is not `apps`).
@@ -214,6 +214,8 @@ defmodule Hob.MixProject do
         Testing: [
           Hob.Test,
           Hob.Test.UI,
+          Hob.Test.Window,
+          Hob.Test.Native,
           Hob.Test.Display,
           Hob.Stub,
           Hob.Stub.ReentryError,
@@ -330,6 +332,8 @@ defmodule Hob.MixProject do
       Hob.Remote.Client,
       Hob.Test,
       Hob.Test.UI,
+      Hob.Test.Window,
+      Hob.Test.Native,
       Hob.Test.Display,
       Hob.Stub,
       Hob.Stub.ReentryError,

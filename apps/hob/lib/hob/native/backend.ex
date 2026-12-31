@@ -327,6 +327,9 @@ defmodule Hob.Native.Backend do
   """
   def window_process_runtime(window_id), do: call(:window_process_runtime, [window_id])
 
+  @doc "Returns the number of the newest tree of a window that has a process of its own."
+  def window_process_generation(window_id), do: call(:window_process_generation, [window_id])
+
   @doc "How many events of windows that have a process were dropped, as they had closed."
   def window_process_dropped, do: call(:window_process_dropped, [])
 

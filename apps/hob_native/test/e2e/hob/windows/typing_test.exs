@@ -93,7 +93,7 @@ defmodule Hob.Windows.TypingE2ETest do
 
   describe "fast typing in a controlled field" do
     for field <- [:component, :primitive, :row] do
-      @tag @x11
+      @tag x11()
       test "ends as it was typed, beside a busy window: #{field}", %{windows: windows} do
         store = start_supervised!({Agent, fn -> "" end})
         id = open_field(windows, %{field: unquote(field), slow: 5, store: store})
@@ -115,7 +115,7 @@ defmodule Hob.Windows.TypingE2ETest do
       end
     end
 
-    @tag @x11
+    @tag x11()
     test "ends as it was typed when every edit takes 200 ms", %{windows: windows} do
       store = start_supervised!({Agent, fn -> "" end})
       id = open_field(windows, %{field: :component, slow: 200, store: store})
@@ -132,7 +132,7 @@ defmodule Hob.Windows.TypingE2ETest do
     end
 
     for field <- [:component, :primitive] do
-      @tag @x11
+      @tag x11()
       test "shows what the app made of it when it refuses some: #{field}", %{windows: windows} do
         store = start_supervised!({Agent, fn -> "" end})
 
@@ -153,7 +153,7 @@ defmodule Hob.Windows.TypingE2ETest do
     # What was typed and not handled goes with the process, and so does what is typed until the
     # next one has something on the screen. That is one piece, and all that may be missing.
     for field <- [:component, :primitive] do
-      @tag @x11
+      @tag x11()
       test "goes on in the same window when its process is killed: #{field}", %{windows: windows} do
         store = start_supervised!({Agent, fn -> "" end})
         id = open_field(windows, %{field: unquote(field), slow: 30, store: store})

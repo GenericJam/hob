@@ -104,6 +104,9 @@ over those after `use Hob.Window`.
 where it was when it was last closed, on the displays there are. Opening a name that is open focuses that window. From inside a window use
 `Hob.Socket.open_window/5`, `focus_window/2` and `close_window/2`.
 
+[Application tests](application-tests.html) shows how to test one, without a screen, and
+[Inspecting a running app](inspector.html) how to look at it and drive it while it runs.
+
 ## What to know
 
 - **Requests wait for the callback.** `start_async`, `open_window` and the others happen, in
@@ -163,8 +166,7 @@ are left. The reason in full is in the log.
 Two exceptions keep their message everywhere, and come as they are. They hold names from the app's code
 and no value. `Hob.Template.MissingAssignError` is a `@name` that isn't in the assigns.
 `Hob.Element.RefusedError` is an element that waits for an event it never gets, as `on_click` on a
-`<text>`, or one that can't work in a window yet, as an image by
-reference.
+`<text>`, or one that can't work in a window yet, as an image by reference.
 
 ## Closing
 

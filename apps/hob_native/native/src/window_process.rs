@@ -482,6 +482,11 @@ pub(crate) fn window_process_runtime_impl(env: Env, id: u64) -> NifResult<Term> 
     Ok((atoms::ok(), find(id)?.runtime.clone()).encode(env))
 }
 
+/// The number of the window's newest tree. The layout of a frame has that of the tree it drew.
+pub(crate) fn window_process_generation_impl(env: Env, id: u64) -> NifResult<Term> {
+    Ok((atoms::ok(), find(id)?.state.tree_generation()).encode(env))
+}
+
 pub(crate) fn window_process_dropped_impl(env: Env) -> NifResult<Term> {
     Ok((atoms::ok(), DROPPED.load(Ordering::Relaxed)).encode(env))
 }

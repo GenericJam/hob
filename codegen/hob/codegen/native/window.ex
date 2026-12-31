@@ -398,6 +398,11 @@ defmodule Hob.Codegen.Native.Window do
     do: window_process_runtime_impl(nif_env(), window_id)
   )
 
+  @spec window_process_generation(R.u64()) :: R.nif_result(term())
+  defnif(window_process_generation(window_id),
+    do: window_process_generation_impl(nif_env(), window_id)
+  )
+
   @spec window_process_dropped() :: R.nif_result(term())
   defnif(window_process_dropped(), do: window_process_dropped_impl(nif_env()))
 

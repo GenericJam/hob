@@ -32,13 +32,15 @@ To see windows of the new core: `mix run apps/hob/examples/two_windows/run.exs`.
 
 ## A window
 
-This is the goal, and it doesn't compile yet: `assign`, `UI` and `item` need imports that
-aren't there. What works today, in the same shape but written out, is in
-[Windows and their processes](apps/hob/guides/concepts/processes.md).
+This runs today, on Linux with X11, except for the menu: it is checked, but not shown yet. To make a
+window of your own, start with [Your first window](apps/hob/README.md#your-first-window).
 
 ```elixir
 defmodule Notes.EditorWindow do
-  use Hob.Window
+  use Hob.Window, title: "Notes", size: {600, 400}
+
+  import Hob.Menu, only: [item: 3]
+  import Hob.UI
 
   def mount(%{note: note}, _session, socket) do
     {:ok, assign(socket, note: note, changed?: false)}
@@ -48,8 +50,10 @@ defmodule Notes.EditorWindow do
     ~HOB"""
     <div class="flex flex-col gap-4 p-4">
       <text class="text-xl">{@note.title}</text>
-      <UI.input id="body" label="Note" value={@note.body} multiline on_change={:body} />
-      <UI.button id="save" label="Save" disabled={not @changed?} on_click={:save} />
+      <.input id="body" label="Note" value={@note.body} on_change={:body} />
+      <div class="flex">
+        <.button id="save" disabled={not @changed?} on_click={:save}>Save</.button>
+      </div>
     </div>
     """
   end
@@ -73,7 +77,7 @@ end
 ```
 
 The button and the menu item both send `{:click, :save, info}`, so one clause handles both.
-`info` has the keys held, such as Shift. The menu greys out when there is nothing to save,
+`info` has the keys held, such as Shift. The menu item greys out when there is nothing to save,
 because it is described from the same assigns as the rest of the window.
 
 ## What it will feel like

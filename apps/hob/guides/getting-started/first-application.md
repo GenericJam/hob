@@ -1,8 +1,9 @@
 # Your first application
 
-Hob keeps application state in ordinary Elixir processes and uses a display to
-present serializable snapshots. A local application combines one or more
-`Hob.View` modules, a `Hob.Application`, and an OTP-supervised `Hob.Runtime`.
+A window is a module that says what is in it and what a click does. This guide makes a list of tasks
+with one, `Hob.Window`. That is hob's new way to make windows. It is tried on Linux (X11) only, and has
+no menus or file dialogs yet: `Hob.Native.GPUI` lists what is missing. The other way is
+[further down](#an-application-with-views).
 
 ## Prerequisites
 
@@ -31,7 +32,167 @@ RUST_FONTCONFIG_DLOPEN=1 mix compile
 `mix hob.doctor` checks these prerequisites, the built NIF and the application's
 identity and icon, and prints a fix for each problem it finds.
 
-## Run the examples
+## A window
+
+Make a project with `mix new todo --sup` and add hob's packages, as in
+[the README](readme.html#your-first-window). Then put the window in `lib/todo/window.ex`:
+
+```elixir
+defmodule Todo.Window do
+  use Hob.Window, title: "To-do", size: {420, 560}
+
+  import Hob.UI
+
+  @impl true
+  def mount(_args, _session, socket) do
+    {:ok, assign(socket, draft: "", tasks: [], next_id: 1)}
+  end
+
+  @impl true
+  def render(assigns) do
+    ~HOB"""
+    <div class="flex flex-col w-full h-full gap-4 p-4 bg-white text-slate-900">
+      <div class="flex gap-2">
+        <div class="grow">
+          <.input
+            id="draft"
+            label="New task"
+            placeholder="What is to be done?"
+            value={@draft}
+            on_change={:draft}
+            on_submit={:add}
+          />
+        </div>
+        <.button id="add" variant="primary" disabled={@draft == ""} on_click={:add}>Add</.button>
+      </div>
+      <text :if={@tasks == []} class="text-slate-500">Nothing to do</text>
+      <div
+        :for={task <- @tasks}
+        class={["flex items-center justify-between gap-2", task.done && "opacity-50"]}
+      >
+        <.checkbox id={"done-#{task.id}"} checked={task.done} on_change={{:done, task.id}}>
+          {task.title}
+        </.checkbox>
+        <.button id={"delete-#{task.id}"} on_click={{:delete, task.id}}>Delete</.button>
+      </div>
+      <text :if={@tasks != []} class="text-sm text-slate-500">
+        {Enum.count(@tasks, & &1.done)} of {length(@tasks)} done
+      </text>
+    </div>
+    """
+  end
+
+  @impl true
+  def handle_info({:change, :draft, draft}, socket) do
+    {:noreply, assign(socket, draft: draft)}
+  end
+
+  def handle_info({:submit, :add, _draft}, socket), do: {:noreply, add(socket)}
+  def handle_info({:click, :add, _info}, socket), do: {:noreply, add(socket)}
+
+  def handle_info({:change, {:done, id}, done}, socket) do
+    set = fn task -> if task.id == id, do: %{task | done: done}, else: task end
+    {:noreply, update(socket, :tasks, &Enum.map(&1, set))}
+  end
+
+  def handle_info({:click, {:delete, id}, _info}, socket) do
+    {:noreply, update(socket, :tasks, &Enum.reject(&1, fn task -> task.id == id end))}
+  end
+
+  defp add(%{assigns: %{draft: ""}} = socket), do: socket
+
+  defp add(%{assigns: %{draft: draft, tasks: tasks, next_id: id}} = socket) do
+    task = %{id: id, title: draft, done: false}
+    assign(socket, draft: "", tasks: tasks ++ [task], next_id: id + 1)
+  end
+end
+```
+
+Open it when the application starts, in `lib/todo/application.ex`:
+
+```elixir
+defmodule Todo.Application do
+  use Application
+
+  @impl true
+  def start(_type, _args) do
+    native = Application.get_env(:todo, :native, Hob.Native.GPUI)
+    children = [{Hob.Windows, native: native, name: Todo.Windows, app_name: "To-do"}]
+    options = [strategy: :one_for_one, name: Todo.Supervisor]
+
+    with {:ok, supervisor} <- Supervisor.start_link(children, options),
+         {:ok, _id, _pid} <- Hob.Windows.open(Todo.Windows, :main, Todo.Window) do
+      {:ok, supervisor}
+    end
+  end
+end
+```
+
+`mix run --no-halt` shows it. What happens there:
+
+- **`mount/3` makes the first assigns**, the window's state. `assign` and `update` change them.
+- **`render/1` draws the window from them**, again after every message that changed something. `@tasks` is
+  `assigns.tasks`. `<.button>` is `button/1` of `Hob.UI`. In a list of classes, `nil` and `false` count for
+  nothing. See [Templates and elements](templates-and-elements.html).
+- **An event is a message.** `on_click={:add}` sends `{:click, :add, info}` and `on_change={:draft}` sends
+  `{:change, :draft, value}`. Enter in the field sends `{:submit, :add, value}`, from `on_submit={:add}`.
+  [Events of a window](events.html) has them all. What stands in the braces is up to you: `{:delete, task.id}` says which task.
+- **A field shows what is in the assigns.** `value={@draft}` empties it once the task is added.
+- **The window is a process**, so a message from another process, a timer or a PubSub topic comes to the same
+  `handle_info/2`.
+
+Closing the window doesn't end the app. [Windows and their processes](processes.html) has the rest: more
+windows, slow work, a window that asks before it closes, and what happens after a crash.
+
+## Test it
+
+`Hob.Test` opens the window without a screen. This is `test/todo/window_test.exs`:
+
+```elixir
+defmodule Todo.WindowTest do
+  use Hob.Test, async: true
+
+  test "adds a task and marks it as done" do
+    window = open_window!(Todo.Window)
+    assert text(window) =~ "Nothing to do"
+
+    window |> change(:draft, "Buy milk") |> click(:add)
+    assert %{draft: "", tasks: [%{id: 1, title: "Buy milk"}]} = assigns(window)
+
+    change(window, {:done, 1}, true)
+    assert text(window) =~ "1 of 1 done"
+  end
+
+  test "Enter adds a task too, and Delete takes it away" do
+    window = open_window!(Todo.Window)
+
+    window |> change(:draft, "Water the plants") |> dispatch({:submit, :add, "Water the plants"})
+    assert text(window) =~ "Water the plants"
+
+    click(window, {:delete, 1})
+    assert text(window) =~ "Nothing to do"
+  end
+end
+```
+
+`mix test` starts the application as well. So that its own window needs no screen either, add this to
+`config/config.exs`:
+
+```elixir
+if config_env() == :test do
+  config :todo, native: Hob.Test.Native
+end
+```
+
+[Application tests](application-tests.html) has the other helpers.
+
+## An application with views
+
+The older way has menus, file dialogs and a display on another machine. Its application state is in ordinary
+Elixir processes too, and a display presents snapshots of it. An app has one or more `Hob.View`
+modules, a `Hob.Application`, and an OTP-supervised `Hob.Runtime`.
+
+### Run the examples
 
 The getting-started examples form a short progression:
 
@@ -52,7 +213,7 @@ Their application modules live under `examples/getting_started/support/`, so
 they can also be loaded without starting a native display and tested through
 `Hob.Test`.
 
-## Define a view
+### Define a view
 
 A view renders a `%Hob.Element{}` tree from assigns. The `~HOB` sigil accepts
 HEEx-shaped tags, expressions, aliases, native components, and named slots.
@@ -74,7 +235,7 @@ defmodule MyApp.WelcomeView do
 end
 ```
 
-## Define an application
+### Define an application
 
 An application's `mount/1` callback returns its initial windows. Each root view
 owns its own assigns.
@@ -116,6 +277,85 @@ children = [
 ]
 
 Supervisor.start_link(children, strategy: :one_for_one)
+```
+
+### Controlled events
+
+Interactive native controls are controlled by root-view assigns:
+
+```elixir
+<Hob.UI.field
+  label="Display name"
+  required={true}
+  help="Used in shared workspace activity."
+  error={@errors[:name]}
+>
+  <Hob.UI.input
+    id="display-name"
+    label="Display name"
+    value={@name}
+    focus_request={@name_focus_request}
+    phx-change="name_changed"
+    phx-submit="save"
+  />
+</Hob.UI.field>
+```
+
+```elixir
+@impl Hob.View
+def handle_event("name_changed", %{value: name}, assigns),
+  do: {:noreply, %{assigns | name: name}}
+```
+
+`phx-submit` is optional and emits Enter activation with the input's current
+string value. Increment `focus_request` when an application-owned transition,
+such as failed validation, should move native focus back to the input.
+
+Stable string IDs preserve native focus, editing state, popup state, and
+selection across snapshots. Duplicate IDs are rejected before reaching a
+display.
+
+### Updates from OTP processes
+
+Views can also handle application messages independently of pointer and keyboard
+input:
+
+```elixir
+@impl Hob.View
+def handle_info(:tick, assigns),
+  do: {:noreply, %{assigns | elapsed: assigns.elapsed + 1}}
+```
+
+A supervised worker delivers the message through the runtime:
+
+```elixir
+{:ok, _snapshot} = Hob.Runtime.send_view(MyApp.Runtime, 1, :tick)
+```
+
+`send_view/3` updates the selected root view, synchronizes the display, and
+publishes the same typed runtime update used by other state transitions. It
+returns once the display holds the new tree; the window draws it on its next frame
+(`Hob.Runtime.await_frame/3` waits for that frame). The Focus Timer shows this
+pattern with a `GenServer` using `Process.send_after/3`.
+
+### Test without a native window
+
+The examples use normal application modules, so the same behavior can be tested
+without a NIF or display server:
+
+```elixir
+defmodule MyApp.TimerTest do
+  use Hob.Test, async: true
+
+  test "advances from an OTP message" do
+    runtime = start_runtime!(GettingStarted.FocusTimer.App, args: %{seconds: 2})
+
+    click(runtime, "start")
+    send_view(runtime, :tick)
+
+    assert %{remaining: 1, status: :running} = assigns(runtime)
+  end
+end
 ```
 
 ## Identity and icon
@@ -200,85 +440,6 @@ nothing is written when an image is refused. Run it again after changing either 
 and commit the results with it; see
 [Native builds and deployment](../deployment/native-builds.md#application-icons) for
 how release tooling uses them.
-
-## Controlled events
-
-Interactive native controls are controlled by root-view assigns:
-
-```elixir
-<Hob.UI.field
-  label="Display name"
-  required={true}
-  help="Used in shared workspace activity."
-  error={@errors[:name]}
->
-  <Hob.UI.input
-    id="display-name"
-    label="Display name"
-    value={@name}
-    focus_request={@name_focus_request}
-    phx-change="name_changed"
-    phx-submit="save"
-  />
-</Hob.UI.field>
-```
-
-```elixir
-@impl Hob.View
-def handle_event("name_changed", %{value: name}, assigns),
-  do: {:noreply, %{assigns | name: name}}
-```
-
-`phx-submit` is optional and emits Enter activation with the input's current
-string value. Increment `focus_request` when an application-owned transition,
-such as failed validation, should move native focus back to the input.
-
-Stable string IDs preserve native focus, editing state, popup state, and
-selection across snapshots. Duplicate IDs are rejected before reaching a
-display.
-
-## Updates from OTP processes
-
-Views can also handle application messages independently of pointer and keyboard
-input:
-
-```elixir
-@impl Hob.View
-def handle_info(:tick, assigns),
-  do: {:noreply, %{assigns | elapsed: assigns.elapsed + 1}}
-```
-
-A supervised worker delivers the message through the runtime:
-
-```elixir
-{:ok, _snapshot} = Hob.Runtime.send_view(MyApp.Runtime, 1, :tick)
-```
-
-`send_view/3` updates the selected root view, synchronizes the display, and
-publishes the same typed runtime update used by other state transitions. It
-returns once the display holds the new tree; the window draws it on its next frame
-(`Hob.Runtime.await_frame/3` waits for that frame). The Focus Timer shows this
-pattern with a `GenServer` using `Process.send_after/3`.
-
-## Test without a native window
-
-The examples use normal application modules, so the same behavior can be tested
-without a NIF or display server:
-
-```elixir
-defmodule MyApp.TimerTest do
-  use Hob.Test, async: true
-
-  test "advances from an OTP message" do
-    runtime = start_runtime!(GettingStarted.FocusTimer.App, args: %{seconds: 2})
-
-    click(runtime, "start")
-    send_view(runtime, :tick)
-
-    assert %{remaining: 1, status: :running} = assigns(runtime)
-  end
-end
-```
 
 Continue with [UI components](components.html),
 [Overlays and menus](overlays-and-menus.html), [Testing Hob applications](overview.html),

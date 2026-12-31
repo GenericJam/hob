@@ -28,62 +28,82 @@ change three files.
 ```elixir
 defp deps do
   [
-    {:hob, "~> 0.1.0-rc.1"},
-    {:hob_components, "~> 0.1.0-rc.1"},
-    {:hob_native, "~> 0.1.0-rc.1"}
+    {:hob, "~> 0.1.0-rc.2"},
+    {:hob_components, "~> 0.1.0-rc.2"},
+    {:hob_native, "~> 0.1.0-rc.2"}
   ]
 end
 ```
 
-2. Put a view and an application in `lib/counter_app.ex`:
+2. Put the window in `lib/counter/window.ex`:
 
 ```elixir
-defmodule CounterView do
-  use Hob.View
-  alias Hob.UI
+defmodule Counter.Window do
+  use Hob.Window, title: "Counter", size: {420, 280}
 
+  import Hob.UI
+
+  @impl true
+  def mount(_args, _session, socket) do
+    {:ok, assign(socket, count: 0)}
+  end
+
+  @impl true
   def render(assigns) do
     ~HOB"""
-    <div class="flex grow flex-col items-center justify-center w-full gap-4 bg-slate-950">
-      <text class="text-3xl font-semibold text-white">Count: {@count}</text>
-      <UI.button id="increment" label="Increment" variant="primary" phx-click="increment" />
+    <div class="flex flex-col w-full h-full items-center justify-center gap-4 bg-white">
+      <text class={["text-3xl font-semibold", @count < 0 && "text-red-600"]}>Count: {@count}</text>
+      <div class="flex gap-2">
+        <.button id="less" on_click={:less}>Less</.button>
+        <.button id="more" variant="primary" on_click={:more}>More</.button>
+      </div>
     </div>
     """
   end
 
-  def handle_event("increment", _event, assigns) do
-    {:noreply, %{assigns | count: assigns.count + 1}}
+  @impl true
+  def handle_info({:click, :less, _info}, socket) do
+    {:noreply, update(socket, :count, &(&1 - 1))}
   end
-end
 
-defmodule CounterApp do
-  use Hob.Application
-
-  def mount(_args) do
-    {:ok,
-     [
-       window "Counter" do
-         size(420, 280)
-         root(CounterView, count: 0)
-       end
-     ]}
+  def handle_info({:click, :more, _info}, socket) do
+    {:noreply, update(socket, :count, &(&1 + 1))}
   end
 end
 ```
 
-3. Start the application in `lib/counter/application.ex`:
+3. Open it when the application starts, in `lib/counter/application.ex`:
 
 ```elixir
-children = [CounterApp]
+defmodule Counter.Application do
+  use Application
+
+  @impl true
+  def start(_type, _args) do
+    children = [{Hob.Windows, native: Hob.Native.GPUI, name: Counter.Windows, app_name: "Counter"}]
+    options = [strategy: :one_for_one, name: Counter.Supervisor]
+
+    with {:ok, supervisor} <- Supervisor.start_link(children, options),
+         {:ok, _id, _pid} <- Hob.Windows.open(Counter.Windows, :main, Counter.Window) do
+      {:ok, supervisor}
+    end
+  end
+end
 ```
 
-`mix deps.get` and then `mix run --no-halt` opens the window. 0.1.0-rc.1 itself also needs this line in
-`config/config.exs`, or it stops with "argument error"; later versions don't:
-`config :hob_native, Hob.Native, host: :gpui_component`.
+`mix deps.get` and then `mix run --no-halt` opens the window.
 
-`assigns` remains authoritative Elixir state. Pointer, keyboard, and accessible
-activation return through the same typed event path; Rust does not become a
-second application state system.
+**This needs the version after 0.1.0-rc.2.** That one and 0.1.0-rc.1 don't have these templates yet; what
+they run is in [their README](https://github.com/GenericJam/hob/blob/v0.1.0-rc.2/apps/hob/README.md#your-first-window).
+
+The window is a process. Its state is in its assigns, a click arrives as a message in `handle_info/2`,
+and the window is drawn again from what the callback returns. Every window has a process of its own, so
+one that is slow or crashes leaves the others alone.
+
+`Hob.Window` is new. It is tried on Linux (X11) only, and has no menus or file dialogs yet:
+`Hob.Native.GPUI` lists what is missing. An app that needs those now, or a display on another machine,
+uses `Hob.Application` and `Hob.View`, which are in the same packages:
+[Your first application](guides/getting-started/first-application.md) shows both.
 
 `hob_native` downloads its library ready-made for macOS on Apple silicon, for Linux on x86-64
 with glibc, and for Windows on x86-64. Elsewhere it is built from source, which needs Rust
@@ -102,8 +122,8 @@ RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/04_controlled
 RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/05_multiple_windows.exs
 ```
 
-See [Your first application](guides/getting-started/first-application.md) for supervision,
-controlled components, event handling, and native prerequisites.
+These use `Hob.Application` and `Hob.View`. For a `Hob.Window`:
+`mix run apps/hob/examples/two_windows/run.exs`.
 
 ## Why Hob
 

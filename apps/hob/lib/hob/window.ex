@@ -4,6 +4,7 @@ defmodule Hob.Window do
 
   `Hob.Windows` opens it, and `Hob.Native.GPUI` shows it; its docs say what is still missing there
   that a `Hob.View` in `Hob.Runtime` has.
+  `Hob.Test.open_window!/3` opens it in a test, without a screen.
 
       defmodule MyApp.Todo do
         use Hob.Window, title: "To-do", size: {420, 560}

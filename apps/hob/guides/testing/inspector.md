@@ -13,6 +13,9 @@ state, targets are selectors, actions wait until they can act, assertions retry,
 the parts the operating system draws (file dialogs, the menu bar) are driveable in the
 library, the same on macOS, Windows and Linux.
 
+It works the same on both kinds of app, that of a `Hob.Application` and that of `Hob.Window`s.
+[Windows with a process of their own](#windows-with-a-process-of-their-own) says what differs.
+
 ## The agent loop
 
 1. **Launch** the app with `HOB_INSPECT=1` (`HOB_INSPECT=1 mix run --no-halt`, or
@@ -97,7 +100,9 @@ With `HOB_INSPECT=1`, queue the answer before the action that opens a file dialo
 system dialog opens. With nothing queued the system dialog opens as usual, and only a
 person can answer it. `file_chooser` alone lists the queued answers. An answer no dialog
 used stays queued for the next dialog; `file_chooser --clear` drops them all. `menus`
-lists the application menus and `menu File Save` chooses an item as the menu bar would.
+lists the application menus and `menu File Save` chooses an item as the menu bar would. In an app of
+`Hob.Windows` each window has its own menus (`--window`), and a path goes as deep as they do:
+`menu File Export PDF`.
 
 A text field's context menu (Cut, Copy, Paste, Select All, from a right-click) is drawn
 in the window while the inspector is on (`HOB_INSPECT=1`, `mix hob.server`, or once
@@ -406,7 +411,7 @@ HOB_INSPECT=1 mix run --no-halt          # then: mix hob.inspect aria_snapshot
 `mix hob.server` (the `hob_dev` package) sets `HOB_INSPECT=1` itself for the apps it
 launches. `mix hob.dev` is unrelated: it runs the bundled examples with source reload.
 
-Each runtime then records its windows' layout every frame and opens a local endpoint
+Each `Hob.Runtime` or `Hob.Windows` then records its windows' layout every frame and opens a local endpoint
 (127.0.0.1, a random port and token, written owner-only to
 `<user cache>/hob/inspect/<os pid>-<n>.json` and removed when the app stops). Without
 the variable nothing is recorded or opened. `HOB_INSPECT_FILE=<path>` writes the endpoint file there instead,
@@ -688,7 +693,7 @@ went (`focused`).
   which one an app runs. `precompiled` is `nil` for a source build; for a downloaded
   precompiled release it names the release `version`, the Rust `target`, the `variant`,
   the `artifact` (archive) and its `checksum`, and `commit` is the release's commit.
-- `windows`: each window's id, title, size, platform, screen bounds, scale and focus, and
+- `windows`: each window's id, name (of a `Hob.Window`), title, size, platform, screen bounds, scale and focus, and
   what the operating system knows it by: `handle` (the `HWND`, X11 window, Wayland
   surface or `NSView`, in hex), the process's `pid`, `dpi` (Windows: the window's;
   elsewhere 96 × scale), `icon` (`set`: whether it shows the application icon, the Dock
@@ -1128,6 +1133,39 @@ snapshot:
 differences: []
 ```
 
+## Windows with a process of their own
+
+Nothing has to be set up for `Hob.Window`s: start the app with `HOB_INSPECT=1`, and every command
+here works on it. The endpoint opens with the first window.
+
+```sh
+HOB_INSPECT=1 mix run --no-halt
+mix hob.inspect windows
+mix hob.inspect aria_snapshot --window settings
+mix hob.inspect click '{"role": "button", "name": "Save"}' --window settings
+mix hob.inspect assigns --window settings
+```
+
+What differs:
+
+- **A window has a name**, the one it was opened with. `--window` and `window` take it as text, or the
+  id. Without either, commands use the first window. A window that isn't there yet is waited for, up to
+  the timeout: an app opens its windows one after the other.
+- **Events show the tag**: `on_click={{:remove, 3}}` is `{"type": "click", "event": ["remove", 3]}`, and in
+  `tree` `"events": {"click": ["remove", 3]}`. An event whose handler raised, or that no clause of
+  `handle_info/2` takes, has an `error`, which says what the log says: in development in full, in
+  production the exception and the line without its message. A trace and a flow's report, which people
+  share, never have the message. What was typed into a masked field is
+  `[masked]` in all of them, also in development.
+- **A window that is busy holds up no other.** `windows` says `"busy": true`, and `assigns` shows what the
+  window had before the callback it is in. A look at its layout, or an action, waits for it up to the
+  timeout and then says that it is busy.
+- **`settle` waits for one window**, the one it is given.
+- **`close` asks the window**, which can refuse in `handle_close/1`.
+- **`runtime` in `eval`** is the app's `Hob.Windows`: `Hob.Windows.whereis(runtime, :settings)`.
+- **Menus, file dialogs and the UI scale** aren't there yet in these windows. Their commands fail and
+  say so.
+
 ## Tracing
 
 A trace records what is done to the app, step by step, as Playwright's traces do. Start
@@ -1516,7 +1554,7 @@ From Elixir: `Hob.Inspector.Coverage.start(runtime)`, `report(runtime)`,
 ## From Elixir
 
 ```elixir
-runtime = hd(Hob.Inspector.runtimes())
+runtime = hd(Hob.Inspector.runtimes())    # or the name of your Hob.Windows: MyApp.Windows
 Hob.Inspector.layout(runtime)
 Hob.Inspector.drag(runtime, "grip-3", {640, 410}, steps: 20)
 Hob.Inspector.drop_files(runtime, "attachments", ["/tmp/report.pdf"])

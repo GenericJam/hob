@@ -69,6 +69,7 @@ window through `handle_close/1`, and Quit asks every window before it stops the 
 (`Hob.Windows.quit/1`).
 
 On Windows and Linux Alt goes to the bar, Alt with a letter opens a menu, and a letter chooses in it.
+The arrow that points at a submenu goes into it: Left, when there was only room on the left.
 Icons aren't drawn yet; the log says so once.
 
 To name one of these in another language, or put it elsewhere, write an item with the tag `:about`,

@@ -213,6 +213,12 @@ defmodule Hob.Native do
   `c:open/4` doesn't ask for the focus. On Linux the window manager may give it to a new window all
   the same, and then that is told like any other.
 
+  ## Tools
+
+  `Hob.Inspector` looks at a window and drives it through `c:tool/3`, with the requests `Hob.Display`
+  has for the same. Both functions for it are optional. A stand-in without them has windows with a tree
+  and assigns, and nothing on a screen.
+
   ## Who calls what, on which thread
 
     * **The window's own process**, which is its `notify`, calls `c:open/4`, `c:update/2` and
@@ -342,6 +348,14 @@ defmodule Hob.Native do
           scale: float()
         }
 
+  @typedoc """
+  An event as `c:drain/1` gives it. One that holds what was typed into a masked field is marked by the
+  native side, which is the only one that knows: the field can be gone from the tree by the time its
+  window gets the event. The app gets the event without the mark. Tools and logs show the kind and the
+  tag, and never the value.
+  """
+  @type drained :: event() | {:masked, element_event()}
+
   @typedoc "`:unknown_window` means that no window with this ID is open for the caller."
   @type error :: {:error, :unknown_window | term()}
 
@@ -406,7 +420,7 @@ defmodule Hob.Native do
   Any error ends the window's process, which loses the user's unsaved work: the notice is used up,
   so the window would never hear another event. A lock that is held is to be waited for.
   """
-  @callback drain(window_id()) :: {:ok, [event()]} | error()
+  @callback drain(window_id()) :: {:ok, [drained()]} | error()
 
   @doc """
   Brings the window to the front and asks the system to give it the focus.
@@ -449,4 +463,26 @@ defmodule Hob.Native do
   been closed already.
   """
   @callback close(window_id()) :: :ok | error()
+
+  @doc """
+  The requests `c:tool/3` can answer here, such as `:inspect_layout`. One that can't work in this
+  build or on this system, such as `:capture_window` without window capture, isn't among them.
+  """
+  @callback tools() :: [atom()]
+
+  @doc """
+  Answers a tool. `request` and `args` are a callback of `Hob.Display` and its arguments after the
+  display and the window: `tool(7, :capture_window, [[rect: {0, 0, 10, 10}]])`.
+
+  One is not a display's: `:generation`, without arguments, is the number of the window's newest tree.
+  A layout has the number of the tree that was drawn, so that a tool can tell which one it shows.
+
+  `:clock`, `:environment` and `:observe_input` are about the app, and any of its windows will do.
+  `:observe_input` answers with the input of the window that is given. Any process may call this,
+  and it may take long.
+  """
+  @callback tool(window_id(), request :: atom(), args :: [term()]) ::
+              :ok | {:ok, term()} | {:error, term()}
+
+  @optional_callbacks tools: 0, tool: 3
 end

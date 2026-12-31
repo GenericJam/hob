@@ -250,6 +250,10 @@ defmodule Hob.Native.Facade do
         apply(Hob.Native.Backend.module(), :window_process_runtime, [_window_id])
       end
 
+      def window_process_generation(_window_id) do
+        apply(Hob.Native.Backend.module(), :window_process_generation, [_window_id])
+      end
+
       def window_process_dropped() do
         apply(Hob.Native.Backend.module(), :window_process_dropped, [])
       end
