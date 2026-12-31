@@ -467,6 +467,27 @@ defmodule Hob.SettingsTest do
     end
   end
 
+  defmodule Stuck do
+    # A repo whose database never answers.
+    def query(_sql, _params, _opts), do: Process.sleep(:infinity)
+  end
+
+  test "what isn't saved when the database doesn't answer is told before the supervisor's patience ends" do
+    start_supervised!(%{id: Stuck, start: {Agent, :start_link, [fn -> nil end, [name: Stuck]]}})
+    Application.put_env(:hob, :repo, Stuck)
+
+    log =
+      capture_log(fn ->
+        :ok = Settings.put(:zoom, 2)
+        ref = Process.monitor(Settings)
+        stop_supervised!(Settings)
+        # Not `:killed`, which a supervisor does after 5 seconds, and then nothing is told.
+        assert_receive {:DOWN, ^ref, :process, _pid, :shutdown}
+      end)
+
+    assert log =~ ~s(could not save ["zoom"]: it doesn't answer)
+  end
+
   test "a repo in the config that doesn't exist is no reason to crash" do
     Application.put_env(:hob, :repo, Hob.SettingsTest.Mistyped)
 

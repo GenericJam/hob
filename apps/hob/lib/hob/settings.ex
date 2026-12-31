@@ -56,6 +56,8 @@ defmodule Hob.Settings do
   @patience 200
   @first_patience 5_000
   @retry_after 1_000
+  # Less than the 5 seconds a supervisor gives this process to stop.
+  @last_patience 4_000
 
   @type key :: atom() | String.t()
 
@@ -123,7 +125,7 @@ defmodule Hob.Settings do
   Unlike the others this can take as long as the database does, about 5 seconds if another copy
   of the app keeps it. Call it where the app stops, in `c:Application.prep_stop/1`: by the time
   hob stops, the app's repo has. `{:error, reason}` says why something isn't saved; it is still
-  tried again.
+  tried again. When hob stops it tries for 4 seconds more, and logs what it could not save.
   """
   @spec flush() :: :ok | {:error, :no_repo | term()}
   def flush, do: GenServer.call(__MODULE__, :flush, :infinity)
@@ -304,17 +306,17 @@ defmodule Hob.Settings do
 
   defp retry_later(state), do: state
 
-  defp begin_round(%{round: nil} = state) do
-    changes = if state.read?, do: state.unsaved, else: %{}
-    %{rows: rows} = state
+  defp begin_round(%{round: nil, read?: false} = state), do: begin_round(state, %{})
+  defp begin_round(%{round: nil} = state), do: begin_round(state, state.unsaved)
+  defp begin_round(state), do: state
+
+  defp begin_round(%{rows: rows} = state, changes) do
     repo = repo()
     round = fn -> exit({:round, round(repo, changes, rows)}) end
     # Linked, or an old value could still be written after this process has been started again.
     {_pid, monitor} = Process.spawn(round, [:link, :monitor])
     %{state | round: {monitor, changes, state.waiting}, waiting: []}
   end
-
-  defp begin_round(state), do: state
 
   @impl GenServer
   def handle_info({:DOWN, monitor, :process, _pid, reason}, %{round: {monitor, _, _}} = state) do
@@ -417,25 +419,38 @@ defmodule Hob.Settings do
   defp describe(error) when is_exception(error), do: Exception.message(error)
   defp describe(error), do: inspect(error)
 
-  # hob's process ends after the app's repo. What isn't saved by then is lost.
+  # hob's process ends after the app's repo. What isn't saved by then is lost, and that has to be
+  # told before the supervisor's own patience ends: it kills this process, and then nothing is.
   @impl GenServer
-  def terminate(reason, %{round: {monitor, sent, _callers}} = state) do
-    receive do
-      {:DOWN, ^monitor, :process, _pid, result} ->
-        terminate(reason, end_round(result, sent, %{state | round: nil}))
-    end
-  end
+  def terminate(_reason, state) do
+    deadline = System.monotonic_time(:millisecond) + @last_patience
+    state = state |> await_round(deadline) |> save_the_rest(deadline)
 
-  def terminate(_reason, %{unsaved: unsaved} = state) when unsaved != %{} do
-    with repo when repo != nil <- repo(),
-         {:error, error} <- round(repo, unsaved, state.rows) do
+    if state.unsaved != %{} and repo() != nil do
       Logger.warning(
-        "Hob.Settings stops and could not save #{inspect(Map.keys(unsaved))}: #{describe(error)}"
+        "Hob.Settings stops and could not save #{inspect(Map.keys(state.unsaved))}: " <>
+          describe(state.error)
       )
     end
   end
 
-  def terminate(_reason, _state), do: :ok
+  defp save_the_rest(%{round: nil, unsaved: unsaved} = state, deadline) when unsaved != %{} do
+    if repo() == nil, do: state, else: state |> begin_round(unsaved) |> await_round(deadline)
+  end
+
+  defp save_the_rest(state, _deadline), do: state
+
+  defp await_round(%{round: nil} = state, _deadline), do: state
+
+  defp await_round(%{round: {monitor, sent, _callers}} = state, deadline) do
+    receive do
+      {:DOWN, ^monitor, :process, _pid, result} ->
+        # With an error there already, `end_round/3` doesn't log that it keeps trying.
+        end_round(result, sent, %{state | round: nil, error: :stopping})
+    after
+      max(deadline - System.monotonic_time(:millisecond), 0) -> %{state | error: nil}
+    end
+  end
 
   # What is in the settings doesn't belong in a crash report.
   @impl GenServer
