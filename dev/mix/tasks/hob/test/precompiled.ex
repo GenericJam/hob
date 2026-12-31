@@ -82,8 +82,14 @@ defmodule Mix.Tasks.Hob.Test.Precompiled do
     write_ast!(consumer, "test/precompiled_test.exs", consumer_test_ast(host))
 
     run!("mix", ["deps.get"], consumer_env(host), consumer)
-    run!("mix", ["compile", "--warnings-as-errors"], consumer_env(host), consumer)
-    run!("mix", ["test"], consumer_env(host), consumer)
+    # In one go. A second Mix makes the links to the priv of path dependencies again, and on
+    # Windows it can't remove the one that is there. A package from Hex is linked once.
+    run!(
+      "mix",
+      ["do", "compile", "--warnings-as-errors", "+", "test"],
+      consumer_env(host),
+      consumer
+    )
   end
 
   defp consumer_mix_ast(dependencies) do
