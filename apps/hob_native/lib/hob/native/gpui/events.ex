@@ -18,6 +18,9 @@ defmodule Hob.Native.GPUI.Events do
   defp event(%{type: :click, event: name} = click),
     do: [{:click, Tag.decode(name), Map.get(click, :value, %{modifiers: []})}]
 
+  defp event(%{type: :command, event: name} = command),
+    do: [{:click, Tag.decode(name), Map.merge(%{modifiers: []}, command[:value] || %{})}]
+
   defp event(%{type: :change, event: name} = change),
     do: [{:change, Tag.decode(name), change[:value]}]
 

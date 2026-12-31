@@ -100,6 +100,8 @@ Start one `Hob.Windows` under your supervisor (a second one isn't started) and o
 - **Events come in batches**, handled one by one and then drawn once.
 - **A click brings the keys held**, from a menu item too. Match them if they matter:
   `handle_info({:click, :row, %{modifiers: [:shift]}}, socket)`. A plain click has `[]`.
+- **A shortcut is a click too.** `shortcuts/1` describes them from the assigns:
+  `{"primary-r", :refresh}` sends `{:click, :refresh, info}`.
 - **To refuse an edit, change nothing.** After a `{:change, tag, value}` the tree is sent even
   if it is the same, and the field goes back to it.
 - **A tag is any term,** and comes back as it was: `on_click={{:open, path}}`. `on_click={nil}` is

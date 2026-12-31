@@ -2,7 +2,8 @@
 
 A window describes its menus in `menus/1` from its assigns, as `render/1` describes its contents.
 What exists today is the Elixir half: `Hob.Windows` reads the description and hands the result to
-the native side. Nothing draws these menus yet. An app on `Hob.Runtime` still sets its menus with
+the native side. Nothing draws these menus yet, but the shortcuts of their items work, except
+those of Copy, Quit and the others that the system or hob does something for. An app on `Hob.Runtime` still sets its menus with
 `Hob.Display.Native.set_menus/2`.
 
 ```elixir
@@ -24,8 +25,10 @@ def menus(assigns) do
 end
 ```
 
-Choosing an item, or pressing its shortcut, is to send `{:click, tag, info}`, like a button:
-`handle_info({:click, :save, _info}, socket)`. `info` has the keys held, `%{modifiers: []}` for none.
+Choosing an item, or pressing its shortcut, sends `{:click, tag, info}`, like a button:
+`handle_info({:click, :save, _info}, socket)`. `info` has the keys held, `%{modifiers: []}` for none
+and for a shortcut. A shortcut without a menu item goes in `shortcuts/1`
+([Commands and keyboard shortcuts](commands-and-shortcuts.md)).
 A tag is an atom, a number, bytes (a string, or a path that isn't UTF-8), or a tuple of those.
 
 Items take `:key`, `:checked`, `:disabled`, `:icon`, `:letter` and `:os_action`; submenus take

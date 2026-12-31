@@ -16,11 +16,11 @@
 //! A NIF runs on after its process was killed, and the window may be closed or have another
 //! process by then. So a call looks its window up once and then works on that one. Once closed it
 //! takes no tree and no event, whatever has its ID by then, and a tree is only taken from the
-//! process that has the window (`WindowState::replace_tree_of`).
+//! process that has the window (`WindowState::replace_frame`).
 
 use crate::event_queue::{Closed, Pushed, Told};
 use crate::runtime::RuntimeState;
-use crate::window::{SharedWindow, WindowCommandReply, WindowState};
+use crate::window::{CommandBinding, SharedWindow, WindowCommandReply, WindowState};
 use crate::*;
 use rustler::{Error, LocalPid, OwnedEnv};
 use std::collections::HashMap;
@@ -125,6 +125,22 @@ fn own(env: Env, id: u64) -> NifResult<Arc<ProcessWindow>> {
     })
 }
 
+/// What `Hob.Native.GPUI.Shortcuts` makes of the shortcuts of a frame, a tag's string first.
+fn shortcuts(described: Vec<(String, String, bool, bool)>) -> NifResult<Vec<CommandBinding>> {
+    described
+        .into_iter()
+        .map(|(tag, shortcut, window_priority, repeat)| {
+            CommandBinding::tagged(tag, &shortcut)
+                .map(|command| {
+                    command
+                        .with_window_priority(window_priority)
+                        .with_repeat(repeat)
+                })
+                .map_err(|_error| Error::Term(Box::new(atoms::invalid_shortcut())))
+        })
+        .collect()
+}
+
 /// A tree that can't be read is an answer, not a crash: a crash would cost the window its state.
 fn readable<T>(result: NifResult<T>) -> NifResult<T> {
     result.map_err(|error| match error {
@@ -177,19 +193,25 @@ impl ProcessWindow {
 /// Opens a window for the calling process and waits until it is there, or gives it the one that
 /// is kept for it: on a dirty IO scheduler.
 pub(crate) fn window_process_open_impl<'a>(env: Env<'a>, window: Term<'a>) -> NifResult<Term<'a>> {
-    let config = readable(window.decode::<Decoded>().and_then(normalize))?;
+    let mut config = readable(window.decode::<Decoded>().and_then(normalize))?;
+    let commands = shortcuts(std::mem::take(&mut config.commands))?;
     let kept = find(config.id)
         .ok()
         .filter(|window| window.process.is_none());
     match kept {
-        Some(window) => take_over(env, &window, config.tree),
-        None => open(env, config),
+        Some(window) => take_over(env, &window, config.tree, commands),
+        None => open(env, config, commands),
     }
 }
 
 /// Gives the calling process a window whose process has died. Its first tree is drawn after
 /// everything the user did before: nobody will answer that any more.
-fn take_over<'a>(env: Env<'a>, kept: &Arc<ProcessWindow>, tree: Term<'a>) -> NifResult<Term<'a>> {
+fn take_over<'a>(
+    env: Env<'a>,
+    kept: &Arc<ProcessWindow>,
+    tree: Term<'a>,
+    commands: Vec<CommandBinding>,
+) -> NifResult<Term<'a>> {
     let runtime = &kept.runtime.state;
     let tree = readable(ui_scale::decoding(runtime.ui_scale(), || decode_tree(tree)))?;
     let window = Arc::new(ProcessWindow {
@@ -208,7 +230,7 @@ fn take_over<'a>(env: Env<'a>, kept: &Arc<ProcessWindow>, tree: Term<'a>) -> Nif
         }
         let generation = kept
             .state
-            .replace_tree_of(kept.owner, tree, runtime.events.drained())
+            .replace_frame(kept.owner, tree, Some(commands), runtime.events.drained())
             .ok_or_else(unknown_window)?;
         runtime
             .events
@@ -231,15 +253,18 @@ fn alive(env: Env) -> NifResult<LocalPid> {
     }
 }
 
-fn open<'a>(env: Env<'a>, config: Config<'a>) -> NifResult<Term<'a>> {
+fn open<'a>(
+    env: Env<'a>,
+    config: Config<'a>,
+    commands: Vec<CommandBinding>,
+) -> NifResult<Term<'a>> {
     let id = config.id;
     let runtime = RuntimeResource::of_window(id, env.pid())
         .map_err(|reason| Error::Term(Box::new(reason)))?;
     let tree = readable(ui_scale::decoding(runtime.state.ui_scale(), || {
         decode_tree(config.tree)
     }))?;
-    let state =
-        Arc::new(WindowState::new(tree, Vec::new()).with_release_focus(config.release_focus));
+    let state = Arc::new(WindowState::new(tree, commands).with_release_focus(config.release_focus));
     // Room for every answer: the window's, its closing's, and that of the call that closes it.
     let (opened, answer) = std::sync::mpsc::sync_channel(3);
     let command = open_command(&runtime, config, state.clone(), opened.clone());
@@ -299,13 +324,15 @@ fn forget(id: u64, runtime: &ResourceArc<RuntimeResource>) {
     });
 }
 
-/// Gives the window a new tree: on a dirty CPU scheduler, for the decoding.
+/// Gives the window a new tree and new shortcuts: on a dirty CPU scheduler, for the decoding.
 pub(crate) fn window_process_update_impl<'a>(
     env: Env<'a>,
     id: u64,
     tree: Term<'a>,
+    commands: Vec<(String, String, bool, bool)>,
 ) -> NifResult<Term<'a>> {
     let window = own(env, id)?;
+    let commands = shortcuts(commands)?;
     let runtime = &window.runtime.state;
     // Before the decoding: the tree was drawn after the events drained up to this call.
     let drained = runtime.events.drained();
@@ -316,7 +343,7 @@ pub(crate) fn window_process_update_impl<'a>(
     // None as well if the window is another process's by now.
     window
         .state
-        .replace_tree_of(window.owner, tree, drained)
+        .replace_frame(window.owner, tree, Some(commands), drained)
         .ok_or_else(unknown_window)?;
     window.redraw()?;
     Ok(atoms::ok().encode(env))

@@ -243,7 +243,11 @@ fn window_process_open<'a>(_window: Term<'a>) -> NifResult<Term<'a>> {
 }
 #[rustler::nif(schedule = "DirtyCpu")]
 #[allow(unused_variables)]
-fn window_process_update<'a>(_window_id: u64, _tree: Term<'a>) -> NifResult<Term<'a>> {
+fn window_process_update<'a>(
+    _window_id: u64,
+    _tree: Term<'a>,
+    _commands: Vec<(String, String, bool, bool)>,
+) -> NifResult<Term<'a>> {
     real_gpui_disabled()
 }
 #[rustler::nif]

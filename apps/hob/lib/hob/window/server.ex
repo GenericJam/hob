@@ -30,6 +30,7 @@ defmodule Hob.Window.Server do
   alias Hob.Socket
   alias Hob.Window.Async
   alias Hob.Window.CrashReport
+  alias Hob.Window.Shortcuts
   alias Hob.Window.Tree
 
   defstruct [
@@ -44,6 +45,8 @@ defmodule Hob.Window.Server do
     # The last description from menus/1 and what was read from it, `{described, menus, problems}`:
     # reading takes far longer than comparing.
     :menus_read,
+    # The same of shortcuts/1, `{described, menus, shortcuts, problems}`. A menu item keeps its key.
+    :shortcuts_read,
     # What the current state looks like; nil until the window is open.
     :frame,
     # The native side must be sent `frame` even if it hasn't changed.
@@ -54,8 +57,8 @@ defmodule Hob.Window.Server do
     gave_up?: false,
     # The native side doesn't know this window any more.
     gone?: false,
-    # The problems with the menus that were logged.
-    menu_problems: MapSet.new(),
+    # The problems with the menus and shortcuts that were logged.
+    problems: MapSet.new(),
     open?: false,
     tasks: %{}
   ]
@@ -259,10 +262,10 @@ defmodule Hob.Window.Server do
   end
 
   defp open_native(requests, options, state) do
-    {frame, menus_read} = frame(state.socket.assigns, state)
+    {frame, read} = frame(state.socket.assigns, state)
 
     with :ok <- state.native.open(state.window_id, options, frame, self()) do
-      state = warn_of_menus(%{state | menus_read: menus_read})
+      state = state |> Map.merge(read) |> warn_of_problems()
       {:ok, requests, %{state | open?: true, frame: frame}}
     end
   end
@@ -419,8 +422,8 @@ defmodule Hob.Window.Server do
   # Only what a kept step asked for is carried out: a discarded one leaves nothing behind.
   defp show(steps, state) do
     case newest_drawable(steps, state) do
-      {{frame, menus_read}, [{socket, _requests} | _older] = kept} ->
-        state = warn_of_menus(%{state | socket: socket, menus_read: menus_read})
+      {{frame, read}, [{socket, _requests} | _older] = kept} ->
+        state = %{state | socket: socket} |> Map.merge(read) |> warn_of_problems()
         perform(requests(kept), send_frame(frame, state))
 
       {nil, []} ->
@@ -442,7 +445,7 @@ defmodule Hob.Window.Server do
 
       {:error, failure} ->
         Logger.error(
-          "[hob] window #{inspect(state.module)} render/1 or menus/1 failed; " <>
+          "[hob] window #{inspect(state.module)} render/1, menus/1 or shortcuts/1 failed; " <>
             "keeping the state before it: " <> failure
         )
 
@@ -456,10 +459,20 @@ defmodule Hob.Window.Server do
     kind, reason -> {:error, CrashReport.format_caught(kind, reason, __STACKTRACE__)}
   end
 
+  # The frame, and what was read from the descriptions for it, to be kept in the state.
   defp frame(assigns, %{module: module} = state) do
-    described = if function_exported?(module, :menus, 1), do: module.menus(assigns), else: []
-    {_described, menus, _problems} = read = read_menus(described, state)
-    {%{tree: Tree.encode(module.render(assigns)), menus: menus}, read}
+    {_described, menus, _problems} =
+      menus_read = read_menus(describe(module, :menus, assigns), state)
+
+    {_described, _menus, shortcuts, _problems} =
+      shortcuts_read = read_shortcuts(describe(module, :shortcuts, assigns), menus, state)
+
+    {%{tree: Tree.encode(module.render(assigns)), menus: menus, shortcuts: shortcuts},
+     %{menus_read: menus_read, shortcuts_read: shortcuts_read}}
+  end
+
+  defp describe(module, callback, assigns) do
+    if function_exported?(module, callback, 1), do: apply(module, callback, [assigns]), else: []
   end
 
   defp read_menus(described, %{menus_read: {described, _menus, _problems} = read}), do: read
@@ -469,38 +482,53 @@ defmodule Hob.Window.Server do
     {described, menus, problems}
   end
 
-  defp warn_of_menus(%{dev_warnings: true, menus_read: {_described, _menus, problems}} = state) do
-    problems =
-      if proper_list?(problems),
-        do: problems |> Enum.map(&menu_problem/1) |> Enum.uniq(),
-        else: [menu_problem(problems)]
+  defp read_shortcuts(described, menus, %{shortcuts_read: {described, menus, _, _} = read}),
+    do: read
 
-    for problem <- problems, problem not in state.menu_problems do
+  defp read_shortcuts(described, menus, _state) do
+    {shortcuts, problems} = Shortcuts.normalize(described, menus)
+    {described, menus, shortcuts, problems}
+  end
+
+  defp warn_of_problems(%{dev_warnings: true} = state) do
+    {_described, _menus, in_menus} = state.menus_read
+    {_described, _menus, _shortcuts, in_shortcuts} = state.shortcuts_read
+
+    problems =
+      problems("menus/1", in_menus, &Hob.Menu.explain/1) ++
+        problems("shortcuts/1", in_shortcuts, &Shortcuts.explain/1)
+
+    for problem <- problems, problem not in state.problems do
       Logger.warning(
         "[hob] window #{inspect(state.module)} (#{inspect(state.name)}) has a problem in " <>
-          "menus/1: #{problem}"
+          problem
       )
     end
 
-    %{state | menu_problems: MapSet.union(state.menu_problems, MapSet.new(problems))}
+    %{state | problems: MapSet.union(state.problems, MapSet.new(problems))}
   end
 
-  defp warn_of_menus(state), do: state
+  defp warn_of_problems(state), do: state
+
+  defp problems(callback, problems, explain) do
+    told = if proper_list?(problems), do: problems, else: [problems]
+    told |> Enum.map(&"#{callback}: #{problem(&1, explain)}") |> Enum.uniq()
+  end
 
   # Where it is and what kind, never the text: a label comes from the assigns. A problem that is
   # told wrongly must not cost the window its menus.
-  defp menu_problem({path, kind}) when is_atom(kind) do
+  defp problem({path, kind}, explain) when is_atom(kind) do
     place =
       if path != [] and proper_list?(path) and Enum.all?(path, &is_integer/1),
         do: ", at #{Enum.join(path, " > ")} counted from 0"
 
-    case Hob.Menu.explain(kind) do
+    case explain.(kind) do
       nil -> "#{kind}#{place}"
       sentence -> "#{kind}#{place}. #{sentence}"
     end
   end
 
-  defp menu_problem(_other), do: "one that is not told as {path, kind}"
+  defp problem(_other, _explain), do: "one that is not told as {path, kind}"
 
   defp proper_list?(term), do: is_list(term) and not List.improper?(term)
 

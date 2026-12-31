@@ -1,5 +1,32 @@
 # Commands and keyboard shortcuts
 
+This page is about apps on `Hob.Runtime`, but for the next section.
+
+## In a `Hob.Window`
+
+A window describes its shortcuts from its assigns, so they come and go with its state:
+
+```elixir
+@impl Hob.Window
+def shortcuts(assigns) do
+  [
+    {"primary-r", :refresh},
+    {"delete", :trash},
+    {"space", :mark, priority: :window},
+    {[macos: "primary-[", other: "alt-left"], :back}
+  ] ++ if(assigns.asking, do: [{"y", {:answer, true}}, {"n", {:answer, false}}], else: [])
+end
+
+@impl Hob.Window
+def handle_info({:click, :refresh, _info}, socket), do: ...
+```
+
+A shortcut sends the same click as a button with that tag, always with `modifiers: []`. A key that
+is held down sends more of them, with `repeat: true` in `info`. The shortcut of an item in
+`menus/1` works without an entry here. The options, which keys repeat, and what stays with a focused
+control are as described below. Keys are written as for menus ([Menus](menus.md)): signs such as
+`"primary-!"` work too. A shortcut that can't work is left out, and in development the log says why.
+
 Hob windows can bind application-owned command IDs to keyboard shortcuts. A
 command uses the same event ID as a button or menu action, so the
 root view keeps one handler regardless of how the user invokes it.

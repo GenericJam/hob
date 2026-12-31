@@ -285,9 +285,12 @@ defmodule Hob.Native.Backend do
   """
   def window_process_open(window), do: call(:window_process_open, [window])
 
-  @doc "Gives the calling process's window a new tree, without waiting until it is drawn."
-  def window_process_update(window_id, tree),
-    do: call(:window_process_update, [window_id, tree])
+  @doc """
+  Gives the calling process's window a new tree, without waiting until it is drawn, and the
+  commands that go with it: `{tag, shortcut, window_priority?, repeat?}`.
+  """
+  def window_process_update(window_id, tree, commands),
+    do: call(:window_process_update, [window_id, tree, commands])
 
   @doc "Takes the events of the calling process's window."
   def window_process_drain(window_id), do: call(:window_process_drain, [window_id])

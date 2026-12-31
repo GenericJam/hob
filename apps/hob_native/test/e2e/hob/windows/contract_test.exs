@@ -66,11 +66,11 @@ defmodule Hob.Windows.ContractE2ETest do
     end
 
     test "a tree that can't be read is refused, and the window lives on", %{id: id} do
-      assert GPUI.open(id, options("bad"), %{tree: {:editor, "a"}, menus: []}, self()) ==
+      assert GPUI.open(id, options("bad"), %{frame(1) | tree: {:editor, "a"}}, self()) ==
                {:error, :invalid_tree}
 
       :ok = GPUI.open(id, options("good"), frame(1), self())
-      assert GPUI.update(id, %{tree: {:editor, "a"}, menus: []}) == {:error, :invalid_tree}
+      assert GPUI.update(id, %{frame(1) | tree: {:editor, "a"}}) == {:error, :invalid_tree}
       assert GPUI.update(id, frame(2)) == :ok
     end
 
@@ -188,7 +188,11 @@ defmodule Hob.Windows.ContractE2ETest do
     do: %{title: title, size: {200, 100}, min_size: nil, resizable: true, chrome: :system}
 
   defp frame(number),
-    do: %{tree: %{type: :div, attrs: %{}, children: [text("#{number}")]}, menus: []}
+    do: %{
+      tree: %{type: :div, attrs: %{}, children: [text("#{number}")]},
+      menus: [],
+      shortcuts: []
+    }
 
   defp text(text), do: %{type: :text, attrs: %{}, children: [text]}
 

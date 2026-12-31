@@ -205,8 +205,8 @@ defmodule Hob.Native.Facade do
         apply(Hob.Native.Backend.module(), :window_process_open, [_window])
       end
 
-      def window_process_update(_window_id, _tree) do
-        apply(Hob.Native.Backend.module(), :window_process_update, [_window_id, _tree])
+      def window_process_update(_window_id, _tree, _commands) do
+        apply(Hob.Native.Backend.module(), :window_process_update, [_window_id, _tree, _commands])
       end
 
       def window_process_drain(_window_id) do

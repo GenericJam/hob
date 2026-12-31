@@ -26,9 +26,14 @@ impl CommandBinding {
         if !hob_core::window_codec::valid_command(&id, &shortcut) {
             return Err("invalid_command");
         }
+        Self::tagged(id, &shortcut)
+    }
 
-        let plain_key = hob_core::window_codec::plain_key_shortcut(&shortcut);
-        let shortcut = crate::input::keystroke(&gpui_keystrokes(&shortcut))
+    /// A shortcut of a window that has a process (`Hob.Native`). Two may have the same tag, and
+    /// which keys can be asked for is checked in Elixir (`Hob.Menu.Shortcut`).
+    pub(crate) fn tagged(id: String, shortcut: &str) -> Result<Self, &'static str> {
+        let plain_key = hob_core::window_codec::plain_key_shortcut(shortcut);
+        let shortcut = crate::input::keystroke(&gpui_keystrokes(shortcut))
             .map_err(|_error| "invalid_command")?;
 
         Ok(Self {
@@ -181,7 +186,8 @@ fn native_editing_shortcut(keystroke: &gpui::Keystroke) -> bool {
 
 #[cfg(all(test, feature = "real-gpui"))]
 mod command_tests {
-    use super::{native_editing_shortcut, CommandBinding};
+    use super::{native_editing_shortcut, CommandBinding, WindowState};
+    use crate::ElementNode;
 
     #[test]
     fn primary_shortcuts_use_gpui_platform_matching() {
@@ -210,6 +216,46 @@ mod command_tests {
     }
 
     #[test]
+    fn a_tagged_shortcut_takes_any_tag_and_a_sign_for_its_key() {
+        let tag = "\0".repeat(200);
+        assert!(CommandBinding::new(tag.clone(), "primary-r".to_string()).is_err());
+
+        for (shortcut, typed) in [("primary-!", "secondary-!"), ("primary--", "secondary--")] {
+            let command = CommandBinding::tagged(tag.clone(), shortcut).expect("a shortcut");
+            assert!(command.matches(&crate::input::keystroke(typed).unwrap()));
+            assert!(!command.plain_key);
+        }
+        assert!(CommandBinding::tagged(tag, "?").unwrap().plain_key);
+        assert!(CommandBinding::tagged("a".into(), "primary-r-s").is_err());
+    }
+
+    #[test]
+    fn a_frame_brings_its_commands_unless_the_window_is_another_process_s() {
+        let bind = |id: &str| CommandBinding::tagged(id.into(), "primary-r").unwrap();
+        let state = WindowState::new(ElementNode::empty_root(), vec![bind("first")]);
+        let ids = || {
+            let commands = state.commands();
+            commands
+                .iter()
+                .map(|command| command.id.clone())
+                .collect::<Vec<_>>()
+        };
+        let frame =
+            |owner, commands| state.replace_frame(owner, ElementNode::empty_root(), commands, 0);
+
+        assert!(frame(0, Some(vec![bind("second")])).is_some());
+        assert_eq!(ids(), ["second"]);
+        assert!(frame(0, None).is_some());
+        assert_eq!(ids(), ["second"]);
+
+        let owner = state.next_owner();
+        assert!(frame(0, Some(vec![bind("late")])).is_none());
+        assert_eq!(ids(), ["second"]);
+        assert!(frame(owner, Some(Vec::new())).is_some());
+        assert_eq!(ids(), [""; 0]);
+    }
+
+    #[test]
     fn native_editing_shortcuts_are_reserved_while_an_input_is_focused() {
         let select_all = gpui::Keystroke::parse("ctrl-a").expect("valid keystroke");
         let refresh = gpui::Keystroke::parse("ctrl-r").expect("valid keystroke");
@@ -230,7 +276,9 @@ pub(crate) struct WindowState {
     /// Absolute pre-order tree position of `tree`'s root (0 for a window root, or the
     /// `:ui_dialog_content` node's position for a dialog root), written with `tree`.
     tree_base: std::sync::atomic::AtomicUsize,
-    commands: Vec<CommandBinding>,
+    /// Written with `tree` under its lock if the window has a process, whose frames bring new
+    /// ones. Else they stay as they were when it opened.
+    commands: Mutex<Arc<[CommandBinding]>>,
     requested_generation: std::sync::atomic::AtomicU64,
     /// A `Redraw` is on its way: a process that updates its window faster than it is drawn
     /// asks once, so commands don't pile up.
@@ -261,7 +309,7 @@ impl WindowState {
             acknowledged_events: std::sync::atomic::AtomicU64::new(0),
             tree_generation: std::sync::atomic::AtomicU64::new(1),
             tree_base: std::sync::atomic::AtomicUsize::new(0),
-            commands,
+            commands: Mutex::new(commands.into()),
             requested_generation: std::sync::atomic::AtomicU64::new(1),
             redraw_asked: std::sync::atomic::AtomicBool::new(false),
             owner: std::sync::atomic::AtomicU64::new(0),
@@ -295,14 +343,16 @@ impl WindowState {
     /// tree's lock is poisoned).
     pub(crate) fn replace_tree(&self, tree: ElementNode, acknowledged_events: u64) -> Option<u64> {
         let owner = self.owner.load(std::sync::atomic::Ordering::Acquire);
-        self.replace_tree_of(owner, tree, acknowledged_events)
+        self.replace_frame(owner, tree, None, acknowledged_events)
     }
 
-    /// The same for a window that has a process: None as well once it is no longer `owner`'s.
-    pub(crate) fn replace_tree_of(
+    /// The same for a window that has a process, with the frame's commands: None as well once it
+    /// is no longer `owner`'s.
+    pub(crate) fn replace_frame(
         &self,
         owner: u64,
         tree: ElementNode,
+        commands: Option<Vec<CommandBinding>>,
         acknowledged_events: u64,
     ) -> Option<u64> {
         use std::sync::atomic::Ordering;
@@ -313,10 +363,24 @@ impl WindowState {
         }
         let generation = self.requested_generation.fetch_add(1, Ordering::AcqRel) + 1;
         *current = tree;
+        if let Some(commands) = commands {
+            *self
+                .commands
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = commands.into();
+        }
         self.acknowledged_events
             .store(acknowledged_events, Ordering::Release);
         self.tree_generation.store(generation, Ordering::Release);
         Some(generation)
+    }
+
+    /// The commands the window has now.
+    fn commands(&self) -> Arc<[CommandBinding]> {
+        self.commands
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// Takes the window from the process that has it. Returns who has it from now on.
@@ -644,20 +708,22 @@ impl ElixirRoot {
         }
 
         let expected_window = window.window_handle();
-        let release_focus = self.window_state.release_focus;
-        let commands = self.window_state.commands.clone();
+        let window_state = self.window_state.clone();
         self.tab_subscription = Some(cx.observe_keystrokes(move |_root, event, window, cx| {
             let keystroke = &event.keystroke;
             let modifiers = &keystroke.modifiers;
             if window.window_handle() != expected_window {
                 return;
             }
-            if release_focus
+            if window_state.release_focus
                 && keystroke.key == "escape"
                 && !modifiers.modified()
                 && event.action.is_none()
                 && window.focused(cx).is_some()
-                && !commands.iter().any(|command| command.matches(keystroke))
+                && !window_state
+                    .commands()
+                    .iter()
+                    .any(|command| command.matches(keystroke))
             {
                 window.blur(cx);
                 return;
@@ -689,14 +755,8 @@ impl ElixirRoot {
         if !self.observe_commands || self.priority_subscription.is_some() {
             return;
         }
-        let commands = self
-            .window_state
-            .commands
-            .iter()
-            .filter(|command| command.window_priority)
-            .cloned()
-            .collect::<Vec<_>>();
 
+        let window_state = self.window_state.clone();
         let expected_window = window.window_handle();
         let root = cx.weak_entity();
         let runtime = self.runtime.clone();
@@ -713,9 +773,10 @@ impl ElixirRoot {
                 cx.stop_propagation();
                 return;
             }
+            let commands = window_state.commands();
             let Some(command) = commands
                 .iter()
-                .find(|command| command.matches(&event.keystroke))
+                .find(|command| command.window_priority && command.matches(&event.keystroke))
             else {
                 return;
             };
@@ -749,13 +810,13 @@ impl ElixirRoot {
     fn observe_commands(&mut self, window: &gpui::Window, cx: &mut gpui::Context<Self>) {
         if !self.observe_commands
             || self.command_subscription.is_some()
-            || self.window_state.commands.is_empty()
+            || self.window_state.commands().is_empty()
         {
             return;
         }
 
         let expected_window = window.window_handle();
-        let commands = self.window_state.commands.clone();
+        let window_state = self.window_state.clone();
         let runtime = self.runtime.clone();
         let window_id = self.window_id;
         self.command_subscription = Some(cx.observe_keystrokes(move |root, event, window, cx| {
@@ -775,6 +836,7 @@ impl ElixirRoot {
                 return;
             }
 
+            let commands = window_state.commands();
             let Some(command) = commands
                 .iter()
                 .find(|command| command.matches(&event.keystroke))

@@ -94,10 +94,16 @@ defmodule Hob.TestSupport.Desktop.WindowCase do
     look.()
   end
 
-  @doc "The red, green and blue at a point of a window, in points."
-  def pixel(window_id, {x, y}) do
+  @doc "Waits until the newest frame the window was given is on the screen. Returns its runtime."
+  def await_drawn(window_id) do
     {:ok, runtime} = GPUI.runtime(window_id)
     {:ok, _window_id} = Backend.await_frame(runtime, window_id, 5_000)
+    runtime
+  end
+
+  @doc "The red, green and blue at a point of a window, in points."
+  def pixel(window_id, {x, y}) do
+    runtime = await_drawn(window_id)
     {:ok, %{png: png}} = Backend.capture_window(runtime, window_id, [x, y, 1.0, 1.0])
     {:ok, _width, _height, <<red, green, blue, _rest::binary>>} = Backend.decode_image(png)
     {red, green, blue}
@@ -105,8 +111,7 @@ defmodule Hob.TestSupport.Desktop.WindowCase do
 
   @doc "Clicks at a point of a window, in points, with the keys `modifiers` held."
   def click_at(window_id, x, y, modifiers) do
-    {:ok, runtime} = GPUI.runtime(window_id)
-    {:ok, _window_id} = Backend.await_frame(runtime, window_id, 5_000)
+    runtime = await_drawn(window_id)
 
     for kind <- ["down", "up"] do
       numbers = [x, y, 0.0, 0.0, 1.0]

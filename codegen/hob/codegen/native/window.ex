@@ -341,9 +341,10 @@ defmodule Hob.Codegen.Native.Window do
   defnif(window_process_open(window), do: window_process_open_impl(nif_env(), window))
 
   @nif schedule: :dirty_cpu
-  @spec window_process_update(R.u64(), term()) :: R.nif_result(term())
-  defnif window_process_update(window_id, tree) do
-    window_process_update_impl(nif_env(), window_id, tree)
+  @spec window_process_update(R.u64(), term(), [{String.t(), String.t(), boolean(), boolean()}]) ::
+          R.nif_result(term())
+  defnif window_process_update(window_id, tree, commands) do
+    window_process_update_impl(nif_env(), window_id, tree, commands)
   end
 
   @spec window_process_drain(R.u64()) :: R.nif_result(term())

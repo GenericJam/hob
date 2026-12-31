@@ -172,7 +172,10 @@ defmodule Hob.WindowsTest do
       pid = spawn(fn -> :ok end)
       monitor = Process.monitor(pid)
       assert_receive {:DOWN, ^monitor, :process, ^pid, _reason}
-      assert {:error, _reason} = Fake.open(1, Options.new!([]), %{tree: nil, menus: []}, pid)
+
+      assert {:error, _reason} =
+               Fake.open(1, Options.new!([]), %{tree: nil, menus: [], shortcuts: []}, pid)
+
       assert Fake.windows() == %{}
     end
 

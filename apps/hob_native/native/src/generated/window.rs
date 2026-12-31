@@ -382,8 +382,9 @@ fn window_process_update<'a>(
     env: Env<'a>,
     window_id: u64,
     tree: Term<'a>,
+    commands: Vec<(String, String, bool, bool)>,
 ) -> NifResult<Term<'a>> {
-    window_process_update_impl(env, window_id, tree)
+    window_process_update_impl(env, window_id, tree, commands)
 }
 #[rustler::nif]
 #[allow(unused_variables)]

@@ -78,6 +78,8 @@
     `handle_info/2`; a click is always `{:click, tag, info}`, with the keys held in `info`.
     `Hob.Native.GPUI` in `hob_native` shows them. What it can't do yet is refused by name. (#12)
   - `on_click={tag}` and `on_change={tag}` in `~HOB`, with any term as the tag.
+  - `shortcuts/1`: a window's shortcuts described from its assigns. Each sends a click with its
+    tag, and so does the shortcut of a menu item. (#62)
   - `Hob.Menu`: menus described in `menus/1`, checked, and completed with each system's
     standard items. A menu with a mistake in it is still shown, without what can't work.
   - `Hob.History`: back and forward for a window or each pane, with each system's shortcuts.

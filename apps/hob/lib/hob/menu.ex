@@ -230,6 +230,15 @@ defmodule Hob.Menu do
     end
   end
 
+  @doc "Every shortcut in the menus, those of disabled items included."
+  @spec keys([normal_menu()]) :: [String.t()]
+  def keys(menus),
+    do: for({%{key: key}, _disabled} when key != nil <- items(menus, false), do: key)
+
+  @doc "Every item that can be chosen: neither it nor a menu around it is disabled."
+  @spec enabled_items([normal_menu()]) :: [normal_entry()]
+  def enabled_items(menus), do: for({item, false} <- items(menus, false), do: item)
+
   defp read(menus, opts) do
     if normal?(menus) do
       {menus, []}
@@ -261,7 +270,7 @@ defmodule Hob.Menu do
   defp config(opts) do
     keyword? = Keyword.keyword?(opts)
     given = if keyword?, do: Map.new(opts), else: %{}
-    config = Map.merge(%{system: this_system(), app_name: "App", settings: false}, given)
+    config = Map.merge(%{system: Shortcut.this_system(), app_name: "App", settings: false}, given)
     {app_name, name_problems} = Check.text(config.app_name)
 
     problems =
@@ -284,18 +293,10 @@ defmodule Hob.Menu do
       end
 
     {%{
-       system: if(config.system in @systems, do: config.system, else: this_system()),
+       system: if(config.system in @systems, do: config.system, else: Shortcut.this_system()),
        app_name: app_name || "App",
        settings: config.settings not in [nil, false]
      }, problems ++ name_problems ++ unknown}
-  end
-
-  defp this_system do
-    case :os.type() do
-      {:unix, :darwin} -> :macos
-      {:win32, _name} -> :windows
-      _other -> :linux
-    end
   end
 
   defp build([], %{system: system}) when system != :macos, do: {[], []}

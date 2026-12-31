@@ -13,8 +13,8 @@ defmodule Hob.Window do
       `%{modifiers: []}` for a plain click, `%{modifiers: [:shift]}` with Shift held. The
       others are `:primary` (Command on a Mac, Ctrl elsewhere), `:alt`, and `:ctrl` on a Mac.
     * A callback that raises doesn't stop the window. It keeps the state it had before the
-      callback, and the error is logged. The same goes for a state `render/1` or `menus/1`
-      raises on.
+      callback, and the error is logged. The same goes for a state `render/1`, `menus/1` or
+      `shortcuts/1` raises on.
     * `use Hob.Window` adds no default `handle_info/2`. A UI event no clause matches is
       ignored, with a warning in development. A catch-all clause would hide a mistyped tag.
   """
@@ -46,6 +46,29 @@ defmodule Hob.Window do
   @callback menus(assigns :: map()) :: menus()
 
   @doc """
+  The window's shortcuts: `{key, tag}` or `{key, tag, options}` for each. Pressing one sends
+  `{:click, tag, info}`, as a button with that tag does.
+
+      def shortcuts(assigns) do
+        [
+          {"primary-r", :refresh},
+          {"delete", :trash},
+          {"space", :mark, priority: :window},
+          {[macos: "primary-[", other: "alt-left"], :back}
+        ] ++ if(assigns.asking, do: [{"y", {:answer, true}}, {"n", {:answer, false}}], else: [])
+      end
+
+  The shortcut of a menu item needs no entry here, and wins over one with the same key. Keys are
+  written as in `Hob.Menu.item/3`, and a key that types stays with the text field that has the
+  focus. `:priority` and `:repeat` are those of `Hob.Command`. A key that is held down and repeats
+  sends more clicks, with `repeat: true` in `info`. In development each problem is logged once.
+  """
+  @callback shortcuts(assigns :: map()) :: [
+              {key :: String.t() | keyword(), tag :: term()}
+              | {key :: String.t() | keyword(), tag :: term(), options :: keyword()}
+            ]
+
+  @doc """
   Handles native input or any other message.
 
   `{:window, :focus}` says that this window got the focus. It needs no clause.
@@ -74,6 +97,7 @@ defmodule Hob.Window do
 
   @optional_callbacks mount: 3,
                       menus: 1,
+                      shortcuts: 1,
                       handle_info: 2,
                       handle_async: 3,
                       handle_close: 1,

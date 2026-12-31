@@ -45,6 +45,16 @@ defmodule Hob.Menu.Shortcut do
     "primary-a" => :select_all
   }
 
+  @doc "The system this runs on."
+  @spec this_system() :: Hob.Menu.system()
+  def this_system do
+    case :os.type() do
+      {:unix, :darwin} -> :macos
+      {:win32, _name} -> :windows
+      _other -> :linux
+    end
+  end
+
   @doc "Checks how `shortcut` is written, whatever the system."
   @spec check(String.t()) :: :ok | {:error, String.t()}
   def check(shortcut) do

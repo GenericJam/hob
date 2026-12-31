@@ -8,6 +8,9 @@ defmodule Hob.Native do
 
   ## Trees and events
 
+  A frame's shortcuts are in force as soon as its tree is taken. They leave a text field that has the
+  focus every key that types or edits.
+
   A tree is what `Hob.Element.to_payload/1` makes. What waits for a click or an edit has its tag in
   it (`Hob.Event.Tag`): any term, which comes back as it was.
 
@@ -31,10 +34,12 @@ defmodule Hob.Native do
 
   ### From an element
 
-    * `{:click, tag, %{modifiers: modifiers}}` - a click on an element, or a menu item chosen
-      with the mouse, the keyboard or its shortcut. `tag` is the term the frame gave it, a list
-      of the keys held is always there, and `[]` is a plain click. The keys are `:primary`
-      (Command on a Mac, Ctrl elsewhere), `:ctrl` (on a Mac only), `:alt` and `:shift`.
+    * `{:click, tag, %{modifiers: modifiers}}` - a click on an element, a menu item chosen, or a
+      shortcut pressed. `tag` is the term the frame gave it, a list of the keys held is always
+      there, and `[]` is a plain click. The keys are `:primary` (Command on a Mac, Ctrl
+      elsewhere), `:ctrl` (on a Mac only), `:alt` and `:shift`. Those of a shortcut aren't held
+      beside it, so a shortcut always has `[]`. `repeat: true` is there too if a shortcut's key
+      is held down and this isn't the first time.
     * `{:change, tag, value}` - the user edited a control. `value` is the new value. A dialog's
       open state is a value like any other: closing one is `{:change, tag, false}`, and it waits
       for the answer.
@@ -146,10 +151,11 @@ defmodule Hob.Native do
   @type window_id :: pos_integer()
 
   @typedoc """
-  What a window shows. `menus` are the plain maps `Hob.Menu.normalize/2` makes; its docs say what
-  is in them.
+  What a window shows, and the keys it hears. `menus` are the plain maps `Hob.Menu.normalize/2`
+  makes; its docs say what is in them. `shortcuts` are the window's own, and no two have the same
+  key, nor one that a menu item has.
   """
-  @type frame :: %{tree: term(), menus: [map()]}
+  @type frame :: %{tree: term(), menus: [map()], shortcuts: [Hob.Window.Shortcuts.shortcut()]}
 
   @typedoc """
   How a window is opened; `Hob.Window.Options` says what each means. All of them are always there,
@@ -169,7 +175,7 @@ defmodule Hob.Native do
   @type event :: element_event() | window_event()
 
   @type element_event ::
-          {:click, tag :: term(), %{modifiers: [modifier()]}}
+          {:click, tag :: term(), %{:modifiers => [modifier()], optional(:repeat) => true}}
           | {:change, tag :: term(), value :: term()}
 
   @type window_event :: {:window, :close_request}

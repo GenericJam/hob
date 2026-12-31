@@ -31,9 +31,10 @@ defmodule Hob.Native.GPUI do
 
   ### Menus and dialogs
 
-  What `c:Hob.Window.menus/1` returns is checked, but not shown, and its shortcuts do nothing. A
-  warning says so once, when a window first has some. There are no file dialogs, and no
-  announcements to screen readers.
+  What `c:Hob.Window.menus/1` returns is checked, but not shown. A warning says so once, when a
+  window first has some. The shortcuts of its items work, but for those the system or hob does
+  something for, such as Copy and Quit. There are no file dialogs, and no announcements to screen
+  readers.
 
   ### Word of the window
 
@@ -57,6 +58,7 @@ defmodule Hob.Native.GPUI do
   alias Hob.Native.Environment
   alias Hob.Native.GPUI.Events
   alias Hob.Native.GPUI.Gaps
+  alias Hob.Native.GPUI.Shortcuts
 
   @default_size {800, 600}
 
@@ -72,7 +74,7 @@ defmodule Hob.Native.GPUI do
       resizable: options.resizable,
       chrome: options.chrome,
       lifecycle: [:close_request],
-      commands: [],
+      commands: Shortcuts.to_payload(frame),
       release_focus: true,
       root: %{tree: frame.tree}
     }
@@ -86,7 +88,7 @@ defmodule Hob.Native.GPUI do
 
   @impl Hob.Native
   def update(window_id, frame) do
-    with :ok <- Backend.window_process_update(window_id, frame.tree),
+    with :ok <- Backend.window_process_update(window_id, frame.tree, Shortcuts.to_payload(frame)),
          do: Gaps.warn_of_menus(window_id, frame.menus)
   end
 

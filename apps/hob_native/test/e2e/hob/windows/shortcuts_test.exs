@@ -1,0 +1,217 @@
+defmodule Hob.Windows.ShortcutsE2ETest do
+  use Hob.TestSupport.Desktop.WindowCase, async: false
+
+  alias Hob.Socket
+  alias Hob.TestSupport.Desktop.Linux
+  alias Hob.Windows
+
+  @plain %{modifiers: []}
+
+  defmodule Keys do
+    @moduledoc "Has the `:shortcuts` and `:menus` it is given. `{:set, assigns}` changes any."
+    use Hob.Window
+
+    @impl Hob.Window
+    def mount(args, _session, socket) do
+      defaults = %{shortcuts: [], menus: [], text: "", focus: 0}
+      {:ok, Socket.assign(socket, Map.merge(defaults, args))}
+    end
+
+    @impl Hob.Window
+    def render(assigns) do
+      ~HOB"""
+      <div class="flex flex-col w-full h-full bg-white text-black">
+        <Hob.UI.button id="button" label="Button" on_click={:button} />
+        <Hob.UI.input id="field" label="Text" focus_request={assigns.focus} value={assigns.text} on_change={:text} />
+      </div>
+      """
+    end
+
+    @impl Hob.Window
+    def shortcuts(assigns), do: assigns.shortcuts
+
+    @impl Hob.Window
+    def menus(assigns), do: assigns.menus
+
+    @impl Hob.Window
+    def handle_info({:set, assigns}, socket), do: {:noreply, Socket.assign(socket, assigns)}
+
+    def handle_info({:window, :focus}, socket) do
+      send(socket.assigns.test, :focused)
+      {:noreply, socket}
+    end
+
+    def handle_info(message, socket) do
+      send(socket.assigns.test, {:heard, message})
+
+      socket =
+        if match?({:change, :text, _text}, message), do: write(socket, message), else: socket
+
+      {:noreply, socket}
+    end
+
+    defp write(socket, {:change, :text, text}), do: Socket.assign(socket, :text, text)
+  end
+
+  defp open_keys(windows, args) do
+    {:ok, id, pid} = open(windows, :keys, Keys, args)
+    assert_receive :focused, 5_000
+    {id, pid}
+  end
+
+  # On the screen too: a field has the focus once it is drawn.
+  defp set(windows, {id, pid}, assigns) do
+    send(pid, {:set, assigns})
+    %{} = assigns(windows, :keys)
+    await_drawn(id)
+  end
+
+  # Every key of a list, so that one that does nothing shows as well.
+  defp press(keys), do: Linux.press_fast!(keys, 20)
+
+  defp heard do
+    receive do
+      {:heard, message} -> [message | heard()]
+    after
+      300 -> []
+    end
+  end
+
+  @tag x11()
+  test "a key sends its tag as a click, whatever the tag and the key", %{windows: windows} do
+    tag = {:open, <<255, 0, "caf", 233>>, self()}
+
+    open_keys(windows, %{
+      shortcuts: [
+        {"primary-r", tag},
+        {"alt-left", :back},
+        {"f2", :rename},
+        {"primary-!", :sign},
+        {"primary--", :smaller},
+        {"primary-shift-n", :new},
+        {"primary-c", :copy}
+      ]
+    })
+
+    press(~w(ctrl+r r alt+Left F2 ctrl+exclam ctrl+minus ctrl+shift+n ctrl+n ctrl+c))
+
+    assert heard() ==
+             for(
+               tag <- [tag, :back, :rename, :sign, :smaller, :new, :copy],
+               do: {:click, tag, @plain}
+             )
+  end
+
+  @tag x11()
+  test "a text field that has the focus keeps what types and edits", %{windows: windows} do
+    shortcuts = [{"r", :rotate}, {"primary-a", :all}, {"primary-r", :refresh}, {"escape", :leave}]
+    keys = open_keys(windows, %{shortcuts: shortcuts})
+    press(~w(r ctrl+a))
+    assert heard() == [{:click, :rotate, @plain}, {:click, :all, @plain}]
+
+    set(windows, keys, %{focus: 1})
+    press(~w(r ctrl+a ctrl+r))
+    assert heard() == [{:change, :text, "r"}, {:click, :refresh, @plain}]
+  end
+
+  @tag x11()
+  test "they come, change and go with the assigns", %{windows: windows} do
+    keys = open_keys(windows, %{})
+    press(~w(y))
+    assert heard() == []
+
+    set(windows, keys, %{shortcuts: [{"y", {:answer, 1}}]})
+    press(~w(y))
+    assert heard() == [{:click, {:answer, 1}, @plain}]
+
+    set(windows, keys, %{shortcuts: [{"n", :no}, {"y", {:answer, 2}}]})
+    press(~w(y n))
+    assert heard() == [{:click, {:answer, 2}, @plain}, {:click, :no, @plain}]
+
+    set(windows, keys, %{shortcuts: []})
+    press(~w(y n))
+    assert heard() == []
+  end
+
+  @tag x11()
+  test "a menu item has its shortcut while it can be chosen", %{windows: windows} do
+    file = &[{"File", [Hob.Menu.item("Save", :save, key: "primary-s", disabled: &1)]}]
+    keys = open_keys(windows, %{menus: file.(false)})
+    press(~w(ctrl+s))
+    assert heard() == [{:click, :save, @plain}]
+
+    set(windows, keys, %{menus: file.(true)})
+    press(~w(ctrl+s))
+    assert heard() == []
+  end
+
+  @tag x11()
+  test "a key held down says that it repeats, and Space doesn't repeat", %{windows: windows} do
+    open_keys(windows, %{shortcuts: [{"right", :next}, {"space", :scan}]})
+    window = Linux.window_id!("keys")
+
+    Linux.hold_key!(window, "Right", 1_200)
+    assert [{:click, :next, @plain} | [_again | _more] = repeats] = heard()
+    assert Enum.uniq(repeats) == [{:click, :next, %{modifiers: [], repeat: true}}]
+
+    Linux.hold_key!(window, "space", 1_200)
+    assert heard() == [{:click, :scan, @plain}]
+  end
+
+  @tag x11()
+  test "a focused button keeps Space, unless the window has asked for it", %{windows: windows} do
+    keys = open_keys(windows, %{shortcuts: [{"space", :mark}]})
+    press(~w(Tab space))
+    assert heard() == [{:click, :button, @plain}]
+
+    set(windows, keys, %{shortcuts: [{"space", :mark, priority: :window}]})
+    press(~w(space))
+    assert heard() == [{:click, :mark, @plain}]
+  end
+
+  @tag x11()
+  test "the window that has the focus hears its own, and the next process its new ones", %{
+    windows: windows
+  } do
+    gate = start_supervised!({Agent, fn -> [{"f5", :first}] end})
+    mount = fn -> Agent.get(gate, & &1) end
+
+    defmodule Reads do
+      use Hob.Window
+
+      @impl Hob.Window
+      def mount(args, _session, socket),
+        do: {:ok, Hob.Socket.assign(socket, Map.put(args, :shortcuts, args.read.()))}
+
+      @impl Hob.Window
+      def render(_assigns), do: ~HOB"<div></div>"
+
+      @impl Hob.Window
+      def shortcuts(assigns), do: assigns.shortcuts
+
+      @impl Hob.Window
+      def handle_info(message, socket) do
+        send(socket.assigns.test, {:heard, message})
+        {:noreply, socket}
+      end
+    end
+
+    {:ok, id, pid} = open(windows, :reads, Reads, %{read: mount})
+    assert_receive {:heard, {:window, :focus}}, 5_000
+    open_keys(windows, %{shortcuts: [{"f5", :other}]})
+    press(~w(F5))
+    assert heard() == [{:click, :other, @plain}]
+
+    :ok = Windows.focus(windows, :reads)
+    assert_receive {:heard, {:window, :focus}}, 5_000
+    press(~w(F5))
+    assert heard() == [{:click, :first, @plain}]
+
+    Agent.update(gate, fn _first -> [{"f5", :second}, {"f6", :more}] end)
+    Process.exit(pid, :kill)
+    assert_receive {:heard, {:window, :focus}}, 5_000
+    await_drawn(id)
+    press(~w(F5 F6))
+    assert heard() == [{:click, :second, @plain}, {:click, :more, @plain}]
+  end
+end
