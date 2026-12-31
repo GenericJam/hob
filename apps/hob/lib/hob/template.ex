@@ -67,7 +67,8 @@ defmodule Hob.Template do
         file: caller.file || "nofile",
         line: source_line(meta, caller),
         indentation: Keyword.get(meta, :indentation, 0),
-        tag_handler: Hob.Template.Engine
+        tag_handler: Hob.Template.Engine,
+        strip_eex_comments: true
       )
 
     ast =
@@ -976,6 +977,8 @@ defmodule Hob.Template do
   defp put_unknown_class_attr(attrs, unknown),
     do: Keyword.put(attrs, :class, Enum.join(unknown, " "))
 
+  # `<UI.input multiline />`
+  defp compile_attr_value(nil, _caller), do: true
   defp compile_attr_value({:string, value, _meta}, _caller), do: value
   defp compile_attr_value({:quoted, ast}, _caller), do: ast
   defp compile_attr_value({:expr, expr, meta}, caller), do: expression!(expr, meta, caller)

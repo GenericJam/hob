@@ -92,11 +92,19 @@ defmodule Hob.Template.ShapesTest do
       assert attrs.style == [opacity: 0.5]
     end
 
+    test "written without a value is true" do
+      assert ~HOB(<div accessibility_disabled />).attrs == [accessibility_disabled: true]
+    end
+
     test "can't be spread" do
       assert_raise CompileError, ~r/doesn't take {...} among the attributes/, fn ->
         Hob.Template.compile("<div {@rest} />", __ENV__)
       end
     end
+  end
+
+  test "a comment is left out" do
+    assert ~HOB(<div><%!-- a note --%><text>a</text></div>) == ~HOB(<div><text>a</text></div>)
   end
 
   describe "a child" do

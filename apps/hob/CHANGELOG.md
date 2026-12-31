@@ -30,6 +30,8 @@
 
 ### Fixed
 
+- An attribute without a value (`<UI.input multiline />`) is `true`, and `<%!-- a comment --%>` is left
+  out. Both crashed the compiler.
 - `<%= expression %>` in `~HOB` works. It and any other EEx crashed the compiler; `<% %>` and EEx
   blocks are now a compile error that says what to write.
 - A syntax error in an expression of `~HOB` names the file. It said `nofile`.
