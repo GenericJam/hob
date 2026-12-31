@@ -15,9 +15,9 @@ pub(crate) enum ImageData {
     /// The pixels of a `Hob.Raster`.
     Raster(Arc<gpui::RenderImage>),
     /// Whatever has this name as it is drawn: a stream, or a resource of `Hob.Runtime`.
-    Named(String),
+    Named(Arc<str>),
     /// A `Hob.Picture` whose pixels aren't in this VM, as it says itself.
-    Elsewhere(String),
+    Elsewhere(Arc<str>),
 }
 
 impl ImageData {
@@ -50,7 +50,7 @@ impl ImageData {
             }
         };
         if runtime.is_first_miss(missing) {
-            let id = missing.clone();
+            let id = missing.to_string();
             let _ = crate::push_event(runtime, NativeEvent::MissingResource { window_id, id });
         }
         Shown::Missing
@@ -93,14 +93,14 @@ pub(crate) fn decode_picture_attr(element: Term, name: Atom) -> NifResult<ImageD
         return Ok(if name.is_empty() {
             ImageData::Nothing
         } else {
-            ImageData::Named(name)
+            ImageData::Named(name.into())
         });
     }
     let kind = value
         .map_get(atoms::__type__())
         .and_then(|kind| kind.atom_to_string());
     match kind.as_deref() {
-        Ok("resource_ref") => decode_resource_ref(value).map(ImageData::Named),
+        Ok("resource_ref") => decode_resource_ref(value).map(|name| ImageData::Named(name.into())),
         Ok("picture") => decode_picture(value),
         _raster => {
             let raster = decode_raster_resource(value)?;
@@ -118,7 +118,7 @@ fn decode_picture(picture: Term) -> NifResult<ImageData> {
         Ok(handle) => Ok(ImageData::Picture(handle.picture())),
         // Sent from another node, or read back from a file.
         Err(_no_handle) => Ok(ImageData::Elsewhere(
-            picture.map_get(atoms::name())?.decode::<String>()?,
+            picture.map_get(atoms::name())?.decode::<String>()?.into(),
         )),
     }
 }
