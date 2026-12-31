@@ -18,12 +18,17 @@
   `handle_continue/2`. Nothing ever called them. (#83)
 - The arguments of `Hob.Windows.open/5` are a map, as those of `Hob.Socket.open_window/5` were. Anything
   else raises. In a keyword list there, options such as `title:` were lost among the assigns. (#83)
-- Outside production a window's failure is told in full, in the log and by `Hob.Windows.open/5`,
-  where it was `:redacted` or "message withheld". In production as before, and a window's name is
-  now reduced to its atoms there. `:dev_warnings` decides. (#83)
+- Outside production the log tells a window's failure in full, where it said `:redacted` or "message
+  withheld", and the exception `Hob.Windows.open/5` returns has its message. Its shape is the same as in
+  production. In a production log a window's name is now reduced to its atoms. `:dev_warnings` decides,
+  and raises if it isn't a boolean. (#83)
+- `Hob.Windows.open/5` returns a `Hob.Element.RefusedError` as it is, no longer wrapped. (#83)
 
 ### Fixed
 
+- `Hob.Windows` starts in a script that can load Mix and doesn't run it. (#83)
+- In production, neither the reason why the native side couldn't be followed nor the file in a stacktrace
+  an app made up can bring data into a log. (#83)
 - A file that doesn't answer, as a pipe or one on a lost network drive, no longer stops all file
   access of the app when `Hob.Image.load/1` reads it or `Hob.Surface` starts a program in such a
   folder. The guide's example has it right now too. (#83)

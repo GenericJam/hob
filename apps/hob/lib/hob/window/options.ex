@@ -44,7 +44,9 @@ defmodule Hob.Window.Options do
   def new!(module, opts) do
     # What the app got wrong is told first, and by itself.
     _valid = new!(opts)
-    new!(Keyword.merge(given(module), opts))
+    given = given(module)
+    _valid = new!(given)
+    new!(Keyword.merge(given, opts))
   end
 
   @doc """

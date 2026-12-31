@@ -165,7 +165,7 @@ defmodule Hob.Window.Server do
   # Crashing on it would cost the window its unsaved assigns.
   defp unknown_request(kind, request, state) do
     Logger.error(
-      "[hob] window #{inspect(CrashReport.name(state.name))} was sent a #{kind} it doesn't know, " <>
+      "[hob] window #{inspect(CrashReport.name(state.name))} (#{state.window_id}) was sent a #{kind} it doesn't know, " <>
         "#{inspect(CrashReport.message(request))}; send it a message instead"
     )
 
@@ -224,7 +224,7 @@ defmodule Hob.Window.Server do
   after
     # Before the app cleans up, or a task could still write what terminate/2 is saving.
     Async.stop_all(state.tasks)
-    if state.frame, do: run_terminate(CrashReport.reason(reason), state)
+    if state.frame, do: run_terminate(CrashReport.returned(reason), state)
     if state.open?, do: close_if_alone(state)
     CrashReport.scrub_process()
   end

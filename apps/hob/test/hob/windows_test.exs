@@ -74,16 +74,16 @@ defmodule Hob.WindowsTest do
       assert {:error, :no_file} =
                Windows.open(windows, :a, Scripted, %{mount: fn _, _ -> {:error, :no_file} end})
 
-      assert {:error, {%ArgumentError{}, _stacktrace}} =
+      assert {:error, {%{exception: ArgumentError}, _stacktrace}} =
                Windows.open(windows, :a, Scripted, %{mount: fn _, _ -> raise ArgumentError end})
 
       assert {:error, {:bad_return_value, :mount}} =
                Windows.open(windows, :a, Scripted, %{mount: fn _, socket -> socket end})
 
-      assert {:error, {%KeyError{}, _stacktrace}} =
+      assert {:error, {%{exception: KeyError}, _stacktrace}} =
                Windows.open(windows, :a, Scripted, %{render: & &1.missing})
 
-      assert {:error, {%UndefinedFunctionError{}, _stacktrace}} =
+      assert {:error, {%{exception: UndefinedFunctionError}, _stacktrace}} =
                Windows.open(windows, :a, NoSuchWindow)
 
       refute_received {:hob_fake, :open, _id, _frame, _drained}

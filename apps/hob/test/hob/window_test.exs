@@ -191,6 +191,33 @@ defmodule Hob.WindowTest do
       end
     end
 
+    test "one that another behaviour of the module declares is that one's" do
+      Code.compile_string("""
+      defmodule Hob.WindowTest.Events do
+        @callback handle_event(term(), term(), term()) :: term()
+      end
+      """)
+
+      assert window("use Hob.Window\n@behaviour Hob.WindowTest.Events", """
+             @impl Hob.Window
+             def render(_assigns), do: nil
+
+             @impl Hob.WindowTest.Events
+             def handle_event(_name, _payload, state), do: state
+             """)
+
+      # A window is no GenServer of the author's, whatever the module says.
+      error =
+        mistake("use Hob.Window\nuse GenServer", """
+        def render(_assigns), do: nil
+        def init(state), do: {:ok, state}
+        def handle_call(:ping, _from, state), do: {:reply, :pong, state}
+        """)
+
+      assert %CompileError{} = error
+      assert Exception.message(error) =~ "a Hob.Window has no handle_call/3"
+    end
+
     test "a private function may have the name" do
       assert window("use Hob.Window", """
              def render(_assigns), do: nil
@@ -213,10 +240,17 @@ defmodule Hob.WindowTest do
       name = {:note, secretive()}
       path = secretive()
 
-      results = [
-        Windows.open(windows, name, Scripted, %{mount: fn _, _ -> raise "no file #{path}" end}),
-        Windows.open(windows, name, Scripted, %{mount: fn _, _ -> {:error, "no file #{path}"} end})
-      ]
+      {results, not_opened} =
+        with_log(fn ->
+          for mount <- [
+                fn _, _ -> raise "no file #{path}" end,
+                fn _, _ -> {:error, "no file #{path}"} end
+              ],
+              do: Windows.open(windows, name, Scripted, %{mount: mount})
+        end)
+
+      # In a release the caller has the reason, and may say it as it likes.
+      assert String.contains?(not_opened, "did not open") == (opts[:dev_warnings] != false)
 
       log =
         capture_log(fn ->
@@ -242,7 +276,120 @@ defmodule Hob.WindowTest do
           assert_eventually_open(windows, name, & &1)
         end)
 
-      {results, log}
+      {results, not_opened <> log}
+    end
+
+    # As mount/3.
+    defp ways_to_fail do
+      path = secretive()
+      raising = &fn _session, _socket -> raise(&1) end
+      returning = &fn _session, _socket -> &1 end
+      throwing = &fn _session, _socket -> throw(&1) end
+      exiting = &fn _session, _socket -> exit(&1) end
+
+      [
+        raising.(path),
+        raising.(%KeyError{key: path, term: %{}}),
+        raising.(%Hob.Element.RefusedError{message: "phx-scroll on a div"}),
+        fn _, _ -> :erlang.error({:badmatch, path}) end,
+        fn _, _ -> String.to_integer(path) end,
+        fn _, _ -> :erlang.raise(:error, :function_clause, [{Mod, :fun, [path], []}]) end,
+        returning.({:error, path}),
+        returning.({:error, :no_file}),
+        returning.({:error, {:enoent, path, :read}}),
+        returning.({:error, {:bad_return_value, {:odd, :atom, path}}}),
+        returning.({:error, %RuntimeError{message: path}}),
+        returning.(path),
+        throwing.(path),
+        throwing.(:mount),
+        throwing.(:other),
+        throwing.({:bail, :atom, path}),
+        exiting.({:boom, :atom, path}),
+        exiting.({:noproc, {GenServer, :call, [self(), path]}}),
+        exiting.({{%RuntimeError{message: path}, []}, {GenServer, :call, [path]}}),
+        exiting.({:shutdown, path}),
+        exiting.({{:bad_return_value, :atom}, {GenServer, :call, [path]}})
+      ]
+    end
+
+    test "comes back from open/5 in the same shape in production, so what a test matches is right" do
+      for mount <- ways_to_fail() do
+        [development, production] =
+          for shown? <- [true, false] do
+            stop_supervised!(Windows)
+            windows = start_supervised!({Windows, native: Fake, dev_warnings: shown?})
+
+            {result, log} =
+              with_log(fn -> Windows.open(windows, :main, Scripted, %{mount: mount}) end)
+
+            assert {:error, _reason} = result
+            unless shown?, do: refute(log <> inspect(result, limit: :infinity) =~ "secret plans")
+            result
+          end
+
+        # The one difference is an exception's message.
+        assert without_messages(development) == production
+      end
+    end
+
+    test "comes to terminate/2 in the same shape too" do
+      test = self()
+
+      reasons =
+        for shown? <- [true, false] do
+          stop_supervised!(Windows)
+          windows = start_supervised!({Windows, native: Fake, dev_warnings: shown?})
+          terminate = fn reason, _socket -> send(test, {:ended, shown?, reason}) end
+
+          capture_log(fn ->
+            {:ok, id, _pid} = Windows.open(windows, :main, Scripted, %{terminate: terminate})
+            Fake.fail_next(id, :drain, {:failed, secretive()})
+            Fake.push(id, {:change, :text, "a"})
+            # The window opened again ends too, when its coordinator is stopped.
+            assert_receive {:ended, ^shown?, reason}, 5_000
+            send(test, {:reason, reason})
+          end)
+
+          assert_received {:reason, reason}
+          reason
+        end
+
+      assert reasons == List.duplicate({:drain_failed, {:failed, :redacted}}, 2)
+    end
+
+    defp without_messages({:error, reason}), do: {:error, without_messages(reason)}
+
+    defp without_messages(%Hob.Window.CrashReport.RedactedError{} = error),
+      do: %{error | message: nil}
+
+    defp without_messages({inner, rest}), do: {without_messages(inner), rest}
+    defp without_messages(reason), do: reason
+
+    test "is said by a native side that can't be followed, but not in production" do
+      reason = {:bad_display, secretive()}
+      Process.flag(:trap_exit, true)
+
+      {result, log} = with_log(fn -> start_unfollowed(reason, true) end)
+      assert result == {:error, {:bad_display, :redacted}}
+      assert log =~ "secret plans"
+
+      {result, log} = with_log(fn -> start_unfollowed(reason, false) end)
+      assert result == {:error, {:bad_display, :redacted}}
+      refute log =~ "secret plans"
+
+      # Nothing to add to that one.
+      assert with_log(fn -> start_unfollowed(:already_followed, true) end) ==
+               {{:error, :already_followed}, ""}
+    end
+
+    defmodule Unfollowed do
+      def follow_focus(_pid), do: {:error, :persistent_term.get(__MODULE__)}
+    end
+
+    defp start_unfollowed(reason, shown?) do
+      :persistent_term.put(Unfollowed, reason)
+      on_exit(fn -> :persistent_term.erase(Unfollowed) end)
+      Windows.start_link(native: Unfollowed, dev_warnings: shown?)
     end
 
     test "is said outside production" do
@@ -250,15 +397,19 @@ defmodule Hob.WindowTest do
       path = secretive()
 
       message = "no file #{path}"
-      assert {:error, {%RuntimeError{message: ^message}, [_ | _]}} = raised
-      assert returned == {:error, message}
+      assert {:error, {%{exception: RuntimeError, message: ^message}, [_ | _]}} = raised
+      assert returned == {:error, :redacted}
 
-      for reason <- ["no display for", "can't save", "can't export"],
+      for reason <- ["no file", "no display for", "can't save", "can't export"],
           do: assert(log =~ "#{reason} #{path}")
 
       assert log =~ inspect({:thrown, path})
       assert log =~ inspect({:note, path})
-      assert log =~ "#{inspect({:other, path})} (#{inspect(Scripted)}) did not open"
+
+      assert log =~
+               ~r/window #{Regex.escape(inspect({:other, path}))} \(\d+, #{inspect(Scripted)}\) did not open/
+
+      assert log =~ ~r/window #{Regex.escape(inspect({:note, path}))} \(\d+\) was sent a call/
       refute log =~ "withheld"
     end
 
@@ -268,7 +419,9 @@ defmodule Hob.WindowTest do
       refute inspect(results, limit: :infinity) =~ "secret plans"
       refute log =~ "secret plans"
       assert log =~ "{:note, :redacted}"
-      assert log =~ "{:other, :redacted}"
+      # Names that look the same then need the ID.
+      assert log =~ ~r/{:other, :redacted} \(\d+, #{inspect(Scripted)}\) did not open/
+      assert log =~ ~r/{:note, :redacted} \(\d+\) was sent a call/
       assert log =~ "RuntimeError (message withheld"
     end
 
@@ -296,6 +449,47 @@ defmodule Hob.WindowTest do
       assert log =~ "window {:note, :redacted} (#{id}) could not be updated"
       assert log =~ "window {:note, :redacted} (#{id}) did not close"
       refute log =~ "secret plans"
+    end
+  end
+
+  describe "dev_warnings" do
+    test "that isn't a boolean raises" do
+      for value <- [nil, "true", :yes, 1] do
+        error =
+          assert_raise ArgumentError, fn ->
+            Windows.start_link(native: Fake, dev_warnings: value)
+          end
+
+        assert error.message =~ ":dev_warnings must be a boolean"
+      end
+
+      on_exit(fn -> Application.delete_env(:hob, :dev_warnings) end)
+      Application.put_env(:hob, :dev_warnings, "true")
+      Process.flag(:trap_exit, true)
+      stop_supervised!(Windows)
+
+      capture_log(fn ->
+        assert {:error, {%ArgumentError{}, _stacktrace}} = Windows.start_link(native: Fake)
+      end)
+    end
+
+    @tag :unix
+    test "are off where Mix can be loaded but isn't running" do
+      code = """
+      alias Hob.TestSupport.FakeNative
+      true = Code.ensure_loaded?(Mix)
+      {:ok, _} = FakeNative.start_link(subscriber: self())
+      {:ok, windows} = Hob.Windows.start_link(native: FakeNative)
+      IO.write("dev_warnings: \#{:sys.get_state(windows).dev_warnings}")
+      """
+
+      lib = Path.join(Mix.Project.build_path(), "lib")
+
+      assert {"dev_warnings: false", 0} =
+               System.cmd("elixir", ["-e", code],
+                 env: [{"ERL_LIBS", lib}],
+                 stderr_to_stdout: true
+               )
     end
   end
 

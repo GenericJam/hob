@@ -20,7 +20,13 @@ defmodule Hob.Window do
   The options after `use Hob.Window` are those of `Hob.Window.Options`. They hold unless the window
   is opened with others. It also imports `~HOB` and what `Hob.Socket` has for a socket: `assign`,
   `update`, `assign_new`, `start_async`, `cancel_async`, `open_window`, `focus_window` and
-  `close_window`.
+  `close_window`. Two libraries have functions of the same names, and the compiler refuses a call that
+  could mean either. Leave theirs out:
+
+      import Ecto.Query, except: [update: 3]
+      import Phoenix.Component, except: [assign: 2, assign: 3, assign_new: 3, update: 3]
+
+  `from(..., update: ...)` and `Ecto.Query.update/3` with its module's name still work.
 
   Only `render/1` is required. Three things differ from LiveView:
 
@@ -142,7 +148,23 @@ defmodule Hob.Window do
       @behaviour Hob.Window
       @before_compile Hob.Window
 
-      import Hob.Socket, except: [new: 1, new: 2, take_requests: 1, valid_name?: 1]
+      import Hob.Socket,
+        only: [
+          assign: 2,
+          assign: 3,
+          assign_new: 3,
+          cancel_async: 2,
+          cancel_async: 3,
+          close_window: 1,
+          close_window: 2,
+          focus_window: 2,
+          open_window: 3,
+          open_window: 4,
+          open_window: 5,
+          start_async: 3,
+          update: 3
+        ]
+
       import Hob.Template, only: [sigil_HOB: 2]
 
       @hob_window_options unquote(opts)
@@ -155,9 +177,11 @@ defmodule Hob.Window do
 
   @doc false
   defmacro __before_compile__(env) do
-    # A private function is the author's own, whatever its name.
+    # A private function is the author's own, whatever its name, and so is what another behaviour of
+    # the module asks for.
     for {{name, arity} = callback, instead} <- @never_called,
-        Module.defines?(env.module, callback, :def) do
+        Module.defines?(env.module, callback, :def),
+        not declared_elsewhere?(env.module, callback) do
       {:v1, :def, meta, _clauses} = Module.get_definition(env.module, callback)
 
       raise CompileError,
@@ -167,5 +191,16 @@ defmodule Hob.Window do
     end
 
     nil
+  end
+
+  # Not by GenServer: the window's process is one, but not with this module.
+  defp declared_elsewhere?(module, callback) do
+    behaviours = Module.get_attribute(module, :behaviour, []) -- [Hob.Window, GenServer]
+
+    Enum.any?(behaviours, fn behaviour ->
+      match?({:module, _}, Code.ensure_compiled(behaviour)) and
+        function_exported?(behaviour, :behaviour_info, 1) and
+        callback in behaviour.behaviour_info(:callbacks)
+    end)
   end
 end

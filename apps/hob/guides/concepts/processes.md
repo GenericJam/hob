@@ -141,10 +141,13 @@ over those after `use Hob.Window`.
 | The native side doesn't take a tree | The newest one is sent again, six times over about 3 seconds. Then one error is logged, and the window shows an old state until its next change |
 | It dies again and again | After 5 restarts in 10 seconds the window is closed for good, and the log says so |
 
-In development and tests, the log and what `Hob.Windows.open/5` returns say what went wrong in full,
-and name the window as you did. **In production they don't:** they name the exception and the line,
-never its message, the arguments or the assigns, and of a window's name only the atoms. All of those
-can hold what a person typed. The `:dev_warnings` of `Hob.Windows.start_link/1` decides. The one
+In development and tests, the log says what went wrong in full, and names the window as you did. **In
+production it doesn't:** it names the exception and the line, never its message, the arguments or the
+assigns, and of a window's name only the atoms. All of those can hold what a person typed. The
+`:dev_warnings` of `Hob.Windows.start_link/1` decides. What `Hob.Windows.open/5` returns and
+`terminate/2` gets has the same shape in both, so what works in a test works in a release: an exception
+comes as a `Hob.Window.CrashReport.RedactedError` with its module, and of other reasons only the atoms
+are left. The one
 message a production log shows is that of `Hob.Element.RefusedError`: an element that waits for an event it never
 gets, as `on_click` on a `<text>`, or one that can't work in a window yet, as a dropdown menu. It
 holds names from the template and no value.
