@@ -244,7 +244,7 @@ pub(crate) fn encode_native_event<'a>(
         }
         #[cfg(feature = "real-gpui")]
         NativeEvent::Paths { window_id, kind, event, answer } => {
-            encode_paths_event(env, window_id, &kind, event, answer)
+            encode_paths_event(env, window_id, kind, event, answer)
         }
         #[cfg(feature = "real-gpui")]
         NativeEvent::FocusMissed { window_id, id } => {

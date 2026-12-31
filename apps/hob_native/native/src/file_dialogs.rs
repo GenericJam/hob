@@ -178,7 +178,7 @@ fn path_of(bytes: &[u8]) -> PathBuf {
 pub(crate) fn encode_paths_event<'a>(
     env: Env<'a>,
     window_id: u64,
-    kind: &str,
+    kind: String,
     event: String,
     answer: Answer,
 ) -> NifResult<Term<'a>> {
@@ -205,7 +205,7 @@ pub(crate) fn encode_paths_event<'a>(
             (atoms::window_id().encode(env), window_id.encode(env)),
             (
                 atoms::kind().encode(env),
-                Atom::from_str(env, kind)?.encode(env),
+                Atom::from_str(env, &kind)?.encode(env),
             ),
             (atoms::event().encode(env), event.encode(env)),
             (atoms::value().encode(env), answer),

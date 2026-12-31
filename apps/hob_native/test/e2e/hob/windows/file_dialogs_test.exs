@@ -61,78 +61,79 @@ defmodule Hob.Windows.FileDialogsE2ETest do
 
   @tag x11()
   test "each dialog's answer comes with its tag, and the window goes on meanwhile" do
-    run!("""
-    run = open.(windows, :main)
-    run.(&Hob.Socket.open_files(&1, {:pictures, 1}, multiple: true, button: "Import"))
-    "ask 1 open accept_label=Import directory=false modal=true multiple=true" = line.()
-    run.(&Hob.Socket.open_folders(&1, :folder))
-    "ask 2 open directory=true modal=true multiple=false" = line.()
-    run.(&Hob.Socket.save_file(&1, "save", directory: "/srv", name: "é.txt"))
-    "ask 3 save current_folder=/srv current_name=é.txt modal=true" = line.()
+    assert run!("""
+           run = open.(windows, :main)
+           run.(&Hob.Socket.open_files(&1, {:pictures, 1}, multiple: true, button: "Import"))
+           "ask 1 open accept_label=Import directory=false modal=true multiple=true" = line.()
+           run.(&Hob.Socket.open_folders(&1, :folder))
+           "ask 2 open directory=true modal=true multiple=false" = line.()
+           run.(&Hob.Socket.save_file(&1, "save", directory: "/srv", name: "é.txt"))
+           "ask 3 save current_folder=/srv current_name=é.txt modal=true" = line.()
 
-    run.(fn socket ->
-      send(self(), :goes_on)
-      socket
-    end)
+           run.(fn socket ->
+             send(self(), :goes_on)
+             socket
+           end)
 
-    {:main, :goes_on} = next.()
+           {:main, :goes_on} = next.()
 
-    answer.("3 0 file:///srv/new%20name.txt")
-    {:main, {:save_file, "save", {:ok, ["/srv/new name.txt"]}}} = next.()
-    answer.("2 1")
-    {:main, {:open_folders, :folder, :cancelled}} = next.()
-    answer.("1 0 file:///a/b.png file:///a/caf%E9.png")
-    not_utf8 = <<"/a/caf", 0xE9, ".png">>
-    {:main, {:open_files, {:pictures, 1}, {:ok, ["/a/b.png", ^not_utf8]}}} = next.()
-    """)
+           answer.("3 0 file:///srv/new%20name.txt")
+           {:main, {:save_file, "save", {:ok, ["/srv/new name.txt"]}}} = next.()
+           answer.("2 1")
+           {:main, {:open_folders, :folder, :cancelled}} = next.()
+           answer.("1 0 file:///a/b.png file:///a/caf%E9.png")
+           not_utf8 = <<"/a/caf", 0xE9, ".png">>
+           {:main, {:open_files, {:pictures, 1}, {:ok, ["/a/b.png", ^not_utf8]}}} = next.()
+           """) =~ "all as expected"
   end
 
   @tag x11()
   test "the answer for a window that has closed or crashed goes to nobody" do
-    run!("""
-    run = open.(windows, :main)
-    other = open.(windows, :other)
-    run.(&Hob.Socket.open_files(&1, :first))
-    "ask 1 " <> _ = line.()
-    :ok = Hob.Windows.close(windows, :main)
-    answer.("1 0 file:///a")
+    assert run!("""
+           run = open.(windows, :main)
+           other = open.(windows, :other)
+           run.(&Hob.Socket.open_files(&1, :first))
+           "ask 1 " <> _ = line.()
+           :ok = Hob.Windows.close(windows, :main)
+           answer.("1 0 file:///a")
 
-    other.(&Hob.Socket.open_files(&1, :before))
-    "ask 2 " <> _ = line.()
-    pid = Hob.Windows.whereis(windows, :other)
-    Process.exit(pid, :kill)
+           other.(&Hob.Socket.open_files(&1, :before))
+           "ask 2 " <> _ = line.()
+           pid = Hob.Windows.whereis(windows, :other)
+           Process.exit(pid, :kill)
 
-    again = fn again ->
-      case Hob.Windows.whereis(windows, :other) do
-        new when is_pid(new) and new != pid -> new
-        _ -> Process.sleep(20) && again.(again)
-      end
-    end
+           again = fn again ->
+             case Hob.Windows.whereis(windows, :other) do
+               new when is_pid(new) and new != pid -> new
+               _ -> Process.sleep(20) && again.(again)
+             end
+           end
 
-    new = again.(again)
-    %{} = :sys.get_state(new)
-    answer.("2 0 file:///b")
-    send(new, {:run, &Hob.Socket.open_files(&1, :after)})
-    "ask 3 " <> _ = line.()
-    answer.("3 0 file:///c")
-    {:other, {:open_files, :after, {:ok, ["/c"]}}} = next.()
-    """)
+           new = again.(again)
+           %{} = :sys.get_state(new)
+           answer.("2 0 file:///b")
+           send(new, {:run, &Hob.Socket.open_files(&1, :after)})
+           "ask 3 " <> _ = line.()
+           answer.("3 0 file:///c")
+           {:other, {:open_files, :after, {:ok, ["/c"]}}} = next.()
+           """) =~ "all as expected"
   end
 
   @tag x11()
   test "without a portal the window is told why" do
-    OwnVM.run!(
-      @window <>
-        """
-        {:ok, windows} = Hob.Windows.start_link(native: Hob.Native.GPUI)
-        run = open.(windows, :main)
-        run.(&Hob.Socket.open_files(&1, :any))
-        {:main, {:open_files, :any, {:error, reason}}} = next.()
-        true = is_binary(reason) and reason != ""
-        System.halt(0)
-        """,
-      [{"DBUS_SESSION_BUS_ADDRESS", OwnVM.session_bus!()}]
-    )
+    assert OwnVM.run!(
+             @window <>
+               """
+               {:ok, windows} = Hob.Windows.start_link(native: Hob.Native.GPUI)
+               run = open.(windows, :main)
+               run.(&Hob.Socket.open_files(&1, :any))
+               {:main, {:open_files, :any, {:error, reason}}} = next.()
+               true = is_binary(reason) and reason != ""
+               IO.puts("all as expected")
+               System.halt(0)
+               """,
+             [{"DBUS_SESSION_BUS_ADDRESS", OwnVM.session_bus!()}]
+           ) =~ "all as expected"
   end
 
   defp run!(script) do
@@ -141,6 +142,9 @@ defmodule Hob.Windows.FileDialogsE2ETest do
       {"DRIVER", Linux.driver_manifest()}
     ]
 
-    OwnVM.run!(@window <> @portal <> script <> "\nSystem.halt(0)\n", env)
+    OwnVM.run!(
+      @window <> @portal <> script <> "\nIO.puts(\"all as expected\")\nSystem.halt(0)\n",
+      env
+    )
   end
 end

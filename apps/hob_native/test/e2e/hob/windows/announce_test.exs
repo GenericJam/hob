@@ -52,6 +52,7 @@ defmodule Hob.Windows.AnnounceE2ETest do
   await.(await, "3 files copied", 50)
   send(pid, {:run, &Hob.Socket.announce(&1, "The disk is full", :assertive)})
   false = await.(await, "The disk is full", 50) =~ "3 files copied"
+  IO.puts("all as expected")
   System.halt(0)
   """
 
@@ -71,7 +72,7 @@ defmodule Hob.Windows.AnnounceE2ETest do
       ])
 
     OwnVM.kill_at_exit(registry)
-    OwnVM.run!(@script, [bus])
+    assert OwnVM.run!(@script, [bus]) =~ "all as expected"
   end
 
   defp charlists(env),
