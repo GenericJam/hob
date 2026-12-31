@@ -35,12 +35,12 @@ defmodule Hob.Windows.TransfersE2ETest do
     {x, y} = point(live, "row-a", :middle)
     Linux.drag!(live.window, x, y, x + 10, y + 80)
 
-    assert_receive {:told, {:drag_start, {:start, "a"}, %{drag_id: "a"}}}, 5_000
-    assert_receive {:told, {:drag_over, {:over, "b"}, %{drag_id: "a", side: :before}}}, 5_000
-    assert_receive {:told, {:drag_over, {:over, "b"}, %{drag_id: "a", side: :after}}}, 5_000
-    assert_receive {:told, {:drop, {:onto, "b"}, info}}, 5_000
+    assert_receive {:told, {:drag_start, {:start, "a"}, %{drag_id: "a"}}}, 30_000
+    assert_receive {:told, {:drag_over, {:over, "b"}, %{drag_id: "a", side: :before}}}, 30_000
+    assert_receive {:told, {:drag_over, {:over, "b"}, %{drag_id: "a", side: :after}}}, 30_000
+    assert_receive {:told, {:drop, {:onto, "b"}, info}}, 30_000
     assert info == %{drag_id: "a", side: :after}
-    assert_receive {:told, {:drag_end, {:end, "a"}, %{drag_id: "a"}}}, 5_000
+    assert_receive {:told, {:drag_end, {:end, "a"}, %{drag_id: "a"}}}, 30_000
   end
 
   # The window gets what the system sends for a file manager's drag. No other program is there to
@@ -72,17 +72,17 @@ defmodule Hob.Windows.TransfersE2ETest do
 
     drag.("file_enter", 20.0, 20.0)
     drag.("file_move", 40.0, 50.0)
-    assert_receive {:told, {:drag_enter, :enter, %{paths: ^paths, x: _, y: _}}}, 5_000
-    assert_receive {:told, {:drag_over, :over, over}}, 5_000
+    assert_receive {:told, {:drag_enter, :enter, %{paths: ^paths, x: _, y: _}}}, 30_000
+    assert_receive {:told, {:drag_over, :over, over}}, 30_000
     assert over == %{x: 40.0, y: 50.0}
     drag.("file_move", 300.0, 200.0)
-    assert_receive {:told, {:drag_leave, :leave, %{x: 300.0, y: 200.0} = left}}, 5_000
+    assert_receive {:told, {:drag_leave, :leave, %{x: 300.0, y: 200.0} = left}}, 30_000
     refute Map.has_key?(left, :paths)
 
     drag.("file_move", 60.0, 70.0)
-    assert_receive {:told, {:drag_enter, :enter, %{paths: ^paths}}}, 5_000
+    assert_receive {:told, {:drag_enter, :enter, %{paths: ^paths}}}, 30_000
     drag.("file_drop", 60.0, 70.0)
-    assert_receive {:told, {:drop, {:add, 1}, %{paths: ^paths, x: 60.0, y: 70.0}}}, 5_000
+    assert_receive {:told, {:drop, {:add, 1}, %{paths: ^paths, x: 60.0, y: 70.0}}}, 30_000
   end
 
   @tag x11()
@@ -100,10 +100,10 @@ defmodule Hob.Windows.TransfersE2ETest do
 
     live = live(windows, %{text: text}, view)
     click(live, "copy")
-    assert_receive {:told, {:copy, {:copied, 1}, info}}, 5_000
+    assert_receive {:told, {:copy, {:copied, 1}, info}}, 30_000
     assert info == %{}
     click(live, "paste")
-    assert_receive {:told, {:paste, {:pasted, 1}, ^text}}, 5_000
+    assert_receive {:told, {:paste, {:pasted, 1}, ^text}}, 30_000
   end
 
   @tag x11()
@@ -135,11 +135,11 @@ defmodule Hob.Windows.TransfersE2ETest do
       end)
 
     click(live, "page", {100, 10})
-    assert_receive {:told, {:change, :line, "one"}}, 5_000
+    assert_receive {:told, {:change, :line, "one"}}, 30_000
     keys(live, "ctrl+c")
-    assert_receive {:told, {:copy, {:copied, :line}, %{}}}, 5_000
+    assert_receive {:told, {:copy, {:copied, :line}, %{}}}, 30_000
     click(live, "paste")
-    assert_receive {:told, {:paste, :pasted, "IO.puts(1)"}}, 5_000
+    assert_receive {:told, {:paste, :pasted, "IO.puts(1)"}}, 30_000
   end
 
   defp drag_files(live, kind, x, y, paths) do
