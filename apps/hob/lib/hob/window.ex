@@ -2,8 +2,8 @@ defmodule Hob.Window do
   @moduledoc """
   What an app author writes: one window, run in a process of its own.
 
-  Nothing native shows such a window yet; what can be shown today is a `Hob.View` in a
-  `Hob.WindowSpec`, run by `Hob.Runtime`.
+  `Hob.Windows` opens it, and `Hob.Native.GPUI` shows it; its docs say what is still missing there
+  that a `Hob.View` in `Hob.Runtime` has. The menus of `c:menus/1` are the largest piece.
 
   Only `render/1` is required. Three things differ from LiveView:
 
@@ -29,7 +29,11 @@ defmodule Hob.Window do
   """
   @callback mount(args :: map(), session :: map(), socket()) :: {:ok, socket()} | {:error, term()}
 
-  @doc "The window's contents."
+  @doc """
+  The window's contents, in `~HOB`. `on_click={tag}` on any element and `on_change={tag}` on a
+  control say what `c:handle_info/2` hears, with any term as the tag. No other event reaches a
+  window yet, and a tree that asks for one fails to render.
+  """
   @callback render(assigns :: map()) :: tree()
 
   @doc """
@@ -75,6 +79,8 @@ defmodule Hob.Window do
   defmacro __using__(_opts) do
     quote do
       @behaviour Hob.Window
+
+      import Hob.Template, only: [sigil_HOB: 2]
     end
   end
 end

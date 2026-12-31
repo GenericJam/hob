@@ -3,6 +3,8 @@ defmodule Hob.Window.ServerTest do
 
   import ExUnit.CaptureLog
 
+  alias Hob.Element
+  alias Hob.Event.Tag
   alias Hob.Menu
   alias Hob.Socket
   alias Hob.TestSupport.FakeNative, as: Fake
@@ -32,6 +34,36 @@ defmodule Hob.Window.ServerTest do
 
       {id, pid} = open(windows, Scripted, %{mount: mount})
       assert_received {:hob_fake, :open, ^id, %{tree: %{pid: ^pid, session: %{user: :alice}}}, 0}
+    end
+  end
+
+  describe "a tree of elements" do
+    test "goes to the native side as plain maps", %{windows: windows} do
+      {id, _pid} = open(windows, Scripted, %{render: &elements/1, ids: ["a", "b"]})
+
+      assert_received {:hob_fake, :open, ^id, %{tree: %{type: :div, children: [a, _b]}}, 0}
+      assert %{type: :button, attrs: %{id: "a", "phx-click": click}} = a
+      assert Tag.decode(click) == {:pick, "a"}
+    end
+
+    test "with a mistake in it counts as a render/1 that raised", %{windows: windows} do
+      {id, _pid} = open(windows, Scripted, %{render: &elements/1, ids: ["a"]})
+
+      log =
+        capture_log(fn ->
+          Fake.push(id, {:change, :ids, ["a", "a"]})
+          assert_receive {:hob_fake, :update, ^id, %{tree: %{children: [_only]}}, 1}
+        end)
+
+      assert log =~ "render/1 or menus/1 failed"
+      assert assigns(windows).ids == ["a"]
+    end
+
+    defp elements(%{ids: ids}) do
+      children =
+        for id <- ids, do: %Element{type: :button, attrs: [id: id, on_click: {:pick, id}]}
+
+      %Element{type: :div, children: children}
     end
   end
 

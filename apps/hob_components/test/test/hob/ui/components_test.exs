@@ -2,6 +2,7 @@ defmodule Hob.UI.ComponentsTest do
   use ExUnit.Case, async: true
 
   alias Hob.Element
+  alias Hob.Event.Tag
   alias Hob.UI
 
   test "builds progress, file-read, and clipboard controls" do
@@ -186,6 +187,18 @@ defmodule Hob.UI.ComponentsTest do
         label: "Copy",
         clipboard_text: :binary.copy("x", 1_048_577)
       })
+    end
+  end
+
+  test "a control takes any term as the tag of its events" do
+    input = UI.input(%{id: "name", label: "Name", value: "", on_change: {:name, <<255>>}})
+    assert Tag.decode(input.attrs[:"phx-change"]) == {:name, <<255>>}
+
+    button = UI.button(%{id: "save", label: "Save", on_click: :save})
+    assert Tag.decode(button.attrs[:"phx-click"]) == :save
+
+    assert_raise ArgumentError, ~r/ui_progress received unsupported attributes: :on_click/, fn ->
+      UI.progress(%{id: "done", label: "Done", on_click: :done})
     end
   end
 

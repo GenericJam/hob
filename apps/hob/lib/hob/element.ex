@@ -38,7 +38,7 @@ defmodule Hob.Element do
 
   defp payload(%__MODULE__{} = element) do
     attrs =
-      element
+      %{element | attrs: Hob.Event.Tag.put_names(element.attrs)}
       |> name_live_region()
       |> validated_primitive_attrs()
       |> normalize_class_attr()

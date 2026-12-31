@@ -582,6 +582,8 @@ defmodule Hob.Schema do
   end
 
   defp normalize_event_keys!(assigns, component) do
+    assigns = Hob.Event.Tag.put_names(assigns, Keyword.values(component.events))
+
     Enum.reduce(component.events, assigns, fn {_event, name}, normalized ->
       string_name = Atom.to_string(name)
 

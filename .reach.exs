@@ -6,6 +6,7 @@
       "Hob.Component",
       "Hob.Element",
       "Hob.Event",
+      "Hob.Event.*",
       "Hob.HTMLEngine",
       "Hob.Inspect",
       "Hob.Raster",

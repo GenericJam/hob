@@ -30,6 +30,7 @@ defmodule Hob.Window.Server do
   alias Hob.Socket
   alias Hob.Window.Async
   alias Hob.Window.CrashReport
+  alias Hob.Window.Tree
 
   defstruct [
     :module,
@@ -438,7 +439,7 @@ defmodule Hob.Window.Server do
   defp frame(assigns, %{module: module} = state) do
     described = if function_exported?(module, :menus, 1), do: module.menus(assigns), else: []
     {_described, menus, _problems} = read = read_menus(described, state)
-    {%{tree: module.render(assigns), menus: menus}, read}
+    {%{tree: Tree.encode(module.render(assigns)), menus: menus}, read}
   end
 
   defp read_menus(described, %{menus_read: {described, _menus, _problems} = read}), do: read
