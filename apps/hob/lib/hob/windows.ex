@@ -72,7 +72,9 @@ defmodule Hob.Windows do
     wanted: [],
     # The window that has the focus, as the native side says. `nil` while another app has it. It
     # doesn't change when a window's process dies: the window is still there.
-    focused: nil
+    focused: nil,
+    # Who is told what the windows handle (`observe/2`).
+    observers: []
   ]
 
   @typedoc """
@@ -270,6 +272,25 @@ defmodule Hob.Windows do
 
   defp busy(window), do: window |> Map.merge(@no_state) |> Map.put(:status, :busy)
 
+  @doc """
+  Tells `pid` from now on what every window handles, for tools and tests. Ends with either process.
+
+  It is sent `{:hob_window, window_id, window_pid, what}`, with `what` one of:
+
+    * `{:step, %{events: events, assigns: assigns, tree: tree, menus: menus}}` after a window has
+      opened and each time it has handled something: the native events among it, and how the
+      window is now. Windows that are open already send one at once.
+    * `{:failed, callback, args, failure}` for a callback that raised or returned something wrong.
+      `callback` is `:open` for all that runs before the window is shown, and `:render` for
+      `menus/1` too. `args` are without the socket. `failure` is `{kind, reason, stacktrace}` or
+      `{:bad_return_value, value}`.
+    * `{:unhandled, event}` for a UI event no clause of `handle_info/2` matched.
+
+  What went wrong in a step comes before the step. Nothing is redacted: keep it out of logs.
+  """
+  @spec observe(GenServer.server(), pid()) :: :ok
+  def observe(server, pid), do: GenServer.cast(server, {:observe, pid})
+
   @doc false
   @spec record_restart([integer()], non_neg_integer(), pos_integer(), integer()) ::
           {boolean(), [integer()]}
@@ -342,6 +363,15 @@ defmodule Hob.Windows do
   end
 
   @impl GenServer
+  def handle_cast({:observe, pid}, state) do
+    if pid in state.observers do
+      {:noreply, state}
+    else
+      Process.monitor(pid)
+      {:noreply, observed_by([pid | state.observers], state)}
+    end
+  end
+
   def handle_cast(request, state) do
     log_unknown("cast", request)
     {:noreply, state}
@@ -516,7 +546,15 @@ defmodule Hob.Windows do
     end
   end
 
+  defp handle_message({:DOWN, _monitor, :process, pid, _reason}, state),
+    do: observed_by(List.delete(state.observers, pid), state)
+
   defp handle_message(_message, state), do: state
+
+  defp observed_by(observers, state) do
+    for {_id, entry} <- state.windows, do: Server.observed_by(entry.pid, observers)
+    %{state | observers: observers}
+  end
 
   # ── Opening ───────────────────────────────────────────────────────────────
 
@@ -575,7 +613,8 @@ defmodule Hob.Windows do
         native: state.native,
         coordinator: self(),
         read_menus: state.read_menus,
-        dev_warnings: state.dev_warnings
+        dev_warnings: state.dev_warnings,
+        observers: state.observers
       )
 
     pid

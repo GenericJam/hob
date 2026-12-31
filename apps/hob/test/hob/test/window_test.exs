@@ -1,0 +1,335 @@
+defmodule Hob.Test.WindowTest do
+  use Hob.Test, async: true
+  use ExUnitProperties
+
+  alias Hob.Socket
+  alias Hob.Test.Window
+  alias Hob.Windows
+
+  @moduletag :capture_log
+
+  defmodule Notes do
+    @moduledoc false
+    use Hob.Window
+
+    import Hob.Menu, only: [item: 2, item: 3, submenu: 2]
+
+    @impl Hob.Window
+    def mount(%{fail: how}, _session, _socket), do: how.()
+
+    def mount(args, session, socket) do
+      defaults = %{title: "", saved: nil, found: nil, info: nil, user: session[:user]}
+      {:ok, Socket.assign(socket, Map.merge(defaults, args))}
+    end
+
+    @impl Hob.Window
+    def render(%{title: "unshowable"}), do: raise("no picture")
+
+    def render(assigns) do
+      ~HOB"""
+      <div id="notes">
+        <text id="title">Title: {assigns.title}</text>
+        <Hob.UI.input id="input" label="Name" value={assigns.title} on_change={:title} />
+        <Hob.UI.button id="save" label="Save" on_click={{:save, 1}} />
+        <Hob.UI.button id="off" label="Off" disabled={true} on_click={:off} />
+        <div id="named" phx-click="named"><text>Named</text></div>
+        <div id="wrong" on_click={:mistyped}><text>Wrong</text></div>
+        <div id="raise" on_click={:raise}><text>Raise</text></div>
+        <div id="odd" on_click={:odd}><text>Odd</text></div>
+        <div id="find" on_click={:find}><text>Find</text></div>
+        <div id="other" on_click={:other}><text>Other</text></div>
+        <div id="leave" on_click={:leave}><text>Leave</text></div>
+      </div>
+      """
+    end
+
+    @impl Hob.Window
+    def menus(_assigns) do
+      [
+        {"Note", [item("Clear", :clear), submenu("More", [item("Sort", :sort)])]},
+        {"Off", [item("Not now", :not_now, disabled: true)]}
+      ]
+    end
+
+    @impl Hob.Window
+    def handle_info({:change, :title, title}, socket),
+      do: {:noreply, Socket.assign(socket, :title, title)}
+
+    def handle_info({:click, {:save, n}, info}, socket),
+      do: {:noreply, Socket.assign(socket, saved: n, info: info)}
+
+    def handle_info({:click, "named", _info}, socket),
+      do: {:noreply, Socket.assign(socket, :saved, :named)}
+
+    def handle_info({:click, :clear, _info}, socket),
+      do: {:noreply, Socket.assign(socket, :title, "")}
+
+    def handle_info({:click, :sort, _info}, socket),
+      do: {:noreply, Socket.assign(socket, :saved, :sorted)}
+
+    def handle_info({:click, :raise, _info}, _socket), do: raise(ArgumentError, "no such note")
+    def handle_info({:click, :odd, _info}, socket), do: {:ok, socket}
+
+    def handle_info({:click, :find, _info}, socket) do
+      find = socket.assigns.find
+      {:noreply, Socket.start_async(socket, :find, fn -> find.() end)}
+    end
+
+    def handle_info({:click, :other, _info}, socket),
+      do: {:noreply, Socket.open_window(socket, :other, __MODULE__, socket.assigns.other)}
+
+    def handle_info({:click, :leave, _info}, socket),
+      do: {:noreply, Socket.close_window(socket)}
+
+    def handle_info({:note, title}, socket), do: {:noreply, Socket.assign(socket, :title, title)}
+
+    @impl Hob.Window
+    def handle_async(:find, {:ok, found}, socket),
+      do: {:noreply, Socket.assign(socket, :found, found)}
+
+    @impl Hob.Window
+    def handle_close(%{assigns: %{title: ""}} = socket), do: {:close, socket}
+    def handle_close(socket), do: {:stay, socket}
+  end
+
+  describe "looking" do
+    test "shows the assigns, the tree as it was written and its words" do
+      window = open_window!(Notes, %{title: "Milk"}, session: %{user: "Ada"})
+
+      assert %{title: "Milk", user: "Ada"} = assigns(window)
+      assert %{type: :ui_button, attrs: %{id: "save"}} = find!(tree(window), on_click: {:save, 1})
+      assert find!(tree(window), on_click: "named").attrs.id == "named"
+      assert find!(tree(window), on_change: :title).attrs.value == "Milk"
+      assert text(window) =~ "Title: Milk Name Save"
+      assert window |> tree() |> find!(id: "title") |> text() == "Title: Milk"
+    end
+
+    test "mount/3 and render/1 raise in the test" do
+      assert_raise ArgumentError, "no file", fn ->
+        open_window!(Notes, %{fail: fn -> raise ArgumentError, "no file" end})
+      end
+
+      assert_raise RuntimeError, "no picture", fn ->
+        open_window!(Notes, %{title: "unshowable"})
+      end
+
+      assert_raise RuntimeError, ~r/did not open: :no_file/, fn ->
+        open_window!(Notes, %{fail: fn -> {:error, :no_file} end})
+      end
+    end
+
+    test "a handle still works after the window's process died" do
+      window = open_window!(Notes, %{title: "Milk"})
+      change(window, :title, "Bread")
+      pid = Windows.whereis(window.windows, :main)
+      monitor = Process.monitor(pid)
+      Process.exit(pid, :kill)
+      assert_receive {:DOWN, ^monitor, :process, ^pid, :killed}
+
+      assert assigns(window).title == "Milk"
+      assert window |> change(:title, "Eggs") |> assigns() |> Map.fetch!(:title) == "Eggs"
+      refute Windows.whereis(window.windows, :main) == pid
+    end
+  end
+
+  describe "acting" do
+    test "a click and a change arrive as they do from the native side" do
+      window = open_window!(Notes)
+
+      assert window
+             |> change(:title, "Bread")
+             |> click({:save, 1}, modifiers: [:shift])
+             |> assigns()
+             |> Map.take([:title, :saved, :info]) ==
+               %{title: "Bread", saved: 1, info: %{modifiers: [:shift]}}
+
+      assert window |> click("named") |> assigns() |> Map.fetch!(:saved) == :named
+      save = find!(tree(window), id: "save")
+      assert window |> click(save) |> assigns() |> Map.fetch!(:saved) == 1
+      event = {:click, "named", %{modifiers: []}}
+      assert window |> dispatch(event) |> assigns() |> Map.fetch!(:saved) == :named
+    end
+
+    test "a menu item is clicked by its tag" do
+      window = open_window!(Notes, %{title: "Milk"})
+      assert window |> click(:clear) |> assigns() |> Map.fetch!(:title) == ""
+      assert window |> click(:sort) |> assigns() |> Map.fetch!(:saved) == :sorted
+      assert_raise ArgumentError, ~r/disabled/, fn -> click(window, :not_now) end
+    end
+
+    test "what nobody could do is refused by name" do
+      window = open_window!(Notes)
+
+      assert_raise ArgumentError, ~r/has on_click={:sav}; there is: .*{:save, 1}/, fn ->
+        click(window, :sav)
+      end
+
+      assert_raise ArgumentError, ~r/on_click={:off} in window :main is disabled/, fn ->
+        click(window, :off)
+      end
+
+      assert_raise ArgumentError, ~r/has on_change={{:save, 1}}/, fn ->
+        change(window, {:save, 1}, "x")
+      end
+
+      assert_raise ArgumentError, ~r/the text has no on_click/, fn ->
+        click(window, find!(tree(window), id: "title"))
+      end
+
+      assert_raise ArgumentError, ~r/hears of no :sneeze; it has on_click/, fn ->
+        dispatch(window, {:sneeze, :a, 1})
+      end
+    end
+
+    test "a message reaches the window's process" do
+      window = open_window!(Notes)
+      assert window |> send_view({:note, "Milk"}) |> assigns() |> Map.fetch!(:title) == "Milk"
+      assert_raise FunctionClauseError, fn -> send_view(window, :unknown) end
+    end
+
+    test "a failing callback fails the test, and the window keeps its state" do
+      window = open_window!(Notes, %{title: "Milk"})
+
+      assert_raise ArgumentError, "no such note", fn -> click(window, :raise) end
+
+      assert_raise RuntimeError, ~r/no handle_info\/2 clause for {:click, :mistyped/, fn ->
+        click(window, :mistyped)
+      end
+
+      assert_raise RuntimeError, ~r/handle_info\/2 of window :main returned {:ok, /, fn ->
+        click(window, :odd)
+      end
+
+      assert_raise RuntimeError, "no picture", fn -> change(window, :title, "unshowable") end
+      assert assigns(window).title == "Milk"
+    end
+  end
+
+  describe "waiting" do
+    test "for a task the window started" do
+      test = self()
+
+      find = fn ->
+        send(test, {:finding, self()})
+        receive do: ({:found, what} -> what)
+      end
+
+      window = open_window!(Notes, %{find: find})
+      click(window, :find)
+      assert_receive {:finding, task}
+      assert assigns(window).found == nil
+
+      assert_raise ExUnit.AssertionError, ~r/its tasks didn't end within 0 ms/, fn ->
+        await_async(window, 0)
+      end
+
+      send(task, {:found, 3})
+      assert window |> await_async(30_000) |> assigns() |> Map.fetch!(:found) == 3
+    end
+
+    test "for what another process sends" do
+      window = open_window!(Notes)
+      pid = Windows.whereis(window.windows, :main)
+
+      spawn(fn ->
+        for title <- ["a", "b", "c"], do: send(pid, {:note, title})
+      end)
+
+      assert await_window(window, &(&1.title == "c"), 30_000) == window
+
+      assert_raise ExUnit.AssertionError, ~r/within 1 ms.*title: "c"/s, fn ->
+        await_window(window, &(&1.title == "d"), 1)
+      end
+    end
+  end
+
+  describe "several windows" do
+    test "one that the app opened is found by its name" do
+      window = open_window!(Notes, %{title: "Milk", other: %{title: "Bread"}})
+      other = window |> click(:other) |> window!(:other)
+
+      change(other, :title, "Eggs")
+      assert assigns(other).title == "Eggs"
+      assert assigns(window).title == "Milk"
+
+      assert_raise ArgumentError, ~r/no window :none is open; open: :main, :other/, fn ->
+        window!(window, :none)
+      end
+    end
+
+    test "one that fails to open says why" do
+      window = open_window!(Notes, %{other: %{fail: fn -> raise "no other" end}})
+      click(window, :other)
+      assert_raise RuntimeError, "no other", fn -> window!(window, :other) end
+    end
+
+    test "one is opened beside another, under a name of its own" do
+      window = open_window!(Notes, %{}, session: %{user: "Ada"})
+      other = open_window!(Notes, [title: "Bread"], in: window, name: "second", title: "Second")
+      assert %{user: "Ada", title: "Bread"} = assigns(other)
+
+      assert_raise ArgumentError, ~r/:main is open already/, fn ->
+        open_window!(Notes, %{}, in: window)
+      end
+
+      assert_raise ArgumentError, ~r/:session can only be given with the first/, fn ->
+        open_window!(Notes, %{}, in: window, name: :third, session: %{})
+      end
+    end
+
+    test "an app's own Hob.Windows takes the native side of the tests" do
+      windows = start_supervised!({Windows, native: Hob.Test.Native})
+      {:ok, _id, _pid} = Windows.open(windows, :main, Notes, %{title: "Milk"})
+      assert windows |> window!(:main) |> assigns() |> Map.fetch!(:title) == "Milk"
+
+      assert_raise ArgumentError, ~r/no Hob.Windows started with/, fn ->
+        window!(self(), :main)
+      end
+    end
+
+    test "the last one opened has the focus, and the one before it once that closes" do
+      window = open_window!(Notes)
+      other = open_window!(Notes, %{}, in: window, name: :other)
+
+      focused = fn ->
+        for %{focused: true, name: name} <- Windows.list(window.windows), do: name
+      end
+
+      assert focused.() == [:other]
+      assert close_window(other) == :closed
+      assert focused.() == [:main]
+    end
+  end
+
+  describe "closing" do
+    test "asks handle_close/1" do
+      window = open_window!(Notes, %{title: "not saved"})
+      assert close_window(window) == :open
+      change(window, :title, "")
+      assert close_window(window) == :closed
+      assert_raise ArgumentError, "window :main is closed", fn -> assigns(window) end
+      assert_raise ArgumentError, "window :main is closed", fn -> close_window(window) end
+    end
+
+    test "a window may close itself" do
+      window = open_window!(Notes)
+      assert %Window{} = click(window, :leave)
+      assert_raise ArgumentError, "window :main is closed", fn -> assigns(window) end
+    end
+  end
+
+  property "a window ends where its last change put it, whatever its other windows do" do
+    window = open_window!(Notes)
+    other = open_window!(Notes, %{}, in: window, name: :other)
+
+    check all(changes <- list_of({boolean(), string(:printable)}, min_length: 1)) do
+      for {here?, title} <- changes,
+          do: change(if(here?, do: window, else: other), :title, title)
+
+      for {here?, window} <- [{true, window}, {false, other}],
+          {_here?, title} <- changes |> Enum.filter(&(elem(&1, 0) == here?)) |> Enum.take(-1) do
+        assert assigns(window).title == title
+      end
+    end
+  end
+end

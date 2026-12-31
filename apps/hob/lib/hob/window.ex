@@ -4,6 +4,7 @@ defmodule Hob.Window do
 
   `Hob.Windows` opens it, and `Hob.Native.GPUI` shows it; its docs say what is still missing there
   that a `Hob.View` in `Hob.Runtime` has. The menus of `c:menus/1` are the largest piece.
+  `Hob.Test.open_window!/3` opens it in a test, without a screen.
 
   Only `render/1` is required. Three things differ from LiveView:
 

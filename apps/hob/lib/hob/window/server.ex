@@ -57,6 +57,8 @@ defmodule Hob.Window.Server do
     # The problems with the menus that were logged.
     menu_problems: MapSet.new(),
     open?: false,
+    # Who is told what the window handled (`Hob.Windows.observe/2`).
+    observers: [],
     tasks: %{}
   ]
 
@@ -84,6 +86,10 @@ defmodule Hob.Window.Server do
   """
   @spec request_info(pid()) :: :gen_server.request_id()
   def request_info(pid), do: :gen_server.send_request(pid, :info)
+
+  @doc "Says who is told from now on what the window handles (`Hob.Windows.observe/2`)."
+  @spec observed_by(pid(), [pid()]) :: :ok
+  def observed_by(pid, observers), do: GenServer.cast(pid, {:observed_by, observers})
 
   @doc """
   Asks the window to close, through its `handle_close/1`.
@@ -115,6 +121,7 @@ defmodule Hob.Window.Server do
   def handle_continue({:open, mount}, state) do
     case open(mount, state) do
       {:ok, requests, state} ->
+        tell_step([], state)
         send(state.coordinator, {:hob_window_opened, state.window_id, self()})
         {:noreply, perform(requests, state)}
 
@@ -157,6 +164,13 @@ defmodule Hob.Window.Server do
     end
   catch
     kind, reason -> CrashReport.reraise(kind, reason, __STACKTRACE__)
+  end
+
+  # They start with what is there. Before the window is open there is nothing yet.
+  def handle_cast({:observed_by, observers}, state) do
+    state = %{state | observers: observers}
+    if state.frame, do: tell_step([], state)
+    {:noreply, state}
   end
 
   def handle_cast(request, state), do: unknown_request("cast", request, state)
@@ -255,7 +269,9 @@ defmodule Hob.Window.Server do
     end
     |> CrashReport.error()
   catch
-    kind, reason -> {:error, CrashReport.caught(kind, reason, __STACKTRACE__)}
+    kind, reason ->
+      tell(state, {:failed, :open, [], {kind, reason, __STACKTRACE__}})
+      {:error, CrashReport.caught(kind, reason, __STACKTRACE__)}
   end
 
   defp open_native(requests, options, state) do
@@ -356,8 +372,16 @@ defmodule Hob.Window.Server do
     state = %{state | send_due?: state.send_due? or Enum.any?(events, &edit?/1)}
 
     case run(inputs, [], state) do
-      {:open, steps} -> shown(show(steps, state))
-      {:closing, steps, unhandled} -> {:stop, :normal, close(steps, unhandled, state)}
+      {:open, steps} ->
+        state = show(steps, state)
+        tell_step(events, state)
+        shown(state)
+
+      {:closing, steps, unhandled} ->
+        state = close(steps, unhandled, state)
+        left = Enum.count(unhandled, &(&1 == :close_button or match?({:message, _event}, &1)))
+        tell_step(Enum.drop(events, -left), state)
+        {:stop, :normal, state}
     end
   end
 
@@ -453,7 +477,9 @@ defmodule Hob.Window.Server do
   defp render(assigns, state) do
     {:ok, frame(assigns, state)}
   catch
-    kind, reason -> {:error, CrashReport.format_caught(kind, reason, __STACKTRACE__)}
+    kind, reason ->
+      tell(state, {:failed, :render, [], {kind, reason, __STACKTRACE__}})
+      {:error, CrashReport.format_caught(kind, reason, __STACKTRACE__)}
   end
 
   defp frame(assigns, %{module: module} = state) do
@@ -655,7 +681,8 @@ defmodule Hob.Window.Server do
       {callback, {:noreply, %Socket{} = socket}} when callback != :handle_close ->
         {:keep, socket}
 
-      _other ->
+      {_callback, other} ->
+        tell(state, {:failed, callback, Enum.drop(args, -1), {:bad_return_value, other}})
         log_failure(state, callback, args, "it returned something else than the callback allows")
         :ignore
     end
@@ -664,6 +691,7 @@ defmodule Hob.Window.Server do
       if no_clause?(kind, reason, __STACKTRACE__, state.module, args) and expected?(hd(args)) do
         unhandled(hd(args), state)
       else
+        tell(state, {:failed, callback, Enum.drop(args, -1), {kind, reason, __STACKTRACE__}})
         failure = CrashReport.format_caught(kind, reason, __STACKTRACE__)
         log_failure(state, callback, args, failure)
       end
@@ -685,16 +713,21 @@ defmodule Hob.Window.Server do
   # Every window is told, whether the app cares or not.
   defp unhandled({:window, :focus}, _state), do: :ok
 
-  defp unhandled(message, %{dev_warnings: true} = state) do
+  defp unhandled(message, state) do
     if CrashReport.ui_event?(message) do
-      Logger.warning(
-        "[hob] window #{inspect(state.module)} (#{inspect(state.name)}) has no handle_info/2 " <>
-          "clause for the UI event #{clause(message)}"
-      )
+      tell(state, {:unhandled, message})
+      if state.dev_warnings, do: warn_unhandled(message, state)
     end
+
+    :ok
   end
 
-  defp unhandled(_message, _state), do: :ok
+  defp warn_unhandled(message, state) do
+    Logger.warning(
+      "[hob] window #{inspect(state.module)} (#{inspect(state.name)}) has no handle_info/2 " <>
+        "clause for the UI event #{clause(message)}"
+    )
+  end
 
   # The pattern to write. For a clause of the wrong shape, as `{:click, :save}` without the
   # info, the shape is what the author has to see.
@@ -711,5 +744,25 @@ defmodule Hob.Window.Server do
       "[hob] window #{inspect(state.module)} #{callback}/#{length(args)} failed; " <>
         "keeping the state before it: " <> failure
     )
+  end
+
+  # ── Observers ─────────────────────────────────────────────────────────────
+
+  defp tell_step(events, state) do
+    step = %{
+      events: events,
+      assigns: state.socket.assigns,
+      tree: state.frame.tree,
+      menus: state.frame.menus
+    }
+
+    tell(state, {:step, step})
+  end
+
+  defp tell(state, what) do
+    for observer <- state.observers,
+        do: send(observer, {:hob_window, state.window_id, self(), what})
+
+    :ok
   end
 end

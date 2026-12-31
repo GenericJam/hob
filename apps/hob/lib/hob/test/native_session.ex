@@ -9,8 +9,12 @@ defmodule Hob.Test.NativeSession do
 
   use GenServer
 
+  # In hob_native, which is there whenever this process is.
+  @compile {:no_warn_undefined, Hob.Native.GPUI.Events}
+
+  alias Hob.Native.GPUI.Events
   alias Hob.Native.TestDriver, as: NativeTest
-  alias Hob.Test.{NativeError, UI}
+  alias Hob.Test.{NativeError, UI, Window}
 
   @max_target_bytes 1_024
   @max_input_bytes 1_048_576
@@ -76,6 +80,19 @@ defmodule Hob.Test.NativeSession do
   @spec accessibility(UI.t()) :: [map()]
   def accessibility(%UI{} = ui), do: call(ui, :accessibility)
 
+  @doc """
+  Shows a window of `Hob.Windows` from now on.
+
+  Its process then hears of the native events, not the test. Every operation first draws what the
+  window has become, and afterwards waits until it has answered.
+  """
+  @spec show_window(UI.t(), Window.t()) :: :ok
+  def show_window(%UI{} = ui, window), do: request(ui, {:show_window, window})
+
+  @doc "Draws frame number `frame` of the window, unless it is there already, and drains the events."
+  @spec draw(UI.t(), pos_integer(), term()) :: [Hob.Native.event()]
+  def draw(%UI{} = ui, frame, tree), do: request(ui, {:draw, frame, tree})
+
   @impl GenServer
   def init(opts) do
     owner = Keyword.fetch!(opts, :owner)
@@ -99,11 +116,33 @@ defmodule Hob.Test.NativeSession do
 
     ref = make_ref()
     Process.monitor(owner)
-    {:ok, %{session: session, owner: owner, ref: ref}}
+    {:ok, %{session: session, owner: owner, ref: ref, window: nil, frame: 0}}
   end
 
   @impl GenServer
   def handle_call(:ui, _from, state), do: {:reply, handle(state), state}
+
+  def handle_call({:window, ref}, _from, %{ref: ref} = state), do: {:reply, state.window, state}
+
+  def handle_call({:show_window, ref, _window}, _from, %{ref: ref, window: %Window{}} = state),
+    do: {:reply, {:error, error(state, :show_window, nil, "it shows a window already")}, state}
+
+  def handle_call({:show_window, ref, window}, _from, %{ref: ref} = state),
+    do: {:reply, :ok, %{state | window: window}}
+
+  def handle_call({:draw, ref, frame, tree}, _from, %{ref: ref} = state) do
+    case draw_new(frame, tree, state) do
+      :ok ->
+        events = native!(state, :events, nil, NativeTest.events(state.session))
+        {:reply, Events.from_native(events), %{state | frame: frame}}
+
+      {:error, error} ->
+        {:reply, {:error, error}, state}
+    end
+  end
+
+  def handle_call({:render, ref, _view, _assigns}, _from, %{ref: ref, window: %Window{}} = state),
+    do: {:reply, {:error, error(state, :render, nil, "it shows a Hob.Window")}, state}
 
   def handle_call({:render, ref, view, assigns}, _from, %{ref: ref} = state) do
     tree = view |> Hob.Test.render(assigns) |> Hob.Element.to_payload()
@@ -181,7 +220,16 @@ defmodule Hob.Test.NativeSession do
     :ok
   end
 
-  defp call(%UI{} = ui, command) do
+  # A window is brought up to date first, which raises if it has closed. The command may close it.
+  defp call(ui, command) do
+    window = request(ui, :window)
+    if window, do: Window.assigns(window)
+    value = request(ui, command)
+    if window, do: Window.settle(window)
+    value
+  end
+
+  defp request(%UI{} = ui, command) do
     case GenServer.call(ui.pid, Tuple.insert_at(command_tuple(command), 1, ui.ref)) do
       {:error, %NativeError{} = error} -> raise error
       value -> value
@@ -209,11 +257,22 @@ defmodule Hob.Test.NativeSession do
   defp command_tuple(command) when is_tuple(command), do: command
   defp command_tuple(command), do: {command}
 
+  # They wait for the next `draw/3`, which gives them to the window.
+  defp deliver_events(%{window: %Window{}} = state), do: state
+
   defp deliver_events(state) do
     events = native!(state, :events, nil, NativeTest.events(state.session))
     ui = handle(state)
     Enum.each(events, &send(state.owner, {:hob, ui, {:event, &1}}))
     state
+  end
+
+  defp draw_new(frame, _tree, %{frame: frame}), do: :ok
+
+  defp draw_new(_frame, tree, state) do
+    with {:ok, _drawn} <-
+           native_result(state, :render, nil, NativeTest.render(state.session, viewport(tree))),
+         do: :ok
   end
 
   defp native!(_state, _operation, _subject, {:ok, :ok}), do: :ok

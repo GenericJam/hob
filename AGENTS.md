@@ -166,6 +166,9 @@ mix ci
 - Keep public consumer helpers under `Hob.Test`; repository-only fixtures and
   desktop drivers belong under `Hob.TestSupport`. Do not add `HobTest` modules.
 
+- Test a `Hob.Window` with `open_window!/3` of `Hob.Test`, without a screen, or drawn with
+  `open_window!(ui, ...)` under `native: ...` (`apps/hob/guides/testing/application-tests.md`).
+  `Hob.TestSupport.FakeNative` is for the window core itself.
 - Use the existing `Hob.Test, native: ...` harness for control events, layout,
   reconciliation, focus, keyboard behavior, and deterministic animation timing. Assert
   roles, names, states and focus with `accessible/2` / `aria_snapshot/2` (the real

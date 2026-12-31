@@ -93,6 +93,8 @@ Start one `Hob.Windows` under your supervisor (a second one isn't started) and o
 `Hob.Window.Options` lists the options. A wrong one raises. Opening a name that is open focuses that window. From inside a window use
 `Hob.Socket.open_window/5`, `focus_window/2` and `close_window/2`.
 
+[Application tests](application-tests.html) shows how to test one, without a screen.
+
 ## What to know
 
 - **Requests wait for the callback.** `start_async`, `open_window` and the others happen, in

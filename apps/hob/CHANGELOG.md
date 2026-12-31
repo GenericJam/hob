@@ -78,6 +78,9 @@
     `handle_info/2`; a click is always `{:click, tag, info}`, with the keys held in `info`.
     `Hob.Native.GPUI` in `hob_native` shows them. What it can't do yet is refused by name. (#12)
   - `on_click={tag}` and `on_change={tag}` in `~HOB`, with any term as the tag.
+  - `Hob.Test.open_window!/3` opens a window in a test, without a screen or drawn by GPUI. `click/3`,
+    `change/4`, `assigns/2`, `tree/2` and others take it, and a callback that raises fails the
+    test. `Hob.Windows.observe/2` tells a tool what the windows handle. (#66)
   - `Hob.Menu`: menus described in `menus/1`, checked, and completed with each system's
     standard items. A menu with a mistake in it is still shown, without what can't work.
   - `Hob.History`: back and forward for a window or each pane, with each system's shortcuts.
