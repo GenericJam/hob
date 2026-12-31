@@ -214,6 +214,8 @@ defmodule Hob.MixProject do
         Testing: [
           Hob.Test,
           Hob.Test.UI,
+          Hob.Test.Window,
+          Hob.Test.Native,
           Hob.Test.Display,
           Hob.Stub,
           Hob.Stub.ReentryError,
@@ -330,6 +332,8 @@ defmodule Hob.MixProject do
       Hob.Remote.Client,
       Hob.Test,
       Hob.Test.UI,
+      Hob.Test.Window,
+      Hob.Test.Native,
       Hob.Test.Display,
       Hob.Stub,
       Hob.Stub.ReentryError,

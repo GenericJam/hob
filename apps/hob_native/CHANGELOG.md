@@ -8,6 +8,8 @@
   and its process is told when events wait: hob polls nothing. Two idle windows need about a seventh
   of the processor time they need under `Hob.Runtime`. Its docs list what is still missing there.
   (GenericJam/hob#12)
+- The inspector sees and drives the windows of `Hob.Native.GPUI`, screenshots included.
+  (GenericJam/hob#66)
 
 ### Fixed
 

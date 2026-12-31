@@ -3,7 +3,7 @@ defmodule Hob.Inspector.Server do
   A local endpoint that lets tools outside the running application (an agent, a shell,
   `mix hob.inspect`) use `Hob.Inspector` on it.
 
-  Started with each `Hob.Runtime` when the application runs with `HOB_INSPECT=1` (or
+  Started with each `Hob.Runtime` or `Hob.Windows` when the application runs with `HOB_INSPECT=1` (or
   `config :hob, inspect: true`); never otherwise. It listens on 127.0.0.1 on a free
   port and writes `<user cache>/hob/inspect/<os pid>-<n>.json` (owner-only) with the
   `port`, a random `token`, the `app`, `os_pid` and `cwd`; the file is removed when the
@@ -400,7 +400,10 @@ defmodule Hob.Inspector.Server do
     "description" => "A scale (1.0 = as written) or \"system\"."
   }
 
-  @window %{"type" => "integer", "description" => "Window id (default: the first window)."}
+  @window %{
+    "type" => ["integer", "string"],
+    "description" => "A window's id, or the name `windows` gives (default: the first window)."
+  }
   @timeout %{
     "type" => "integer",
     "description" => "Milliseconds to wait for the target to be actionable (default 5000)."
@@ -1692,7 +1695,7 @@ defmodule Hob.Inspector.Server do
             "Absolute path of the flow JSON to write; it is rewritten as the recording grows."
         },
         "name" => %{"type" => "string", "description" => "The flow's name (default recording)."},
-        "window" => %{"type" => "integer", "description" => "Record only this window."},
+        "window" => %{@window | "description" => "Record only this window (its id or name)."},
         "stable_targets" => %{
           "type" => "boolean",
           "description" =>

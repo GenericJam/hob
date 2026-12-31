@@ -15,7 +15,7 @@ behavioral assertion.
 ## Choose a guide
 
 - [Application tests](application-tests.html) covers fast renderer-independent
-  view and runtime tests, tree queries, semantic event helpers, and repository
+  window, view and runtime tests, tree queries, semantic event helpers, and repository
   test layout.
 - [Deterministic native tests](native-tests.html) covers real GPUI component
   mechanics through `TestAppContext` without a desktop window.

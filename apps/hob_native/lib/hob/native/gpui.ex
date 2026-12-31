@@ -33,7 +33,8 @@ defmodule Hob.Native.GPUI do
 
   ### Tools
 
-  `Hob.Inspector` sees none of these windows. With `HOB_INSPECT=1` a warning says so.
+  `Hob.Inspector` and `mix hob.inspect` see these windows, and drive them. They have no menus, no file
+  dialogs and no UI scale to work with.
 
   ### Quitting
 
@@ -49,6 +50,7 @@ defmodule Hob.Native.GPUI do
   alias Hob.Native.Environment
   alias Hob.Native.GPUI.Events
   alias Hob.Native.GPUI.Gaps
+  alias Hob.Native.Tools
 
   @default_size {800, 600}
 
@@ -92,9 +94,7 @@ defmodule Hob.Native.GPUI do
   def focus(window_id), do: Backend.window_process_focus(window_id)
 
   @impl Hob.Native
-  def follow_focus(pid) do
-    with :ok <- Backend.window_process_follow_focus(pid), do: Gaps.warn_of_inspector()
-  end
+  def follow_focus(pid), do: Backend.window_process_follow_focus(pid)
 
   @impl Hob.Native
   def close(window_id) do
@@ -105,6 +105,51 @@ defmodule Hob.Native.GPUI do
       :ok
     end
   end
+
+  @of_a_window [
+    :inspect_layout,
+    :inspect_window,
+    :capture_window,
+    :inject_input,
+    :await_frame,
+    :await_frame_after,
+    :frame_token,
+    :frame_times,
+    :os_accessibility
+  ]
+  @of_the_app [
+    :generation,
+    :clock,
+    :environment,
+    :observe_input,
+    :inject_event
+  ]
+
+  @impl Hob.Native
+  def tools do
+    if Tools.capture_support() == :ok,
+      do: @of_a_window ++ @of_the_app,
+      else: (@of_a_window -- [:capture_window]) ++ @of_the_app
+  end
+
+  @impl Hob.Native
+  def tool(_window_id, :environment, [:ui_scale]), do: {:ok, %{ui_scale: 1.0, system: false}}
+
+  def tool(_window_id, :environment, [{:ui_scale, _scale}]),
+    do: {:error, "the windows of Hob.Native.GPUI have no UI scale yet"}
+
+  def tool(window_id, :generation, []), do: Backend.window_process_generation(window_id)
+
+  def tool(window_id, request, args) do
+    with {:ok, runtime} <- runtime(window_id) do
+      args = if request in @of_a_window, do: [window_id | args], else: args
+      apply(Tools, request, [runtime | args])
+    end
+  end
+
+  @doc "Whether the windows are never shown, as `Hob.Display.Native.headless?/0` says."
+  @spec headless?() :: boolean()
+  defdelegate headless?(), to: Environment
 
   @doc """
   How many events nobody saw, over all windows since the VM started: those that were waiting when

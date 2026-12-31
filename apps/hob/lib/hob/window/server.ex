@@ -58,6 +58,10 @@ defmodule Hob.Window.Server do
     # The problems with the menus that were logged.
     menu_problems: MapSet.new(),
     open?: false,
+    # Who is told what the window handled (`Hob.Windows.observe/2`).
+    observers: [],
+    # The callback that runs was given what a person typed into a masked field.
+    masked?: false,
     tasks: %{}
   ]
 
@@ -85,6 +89,18 @@ defmodule Hob.Window.Server do
   """
   @spec request_info(pid()) :: :gen_server.request_id()
   def request_info(pid), do: :gen_server.send_request(pid, :info)
+
+  @doc "Says who is told from now on what the window handles (`Hob.Windows.observe/2`)."
+  @spec observed_by(pid(), [pid()]) :: :ok
+  def observed_by(pid, observers), do: GenServer.cast(pid, {:observed_by, observers})
+
+  @doc "Sends the tree there is once more, so that the native side draws a frame."
+  @spec draw_again(pid()) :: :ok
+  def draw_again(pid), do: GenServer.cast(pid, :draw_again)
+
+  @doc "Has the window render again, with the code there is now, and sends the tree in any case."
+  @spec render_again(pid()) :: :ok
+  def render_again(pid), do: GenServer.cast(pid, :render_again)
 
   @doc """
   Asks the window to close, through its `handle_close/1`.
@@ -117,6 +133,8 @@ defmodule Hob.Window.Server do
   def handle_continue({:open, mount}, state) do
     case open(mount, state) do
       {:ok, requests, state} ->
+        tell_frame(state)
+        tell_step([], state)
         send(state.coordinator, {:hob_window_opened, state.window_id, self()})
         {:noreply, perform(requests, state)}
 
@@ -157,6 +175,32 @@ defmodule Hob.Window.Server do
       {:error, reason} -> drain_failed(reason, state)
       {:stop, reason, state} -> {:stop, reason, state}
     end
+  catch
+    kind, reason -> CrashReport.reraise(kind, reason, __STACKTRACE__)
+  end
+
+  # They start with what is there. Before the window is open there is nothing yet.
+  def handle_cast({:observed_by, observers}, state) do
+    state = %{state | observers: observers}
+
+    if state.frame do
+      tell_frame(state)
+      tell_step([], state)
+    end
+
+    {:noreply, state}
+  end
+
+  def handle_cast(request, %{frame: nil} = state) when request in [:draw_again, :render_again],
+    do: {:noreply, state}
+
+  def handle_cast(:draw_again, state),
+    do: shown(send_frame(state.frame, %{state | send_due?: true}))
+
+  def handle_cast(:render_again, state) do
+    state = show([{state.socket, []}], %{state | send_due?: true})
+    tell_step([], state)
+    shown(state)
   catch
     kind, reason -> CrashReport.reraise(kind, reason, __STACKTRACE__)
   end
@@ -258,7 +302,9 @@ defmodule Hob.Window.Server do
     end
     |> CrashReport.error()
   catch
-    kind, reason -> {:error, CrashReport.caught(kind, reason, __STACKTRACE__)}
+    kind, reason ->
+      tell(state, {:failed, :open, [], {kind, reason, __STACKTRACE__}})
+      {:error, CrashReport.caught(kind, reason, __STACKTRACE__)}
   end
 
   defp open_native(requests, options, state) do
@@ -290,9 +336,12 @@ defmodule Hob.Window.Server do
 
   defp close_native(state) do
     with {:error, reason} when reason != :unknown_window <- state.native.close(state.window_id) do
+      {reason, metadata} = CrashReport.report(fn -> CrashReport.format(reason) end)
+
       Logger.warning(
         "[hob] window #{inspect(CrashReport.name(state.name))} (#{state.window_id}) did not close: " <>
-          CrashReport.format(reason)
+          reason,
+        metadata
       )
     end
   end
@@ -321,9 +370,16 @@ defmodule Hob.Window.Server do
       do: state.module.terminate(reason, state.socket)
   catch
     kind, crash ->
+      tell(state, {:failed, :terminate, [reason], {kind, crash, __STACKTRACE__}})
+
+      stacktrace = __STACKTRACE__
+
+      {failure, metadata} =
+        CrashReport.report(fn -> CrashReport.format_caught(kind, crash, stacktrace) end)
+
       Logger.error(
-        "[hob] window #{inspect(state.module)} terminate/2 failed: " <>
-          CrashReport.format_caught(kind, crash, __STACKTRACE__)
+        "[hob] window #{inspect(state.module)} terminate/2 failed: " <> failure,
+        metadata
       )
   end
 
@@ -333,9 +389,11 @@ defmodule Hob.Window.Server do
   defp handle_message({:EXIT, _pid, :normal}, state), do: {:noreply, state}
 
   defp handle_message({:EXIT, pid, reason} = message, state) do
+    {reason, metadata} = CrashReport.report(fn -> CrashReport.format(reason) end)
+
     Logger.warning(
-      "[hob] window #{inspect(state.module)}: linked process #{inspect(pid)} exited: " <>
-        CrashReport.format(reason)
+      "[hob] window #{inspect(state.module)}: linked process #{inspect(pid)} exited: " <> reason,
+      metadata
     )
 
     handle_inputs([{:message, message}], [], state)
@@ -352,17 +410,32 @@ defmodule Hob.Window.Server do
   defp native_inputs(events) do
     Enum.map(events, fn
       {:window, :close_request} -> :close_button
+      {:masked, event} -> {:masked, event}
       event -> {:message, event}
     end)
   end
 
   # Handles every input, then renders once. `events` are the native events among them.
   defp handle_inputs(inputs, events, state) do
+    if Enum.any?(events, &match?({:masked, _event}, &1)),
+      do: CrashReport.without_reasons(fn -> handle_all(inputs, events, state) end),
+      else: handle_all(inputs, events, state)
+  end
+
+  defp handle_all(inputs, events, state) do
     state = %{state | send_due?: state.send_due? or Enum.any?(events, &edit?/1)}
 
     case run(inputs, [], state) do
-      {:open, steps} -> shown(show(steps, state))
-      {:closing, steps, unhandled} -> {:stop, :normal, close(steps, unhandled, state)}
+      {:open, steps} ->
+        state = show(steps, state)
+        tell_step(events, state)
+        shown(state)
+
+      {:closing, steps, unhandled} ->
+        state = close(steps, unhandled, state)
+        left = Enum.count(unhandled, &(&1 == :close_button or event?(&1)))
+        tell_step(Enum.drop(events, -left), state)
+        {:stop, :normal, state}
     end
   end
 
@@ -370,6 +443,7 @@ defmodule Hob.Window.Server do
   defp shown(%{gone?: true} = state), do: {:stop, {:update_failed, :unknown_window}, state}
   defp shown(state), do: {:noreply, state}
 
+  defp edit?({:masked, event}), do: edit?(event)
   defp edit?({:change, _tag, _value}), do: true
   defp edit?(_event), do: false
 
@@ -445,10 +519,11 @@ defmodule Hob.Window.Server do
       {:ok, frame} ->
         {frame, steps}
 
-      {:error, failure} ->
+      {:error, {failure, metadata}} ->
         Logger.error(
           "[hob] window #{inspect(state.module)} render/1 or menus/1 failed; " <>
-            "keeping the state before it: " <> failure
+            "keeping the state before it: " <> failure,
+          metadata
         )
 
         newest_drawable(older, state)
@@ -458,7 +533,10 @@ defmodule Hob.Window.Server do
   defp render(assigns, state) do
     {:ok, frame(assigns, state)}
   catch
-    kind, reason -> {:error, CrashReport.format_caught(kind, reason, __STACKTRACE__)}
+    kind, reason ->
+      tell(state, {:failed, :render, [], {kind, reason, __STACKTRACE__}})
+      stacktrace = __STACKTRACE__
+      {:error, CrashReport.report(fn -> CrashReport.format_caught(kind, reason, stacktrace) end)}
   end
 
   defp frame(assigns, %{module: module} = state) do
@@ -518,7 +596,9 @@ defmodule Hob.Window.Server do
   defp send_frame(frame, state, delays) do
     case state.native.update(state.window_id, frame) do
       :ok ->
-        %{state | frame: frame, send_due?: false, retry: nil, gave_up?: false}
+        state = %{state | frame: frame, send_due?: false, retry: nil, gave_up?: false}
+        tell_frame(state)
+        state
 
       {:error, :unknown_window} ->
         %{state | frame: frame, gone?: true}
@@ -539,9 +619,12 @@ defmodule Hob.Window.Server do
 
   defp retry_update(state, [], reason) do
     unless state.gave_up? do
+      {reason, metadata} = CrashReport.report(fn -> CrashReport.format(reason) end)
+
       Logger.error(
         "[hob] window #{inspect(CrashReport.name(state.name))} (#{state.window_id}) could not be updated and " <>
-          "shows an old state until its next change: " <> CrashReport.format(reason)
+          "shows an old state until its next change: " <> reason,
+        metadata
       )
     end
 
@@ -566,7 +649,7 @@ defmodule Hob.Window.Server do
   # Nothing is rendered: the window goes. Requests made after closing it follow the news of
   # it, so `close_window(socket) |> open_window(own_name, ...)` opens a new window.
   defp close(steps, unhandled, state) do
-    with [_ | _] = events <- Enum.filter(unhandled, &match?({:message, _event}, &1)) do
+    with [_ | _] = events <- Enum.filter(unhandled, &event?/1) do
       Logger.debug(
         "[hob] window #{inspect(CrashReport.name(state.name))} (#{state.window_id}) closed with " <>
           "#{length(events)} drained events unhandled"
@@ -589,6 +672,9 @@ defmodule Hob.Window.Server do
 
     steps |> requests() |> without_tasks() |> perform(%{state | socket: socket})
   end
+
+  defp event?({kind, _event}), do: kind in [:message, :masked]
+  defp event?(_other), do: false
 
   # They would be stopped before they had done anything.
   defp without_tasks(requests) do
@@ -639,6 +725,9 @@ defmodule Hob.Window.Server do
       else: {:close, socket}
   end
 
+  defp call({:masked, event}, socket, state),
+    do: call({:message, event}, socket, %{state | masked?: true})
+
   defp call({:message, message}, socket, state) do
     if function_exported?(state.module, :handle_info, 2) do
       guarded(:handle_info, [message, socket], state)
@@ -660,8 +749,10 @@ defmodule Hob.Window.Server do
       {callback, {:noreply, %Socket{} = socket}} when callback != :handle_close ->
         {:keep, socket}
 
-      _other ->
-        log_failure(state, callback, args, "it returned something else than the callback allows")
+      {_callback, other} ->
+        tell(state, {:failed, callback, told(args, state), {:bad_return_value, other}})
+        failure = {"it returned something else than the callback allows", []}
+        log_failure(state, callback, args, failure)
         :ignore
     end
   catch
@@ -669,12 +760,21 @@ defmodule Hob.Window.Server do
       if no_clause?(kind, reason, __STACKTRACE__, state.module, args) and expected?(hd(args)) do
         unhandled(hd(args), state)
       else
-        failure = CrashReport.format_caught(kind, reason, __STACKTRACE__)
-        log_failure(state, callback, args, failure)
+        tell(state, {:failed, callback, told(args, state), {kind, reason, __STACKTRACE__}})
+        stacktrace = __STACKTRACE__
+        format = fn -> CrashReport.format_caught(kind, reason, stacktrace) end
+        log_failure(state, callback, args, CrashReport.report(format))
       end
 
       :ignore
   end
+
+  # A callback's arguments, without the socket.
+  defp told([_socket], _state), do: []
+  defp told([message | rest], state), do: [marked(message, state) | Enum.drop(rest, -1)]
+
+  defp marked(event, %{masked?: true}), do: {:masked, event}
+  defp marked(message, _state), do: message
 
   # No clause of handle_info/2 for this very message, as opposed to a function it called,
   # itself included, having none for something else.
@@ -690,16 +790,21 @@ defmodule Hob.Window.Server do
   # Every window is told, whether the app cares or not.
   defp unhandled({:window, :focus}, _state), do: :ok
 
-  defp unhandled(message, %{dev_warnings: true} = state) do
+  defp unhandled(message, state) do
     if CrashReport.ui_event?(message) do
-      Logger.warning(
-        "[hob] window #{inspect(state.module)} (#{inspect(state.name)}) has no handle_info/2 " <>
-          "clause for the UI event #{clause(message)}"
-      )
+      tell(state, {:unhandled, marked(message, state)})
+      if state.dev_warnings, do: warn_unhandled(message, state)
     end
+
+    :ok
   end
 
-  defp unhandled(_message, _state), do: :ok
+  defp warn_unhandled(message, state) do
+    Logger.warning(
+      "[hob] window #{inspect(state.module)} (#{inspect(state.name)}) has no handle_info/2 " <>
+        "clause for the UI event #{clause(message)}"
+    )
+  end
 
   # The pattern to write. For a clause of the wrong shape, as `{:click, :save}` without the
   # info, the shape is what the author has to see.
@@ -714,10 +819,41 @@ defmodule Hob.Window.Server do
     end
   end
 
-  defp log_failure(state, callback, args, failure) do
+  defp log_failure(state, callback, args, {failure, metadata}) do
     Logger.error(
       "[hob] window #{inspect(state.module)} #{callback}/#{length(args)} failed; " <>
-        "keeping the state before it: " <> failure
+        "keeping the state before it: " <> failure,
+      metadata
     )
+  end
+
+  # ── Observers ─────────────────────────────────────────────────────────────
+
+  # The native side has taken the tree. Its number is that of the newest one, and no other process
+  # can send one.
+  defp tell_frame(%{observers: []}), do: :ok
+
+  defp tell_frame(%{native: native, window_id: id} = state) do
+    with true <- function_exported?(native, :tool, 3),
+         {:ok, number} <- native.tool(id, :generation, []),
+         do: tell(state, {:frame, number, state.frame.tree})
+  end
+
+  defp tell_step(events, state) do
+    step = %{
+      events: events,
+      assigns: state.socket.assigns,
+      tree: state.frame.tree,
+      menus: state.frame.menus
+    }
+
+    tell(state, {:step, step})
+  end
+
+  defp tell(state, what) do
+    for observer <- state.observers,
+        do: send(observer, {:hob_window, state.window_id, self(), what})
+
+    :ok
   end
 end
