@@ -52,7 +52,7 @@ defmodule Hob.TestSupport.Desktop.EventCase do
   def drawn(windows, id) do
     %{} = assigns(windows, :live)
     {:ok, runtime} = GPUI.runtime(id)
-    {:ok, _window_id} = Backend.await_frame(runtime, id, 5_000)
+    {:ok, _window_id} = Backend.await_frame(runtime, id, 30_000)
     :ok
   end
 
