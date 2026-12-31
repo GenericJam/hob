@@ -26,10 +26,10 @@ static HOB_COMMANDS: OnceLock<mpsc::UnboundedSender<WindowCommand>> = OnceLock::
 
 pub(crate) struct RuntimeState {
     pub(crate) events: EventQueue,
-    /// The process to tell of waiting events, if this is the runtime of one window that has a
-    /// process of its own (`crate::window_process`). Without one a timer drains the queue.
+    /// The window's ID, if this is the runtime of one window that has a process of its own
+    /// (`crate::window_process`). That process is told of its events, and the focus is followed.
     #[cfg(feature = "real-gpui")]
-    pub(crate) notice: Option<crate::window_process::Notice>,
+    pub(crate) own_window: Option<u64>,
     #[cfg(feature = "components")]
     component_host: OnceLock<hob_components::host::ComponentHost>,
     #[cfg(feature = "real-gpui")]
@@ -92,7 +92,7 @@ impl RuntimeState {
         Self {
             events: EventQueue::default(),
             #[cfg(feature = "real-gpui")]
-            notice: None,
+            own_window: None,
             #[cfg(feature = "components")]
             component_host: OnceLock::new(),
             #[cfg(feature = "real-gpui")]
@@ -176,11 +176,12 @@ impl RuntimeResource {
         Self::with_state(RuntimeState::new())
     }
 
-    /// The runtime of one window whose process is told of its events.
+    /// The runtime of window `id`, whose process is `process`.
     #[cfg(feature = "real-gpui")]
-    pub(crate) fn of_window(notice: crate::window_process::Notice) -> Result<Self, &'static str> {
+    pub(crate) fn of_window(id: u64, process: rustler::LocalPid) -> Result<Self, &'static str> {
         Self::with_state(RuntimeState {
-            notice: Some(notice),
+            events: EventQueue::of_window(process),
+            own_window: Some(id),
             ..RuntimeState::new()
         })
     }

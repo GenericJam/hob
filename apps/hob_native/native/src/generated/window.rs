@@ -405,6 +405,11 @@ fn window_process_follow_focus<'a>(
 }
 #[rustler::nif]
 #[allow(unused_variables)]
+fn window_process_keep<'a>(env: Env<'a>, window_id: u64) -> NifResult<Term<'a>> {
+    window_process_keep_impl(env, window_id)
+}
+#[rustler::nif]
+#[allow(unused_variables)]
 fn window_process_close<'a>(env: Env<'a>, window_id: u64) -> NifResult<Term<'a>> {
     window_process_close_impl(env, window_id)
 }

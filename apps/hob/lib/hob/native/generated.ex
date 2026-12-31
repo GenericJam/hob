@@ -194,6 +194,10 @@ defmodule Hob.Native.Generated do
         :erlang.nif_error(:nif_not_loaded)
       end
 
+      def window_process_keep(_window_id) do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
       def window_process_close(_window_id) do
         :erlang.nif_error(:nif_not_loaded)
       end

@@ -298,6 +298,9 @@ defmodule Hob.Native.Backend do
   @doc "Has `pid` told which window that has a process gets the focus."
   def window_process_follow_focus(pid), do: call(:window_process_follow_focus, [pid])
 
+  @doc "Keeps the window of a process that has died, for the next one to open the same ID."
+  def window_process_keep(window_id), do: call(:window_process_keep, [window_id])
+
   @doc "Closes a window that has a process. Returns how many of its events nobody saw."
   def window_process_close(window_id), do: call(:window_process_close, [window_id])
 

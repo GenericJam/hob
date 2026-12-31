@@ -263,6 +263,11 @@ fn window_process_follow_focus<'a>(_process: Term<'a>) -> NifResult<Term<'a>> {
 }
 #[rustler::nif]
 #[allow(unused_variables)]
+fn window_process_keep<'a>(_window_id: u64) -> NifResult<Term<'a>> {
+    real_gpui_disabled()
+}
+#[rustler::nif]
+#[allow(unused_variables)]
 fn window_process_close<'a>(_window_id: u64) -> NifResult<Term<'a>> {
     real_gpui_disabled()
 }

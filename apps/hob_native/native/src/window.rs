@@ -235,6 +235,9 @@ pub(crate) struct WindowState {
     /// A `Redraw` is on its way: a process that updates its window faster than it is drawn
     /// asks once, so commands don't pile up.
     redraw_asked: std::sync::atomic::AtomicBool,
+    /// Counts the processes the window has had (`crate::window_process`), so that a call one of
+    /// them left behind can't put its tree over the next one's.
+    owner: std::sync::atomic::AtomicU64,
     rendered_generation: std::sync::atomic::AtomicU64,
     scheduled_frame_generation: std::sync::atomic::AtomicU64,
     completed_frame_generation: std::sync::atomic::AtomicU64,
@@ -261,6 +264,7 @@ impl WindowState {
             commands,
             requested_generation: std::sync::atomic::AtomicU64::new(1),
             redraw_asked: std::sync::atomic::AtomicBool::new(false),
+            owner: std::sync::atomic::AtomicU64::new(0),
             rendered_generation: std::sync::atomic::AtomicU64::new(0),
             scheduled_frame_generation: std::sync::atomic::AtomicU64::new(0),
             completed_frame_generation: std::sync::atomic::AtomicU64::new(0),
@@ -290,15 +294,34 @@ impl WindowState {
     /// `acknowledged_events`, as the window's next generation: returns it (None when the
     /// tree's lock is poisoned).
     pub(crate) fn replace_tree(&self, tree: ElementNode, acknowledged_events: u64) -> Option<u64> {
+        let owner = self.owner.load(std::sync::atomic::Ordering::Acquire);
+        self.replace_tree_of(owner, tree, acknowledged_events)
+    }
+
+    /// The same for a window that has a process: None as well once it is no longer `owner`'s.
+    pub(crate) fn replace_tree_of(
+        &self,
+        owner: u64,
+        tree: ElementNode,
+        acknowledged_events: u64,
+    ) -> Option<u64> {
         use std::sync::atomic::Ordering;
 
         let mut current = self.tree.lock().ok()?;
+        if self.owner.load(Ordering::Acquire) != owner {
+            return None;
+        }
         let generation = self.requested_generation.fetch_add(1, Ordering::AcqRel) + 1;
         *current = tree;
         self.acknowledged_events
             .store(acknowledged_events, Ordering::Release);
         self.tree_generation.store(generation, Ordering::Release);
         Some(generation)
+    }
+
+    /// Takes the window from the process that has it. Returns who has it from now on.
+    pub(crate) fn next_owner(&self) -> u64 {
+        self.owner.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1
     }
 
     /// Whether a `Redraw` has to be sent for the tree just replaced: not while one is waiting,
@@ -546,7 +569,7 @@ impl ElixirRoot {
         window: &mut gpui::Window,
         cx: &mut gpui::Context<Self>,
     ) {
-        let has_process = self.runtime.notice.is_some();
+        let has_process = self.runtime.own_window.is_some();
         if self.activation_subscription.is_some()
             || !(self.focus_window || self.blur_window || has_process)
         {
@@ -864,6 +887,9 @@ impl gpui::Render for ElixirRoot {
         let (tree, acknowledged_events, generation, tree_base) = self.window_state.tree();
         // A dialog's root paints inside the main root's frame.
         if !self.is_dialog() {
+            if self.runtime.own_window.is_some() {
+                self.runtime.events.drawn(generation);
+            }
             if let Ok(mut bounds) = self.runtime.element_bounds.lock() {
                 bounds.begin_frame(self.window_id);
             }
@@ -987,7 +1013,7 @@ fn acknowledge_frame(
             if content_root && !fit_decorations(window, &window_state, cx) {
                 return;
             }
-            let generation = window_state.requested_generation.load(Ordering::Acquire);
+            // The one it draws: a window's process may have given it a newer tree meanwhile.
             let frame_generation = window_state
                 .scheduled_frame_generation
                 .fetch_add(1, Ordering::AcqRel)
@@ -1675,7 +1701,7 @@ impl OpeningWindow {
         let result = opened.map_err(|error| error.to_string()).map(|handle| {
             attach_menu_bar(&self.view, cx);
             crate::app_icon::attach(&handle, app_icon, cx);
-            if self.runtime.notice.is_some() {
+            if self.runtime.own_window.is_some() {
                 // It may have got the focus before it could be heard of.
                 focus_moved(false);
             }
@@ -2578,7 +2604,7 @@ fn follow_focus(windows: &HashMap<WindowKey, ManagedWindow>, settled: bool, cx: 
     let focused = windows
         .iter()
         .find(|(_key, window)| {
-            window.runtime.notice.is_some() && Some(window.handle.window_id()) == active
+            window.runtime.own_window.is_some() && Some(window.handle.window_id()) == active
         })
         .map(|((_runtime_id, window_id), _window)| *window_id);
 
@@ -2728,15 +2754,11 @@ fn close_gpui_window(
 /// the one that closed the window.
 #[cfg(feature = "real-gpui")]
 fn window_closed(runtime: &SharedRuntime, window_id: u64) -> Result<(), String> {
-    let Some(notice) = &runtime.notice else {
+    if runtime.own_window.is_none() {
         return push_event(runtime, NativeEvent::WindowClosed { window_id })
             .map_err(|_error| "hob_runtime_stopped".to_string());
-    };
-    if let Ok(waiting) = runtime.events.close() {
-        crate::window_process::count_dropped(waiting);
-        notice.send();
     }
-    crate::window_process::focused_window_closed(window_id);
+    crate::window_process::window_taken_away(runtime, window_id);
     focus_moved(false);
     Ok(())
 }
@@ -3111,7 +3133,7 @@ fn open_gpui_window(
             app_id,
             icon,
             // `Hob.Windows` asks for the focus itself, once the window is open.
-            focus: runtime.notice.is_none(),
+            focus: runtime.own_window.is_none(),
             ..Default::default()
         },
         move |native_window, cx| {

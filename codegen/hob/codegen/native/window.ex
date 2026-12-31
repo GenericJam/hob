@@ -361,6 +361,11 @@ defmodule Hob.Codegen.Native.Window do
     do: window_process_follow_focus_impl(nif_env(), process)
   )
 
+  @spec window_process_keep(R.u64()) :: R.nif_result(term())
+  defnif(window_process_keep(window_id),
+    do: window_process_keep_impl(nif_env(), window_id)
+  )
+
   @spec window_process_close(R.u64()) :: R.nif_result(term())
   defnif(window_process_close(window_id),
     do: window_process_close_impl(nif_env(), window_id)

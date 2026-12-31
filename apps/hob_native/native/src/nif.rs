@@ -952,7 +952,7 @@ pub(crate) fn inject_event_impl<'a>(
 
     let pushed = queue_event(&runtime.state, event)?;
     #[cfg(feature = "real-gpui")]
-    if let (true, Some(notice)) = (pushed.first, &runtime.state.notice) {
+    if let Some(notice) = crate::window_process::Notice::of(&runtime.state, &pushed) {
         notice.send_from(env);
     }
     #[cfg(not(feature = "real-gpui"))]

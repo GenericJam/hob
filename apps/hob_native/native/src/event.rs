@@ -1,4 +1,4 @@
-use crate::event_queue::{Closed, Pushed};
+use crate::event_queue::{Pushed, Unheard};
 use crate::{atoms, SharedRuntime};
 #[cfg(feature = "components")]
 use crate::{TextPosition, TextSelection, TextTransaction};
@@ -146,7 +146,7 @@ pub(crate) fn push_event(runtime: &SharedRuntime, event: NativeEvent) -> NifResu
 #[cfg(feature = "real-gpui")]
 pub(crate) fn push_event_sequenced(runtime: &SharedRuntime, event: NativeEvent) -> NifResult<u64> {
     let pushed = queue_event(runtime, event)?;
-    if let (true, Some(notice)) = (pushed.first, &runtime.notice) {
+    if let Some(notice) = crate::window_process::Notice::of(runtime, &pushed) {
         notice.send();
     }
     Ok(pushed.sequence)
@@ -154,10 +154,10 @@ pub(crate) fn push_event_sequenced(runtime: &SharedRuntime, event: NativeEvent) 
 
 /// Queues `event` and tells nobody.
 pub(crate) fn queue_event(runtime: &SharedRuntime, event: NativeEvent) -> NifResult<Pushed> {
-    runtime.events.push(event).map_err(|Closed| {
+    runtime.events.push(event).map_err(|Unheard| {
         #[cfg(feature = "real-gpui")]
         crate::window_process::count_dropped(1);
-        rustler::Error::Term(Box::new("window_closed"))
+        rustler::Error::Term(Box::new("event_dropped"))
     })
 }
 
