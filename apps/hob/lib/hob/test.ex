@@ -481,7 +481,7 @@ defmodule Hob.Test do
   def activate(runtime, event, id, opts \\ [])
 
   def activate(%Window{} = window, tag, id, []),
-    do: Window.dispatch(window, {:activate, tag, id})
+    do: Window.dispatch(window, {:activate, tag, Hob.Schema.id_text(id)})
 
   def activate(runtime, event, id, opts) when is_integer(id) or (is_binary(id) and id != ""),
     do: change(runtime, event, Hob.Schema.id_text(id), opts)

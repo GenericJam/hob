@@ -13,9 +13,10 @@ defmodule Hob.Window.Shown do
       `open`, and such a dialog's title;
     * what is in a `ui_accordion_item` that isn't in the accordion's `expanded`, but for its title;
     * what is in a `ui_sidebar` with `collapsible="offcanvas"` that is `collapsed`;
-    * what has the class `hidden` or `invisible`, and all that is in it. If a state can make it visible,
-      as in `invisible group-hover:visible`, a person gets at it with the pointer: it isn't drawn, and
-      it can be clicked.
+    * what has the class `hidden` or `invisible`, and all that is in it. If the group
+      it is in can make it visible, as in `invisible group-hover:visible`, a person gets at it with the
+      pointer: it isn't drawn, and it can be clicked. With `hover:visible` it can't, as in a browser:
+      the pointer isn't told of what is hidden.
 
   A tab bar has no content of its own, and of a tree the app gives only the rows that are unfolded:
   there the template decides already. Rows that are scrolled away, and what is behind something else,
@@ -107,9 +108,13 @@ defmodule Hob.Window.Shown do
     }
   end
 
-  # Whether the pointer or the focus can make it visible.
-  defp appears?(states) when is_map(states),
-    do: Enum.any?(states, fn {_state, paint} -> paint[:visibility] == :visible end)
+  # Whether the pointer over its group can make it visible.
+  defp appears?(states) when is_map(states) do
+    Enum.any?(states, fn {state, paint} ->
+      paint[:visibility] == :visible and
+        (state in [:group_hover, :group_active] or is_tuple(state))
+    end)
+  end
 
   defp appears?(_none), do: false
 

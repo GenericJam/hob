@@ -34,7 +34,7 @@ defmodule Hob.Inspector.WindowsTest do
         <Hob.UI.button id="enter" label="Enter" on_click={{:enter, @name}} />
         <div id="raise" on_click={:raise}><text>Raise</text></div>
         <div id="nobody" on_click={:nobody}><text>Nobody</text></div>
-        <text id="tries" accessibility_live="polite">Tries: {@tries}</text>
+        <div id="tries" accessibility_role="status" accessibility_live="polite"><text>Tries: {@tries}</text></div>
       </div>
       """
     end
