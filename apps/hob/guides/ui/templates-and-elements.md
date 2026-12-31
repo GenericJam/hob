@@ -78,6 +78,8 @@ nested. That goes for every element, control and slot that takes a class:
 - A value of the wrong shape raises when the element is drawn. An attribute that is `nil` counts as
   not written.
 - An `id` is text or an integer: `id={@note.id}` is the text `"5"`, and events and tests have that text.
+  The attributes that name an id take either as well: `selected`, `reveal`, `expanded` of an accordion,
+  `parent_id`, `scroll_to`, `drag_id`, `selected_column` and `sort_column`.
 - Attributes can't be spread (`<div {@rest}>`); it is a compile error.
 
 ## Text between the tags
@@ -90,6 +92,10 @@ Between the tags go elements, text, numbers and atoms. Turn anything else into t
 - White space in the template follows the rule of HTML. Between two parts it is one space, a line
   break too, and at the ends it is nothing. So a long text can go over several lines. Text from an
   expression stays as it is: `{"  indented"}`.
+- `&lt;`, `&gt;`, `&amp;`, `&quot;`, `&#39;`, `&apos;` and `&nbsp;` are the characters they stand for, in the
+  text of the template and in quoted attributes. Any other `&name;` stays as written, and so does all
+  that an expression returns.
+- `<!-- a comment -->` draws nothing, as `<%!-- a comment --%>`.
 
 ## Conditional and repeated elements
 

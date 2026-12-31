@@ -7,6 +7,9 @@ defmodule Hob.Template.Text do
   gap in a flex row. Between two elements it is only layout of the source. Text that comes from an
   expression stays as it is, and `nil` and `""` are nothing: a space on either side of them is one.
 
+  A comment (`<!-- -->`) is nothing, and `&lt;`, `&gt;`, `&amp;`, `&quot;`, `&#39;`, `&apos;` and
+  `&nbsp;` are the characters they stand for, in the text of the template alone.
+
   `Hob.Template` splits the text it reads with `split/1`. What stands between expressions is known
   only when they have run, so `resolve/1` then puts the spaces where they belong.
   """
@@ -19,6 +22,41 @@ defmodule Hob.Template.Text do
   @doc "Stands for white space of the template until its neighbours are known."
   @spec space() :: atom()
   def space, do: @space
+
+  @entities %{
+    "&lt;" => "<",
+    "&gt;" => ">",
+    "&amp;" => "&",
+    "&quot;" => ~s("),
+    "&#39;" => "'",
+    "&apos;" => "'",
+    "&nbsp;" => "\u00A0"
+  }
+
+  @doc "Text of the template, or of an attribute in quotes, with its entities decoded."
+  @spec decode(String.t()) :: String.t()
+  def decode(text), do: String.replace(text, Map.keys(@entities), &Map.fetch!(@entities, &1))
+
+  @doc """
+  Text of the template without comments, and whether it ends inside one: an `<%= %>` cuts the text of a
+  comment in two. `comment?` says whether it begins inside one.
+  """
+  @spec without_comments(String.t(), boolean()) :: {String.t(), boolean()}
+  def without_comments(text, comment?), do: without_comments(text, comment?, "")
+
+  defp without_comments(text, true, kept) do
+    case String.split(text, "-->", parts: 2) do
+      [_comment, rest] -> without_comments(rest, false, kept)
+      [_comment] -> {kept, true}
+    end
+  end
+
+  defp without_comments(text, false, kept) do
+    case String.split(text, "<!--", parts: 2) do
+      [text, rest] -> without_comments(rest, true, kept <> text)
+      [text] -> {kept <> text, false}
+    end
+  end
 
   @doc "Text of the template as its words, with `space/0` where white space was at the ends."
   @spec split(String.t()) :: [String.t() | atom()]
@@ -68,7 +106,10 @@ defmodule Hob.Template.Text do
   """
   @spec join([Element.child()]) :: String.t()
   def join(children),
-    do: children |> parts() |> List.flatten() |> resolve() |> Enum.join() |> String.trim()
+    do: children |> parts() |> List.flatten() |> resolve() |> Enum.join() |> trim()
+
+  # Not `String.trim/1`, which takes a non-breaking space too.
+  defp trim(text), do: String.replace(text, ~r/\A[ \t\r\n\f]+|[ \t\r\n\f]+\z/, "")
 
   defp parts(children) do
     Enum.map(children, fn

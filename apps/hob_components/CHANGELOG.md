@@ -7,7 +7,8 @@
 - `<UI.button id="add">Add</UI.button>`: the text between the tags is the label, also with expressions in it.
   The same goes for the checkbox, switch, sidebar item, table column and separator. `label=` works as
   before. Both at once raise: the control drew both. (#83)
-- An `id` may be an integer; it becomes its text.
+- An `id` may be an integer; it becomes its text. So do `selected`, `reveal`, `expanded`, `parent_id`,
+  `selected_column` and `sort_column`, which name one.
 - A control that shows nothing of what stands between its tags raises if something does. It was ignored.
 
 ## 0.1.0-rc.1 - 2026-12-31

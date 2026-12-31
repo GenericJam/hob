@@ -72,8 +72,10 @@ defmodule Hob.Template do
         strip_eex_comments: true
       )
 
+    nodes = prepare(nodes, :trim)
+
     ast =
-      case prepare(nodes, :trim) do
+      case nodes do
         [node] -> compile_root(node, caller)
         [] -> raise ArgumentError, "Hob templates require one root element"
         _nodes -> raise ArgumentError, "Hob templates require exactly one root element"
@@ -393,8 +395,22 @@ defmodule Hob.Template do
   # Every node of the template with its white space as `Hob.Template.Text` has it. A `<template>`
   # is no element, so spaces at its ends are between its content and what is around it.
   defp prepare(nodes, ends) do
-    nodes |> join_texts() |> Enum.flat_map(&prepare_node/1) |> drop_spaces(ends)
+    nodes
+    |> drop_comments(false)
+    |> join_texts()
+    |> Enum.flat_map(&prepare_node/1)
+    |> drop_spaces(ends)
   end
+
+  # What stands in a comment is text to the parser, or EEx.
+  defp drop_comments([{:text, text, meta} | rest], comment?) do
+    {text, comment?} = Text.without_comments(text, comment?)
+    [{:text, Text.decode(text), meta} | drop_comments(rest, comment?)]
+  end
+
+  defp drop_comments([_eex | rest], true), do: drop_comments(rest, true)
+  defp drop_comments([node | rest], false), do: [node | drop_comments(rest, false)]
+  defp drop_comments([], _comment?), do: []
 
   defp prepare_node({:text, text, meta}) do
     for part <- Text.split(text),
@@ -403,10 +419,23 @@ defmodule Hob.Template do
 
   defp prepare_node({:block, type, name, attrs, children, open, close}) do
     ends = if name == "template", do: :keep, else: :trim
-    [{:block, type, name, attrs, prepare(children, ends), open, close}]
+    [{:block, type, name, decode(attrs), prepare(children, ends), open, close}]
   end
 
+  defp prepare_node({:self_close, type, name, attrs, meta}),
+    do: [{:self_close, type, name, decode(attrs), meta}]
+
   defp prepare_node(node), do: [node]
+
+  defp decode(attrs) do
+    Enum.map(attrs, fn
+      {name, {:string, value, value_meta}, meta} ->
+        {name, {:string, Text.decode(value), value_meta}, meta}
+
+      attr ->
+        attr
+    end)
+  end
 
   # Leaves out the spaces of which it is known now that they are none.
   defp drop_spaces([:space | rest], :trim), do: drop_spaces(rest, :trim)

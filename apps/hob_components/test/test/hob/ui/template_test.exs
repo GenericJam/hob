@@ -154,6 +154,44 @@ defmodule Hob.UI.TemplateTest do
     end
   end
 
+  test "an attribute that names an id takes an integer as well" do
+    row = &UI.virtual_list_item(%{id: &1})
+    column = UI.table_column(%{id: 3, label: "Name", sortable: true})
+
+    controls = [
+      {UI.virtual_list(%{
+         id: 1,
+         label: "L",
+         selected: 7,
+         reveal: 8,
+         children: [row.(7), row.(8)]
+       }), %{selected: "7", reveal: "8"}},
+      {UI.data_table(%{
+         :id => 1,
+         :label => "T",
+         :selected_column => 3,
+         :sort_column => 3,
+         :sort_direction => "ascending",
+         :"phx-sort" => "sort",
+         :children => [column]
+       }), %{selected_column: "3", sort_column: "3"}},
+      {UI.tree_item(%{id: 2, parent_id: 1, level: 2}), %{parent_id: "1"}},
+      {UI.accordion(%{
+         :id => 1,
+         :expanded => [5],
+         :"phx-change" => "c",
+         :children => [UI.accordion_item(%{id: 5, title: "Five"})]
+       }), %{expanded: ["5"]}},
+      {~HOB(<scroll id={1} scroll_to={9} scroll_request={1} />), %{id: "1", scroll_to: "9"}},
+      {~HOB(<div id={1} drag_id={6} />), %{drag_id: "6"}},
+      # A button is selected or not.
+      {UI.button(%{id: 1, label: "A", selected: true}), %{selected: true}}
+    ]
+
+    for {control, ids} <- controls,
+        do: assert(Map.take(Element.to_payload(control).attrs, Map.keys(ids)) == ids)
+  end
+
   test "a control used without its import names the module to import" do
     for {tag, module} <- [{"button", "Hob.UI"}, {"dialog", "Hob.UI.Overlay"}] do
       source = """

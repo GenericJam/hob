@@ -182,6 +182,50 @@ defmodule Hob.Template.ShapesTest do
     end
   end
 
+  describe "a comment of HTML" do
+    test "draws nothing, whatever stands in it" do
+      assigns = %{a: "a", on: false}
+
+      assert ~HOB(<text>a<!-- {@x} <b> it's -->b</text>).children == ["ab"]
+      assert ~HOB(<text>{@a} <!-- one --><!-- two\n --> b</text>).children == ["a ", "b"]
+      assert ~HOB(<text>a<!-- <%= @gone %> -- > -->b</text>).children == ["ab"]
+      assert ~HOB(<text><!-- a --></text>).children == []
+
+      assert %Element{children: [%Element{children: ["else"]}]} =
+               ~HOB"""
+               <!-- before the root -->
+               <div>
+                 <text :if={@on}>if</text>
+                 <!-- between the two -->
+                 <text :else>else</text>
+               </div>
+               """
+    end
+
+    test "is text in an expression and in an attribute" do
+      assert %Element{attrs: [title: "<!-- a -->"], children: ["<!-- b -->"]} =
+               ~HOB(<div title="<!-- a -->">{"<!-- b -->"}</div>)
+    end
+  end
+
+  describe "an entity" do
+    test "is its character in text and in a quoted attribute, and is decoded once" do
+      element =
+        ~HOB(<div title="&quot;a&quot; &amp; &#39;b&apos;">1 &lt; 2 &gt;&nbsp; &amp;lt;</div>)
+
+      assert element.attrs == [title: ~s("a" & 'b')]
+      assert element.children == ["1 < 2 >\u00A0 &lt;"]
+      assert ~HOB(<text>&lt;!-- a --&gt;</text>).children == ["<!-- a -->"]
+    end
+
+    test "stays as written in an expression, and so does one that hob doesn't know" do
+      assigns = %{text: "&lt;"}
+      assert ~HOB(<text>{@text}{"&amp;"}</text>).children == ["&lt;", "&amp;"]
+      assert ~HOB(<div title={"&amp;"}>AT&T &copy; &lt</div>).attrs == [title: "&amp;"]
+      assert ~HOB(<div>AT&T &copy; &lt</div>).children == ["AT&T &copy; &lt"]
+    end
+  end
+
   describe "white space between two parts" do
     test "is one space, across lines too, and none at the ends" do
       assigns = %{first: "Ada", last: "Lovelace", none: nil, empty: ""}

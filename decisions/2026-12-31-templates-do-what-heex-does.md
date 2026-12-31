@@ -44,7 +44,9 @@ What failed in silence cost the most. A compile error was put right at once.
 
 - An app with a mistyped or useless attribute on a lowercase tag doesn't compile where it did before.
 - An integer is an `id`, as its text. Floats, atoms and tuples raise: their text is not what anyone expects.
-  Attributes that point at an id, as `selected=`, still take text only.
+  The attributes that name an id follow the same rule. `Hob.Schema` lists them by name, because to
+  their type they are text.
+- An `<%= %>` inside `<!-- -->` isn't run. HEEx runs it, because its comment reaches the browser.
 - `<.name>` for a function that a `@before_compile` hook defines is refused if the `use` that sets the hook
   stands below the first template. Put it above, as everyone does.
 - Attributes can't be spread, and EEx blocks and `:let` aren't there. Each is a compile error.

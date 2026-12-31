@@ -30,7 +30,12 @@
 - A value of the wrong shape in an attribute of a lowercase tag raises, as a `phx-click` that is an atom.
   It was ignored in silence.
 - An `id` may be an integer, on lowercase tags and controls: `id={note.id}`. It becomes its text, and
-  `Hob.Test` and `Hob.Inspector` find the element by either.
+  `Hob.Test` and `Hob.Inspector` find the element by either. The attributes that name an id take an
+  integer too, as `selected`, `reveal`, `expanded`, `parent_id` and `scroll_to`.
+- `&lt;`, `&gt;`, `&amp;`, `&quot;`, `&#39;`, `&apos;` and `&nbsp;` in the text of a template and in quoted
+  attributes are the characters they stand for. They were shown as written, though the error about a `<`
+  in text advises `&lt;`. What an expression returns stays as it is.
+- `<!-- a comment -->` in a template draws nothing. It was shown.
 - `nil` between the tags shows nothing, as in HEEx. In a `<text>` it showed "nil", and in a `<div>` the
   window refused the whole tree, as it did for a number there. A value that can't be shown raises and says
   what to write.

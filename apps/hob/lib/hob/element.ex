@@ -43,7 +43,7 @@ defmodule Hob.Element do
   end
 
   defp payload(%__MODULE__{} = element) do
-    element = text_id(element)
+    element = %{element | attrs: Hob.Schema.text_ids(element.attrs)}
     :ok = Hob.Schema.validate_primitive_attrs!(element.attrs, element.type)
 
     attrs =
@@ -64,16 +64,6 @@ defmodule Hob.Element do
   end
 
   defp payload(value), do: to_payload(value)
-
-  defp text_id(%__MODULE__{attrs: attrs} = element) do
-    case Keyword.fetch(attrs, :id) do
-      {:ok, id} when is_integer(id) ->
-        %{element | attrs: Keyword.put(attrs, :id, Hob.Schema.id_text(id))}
-
-      _text_or_none ->
-        element
-    end
-  end
 
   # `Hob.Window.Tree` has named them by now. A `Hob.View` would get a click it can't read.
   defp refuse_tags!(%__MODULE__{type: type, attrs: attrs} = element) do

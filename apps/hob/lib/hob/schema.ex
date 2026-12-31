@@ -446,7 +446,7 @@ defmodule Hob.Schema do
 
   def apply_defaults(assigns, tag) when is_map(assigns) do
     defaults(tag)
-    |> Map.merge(assigns)
+    |> Map.merge(text_ids(assigns))
   end
 
   @spec validate_component_assigns!(map(), atom() | Component.t(), [atom()]) :: map()
@@ -459,7 +459,7 @@ defmodule Hob.Schema do
 
   def validate_component_assigns!(assigns, %Component{} = component, extra_attrs)
       when is_map(assigns) and is_list(extra_attrs) do
-    assigns = assigns |> text_id() |> normalize_event_keys!(component)
+    assigns = assigns |> text_ids() |> normalize_event_keys!(component)
     validate_known_attrs!(assigns, component, extra_attrs)
     validate_declared_attrs!(assigns, component)
     validate_component_contract!(assigns, component.tag)
@@ -488,8 +488,35 @@ defmodule Hob.Schema do
   def id_text(id) when is_integer(id), do: Integer.to_string(id)
   def id_text(id), do: id
 
-  defp text_id(%{id: id} = assigns) when is_integer(id), do: %{assigns | id: id_text(id)}
-  defp text_id(assigns), do: assigns
+  # The attributes that hold the id of an element: its own, or that of another one. To their type
+  # they are text like any other.
+  @id_attributes ~w(id parent_id drag_id selected reveal expanded scroll_to selected_column sort_column)a
+
+  @doc "Attributes with every id in them as `id_text/1` has it."
+  @spec text_ids(attrs) :: attrs when attrs: map() | keyword()
+  def text_ids(attrs) when is_map(attrs) do
+    Enum.reduce(@id_attributes, attrs, fn name, attrs ->
+      case attrs do
+        %{^name => value} when is_integer(value) or is_list(value) ->
+          %{attrs | name => ids(value)}
+
+        _no_integer ->
+          attrs
+      end
+    end)
+  end
+
+  def text_ids(attrs) when is_list(attrs) do
+    if Enum.any?(attrs, &integer_id?/1),
+      do:
+        Enum.map(attrs, &if(integer_id?(&1), do: {elem(&1, 0), id_text(elem(&1, 1))}, else: &1)),
+      else: attrs
+  end
+
+  defp ids(ids) when is_list(ids), do: Enum.map(ids, &id_text/1)
+  defp ids(id), do: id_text(id)
+
+  defp integer_id?({name, value}), do: is_integer(value) and name in @id_attributes
 
   @doc """
   Raises for an attribute of a lowercase tag that hob would pass over in silence: an unknown name,
