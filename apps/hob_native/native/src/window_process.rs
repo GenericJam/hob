@@ -26,7 +26,6 @@ use rustler::{Error, LocalPid, OwnedEnv};
 use std::collections::HashMap;
 use std::sync::{
     atomic::{AtomicU64, Ordering},
-    mpsc::RecvTimeoutError,
     Mutex, MutexGuard, PoisonError,
 };
 
@@ -269,19 +268,19 @@ fn open<'a>(env: Env<'a>, config: Config<'a>) -> NifResult<Term<'a>> {
     let reason = match answer.recv_timeout(OPEN_TIMEOUT) {
         Ok(Ok(())) => return Ok(atoms::ok().encode(env)),
         Ok(Err(reason)) => reason,
-        Err(RecvTimeoutError::Timeout) => "hob_command_timeout".to_string(),
-        Err(RecvTimeoutError::Disconnected) => "hob_runtime_stopped".to_string(),
+        Err(_no_answer) => "hob_command_timeout".to_string(),
     };
     // After an error there is no window, not even one that would still come. If this process was
     // killed, the next one may have taken it over already, and has to look.
     if let Ok((_waiting, Some(process))) = window.close() {
         if process != env.pid() {
-            Notice {
+            let notice = Notice {
                 process,
                 told: Told::Events,
                 window_id: id,
-            }
-            .send_from(env);
+            };
+            // Not from here: the BEAM sends nothing for a process that is dead.
+            std::thread::spawn(move || notice.send());
         }
     }
     forget(id, &window.runtime);
@@ -417,12 +416,15 @@ struct Follower {
     focused: Option<u64>,
     /// That window has closed. Its ID may be another's by the time that one gets the focus.
     closed: bool,
+    /// How often the focus has moved.
+    moves: u64,
 }
 
 static FOLLOWER: Mutex<Follower> = Mutex::new(Follower {
     process: None,
     focused: None,
     closed: false,
+    moves: 0,
 });
 
 /// From now on `process` is told which window has the focus. It starts without windows: those
@@ -444,6 +446,18 @@ pub(crate) fn window_process_follow_focus_impl<'a>(
         let _ = window.close();
     }
     Ok(atoms::ok().encode(env))
+}
+
+/// The focus has moved. Returns which move that was.
+pub(crate) fn count_focus_move() -> u64 {
+    let mut follower = lock(&FOLLOWER);
+    follower.moves += 1;
+    follower.moves
+}
+
+/// Whether the focus hasn't moved since that move.
+pub(crate) fn is_last_focus_move(moved: u64) -> bool {
+    lock(&FOLLOWER).moves == moved
 }
 
 /// Whether the follower thinks that one of the windows has the focus.

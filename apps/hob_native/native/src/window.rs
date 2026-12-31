@@ -584,7 +584,7 @@ impl ElixirRoot {
             window,
             move |_root, window, _cx| {
                 if has_process {
-                    focus_moved(false);
+                    focus_moved(None);
                 }
                 let focused = window.is_window_active();
                 if (focused && focus_window) || (!focused && blur_window) {
@@ -1354,10 +1354,10 @@ pub(crate) enum WindowCommand {
         runtime_id: u64,
         window_id: u64,
     },
-    /// A window that has a process got or lost the focus, or closed. `settled`: it was looked
-    /// at a moment ago, when none had it.
+    /// A window that has a process got or lost the focus, or closed. `since`: it was looked at
+    /// a moment ago, after that move, when none had it.
     FocusMoved {
-        settled: bool,
+        since: Option<u64>,
     },
     Close {
         runtime_id: u64,
@@ -1548,6 +1548,15 @@ struct ManagedWindow {
 }
 
 #[cfg(feature = "real-gpui")]
+impl ManagedWindow {
+    /// Whether the window has a process of its own (`crate::window_process`). The menus and
+    /// commands of `Hob.Runtime` aren't for it.
+    fn has_process(&self) -> bool {
+        self.runtime.own_window.is_some()
+    }
+}
+
+#[cfg(feature = "real-gpui")]
 type WindowKey = (u64, u64);
 
 /// Registers application fonts and, with `family`, makes it every window's default.
@@ -1699,11 +1708,12 @@ impl OpeningWindow {
         cx: &mut gpui::App,
     ) {
         let result = opened.map_err(|error| error.to_string()).map(|handle| {
-            attach_menu_bar(&self.view, cx);
             crate::app_icon::attach(&handle, app_icon, cx);
             if self.runtime.own_window.is_some() {
                 // It may have got the focus before it could be heard of.
-                focus_moved(false);
+                focus_moved(None);
+            } else {
+                attach_menu_bar(&self.view, cx);
             }
             windows.insert(
                 self.key,
@@ -1830,7 +1840,7 @@ fn handle_window_command(
                 let _ = redraw_gpui_window(window, false, cx);
             }
         }
-        WindowCommand::FocusMoved { settled } => follow_focus(windows, settled, cx),
+        WindowCommand::FocusMoved { since } => follow_focus(windows, since, cx),
         WindowCommand::Close {
             runtime_id,
             window_id,
@@ -2009,10 +2019,11 @@ fn handle_window_command(
         // A shortcut left bound by menus since replaced or removed reports nothing.
         WindowCommand::MenuAction { id } if menu_command_installed(cx, &id) => {
             let active = cx.active_window();
-            let target = windows
-                .values()
+            let mut old_path = windows.values().filter(|window| !window.has_process());
+            let target = old_path
+                .clone()
                 .find(|window| Some(window.handle.window_id()) == active.map(|w| w.window_id()))
-                .or_else(|| windows.values().next());
+                .or_else(|| old_path.next());
             if let Some(window) = target {
                 let window_id = window.view.read(cx).window_id;
                 let _ = push_event(
@@ -2332,7 +2343,7 @@ fn set_application_menus(
 
     // Windows and Linux have no system menu bar: draw gpui-component's inside each window.
     #[cfg(all(feature = "components", not(target_os = "macos")))]
-    for window in windows.values() {
+    for window in windows.values().filter(|window| !window.has_process()) {
         window.view.update(cx, |root, cx| {
             match &root.menu_bar {
                 Some(menu_bar) => menu_bar.update(cx, |bar, cx| bar.reload(cx)),
@@ -2599,23 +2610,31 @@ const FOCUS_SETTLES: std::time::Duration = std::time::Duration::from_millis(100)
 
 /// Tells which window that has a process (`crate::window_process`) has the focus now.
 #[cfg(feature = "real-gpui")]
-fn follow_focus(windows: &HashMap<WindowKey, ManagedWindow>, settled: bool, cx: &mut gpui::App) {
+fn follow_focus(
+    windows: &HashMap<WindowKey, ManagedWindow>,
+    since: Option<u64>,
+    cx: &mut gpui::App,
+) {
+    use crate::window_process::{count_focus_move, focus_is_told, is_last_focus_move, tell_focus};
+
+    if since.is_some_and(|moved| !is_last_focus_move(moved)) {
+        return;
+    }
     let active = cx.active_window().map(|active| active.window_id());
     let focused = windows
         .iter()
-        .find(|(_key, window)| {
-            window.runtime.own_window.is_some() && Some(window.handle.window_id()) == active
-        })
+        .find(|(_key, window)| window.has_process() && Some(window.handle.window_id()) == active)
         .map(|((_runtime_id, window_id), _window)| *window_id);
 
-    if focused.is_some() || settled {
-        crate::window_process::tell_focus(focused);
-    } else if crate::window_process::focus_is_told() {
+    let moved = since.unwrap_or_else(count_focus_move);
+    if focused.is_some() || since.is_some() {
+        tell_focus(focused);
+    } else if focus_is_told() {
         let timer = cx.background_executor().timer(FOCUS_SETTLES);
         cx.foreground_executor()
             .spawn(async move {
                 timer.await;
-                focus_moved(true);
+                focus_moved(Some(moved));
             })
             .detach();
     }
@@ -2623,9 +2642,9 @@ fn follow_focus(windows: &HashMap<WindowKey, ManagedWindow>, settled: bool, cx: 
 
 /// Has the focus looked at once what is happening now is done.
 #[cfg(feature = "real-gpui")]
-fn focus_moved(settled: bool) {
+fn focus_moved(since: Option<u64>) {
     if let Ok(commands) = crate::runtime::gpui_command_sender() {
-        let _ = commands.unbounded_send(WindowCommand::FocusMoved { settled });
+        let _ = commands.unbounded_send(WindowCommand::FocusMoved { since });
     }
 }
 
@@ -2759,7 +2778,7 @@ fn window_closed(runtime: &SharedRuntime, window_id: u64) -> Result<(), String> 
             .map_err(|_error| "hob_runtime_stopped".to_string());
     }
     crate::window_process::window_taken_away(runtime, window_id);
-    focus_moved(false);
+    focus_moved(None);
     Ok(())
 }
 
