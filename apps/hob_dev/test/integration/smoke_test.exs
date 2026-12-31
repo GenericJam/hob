@@ -221,6 +221,42 @@ defmodule Mix.Tasks.Hob.SmokeTest do
     refute "a_crash" in covered_flows(report)
   end
 
+  test "a secret the app printed is masked when it stops, and when it doesn't start",
+       %{tmp: tmp, flows: flows} do
+    flow!(flows, "a_crash", [%{cmd: "settle", args: %{fake_crash: true}}])
+    secret = ["--secret", "password=hunter\r\nsecond \"line\""]
+
+    assert_raise Mix.Error, ~r/a_crash/, fn -> smoke(secret ++ [flows], tmp) end
+    out = output()
+    assert out =~ "got password: [masked]\n"
+    refute out =~ "hunter"
+    refute out =~ "second"
+
+    # Its second line is the first of the last 30, with an empty one and how the app exited, or
+    # of the last 40 of an app that still runs.
+    print = ~S|IO.puts("bad password hunter\nsecond \"line\"\n" <> |
+    dies = Path.join(tmp, "dies.exs")
+    File.write!(dies, print <> ~S|String.duplicate("more\n", 27)); System.halt(1)|)
+    hangs = Path.join(tmp, "hangs.exs")
+    File.write!(hangs, print <> ~S|String.duplicate("more\n", 38)); Process.sleep(:infinity)|)
+
+    for {script, how} <- [
+          {dies, []},
+          {dies, ["--jobs", "2"]},
+          {hangs, ["--timeout", "4000"]}
+        ] do
+      args = ["--command", "elixir #{script}", "--artifacts-dir", Path.join(tmp, "artifacts")]
+
+      error =
+        assert_raise Mix.Error, fn ->
+          Mix.Tasks.Hob.Smoke.run(args ++ how ++ secret ++ [flows])
+        end
+
+      assert error.message =~ "bad password [masked]\nmore"
+      refute error.message =~ "second"
+    end
+  end
+
   test "drives an app that is already running, leaving it running", %{tmp: tmp, flows: flows} do
     fake =
       FakeInspector.start(fn
