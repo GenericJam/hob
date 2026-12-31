@@ -168,7 +168,8 @@ defmodule Hob.Windows.TransfersE2ETest do
 
     click(live, "page", {100, 10})
     assert_receive {:told, {:change, :line, "one"}}, 30_000
-    keys(live, "ctrl+c")
+    drawn(windows, live.id)
+    Linux.key!(live.window, "ctrl+c")
     assert_receive {:told, {:copy, {:copied, :line}, %{}}}, 30_000
     click(live, "paste")
     assert_receive {:told, {:paste, :pasted, %{text: "IO.puts(1)"}}}, 30_000

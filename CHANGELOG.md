@@ -2,12 +2,37 @@
 
 ## Unreleased
 
+### Changed
+
+- An app gets the controls of `hob_components` without a setting. Before, the README's first example
+  crashed with "argument error" in a new app. `config :hob_native, Hob.Native, host: :vanilla` takes the
+  smaller library without them. (#71)
+
+### Fixed
+
+- A control in an app whose library has none is named in the message. It said "argument error". (#71)
+
+## 0.1.0-rc.1 - 2026-12-31
+
+The first release of hob on Hex, to try out. Names and behaviour can still change before 0.1.0.
+
+**What to know:**
+
+- Apps draw through `Hob.Application`, `Hob.View` and `Hob.Runtime`. The new window core,
+  `Hob.Window`, is in the package and isn't connected to real windows yet.
+- An app downloads its native library for macOS on Apple silicon, Linux on x86-64 with glibc and
+  Windows on x86-64. Elsewhere it is built from source. The one for Linux needs glibc 2.35; with
+  an older one, set `HOB_BUILD_FROM_SOURCE=1`.
+- Not tried by a person yet: a scaled display on Windows, and Wayland. Typing, VoiceOver and two
+  displays were tried by hand on a Mac before the move to the official GPUI crates; since then
+  only the automatic tests have, with real windows.
+
 - The fork is hob now: modules are `Hob.*`, the sigil is `~HOB`, the apps and their
   configuration are `hob`, `hob_components`, `hob_native` and `hob_dev`, Mix tasks
   `mix hob.*`, environment variables `HOB_*`, runtime messages `{:hob, ...}` and
   `{:hob_reload, ...}`, and the cache folder `hob`. There are no aliases for the old
   names; `docs/porting-from-gpui.md` lists what an app changes. Versions start again at
-  0.1.0-dev, and with no hob release yet the native library is always built from source.
+  0.1.0-rc.1, the first release on Hex.
 
 - Built on the official crates: gpui 0.3.0 and gpui-component 1.2.0 from crates.io, in place
   of pinned git revisions of Zed and gpui-component. Building from source needs Rust 1.100.

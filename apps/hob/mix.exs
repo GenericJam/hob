@@ -1,7 +1,7 @@
 defmodule Hob.MixProject do
   use Mix.Project
 
-  @version "0.1.0-dev"
+  @version "0.1.0-rc.1"
   @source_url "https://github.com/GenericJam/hob"
   @umbrella_root __DIR__ |> Path.dirname() |> Path.dirname()
   # False when the package is fetched as a dependency (parent directory is not `apps`).
@@ -71,6 +71,8 @@ defmodule Hob.MixProject do
     [
       main: "readme",
       source_ref: "v#{@version}",
+      # The packages are folders of one repository.
+      source_url_pattern: "#{@source_url}/blob/v#{@version}/apps/hob/%{path}#L%{line}",
       filter_modules: &documented_module?/2,
       extras: [
         "README.md",

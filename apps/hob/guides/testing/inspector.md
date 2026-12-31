@@ -390,8 +390,8 @@ Two switches, both meant for development only:
 
 1. **A development build of the native library.** Any `MIX_ENV` except `prod` and
    `release` builds it with window capture (gpui's test-support features), into its own
-   `priv/native/hob_nif_*-inspect` library next to the production one (once hob has
-   releases, a precompiled install downloads the `-inspect` archive). That is what `mix run`,
+   `priv/native/hob_nif_*-inspect` library next to the production one (where the library is
+   downloaded, the `-inspect` archive is). That is what `mix run`,
    `iex -S mix` and `mix test` give you; nothing to configure. A production build
    (`MIX_ENV=prod`, a release) leaves capture out: everything below still works there
    except `screenshot` and the live view.

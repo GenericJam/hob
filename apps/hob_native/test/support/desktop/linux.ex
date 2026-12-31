@@ -57,17 +57,54 @@ defmodule Hob.TestSupport.Desktop.Linux do
   def type!(window_id, text),
     do: command!(["type", "--window", window_id, "--delay", "30", text])
 
-  # Through XTest to the focused window, as a keyboard's: `delay` ms between the characters, 10
-  # for about a hundred a second.
-  def type_fast!(text, delay), do: command!(["type", "--delay", to_string(delay), text])
+  # Taps keys by name (`"a"`, `"space"`, `"BackSpace"`) through XTest in the focused window, as a
+  # keyboard does: `delay` ms between them, 10 for about a hundred a second.
+  def press_fast!(keys, delay), do: driver!("tap-keys", [to_string(delay) | keys])
 
-  # The same for keys by name (`"a"`, `"space"`, `"BackSpace"`).
-  def press_fast!(keys, delay) do
-    for some <- Enum.chunk_every(keys, 500),
-        do: command!(["key", "--delay", to_string(delay) | some])
+  @doc """
+  Notes from now on what keys the X server gives a window, for `watched_keys/2`. The window still
+  gets them.
+  """
+  def watch_keys!(window_id) do
+    port = driver_port!("watch-keys", [window_id])
 
-    :ok
+    receive do
+      {^port, {:data, {:eol, "watching"}}} -> port
+      {^port, {:exit_status, status}} -> flunk("watch-keys failed (#{status})")
+    after
+      120_000 -> flunk("watch-keys didn't start")
+    end
   end
+
+  @doc """
+  The keys the window has got, by name: `count` presses, and those that the server repeated. Fewer
+  if the next doesn't come within a minute. Ends the watch.
+  """
+  def watched_keys(port, count) do
+    keys = watched_keys(port, count, [])
+    Port.close(port)
+    keys
+  end
+
+  defp watched_keys(_port, 0, keys), do: Enum.reverse(keys)
+
+  defp watched_keys(port, left, keys) do
+    receive do
+      {^port, {:data, {:eol, "pressed " <> _key}}} ->
+        watched_keys(port, left, keys)
+
+      {^port, {:data, {:eol, "delivered " <> key}}} ->
+        watched_keys(port, left - 1, [name(key) | keys])
+
+      {^port, {:data, {:eol, "repeated " <> key}}} ->
+        watched_keys(port, left, [name(key) | keys])
+    after
+      60_000 -> Enum.reverse(keys)
+    end
+  end
+
+  # What comes after it is the time.
+  defp name(key), do: key |> String.split() |> hd()
 
   def move_window!(window_id, x, y),
     do: command!(["windowmove", "--sync", window_id, to_string(x), to_string(y)])
@@ -243,12 +280,12 @@ defmodule Hob.TestSupport.Desktop.Linux do
 
   # A running driver command (`window-manager`) whose output lines come to the caller as
   # port messages; a line on its input stops it.
-  def driver_port!(command) do
+  def driver_port!(command, arguments \\ []) do
     Port.open({:spawn_executable, System.find_executable("cargo")}, [
       :binary,
       :exit_status,
       line: 1_024,
-      args: ["run", "--quiet", "--manifest-path", @driver_manifest, "--", command]
+      args: ["run", "--quiet", "--manifest-path", @driver_manifest, "--", command | arguments]
     ])
   end
 end

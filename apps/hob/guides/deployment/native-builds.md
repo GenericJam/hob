@@ -1,8 +1,8 @@
 # Native builds and deployment
 
-**Today every build compiles the native library from source, which needs Rust.** hob
-has no release, and a `-dev` version never loads a precompiled library. Where this page
-speaks of downloads, archives and Hex packages, it describes how releases will work.
+On macOS (Apple silicon), Linux (x86-64, glibc) and Windows (x86-64) an application gets the
+native library ready-made. Everywhere else, and for a `-dev` version, it is compiled from
+source, which needs Rust.
 
 The `hob_native` package owns the RustlerPrecompiled loader and two
 fixed, complete native hosts. `hob` remains renderer-independent, while the
@@ -20,12 +20,11 @@ universe:
   `gpui-component` renderer library, assets, conventional controls, overlays,
   and theme integration.
 
-Select one host at compile time:
+`:gpui_component` is the default. An app that uses no control can take the smaller host at
+compile time:
 
 ```elixir
 config :hob_native, Hob.Native, host: :vanilla
-# or
-config :hob_native, Hob.Native, host: :gpui_component
 ```
 
 Exactly one final `cdylib` is loaded into `Elixir.Hob.Native.NIF`. These are
@@ -274,8 +273,7 @@ that backend cannot open a platform window.
 
 ## Precompiled release flow
 
-hob has no release yet, so every build compiles from source. A version tag
-`v<version>` builds every variant through
+A version tag `v<version>` builds every variant through
 `.github/workflows/precompiled-nif.yml`: `vanilla`, `gpui-component`,
 `vanilla-inspect` and `gpui-component-inspect` for each target, named by the
 RustlerPrecompiled variant suffix (`--vanilla`, ...). Checksums cover compressed
@@ -288,7 +286,9 @@ gh workflow run precompiled-nif.yml -R GenericJam/hob --ref BRANCH -f dry_run=tr
 
 ### Publishing a release
 
-The coordinated version is in the umbrella's and each app's `mix.exs`.
+The coordinated version is in the umbrella's and each app's `mix.exs`, in the three crates'
+`Cargo.toml` and in `Cargo.lock`. After it changes, a checkout needs
+`rm -rf _build/*/lib/hob*` once: Mix takes the version from what it built before, and stops.
 `Hob.Native.NIF` downloads from `https://github.com/GenericJam/hob/releases/download/v<version>`.
 To publish one:
 
@@ -297,8 +297,8 @@ To publish one:
    release notes), commit and push;
 2. tag that commit and push the tag:
    `git tag v<version> && git push origin v<version>`. The workflow checks the tag names
-   the version, builds, attests and publishes the 12 variant archives and the 3 default
-   (vanilla) ones on the release, then generates `checksum-Elixir.Hob.Native.NIF.exs`
+   the version, builds, attests and publishes the 12 variant archives and 3 copies of the
+   `vanilla` ones without a suffix, which only the checksum list needs, on the release, then generates `checksum-Elixir.Hob.Native.NIF.exs`
    (`mix rustler_precompiled.download Hob.Native.NIF --all --print`, from the
    published bytes) and `native-sources.sha256` (`mix hob.release.native_sources
    --write`, the tagged sources) and attaches them to the release;
@@ -313,6 +313,18 @@ To publish one:
    git push origin main
    ```
 
+4. start the workflow `hex.yml` on that commit, before the native sources change again:
+
+   ```bash
+   gh workflow run hex.yml -R GenericJam/hob --ref main
+   ```
+
+   It tries the packages in an app without Rust, and then publishes `hob`,
+   `hob_components` and `hob_native` with their documentation. It needs the repository
+   secret `HEX_API_KEY`, a key from https://hex.pm/dashboard/keys that may write to the API.
+   Hex holds each package until an owner approves it under **Staged releases** on the
+   dashboard, and the workflow waits for that. After 90 minutes it gives up; start it again.
+
 Dependencies on the `main` branch, or on that commit or a later one, load the
 precompiled NIFs until the native sources change again. A dependency pinned to the tag
 itself (`tag: "v<version>"`) always builds from source: the tagged commit predates its
@@ -326,7 +338,7 @@ Before tagging, also run:
 3. `RUST_FONTCONFIG_DLOPEN=1 mix hob.release.check`;
 
 and after the checksums are committed, a clean consumer with Cargo and Rust absent from
-`PATH` (`mix hob.test.precompiled --host vanilla`). No Hex packages are published yet.
+`PATH` (`mix hob.test.precompiled --host vanilla`).
 
 The packages use one coordinated version and exact sibling requirements. Package
 versions remain distinct from versioned presentation contracts such as `paint@1`.
