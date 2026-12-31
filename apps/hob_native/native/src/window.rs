@@ -3055,7 +3055,8 @@ fn open_gpui_window(
     // frame there, so all of a 1440x900 window, or a 1280x800 one at a UI scale of 1.5,
     // can be reached on a 1280x800 screen.
     let allowance = Allowance::new(content_chrome);
-    let opening = crate::ui_scale::opening_area(cx, allowance.title_bar);
+    let display = crate::ui_scale::chosen_display(cx);
+    let opening = crate::ui_scale::opening_area(cx, display.as_ref(), allowance.title_bar);
     let (width, height, min_size) = fit_to_work_area(
         width,
         height,
@@ -3101,6 +3102,7 @@ fn open_gpui_window(
     let task = cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
+            display_id: display.map(|display| display.id()),
             is_resizable: resizable,
             window_min_size,
             titlebar,
