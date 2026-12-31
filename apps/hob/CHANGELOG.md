@@ -7,6 +7,10 @@
 - A secret given to a flow (`secrets:`, `--secret`) is also masked where `inspect/1` or JSON quotes it,
   and where a text was cut short in the middle of it. With a quote, a backslash or a line break in it, it
   stayed readable in the flow's errors, its trace, the output of `mix hob.smoke` and the JUnit file. (#78)
+- A trace that records a whole `run_flow` as one step masks the flow's secrets in the application's
+  log messages too. (#78)
+- A secret that is also a word of the report, like `failure`, no longer makes a flow pass whose
+  application logged an error, or its trace unreadable. (#78)
 - `os_a11y` compares one frame with itself. A frame drawn between its two readings appeared as
   differences. (#33)
 - The inspector has an accordion's headers, as buttons that are open or closed (`expanded`). An agent

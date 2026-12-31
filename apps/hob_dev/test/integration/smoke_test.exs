@@ -221,6 +221,32 @@ defmodule Mix.Tasks.Hob.SmokeTest do
     refute "a_crash" in covered_flows(report)
   end
 
+  test "a secret the app printed is masked when it stops, and when it doesn't start",
+       %{tmp: tmp, flows: flows} do
+    flow!(flows, "a_crash", [%{cmd: "settle", args: %{fake_crash: true}}])
+    secret = ["--secret", "password=hunter\nsecond \"line\""]
+
+    assert_raise Mix.Error, ~r/a_crash/, fn -> smoke(secret ++ [flows], tmp) end
+    out = output()
+    assert out =~ "got password: [masked]\n"
+    refute out =~ "hunter"
+    refute out =~ "second"
+
+    dies = Path.join(tmp, "dies.exs")
+    File.write!(dies, ~S|IO.puts("bad password hunter2"); System.halt(1)|)
+
+    for jobs <- [[], ["--jobs", "2"]] do
+      args = ["--command", "elixir #{dies}", "--artifacts-dir", Path.join(tmp, "artifacts")]
+
+      error =
+        assert_raise Mix.Error, fn ->
+          Mix.Tasks.Hob.Smoke.run(args ++ jobs ++ ["--secret", "password=hunter2", flows])
+        end
+
+      assert error.message =~ "bad password [masked]"
+    end
+  end
+
   test "drives an app that is already running, leaving it running", %{tmp: tmp, flows: flows} do
     fake =
       FakeInspector.start(fn

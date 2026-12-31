@@ -207,9 +207,13 @@ defmodule Mix.Tasks.Hob.Smoke do
 
     case Targets.launch(handle, launch) do
       {:ok, target} -> target
-      {:error, message} -> Mix.raise(message)
+      {:error, message} -> Mix.raise(Flow.scrub_values(message, secrets(opts)))
     end
   end
+
+  # What the application prints may hold the secrets: it has them from the flows, and from
+  # HOB_SECRET_<FIELD> in its environment.
+  defp secrets(opts), do: Map.values(opts[:parsed_secrets])
 
   # The first instance alone (it compiles what the others then load), the rest at once.
   defp launch_jobs!(opts, artifacts) do
@@ -235,7 +239,7 @@ defmodule Mix.Tasks.Hob.Smoke do
   defp launch_job(opts, artifacts, job) do
     case Targets.launch("#{@handle}-#{job}", launch_opts(opts, Smoke.job_env(artifacts, job))) do
       {:ok, target} -> {:ok, Map.put(target, :job, job)}
-      {:error, message} -> {:error, "job #{job}: #{message}"}
+      {:error, message} -> {:error, "job #{job}: #{Flow.scrub_values(message, secrets(opts))}"}
     end
   end
 
@@ -252,7 +256,7 @@ defmodule Mix.Tasks.Hob.Smoke do
 
   defp restart(target, ctx) do
     tag = job_tag(target)
-    lines = ["#{tag}the app stopped:" | Targets.exit_report(target.handle)]
+    lines = ["#{tag}the app stopped:" | Targets.exit_report(target.handle, secrets(ctx.opts))]
     emit(Enum.join(lines ++ ["#{tag}restarting it"], "\n  "))
 
     case Targets.restart(target) do

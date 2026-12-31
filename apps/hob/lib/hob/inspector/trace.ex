@@ -150,7 +150,8 @@ defmodule Hob.Inspector.Trace do
 
     # A failed screenshot expectation leaves its images in the step's own folder.
     results = Path.join(step.dir, shot_folder(step.index))
-    secret_values = Keyword.get(context, :secret_values, [])
+    # A flow's secrets: this step is one of the flow's, or runs the whole flow.
+    secrets = Keyword.get(context, :secret_values, []) ++ Flow.secret_values(args["secrets"])
     run_context = Keyword.drop(context, [:recorded_args, :secret_values])
 
     {outcome, stacktrace} =
@@ -182,7 +183,7 @@ defmodule Hob.Inspector.Trace do
       |> Map.merge(
         capture_fields(captured?, step, window, {before, after_shot}, compared(step, results))
       )
-      |> Flow.scrub_values(secret_values)
+      |> scrub(secrets)
 
     try do
       GenServer.call(trace, {:record, step.ref, record, step.capture})
@@ -196,6 +197,19 @@ defmodule Hob.Inspector.Trace do
       {:ok, result} -> result
       {kind, reason} -> :erlang.raise(kind, reason, stacktrace)
     end
+  end
+
+  # What the application or the flow wrote. The rest are the trace's own words, which its reader
+  # needs as they are.
+  defp scrub(record, secrets) do
+    record
+    |> Map.replace_lazy(:args, &Flow.scrub_args(&1, secrets))
+    |> Map.replace_lazy(:steady, &Flow.scrub_args(&1, secrets))
+    |> Map.merge(
+      record
+      |> Map.take([:window, :logs, :result, :error, :aria_snapshot])
+      |> Flow.scrub_values(secrets)
+    )
   end
 
   # Decides argument redaction AFTER the step ran, from what the action actually resolved

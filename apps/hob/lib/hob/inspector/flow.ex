@@ -330,7 +330,7 @@ defmodule Hob.Inspector.Flow do
     before = if health?, do: health(runtime)
 
     trace = start_trace(runtime, name, opts)
-    secret_values = secrets |> Map.values() |> Enum.filter(&(is_binary(&1) and &1 != ""))
+    secret_values = secret_values(secrets)
 
     context =
       []
@@ -354,14 +354,20 @@ defmodule Hob.Inspector.Flow do
     trace_summary = if trace, do: stop_trace(trace)
 
     # The application may quote what a step entered in an error or a log entry.
-    failed = scrub_values(failed, secret_values)
+    failed =
+      failed &&
+        %{
+          failed
+          | args: scrub_args(failed.args, secret_values),
+            error: scrub_values(failed.error, secret_values)
+        }
 
     findings =
       if health?,
         do:
           before
           |> findings(health(runtime), Log.since(mark, :warning))
-          |> scrub_values(secret_values),
+          |> Enum.map(&%{&1 | message: scrub_values(&1.message, secret_values)}),
         else: []
 
     %{
@@ -498,8 +504,24 @@ defmodule Hob.Inspector.Flow do
   # Replaces the secrets a flow was given wherever `term`'s text holds one: as it is, as `inspect/1`
   # and JSON write it, or the first part of one where a text was cut short.
   @spec scrub_values(term(), [String.t()]) :: term()
-  def scrub_values(term, []), do: term
-  def scrub_values(term, secrets), do: scrub(term, spellings(secrets))
+  def scrub_values(term, secrets) do
+    case Enum.reject(secrets, &(&1 == "")) do
+      [] -> term
+      secrets -> scrub(term, spellings(secrets))
+    end
+  end
+
+  @doc false
+  # The same for a step's arguments, whose names stay: a flow is replayed by them.
+  @spec scrub_args(map(), [String.t()]) :: map()
+  def scrub_args(args, secrets),
+    do: Map.new(args, fn {name, value} -> {name, scrub_values(value, secrets)} end)
+
+  @doc false
+  # The values in the `secrets` of a flow, `%{field => value}`.
+  @spec secret_values(term()) :: [String.t()]
+  def secret_values(%{} = secrets), do: secrets |> Map.values() |> Enum.filter(&is_binary/1)
+  def secret_values(_none), do: []
 
   defp scrub(text, spellings) when is_binary(text) do
     whole =
@@ -518,7 +540,7 @@ defmodule Hob.Inspector.Flow do
   end
 
   defp scrub(map, spellings) when is_map(map),
-    do: Map.new(map, fn {key, value} -> {key, scrub(value, spellings)} end)
+    do: Map.new(map, fn {key, value} -> {scrub(key, spellings), scrub(value, spellings)} end)
 
   defp scrub(list, spellings) when is_list(list), do: Enum.map(list, &scrub(&1, spellings))
   defp scrub(value, _spellings), do: value

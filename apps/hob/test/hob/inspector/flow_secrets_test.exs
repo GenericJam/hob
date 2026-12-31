@@ -46,6 +46,12 @@ defmodule Hob.Inspector.FlowSecretsTest do
     assert scrub(text, "hunter2") == ~s({:ok, %{password: "[masked]" <> ...}})
   end
 
+  test "a secret is masked as a key of a map, but not in the name of an argument" do
+    term = %{"text" => %{"my text" => "text"}, text: 1}
+    assert scrub(term, "text") == %{"[masked]" => %{"my [masked]" => "[masked]"}, text: 1}
+    assert Flow.scrub_args(%{"text" => "my text"}, ["text", ""]) == %{"text" => "my [masked]"}
+  end
+
   test "secrets that overlap leave nothing of each other" do
     assert Flow.scrub_values("abcd, hunter…", ["abc", "bcd", "ter", "hunter2"]) ==
              "[masked], [masked]…"

@@ -6,7 +6,9 @@ defmodule Hob.DevServer.Targets do
 
   alias Hob.DevServer.Launcher
   alias Hob.DevServer.Launcher.Crash
-  alias Hob.Inspector.Client
+  alias Hob.Inspector.{Client, Flow}
+
+  @tail_lines 40
 
   # Runs the command in the background and stops it (SIGTERM) when stdin reaches its end,
   # which happens when this VM goes away however it ends; otherwise exits as it does.
@@ -140,14 +142,15 @@ defmodule Hob.DevServer.Targets do
 
   @doc """
   What there is to say about a launched app that stopped: how it exited, the crash details
-  the launcher gathered, and its last output.
+  the launcher gathered, and its last output, with `secrets` masked in both.
   """
-  @spec exit_report(String.t()) :: [String.t()]
-  def exit_report(handle) do
+  @spec exit_report(String.t(), [String.t()]) :: [String.t()]
+  def exit_report(handle, secrets \\ []) do
     case Launcher.info(handle) do
       {:ok, info} ->
         status = ["the app #{info.status}" <> exit_status(info[:exit_status])]
-        status ++ crash_lines(info[:crash]) ++ ["last output:" | indent(output_tail(handle))]
+        crash = info[:crash] |> crash_lines() |> Flow.scrub_values(secrets)
+        status ++ crash ++ ["last output:" | indent(masked_tail(handle, secrets))]
 
       {:error, message} ->
         [message]
@@ -162,9 +165,19 @@ defmodule Hob.DevServer.Targets do
 
   defp indent(text), do: text |> String.split("\n") |> Enum.map(&("  " <> &1))
 
+  # Masked before the last lines are taken: a secret can have several.
+  defp masked_tail(handle, secrets) do
+    handle
+    |> output_tail(10_000)
+    |> Flow.scrub_values(secrets)
+    |> String.split("\n")
+    |> Enum.take(-@tail_lines)
+    |> Enum.join("\n")
+  end
+
   @doc "The launched app's last `lines` lines of output."
   @spec output_tail(String.t(), pos_integer()) :: String.t()
-  def output_tail(handle, lines \\ 40) do
+  def output_tail(handle, lines \\ @tail_lines) do
     case Launcher.output(handle, nil, lines) do
       {:ok, %{lines: lines}} -> Enum.join(lines, "\n")
       {:error, _} -> ""
