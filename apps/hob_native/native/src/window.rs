@@ -320,14 +320,6 @@ impl WindowState {
         true
     }
 
-    /// Takes the dialog this is the content of out of the window's tree: the frame that closes
-    /// it still draws it, and the inspector leaves out what is of no current generation.
-    #[cfg(feature = "components")]
-    pub(crate) fn retire(&self) {
-        self.tree_generation
-            .store(0, std::sync::atomic::Ordering::Release);
-    }
-
     /// The latest tree, the sequence of the last event its view had handled, its
     /// generation and its absolute root position in the window's tree.
     pub(crate) fn tree(&self) -> (ElementNode, u64, u64, usize) {
