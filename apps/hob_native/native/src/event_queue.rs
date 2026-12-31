@@ -13,7 +13,8 @@
 //!
 //! A window outlives its process. While it waits for the next one, and until that one's first
 //! picture is on the screen, nothing the user does gets in: it was meant for a picture that the
-//! next process doesn't know. Only a request to close the window always reaches somebody.
+//! next process doesn't know. Only a request to close the window always reaches somebody, and a
+//! new UI scale the next process as soon as there is one: its first tree may have been read before.
 
 use crate::event::{superseded, NativeEvent};
 use rustler::LocalPid;
@@ -107,6 +108,16 @@ impl<P> EventQueue<P> {
     }
 }
 
+#[cfg(feature = "real-gpui")]
+fn is_ui_scale(event: &NativeEvent) -> bool {
+    matches!(event, NativeEvent::UiScale { .. })
+}
+
+#[cfg(not(feature = "real-gpui"))]
+fn is_ui_scale(_event: &NativeEvent) -> bool {
+    false
+}
+
 impl<P: Copy> EventQueue<P> {
     pub(crate) fn push(&self, event: NativeEvent) -> Result<Pushed<P>, Unheard> {
         let mut queue = self.lock();
@@ -120,7 +131,9 @@ impl<P: Copy> EventQueue<P> {
                     tell: Some((keeper, Told::CloseRequest)),
                 });
             }
-        } else if queue.drawn < queue.heard_from {
+        } else if queue.drawn < queue.heard_from
+            && !(is_ui_scale(&event) && matches!(queue.reader, Some(Reader::Process(_))))
+        {
             return Err(Unheard);
         }
         let first = queue.events.is_empty();
@@ -282,6 +295,29 @@ mod tests {
 
         queue.drawn(7);
         assert_eq!(tell(&queue, edit(4)), Some(("second", Told::Events)));
+    }
+
+    #[cfg(feature = "real-gpui")]
+    #[test]
+    fn a_new_scale_reaches_a_process_whose_first_picture_isnt_there_yet() {
+        let scale = |scale| NativeEvent::UiScale {
+            window_id: 1,
+            scale,
+        };
+        let queue = Queue::of_window("first");
+        queue.keep("windows").unwrap();
+        // The next process's tree will be read at this one.
+        assert!(queue.push(scale(1.5)).is_err());
+
+        queue.take_over("second", 7).unwrap();
+        let pushed = queue.push(scale(2.0)).ok().unwrap();
+        assert_eq!(pushed.tell, Some(("second", Told::Events)));
+        queue.push(scale(3.0)).ok().unwrap();
+        let events = queue.drain().unwrap();
+        assert!(matches!(
+            events[..],
+            [NativeEvent::UiScale { scale: 3.0, .. }]
+        ));
     }
 
     proptest! {
