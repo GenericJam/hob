@@ -77,6 +77,9 @@
 
 ### Fixed
 
+- Text in the default themes is readable: at least 4.5 to 1 against its background, as WCAG
+  asks. The danger, warning, success and info buttons had 1.5 to 2.9 in the light theme, table
+  headings 2.5 in the dark one. Those colours look darker now, or lighter in the dark. (#36)
 - `Hob.Inspector.windows/1` and `displays/1` on a Mac with several displays give places in the
   points all displays share. They were counted from the corner of each display, so
   `move_window/3` couldn't reach another one.
