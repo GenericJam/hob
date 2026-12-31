@@ -184,7 +184,8 @@ if config_env() == :test do
 end
 ```
 
-[Application tests](application-tests.html) has the other helpers.
+[Application tests](application-tests.html) has the other helpers. More small windows are in
+`apps/hob/examples/getting_started` of hob's repository.
 
 ## An application with views
 
@@ -194,22 +195,17 @@ modules, a `Hob.Application`, and an OTP-supervised `Hob.Runtime`.
 
 ### Run the examples
 
-The getting-started examples form a short progression:
-
 ```bash
-RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/01_hello_window.exs
-RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/02_events.exs
-RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/03_supervised_updates.exs
-RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/04_controlled_form.exs
-RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/05_multiple_windows.exs
+RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/with_views/hello_window.exs
+RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/with_views/focus_timer.exs
+RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/with_views/controlled_form.exs
 ```
 
-- **Hello Window** introduces a view, an application, and supervision.
-- **Focus Timer** combines controlled events with periodic OTP messages.
-- **Settings Form** demonstrates native controls, validation state, dynamic
-  styling, and a controlled dialog.
+- **Hello window** introduces a view, an application, and supervision.
+- **Focus timer** combines controlled events with periodic OTP messages.
+- **Controlled form** demonstrates native controls and validation.
 
-Their application modules live under `examples/getting_started/support/`, so
+Their application modules live under `examples/with_views/support/`, so
 they can also be loaded without starting a native display and tested through
 `Hob.Test`.
 
@@ -348,7 +344,7 @@ defmodule MyApp.TimerTest do
   use Hob.Test, async: true
 
   test "advances from an OTP message" do
-    runtime = start_runtime!(GettingStarted.FocusTimer.App, args: %{seconds: 2})
+    runtime = start_runtime!(WithViews.FocusTimer.App, args: %{seconds: 2})
 
     click(runtime, "start")
     send_view(runtime, :tick)

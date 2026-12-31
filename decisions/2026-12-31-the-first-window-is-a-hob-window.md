@@ -24,4 +24,8 @@ hob is going, but it is tried on Linux (X11) only, and lacks menus and file dial
 
 - The README on `main` shows what the last release may not have. It says from which version it holds, and
   links to the README of the release before. That note goes when the version is out.
-- The learning examples in `apps/hob/examples/getting_started` still use `Hob.View`.
+- The learning examples in `apps/hob/examples/getting_started` are `Hob.Window`s. Three with a `Hob.View`
+  are kept in `with_views`: the tests of the inspector, of screen readers on macOS and Windows, and of
+  remote displays run them.
+- The guides about controls begin with a `Hob.Window` too, and `guides_test.exs` uses it. Their shorter
+  examples keep the names of a `Hob.View` where the text around them is about it. They are compiled as well.

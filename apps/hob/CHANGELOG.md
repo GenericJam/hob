@@ -29,6 +29,8 @@
 
 - The README and the guide "Your first application" begin with a `Hob.Window`. `Hob.Application` and
   `Hob.View` are described after it. (#83)
+- The guides about templates, forms, collections, files and text begin with a `Hob.Window`, and so do the
+  learning examples. Those with a `Hob.View` are in `examples/with_views`. (#83)
 - `on_click` and `on_change` on an element of a `Hob.View` raise when it is rendered. They are for
   a `Hob.Window`; a view got an event it couldn't read, or none.
 - A control given without an event it needs, or with one it doesn't have, raises
