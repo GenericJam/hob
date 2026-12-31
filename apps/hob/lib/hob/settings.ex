@@ -9,7 +9,9 @@ defmodule Hob.Settings do
 
     * No call here holds a window up. Another copy of the app that is updating the database can
       keep it for seconds. After 200 ms every function here answers from memory instead, and
-      does so at once until the database is free again.
+      does so at once until the database is free again. Only who asks for a value before anything
+      was read, when the app has just started, can wait longer, up to 5 seconds. A value that was
+      stored since then is known.
     * So `:ok` from `put/2` means that the value counts from now on, in this copy of the app.
       Nearly always it is in the database too. If not, it is saved as soon as that is possible,
       the last value for each key. That it couldn't be saved is logged, and `flush/0` tells.
@@ -185,9 +187,9 @@ defmodule Hob.Settings do
        round: nil,
        # The callers waiting for the next one.
        waiting: [],
-       # Whether the database has kept a caller waiting too long and hasn't answered since. An
-       # error that comes at once is no reason to stop asking.
-       behind?: false,
+       # The longest a caller has waited in vain since the database last answered. Who has no more
+       # patience than that doesn't wait. An error that comes at once is no reason to stop asking.
+       waited: 0,
        # What went wrong in the last round.
        error: nil,
        retry: nil,
@@ -217,7 +219,7 @@ defmodule Hob.Settings do
       not repo_started?() ->
         {:reply, answer(request, %{state | error: :no_repo}), retry_later(state)}
 
-      state.behind? and request != :flush ->
+      request != :flush and patience(request, state) <= state.waited ->
         {:reply, answer(request, state), state}
 
       true ->
@@ -229,6 +231,7 @@ defmodule Hob.Settings do
   end
 
   defp patience({:change, _name, _change}, _state), do: @patience
+  defp patience({:get, name}, %{values: values}) when is_map_key(values, name), do: @patience
   defp patience(_question, %{read?: true}), do: @patience
   defp patience(_question, _state), do: @first_patience
 
@@ -350,7 +353,7 @@ defmodule Hob.Settings do
         {:noreply,
          %{
            state
-           | behind?: true,
+           | waited: max(state.waited, patience(request, state)),
              waiting: List.keydelete(state.waiting, from, 0),
              round: {monitor, sent, List.keydelete(callers, from, 0)}
          }}
@@ -390,7 +393,7 @@ defmodule Hob.Settings do
       )
 
     update_values(
-      %{state | rows: rows, unsaved: unsaved, read?: true, behind?: false, error: nil},
+      %{state | rows: rows, unsaved: unsaved, read?: true, waited: 0, error: nil},
       values,
       []
     )

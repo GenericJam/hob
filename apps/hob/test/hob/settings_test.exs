@@ -505,10 +505,48 @@ defmodule Hob.SettingsTest do
     def query(_sql, _params, _opts), do: Process.sleep(:infinity)
   end
 
+  defmodule Slow do
+    # A repo whose database takes longer than the 200 ms a caller waits.
+    def query(sql, params, opts) do
+      Process.sleep(300)
+      TestRepo.query(sql, params, opts)
+    end
+  end
+
   # hob takes a repo for started when there is a process with its name.
   defp use_repo(repo) do
     start_supervised!(%{id: repo, start: {Agent, :start_link, [fn -> nil end, [name: repo]]}})
     Application.put_env(:hob, :repo, repo)
+  end
+
+  test "who asks before anything was read waits for it, also after a put/2 that didn't" do
+    with_repo(%{})
+    :ok = Settings.put(:theme, :dark)
+    stop_supervised!(Settings)
+    use_repo(Slow)
+    start_supervised!(Settings)
+
+    :ok = Settings.put(:zoom, 2)
+    assert Settings.loaded?()
+    assert Settings.all() == %{"theme" => :dark, "zoom" => 2}
+  end
+
+  test "a value just stored is known at once, and only the first question waits 5 seconds in vain" do
+    use_repo(Stuck)
+    :ok = Settings.put(:size, 1)
+    assert milliseconds(fn -> assert Settings.get(:size) == 1 end) < 1_500
+    refute Settings.loaded?()
+
+    waited =
+      milliseconds(fn ->
+        for _ <- 1..10 do
+          refute Settings.loaded?()
+          assert_raise RuntimeError, ~r/it doesn't answer/, fn -> Settings.get(:zoom) end
+          :ok = Settings.put(:theme, :dark)
+        end
+      end)
+
+    assert waited < 1_000
   end
 
   test "what isn't saved when the database doesn't answer is told before the supervisor's patience ends" do
