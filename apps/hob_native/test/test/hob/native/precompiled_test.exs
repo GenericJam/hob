@@ -250,7 +250,8 @@ defmodule Hob.Native.PrecompiledTest do
       crates!(Path.join(tmp, "repo/apps"))
     end
 
-    # Unpacked Hex packages: the lockfile in native/, the rest in build-inputs/.
+    # Unpacked Hex packages: the lockfile in native/, the rest in build-inputs/, and the
+    # toolchain in native/ as well.
     defp packages!(tmp) do
       root = crates!(Path.join(tmp, "packages"))
 
@@ -259,6 +260,8 @@ defmodule Hob.Native.PrecompiledTest do
         write!(Path.join([root, dir, name]), contents)
       end
 
+      toolchain = "rust-toolchain.toml"
+      write!(Path.join([root, "native", toolchain]), Map.fetch!(@workspace, toolchain))
       root
     end
 

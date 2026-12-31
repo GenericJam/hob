@@ -2,6 +2,8 @@
 name = "hob_nif"
 version = "0.1.0-dev"
 edition = "2021"
+# gpui's crates use what is new in it. Without this an older Rust fails somewhere in them.
+rust-version = "1.100"
 license = "MIT"
 publish = false
 
