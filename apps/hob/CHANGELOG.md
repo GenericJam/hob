@@ -39,6 +39,36 @@
 - A name that isn't in the assigns raises `Hob.Template.MissingAssignError`, with the names that are and the
   nearest one. The log of a `Hob.Window` shows it.
 - A template that reads no assign no longer causes the warning that `assigns` is unused.
+- `<.name>` finds an imported function, so `<.button>` works after `import Hob.UI`, and a private one of the
+  module. It looked for a public function of the module only. When there is none, the compile error names
+  the module that has it, or the nearest name. (#83)
+- White space in the text of a template follows the rule of HTML: between two texts it is one space, a line
+  break too, and at the ends and beside an element it is nothing. In a `<text>` and a `<span>` it is a space
+  beside an element too. `{@first} {@last}` had no space.
+
+  **What an app may notice:** a text written over several lines is one line now. Put a line break
+  that should be drawn into an expression, as in `{"one\ntwo"}`.
+- `class` takes lists, nested, with `nil` and `false` left out, as in HEEx, on elements, controls, slots and
+  `UI.field`. A list was passed on and no style was applied. Any other value that isn't text raises. (#83)
+- `style=` wins over `class`, always. Beside a `class="..."` it lost. `style={nil}` and `style={%{...}}` work
+  beside any class.
+- An attribute that a lowercase tag doesn't have is a compile error, with the nearest name or the tags that
+  have it. It was ignored in silence. `data-*`, `aria-*` and `phx-value-*` say what hob has in their place.
+- A value of the wrong shape in an attribute of a lowercase tag raises, as a `phx-click` that is an atom.
+  It was ignored in silence.
+- An `id` may be an integer, on lowercase tags and controls: `id={note.id}`. It becomes its text, and
+  `Hob.Test` and `Hob.Inspector` find the element by either. The attributes that name an id take an
+  integer too, as `selected`, `reveal`, `expanded`, `parent_id` and `scroll_to`.
+- `&lt;`, `&gt;`, `&amp;`, `&quot;`, `&#39;`, `&apos;` and `&nbsp;` in the text of a template and in quoted
+  attributes are the characters they stand for. They were shown as written, though the error about a `<`
+  in text advises `&lt;`. What an expression returns stays as it is.
+- `<!-- a comment -->` in a template draws nothing. It was shown.
+- `nil` between the tags shows nothing, as in HEEx. In a `<text>` it showed "nil", and in a `<div>` the
+  window refused the whole tree, as it did for a number there. A value that can't be shown raises and says
+  what to write.
+- `<div {@rest}>` is a compile error; the attributes were ignored.
+- The message about a value of the wrong shape says what kind of value it is, not the value, which can be the
+  user's.
 
 ### Fixed
 
@@ -51,6 +81,7 @@
 - `<%= expression %>` in `~HOB` works. It and any other EEx crashed the compiler; `<% %>` and EEx
   blocks are now a compile error that says what to write. `<%!-- a comment --%>` draws nothing.
 - A syntax error in an expression of `~HOB` names the file. It said `nofile`.
+- An attribute without a value (`<UI.input multiline />`) is `true`. It crashed the compiler.
 
 ## 0.1.0-rc.2 - 2026-12-31
 

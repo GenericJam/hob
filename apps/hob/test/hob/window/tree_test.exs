@@ -19,17 +19,16 @@ defmodule Hob.Window.TreeTest do
 
   test "an event no window hears of is refused, however deep it is" do
     refused = [
-      {~HOB|<div><div phx-scroll="moved"><text>a</text></div></div>|,
-       ~r/phx-scroll on a div: .*only/},
-      {~HOB"<div><button on_press={:a}>a</button></div>", ~r/on_press on a button: .*only/},
-      {~HOB"<div><text on_click={:a}>a</text></div>", ~r/on_click on a text: .*never sends it/},
-      {~HOB"<div on_change={:a}></div>", ~r/on_change on a div: .*never sends it/}
+      {[type: :div, attrs: ["phx-scroll": "moved"]], ~r/phx-scroll on a div: .*only/},
+      {[type: :button, attrs: [on_press: :a]], ~r/on_press on a button: .*only/},
+      {[type: :text, attrs: [on_click: :a]], ~r/on_click on a text: .*never sends it/},
+      {[type: :div, attrs: [on_change: :a]], ~r/on_change on a div: .*never sends it/}
     ]
 
     for {element, message} <- refused,
-        do: assert_raise(RefusedError, message, fn -> Tree.encode(element) end)
+        do: assert_raise(RefusedError, message, fn -> Tree.encode(nested(element)) end)
 
-    assert %{type: :div} = Tree.encode(~HOB"<div phx-scroll={nil}></div>")
+    assert %{type: :div} = Tree.encode(nested(type: :div, attrs: ["phx-scroll": nil]))
   end
 
   test "an image by reference is refused, and its ID isn't told" do
@@ -49,4 +48,7 @@ defmodule Hob.Window.TreeTest do
       """)
     end
   end
+
+  # Made by hand: a template with such an attribute doesn't compile.
+  defp nested(fields), do: %Element{type: :div, children: [struct!(Element, fields)]}
 end

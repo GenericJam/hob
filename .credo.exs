@@ -127,6 +127,8 @@ many_assertions = [
              "apps/hob/test/hob/template_test.exs",
              "apps/hob/test/hob/template/assigns_test.exs",
              "apps/hob/test/hob/template/components_test.exs",
+             "apps/hob/test/hob/template/shapes_test.exs",
+             "apps/hob_components/test/test/hob/ui/template_test.exs",
              "apps/hob_components/test/test/hob/ui/pan_zoom_test.exs",
              # The ~RGB and ~RGBA sigils.
              "apps/hob/test/hob/color_test.exs",

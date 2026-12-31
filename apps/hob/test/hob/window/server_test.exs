@@ -272,7 +272,8 @@ defmodule Hob.Window.ServerTest do
       log = capture_log(fn -> send(pid, {:run, &count/1}) && await_reopened(id) end)
       assert log =~ "{:update_failed, :unknown_window}"
       refute log =~ "did not close"
-      await(fn -> assigns(windows).count == 0 end)
+      # It has no assigns until its new process has opened it.
+      await(fn -> match?(%{count: 0}, assigns(windows)) end)
     end
 
     test "after a refused tree an edit is answered with the state, not with the old tree", %{

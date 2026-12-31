@@ -41,7 +41,7 @@ defmodule Hob.Components.Schema do
   @doc "Applies conventional component defaults to an assigns map."
   @spec apply_defaults(map(), atom()) :: map()
   def apply_defaults(assigns, tag) when is_map(assigns),
-    do: defaults(tag) |> Map.merge(assigns)
+    do: defaults(tag) |> Map.merge(Hob.Schema.text_ids(assigns))
 
   @doc "Validates conventional component assigns through the shared protocol validator."
   @spec validate_component_assigns!(map(), atom(), [atom()]) :: map()
