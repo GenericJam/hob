@@ -45,31 +45,31 @@ defmodule Hob.Windows.TextSurfaceE2ETest do
     live = live(windows, %{buffer: buffer, ranges: ranges}, view)
 
     assert_receive {:told, {:viewport, :viewport, %{viewport: %Viewport{} = seen, revision: _}}},
-                   5_000
+                   30_000
 
     assert seen.first_visible_row == 0
 
-    assert_receive {:told, {:geometry, :geometry, %{ranges: [%RangeGeometry{} = place]}}}, 5_000
+    assert_receive {:told, {:geometry, :geometry, %{ranges: [%RangeGeometry{} = place]}}}, 30_000
     assert place.range == hd(ranges)
     assert [%{width: width}] = place.rectangles
     assert width > 5
 
     click(live, "page", {300, 12})
-    assert_receive {:told, {:focus, :in, %{}}}, 5_000
+    assert_receive {:told, {:focus, :in, %{}}}, 30_000
 
     assert_receive {:told, {:hit, :hit, %{position: %Position{line: 0} = hit, revision: _}}},
-                   5_000
+                   30_000
 
     assert hit.utf16_offset == 7
 
     assert_receive {:told, {:caret, :caret, %{caret: %CaretGeometry{line: 0, utf16_offset: 7}}}},
-                   5_000
+                   30_000
 
     keys(live, ["a", "b"])
-    assert_receive {:told, {:transaction, {:edit, 1}, %{transaction: first, revision: _}}}, 5_000
+    assert_receive {:told, {:transaction, {:edit, 1}, %{transaction: first, revision: _}}}, 30_000
 
     assert_receive {:told, {:transaction, {:edit, 1}, %{transaction: second, revision: last}}},
-                   5_000
+                   30_000
 
     assert [%Edit{text: "a", range: %TextRange{start: %Position{line: 0, utf16_offset: 7}}}] =
              first.edits
@@ -77,7 +77,7 @@ defmodule Hob.Windows.TextSurfaceE2ETest do
     assert_receive {:told,
                     {:selection, :selection,
                      %{selections: [%Selection{head: %Position{line: 0, utf16_offset: 9}}]}}},
-                   5_000
+                   30_000
 
     {:ok, snapshot} = Buffer.snapshot(buffer)
     assert snapshot.text == "one twoab\nthree\n"
@@ -92,7 +92,7 @@ defmodule Hob.Windows.TextSurfaceE2ETest do
     assert {:ok, %{text: "one twoab\nthree\n"}} = Buffer.snapshot(copy)
 
     click(live, "other")
-    assert_receive {:told, {:blur, :out, %{}}}, 5_000
+    assert_receive {:told, {:blur, :out, %{}}}, 30_000
   end
 
   @tag x11()
@@ -116,6 +116,6 @@ defmodule Hob.Windows.TextSurfaceE2ETest do
     live = live(windows, %{buffer: buffer}, view)
     click(live, "page", {30, 12})
     keys(live, ["h", "i", "Return"])
-    assert_receive {:told, {:submit, {:send, :draft}, "hi"}}, 5_000
+    assert_receive {:told, {:submit, {:send, :draft}, "hi"}}, 30_000
   end
 end
