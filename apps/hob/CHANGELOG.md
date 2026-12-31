@@ -8,6 +8,8 @@
 
 ### Fixed
 
+- `a11y_audit` no longer reports the contrast of an empty `UI.input`: without text or a
+  placeholder it measured the border. (#37)
 - A new app gets plug 1.21, not 1.20 with CVE-2026-155471 (uploaded files readable by other
   local users). `safe_rpc` is limited to 0.1.14, because later versions hold plug at 1.20.
 - Text pasted on a remote display (`:clipboard` events) reaches the view. The session
