@@ -11,6 +11,7 @@ defmodule Hob.UI.Overlay do
   alias Hob.Element
   alias Hob.Element.RefusedError
   alias Hob.Template.Component.Slot
+  alias Hob.Template.Text
 
   require ComponentsSchema
 
@@ -285,21 +286,20 @@ defmodule Hob.UI.Overlay do
   defp tooltip_text!(children), do: textual_slot!(children, "tooltip :content")
 
   defp textual_slot!(children, description) do
-    text = Enum.map_join(children, &textual_fragment!(&1, description))
+    Enum.each(children, &textual!(&1, description))
+    text = Text.join(children)
 
     if text == "", do: raise(ArgumentError, "#{description} must contain text"), else: text
   end
 
-  defp textual_fragment!(%Element{type: :text, children: children}, description),
-    do: Enum.map_join(children, &textual_fragment!(&1, description))
+  defp textual!(%Element{type: :text, children: children}, description),
+    do: Enum.each(children, &textual!(&1, description))
 
-  defp textual_fragment!(value, _description) when is_binary(value), do: value
-
-  defp textual_fragment!(value, _description) when is_number(value) or is_atom(value),
-    do: to_string(value)
-
-  defp textual_fragment!(value, description),
-    do: raise(ArgumentError, "#{description} must be textual, got: #{inspect(value)}")
+  defp textual!(value, description) do
+    unless Text.text?(value) do
+      raise ArgumentError, "#{description} must be textual; it has #{Hob.ValueKind.name(value)}"
+    end
+  end
 
   defp component_id!(assigns, type) do
     id = Map.get(assigns, :id)
@@ -310,8 +310,8 @@ defmodule Hob.UI.Overlay do
       name = type |> Atom.to_string() |> String.trim_leading("ui_")
 
       raise ArgumentError,
-            "Hob.UI.Overlay.#{name}/1 requires :id to be a non-empty string; " <>
-              "got: #{inspect(id)}"
+            "Hob.UI.Overlay.#{name}/1 requires :id to be a non-empty string or an " <>
+              "integer; it is #{Hob.ValueKind.name(id)}"
     end
   end
 

@@ -54,8 +54,8 @@ is always there, also when it is empty.
 | `on_geometry` | `<text_surface>` with `geometry_ranges` | `{:geometry, tag, info}`, with `ranges` and `revision` | Those ranges are at another place in the window |
 | `on_hit` | `<text_surface>` | `{:hit, tag, info}`, with `position` and `revision` | The text was clicked there |
 
-An attribute an element doesn't have, or a control without the event it needs, fails to render, and
-the log names it (`Hob.Element.RefusedError`).
+An attribute that a lowercase tag doesn't have is a compile error. A control without the event it needs fails to
+render, and the log names it (`Hob.Element.RefusedError`).
 
 ## What to know
 
