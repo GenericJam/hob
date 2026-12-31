@@ -264,6 +264,9 @@ defmodule Hob.TestSupport.Desktop.Linux do
     end
   end
 
+  @doc "The driver's Cargo.toml, for a test that runs it from another VM."
+  def driver_manifest, do: @driver_manifest
+
   # A running driver command (`window-manager`) whose output lines come to the caller as
   # port messages; a line on its input stops it.
   def driver_port!(command, arguments \\ [], env \\ []) do

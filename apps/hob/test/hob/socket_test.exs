@@ -89,6 +89,32 @@ defmodule Hob.SocketTest do
     end
   end
 
+  test "a dialog or an announcement that can't be is refused where it is asked for" do
+    socket = Socket.new(Scripted)
+
+    for {message, ask} <- [
+          {"open_files/3 needs a tag", &Socket.open_files(&1, nil)},
+          {"unknown", &Socket.open_files(&1, :a, name: "x")},
+          {"unknown", &Socket.save_file(&1, :a, multiple: true)},
+          {":multiple of open_folders/3 must be true or false",
+           &Socket.open_folders(&1, :a, multiple: 1)},
+          {":directory of save_file/3 must be a path", &Socket.save_file(&1, :a, directory: "")},
+          {":name of save_file/3 must be UTF-8", &Socket.save_file(&1, :a, name: <<255>>)},
+          {":name of save_file/3 must be UTF-8", &Socket.save_file(&1, :a, name: "a\0b")},
+          {"a text to announce", &Socket.announce(&1, " ")},
+          {"a text to announce", &Socket.announce(&1, <<255>>)}
+        ] do
+      error = assert_raise ArgumentError, fn -> ask.(socket) end
+      assert error.message =~ message
+    end
+
+    path = <<"/caf", 0xE9>>
+    asked = Socket.save_file(socket, :a, directory: path)
+
+    assert {[{:ask_for_paths, :save_file, :a, %{directory: ^path}}], _} =
+             Socket.take_requests(asked)
+  end
+
   property "requests are taken in the order they were made, and once" do
     fun = fn -> :ok end
 

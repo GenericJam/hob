@@ -415,7 +415,7 @@ defmodule Hob.TestSupport.FakeNative do
 
   defp handle_request({:asked, request}, window, state) do
     notify(state, {:hob_fake, :asked, window.id, request})
-    {:ok, window}
+    {:ok, log(window, {:asked, request})}
   end
 
   defp handle_request({:focus_element, id}, window, state) do

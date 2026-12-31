@@ -122,6 +122,10 @@ pub(crate) fn ask_for_window(
     cx.foreground_executor()
         .spawn(async move {
             let answer = match chosen.await {
+                // GPUI leaves out what has no path on this computer.
+                Ok(Some(paths)) if paths.is_empty() => {
+                    Answer::Failed("what was chosen has no path on this computer".to_string())
+                }
                 Ok(Some(paths)) => paths
                     .iter()
                     .map(|path| bytes_of(path))

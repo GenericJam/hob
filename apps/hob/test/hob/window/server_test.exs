@@ -338,6 +338,21 @@ defmodule Hob.Window.ServerTest do
       assert Windows.whereis(windows, :main) == pid
     end
 
+    test "a dialog and an announcement are asked for after the tree", %{windows: windows} do
+      {id, _pid} = open(windows, Scripted, %{count: 0})
+      ask = &Socket.save_file(&1, {:copy, 1}, name: "a.txt")
+      Fake.click(id, &(&1 |> ask.() |> Socket.announce("Saved", :assertive) |> count()))
+      assert assigns(windows).count == 1
+
+      options = %{multiple: false, button: nil, directory: nil, name: "a.txt"}
+
+      assert [
+               {:update, %{tree: %{count: 1}}, 1},
+               {:asked, {:ask_for_paths, :save_file, {:copy, 1}, ^options}},
+               {:asked, {:announce, "Saved", :assertive}}
+             ] = id |> Fake.log() |> Enum.take(-3)
+    end
+
     test "a drain that fails restarts the window, which would hear nothing more", %{
       windows: windows
     } do

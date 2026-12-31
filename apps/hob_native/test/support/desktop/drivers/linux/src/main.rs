@@ -1,4 +1,15 @@
-use std::{env, error::Error, fs::File, io, io::Write, process, thread, time::Duration};
+use std::{
+    collections::HashMap,
+    env,
+    error::Error,
+    fs::File,
+    io,
+    io::Write,
+    process,
+    sync::{Arc, Mutex},
+    thread,
+    time::Duration,
+};
 use x11rb::{
     connection::Connection,
     properties::WmSizeHints,
@@ -16,6 +27,7 @@ use x11rb::{
     wrapper::ConnectionExt as _,
     CURRENT_TIME,
 };
+use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args = env::args().skip(1).collect::<Vec<_>>();
@@ -33,12 +45,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         [command, window] if command == "watch-keys" => watch_keys(window.parse()?),
         [command, delay, names @ ..] if command == "tap-keys" => tap_keys(delay.parse()?, names),
         [command, delay] if command == "dark-portal" => dark_portal(delay.parse()?),
+        [command] if command == "file-portal" => file_portal(),
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "usage: hob-e2e-driver close-window WINDOW_ID | minimum-size WINDOW_ID | \
              capture-window WINDOW_ID PATH | window-manager | stale-window-manager | \
              clear-window-manager | keys (down|up KEY)... | watch-keys WINDOW_ID | \
-             tap-keys DELAY_MS KEY... | dark-portal DELAY_MS",
+             tap-keys DELAY_MS KEY... | dark-portal DELAY_MS | file-portal",
         )
         .into()),
     }
@@ -80,6 +93,110 @@ impl DarkSettings {
     #[zbus(property)]
     fn version(&self) -> u32 {
         2
+    }
+}
+
+/// The dialogs for files of xdg-desktop-portal, without a dialog. Prints `ready`, and for each that is
+/// asked for `ask NUMBER METHOD KEY=VALUE...`, counted from 1. A line `NUMBER CODE URI...` on its input
+/// answers one: code 0 is chosen, 1 is cancelled. Ends with its input.
+fn file_portal() -> Result<(), Box<dyn Error>> {
+    let asks = Arc::new(Mutex::new(Vec::new()));
+    let portal = FilePortal { asks: asks.clone() };
+    let connection = zbus::blocking::connection::Builder::session()?
+        .serve_at("/org/freedesktop/portal/desktop", portal)?
+        .name("org.freedesktop.portal.Desktop")?
+        .build()?;
+    println!("ready");
+    for line in io::stdin().lines() {
+        let line = line?;
+        let mut words = line.split_whitespace();
+        let number: usize = words.next().ok_or("no number")?.parse()?;
+        let code: u32 = words.next().ok_or("no code")?.parse()?;
+        let uris = words.collect::<Vec<_>>();
+        let results = HashMap::from([("uris", Value::from(uris))]);
+        let (sender, path) = asks.lock().unwrap()[number - 1].clone();
+        connection.emit_signal(
+            Some(sender.as_str()),
+            path.as_str(),
+            "org.freedesktop.portal.Request",
+            "Response",
+            &(code, results),
+        )?;
+    }
+    Ok(())
+}
+
+struct FilePortal {
+    /// Who asked, and the path of the request.
+    asks: Arc<Mutex<Vec<(String, String)>>>,
+}
+
+impl FilePortal {
+    fn ask(
+        &self,
+        method: &str,
+        options: &HashMap<String, OwnedValue>,
+        header: &zbus::message::Header<'_>,
+    ) -> zbus::fdo::Result<OwnedObjectPath> {
+        let failed = |reason: &str| zbus::fdo::Error::Failed(reason.into());
+        let sender = header.sender().ok_or_else(|| failed("no sender"))?;
+        let token = options
+            .get("handle_token")
+            .and_then(|token| <&str>::try_from(token).ok())
+            .ok_or_else(|| failed("no token"))?;
+        let path = format!(
+            "/org/freedesktop/portal/desktop/request/{}/{token}",
+            sender.trim_start_matches(':').replace('.', "_")
+        );
+        let mut told = Vec::new();
+        for (key, value) in options {
+            match &**value {
+                Value::Bool(value) => told.push(format!("{key}={value}")),
+                Value::Str(value) if key != "handle_token" => told.push(format!("{key}={value}")),
+                Value::Array(bytes) if key == "current_folder" => {
+                    let bytes = bytes
+                        .iter()
+                        .filter_map(|byte| u8::try_from(byte).ok())
+                        .collect::<Vec<_>>();
+                    let folder = String::from_utf8_lossy(&bytes);
+                    told.push(format!("{key}={}", folder.trim_end_matches('\0')));
+                }
+                _ => {}
+            }
+        }
+        told.sort();
+        let mut asks = self.asks.lock().unwrap();
+        asks.push((sender.to_string(), path.clone()));
+        println!("ask {} {method} {}", asks.len(), told.join(" "));
+        OwnedObjectPath::try_from(path).map_err(|error| failed(&error.to_string()))
+    }
+}
+
+#[zbus::interface(name = "org.freedesktop.portal.FileChooser")]
+impl FilePortal {
+    fn open_file(
+        &self,
+        _parent: &str,
+        _title: &str,
+        options: HashMap<String, OwnedValue>,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> zbus::fdo::Result<OwnedObjectPath> {
+        self.ask("open", &options, &header)
+    }
+
+    fn save_file(
+        &self,
+        _parent: &str,
+        _title: &str,
+        options: HashMap<String, OwnedValue>,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> zbus::fdo::Result<OwnedObjectPath> {
+        self.ask("save", &options, &header)
+    }
+
+    #[zbus(property)]
+    fn version(&self) -> u32 {
+        4
     }
 }
 

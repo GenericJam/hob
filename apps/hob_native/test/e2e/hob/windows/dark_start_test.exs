@@ -62,30 +62,16 @@ defmodule Hob.Windows.DarkStartE2ETest do
 
   # A session bus of its own, with a portal that takes `delay` ms to say that the desktop is dark.
   defp dark_desktop(delay) do
-    bus =
-      Port.open({:spawn_executable, System.find_executable("dbus-daemon")}, [
-        :binary,
-        line: 1_024,
-        args: ["--session", "--nofork", "--print-address"]
-      ])
-
-    kill_at_exit(bus)
-    assert_receive {^bus, {:data, {:eol, address}}}, 10_000
+    address = OwnVM.session_bus!()
 
     portal =
       Linux.driver_port!("dark-portal", ["#{delay}"], [
         {~c"DBUS_SESSION_BUS_ADDRESS", to_charlist(address)}
       ])
 
-    kill_at_exit(portal)
+    OwnVM.kill_at_exit(portal)
     # The first time cargo builds the driver.
     assert_receive {^portal, {:data, {:eol, "ready"}}}, 120_000
     {[{"DBUS_SESSION_BUS_ADDRESS", address}], portal}
-  end
-
-  # Closing the port alone would leave the program running.
-  defp kill_at_exit(port) do
-    {:os_pid, pid} = Port.info(port, :os_pid)
-    on_exit(fn -> System.cmd("kill", ["#{pid}"], stderr_to_stdout: true) end)
   end
 end

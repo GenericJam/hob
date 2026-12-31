@@ -1,0 +1,146 @@
+defmodule Hob.Windows.FileDialogsE2ETest do
+  # The bus of the desktop is the VM's environment, so each test is a VM with a bus of its own.
+  use Hob.TestSupport.Desktop.WindowCase, async: false
+
+  alias Hob.TestSupport.Desktop.Linux
+  alias Hob.TestSupport.Desktop.OwnVM
+
+  # A window that runs `{:run, fun}` on its socket and tells the script the rest.
+  @window """
+  defmodule Asks do
+    use Hob.Window
+
+    @impl Hob.Window
+    def render(_assigns), do: %Hob.Element{type: :div, attrs: [id: "all"]}
+
+    @impl Hob.Window
+    def handle_info({:run, fun}, socket), do: {:noreply, fun.(socket)}
+    def handle_info(message, socket) when elem(message, 0) == :window, do: {:noreply, socket}
+
+    def handle_info(message, socket) do
+      send(socket.assigns.test, {:heard, socket.assigns.name, message})
+      {:noreply, socket}
+    end
+  end
+
+  open = fn windows, name ->
+    {:ok, _id, pid} = Hob.Windows.open(windows, name, Asks, %{test: self(), name: name})
+    fn fun -> send(pid, {:run, fun}) end
+  end
+
+  next = fn ->
+    receive do
+      {:heard, name, message} -> {name, message}
+    after
+      10_000 -> raise "nothing was heard"
+    end
+  end
+  """
+
+  # Also the driver, whose input the script writes the answers to.
+  @portal """
+  portal =
+    Port.open({:spawn_executable, System.find_executable("cargo")}, [
+      :binary,
+      line: 1_024,
+      args: ["run", "--quiet", "--manifest-path", System.fetch_env!("DRIVER"), "--", "file-portal"]
+    ])
+
+  line = fn ->
+    receive do
+      {^portal, {:data, {:eol, line}}} -> line
+    after
+      120_000 -> raise "the portal said nothing"
+    end
+  end
+
+  answer = fn line -> Port.command(portal, line <> "\\n") end
+  "ready" = line.()
+  {:ok, windows} = Hob.Windows.start_link(native: Hob.Native.GPUI)
+  """
+
+  @tag x11()
+  test "each dialog's answer comes with its tag, and the window goes on meanwhile" do
+    run!("""
+    run = open.(windows, :main)
+    run.(&Hob.Socket.open_files(&1, {:pictures, 1}, multiple: true, button: "Import"))
+    "ask 1 open accept_label=Import directory=false modal=true multiple=true" = line.()
+    run.(&Hob.Socket.open_folders(&1, :folder))
+    "ask 2 open directory=true modal=true multiple=false" = line.()
+    run.(&Hob.Socket.save_file(&1, "save", directory: "/srv", name: "é.txt"))
+    "ask 3 save current_folder=/srv current_name=é.txt modal=true" = line.()
+
+    run.(fn socket ->
+      send(self(), :goes_on)
+      socket
+    end)
+
+    {:main, :goes_on} = next.()
+
+    answer.("3 0 file:///srv/new%20name.txt")
+    {:main, {:save_file, "save", {:ok, ["/srv/new name.txt"]}}} = next.()
+    answer.("2 1")
+    {:main, {:open_folders, :folder, :cancelled}} = next.()
+    answer.("1 0 file:///a/b.png file:///a/caf%E9.png")
+    not_utf8 = <<"/a/caf", 0xE9, ".png">>
+    {:main, {:open_files, {:pictures, 1}, {:ok, ["/a/b.png", ^not_utf8]}}} = next.()
+    """)
+  end
+
+  @tag x11()
+  test "the answer for a window that has closed or crashed goes to nobody" do
+    run!("""
+    run = open.(windows, :main)
+    other = open.(windows, :other)
+    run.(&Hob.Socket.open_files(&1, :first))
+    "ask 1 " <> _ = line.()
+    :ok = Hob.Windows.close(windows, :main)
+    answer.("1 0 file:///a")
+
+    other.(&Hob.Socket.open_files(&1, :before))
+    "ask 2 " <> _ = line.()
+    pid = Hob.Windows.whereis(windows, :other)
+    Process.exit(pid, :kill)
+
+    again = fn again ->
+      case Hob.Windows.whereis(windows, :other) do
+        new when is_pid(new) and new != pid -> new
+        _ -> Process.sleep(20) && again.(again)
+      end
+    end
+
+    new = again.(again)
+    %{} = :sys.get_state(new)
+    answer.("2 0 file:///b")
+    send(new, {:run, &Hob.Socket.open_files(&1, :after)})
+    "ask 3 " <> _ = line.()
+    answer.("3 0 file:///c")
+    {:other, {:open_files, :after, {:ok, ["/c"]}}} = next.()
+    """)
+  end
+
+  @tag x11()
+  test "without a portal the window is told why" do
+    OwnVM.run!(
+      @window <>
+        """
+        {:ok, windows} = Hob.Windows.start_link(native: Hob.Native.GPUI)
+        run = open.(windows, :main)
+        run.(&Hob.Socket.open_files(&1, :any))
+        {:main, {:open_files, :any, {:error, reason}}} = next.()
+        true = is_binary(reason) and reason != ""
+        System.halt(0)
+        """,
+      [{"DBUS_SESSION_BUS_ADDRESS", OwnVM.session_bus!()}]
+    )
+  end
+
+  defp run!(script) do
+    env = [
+      {"DBUS_SESSION_BUS_ADDRESS", OwnVM.session_bus!()},
+      {"DRIVER", Linux.driver_manifest()}
+    ]
+
+    OwnVM.run!(@window <> @portal <> script <> "\nSystem.halt(0)\n", env)
+  end
+end
