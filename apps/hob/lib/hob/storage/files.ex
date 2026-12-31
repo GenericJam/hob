@@ -20,6 +20,8 @@ defmodule Hob.Storage.Files do
 
   @busy_timeout 5_000
   @lock_timeout 10_000
+  # For a program that is just closing the file.
+  @closing_time 1_000
   # What Exqlite says when another process has what is needed, from SQLite or in its own words.
   @busy ["database is locked", "Database busy"]
   @kept_copies 3
@@ -70,9 +72,12 @@ defmodule Hob.Storage.Files do
   @spec connect(keyword()) :: :ok | {:error, Exception.t()}
   def connect(options) do
     timeout = busy_timeout(options)
-    # The first is Ecto's default. The second is for the app's own connections.
+    # The first is Ecto's default. The last is for the app's own connections.
     options =
-      options |> Keyword.put_new(:journal_mode, :wal) |> Keyword.delete(:before_disconnect)
+      options
+      |> Keyword.put_new(:journal_mode, :wal)
+      |> Keyword.put(:busy_timeout, timeout)
+      |> Keyword.delete(:before_disconnect)
 
     connect(options, System.monotonic_time(:millisecond) + timeout)
   end
@@ -94,7 +99,18 @@ defmodule Hob.Storage.Files do
 
   @doc "How long a repo with these `options` waits for others, in milliseconds."
   @spec busy_timeout(keyword()) :: non_neg_integer()
-  def busy_timeout(options), do: Keyword.get(options, :busy_timeout, @busy_timeout)
+  def busy_timeout(options) do
+    case Keyword.get(options, :busy_timeout) do
+      nil ->
+        @busy_timeout
+
+      milliseconds when is_integer(milliseconds) ->
+        milliseconds
+
+      _other ->
+        raise ArgumentError, "the repo's :busy_timeout must be a number of milliseconds"
+    end
+  end
 
   @doc "The rows for `sql`."
   @spec query(term(), String.t(), [term()]) :: {:ok, [[term()]]} | {:error, term()}
@@ -384,16 +400,20 @@ defmodule Hob.Storage.Files do
 
     with :ok <- file(File.mkdir_p(place.backups), place),
          :ok <- if(copy, do: prepare(place, copy), else: :ok),
-         :ok <- only_user(place.database, place),
-         :ok <- nobody_writes(place),
-         # On Windows a file that is open can't be moved. Then nothing has changed yet.
-         :ok <- file(File.rename(place.database, replaced), place) do
+         :ok <- locking_others_out(place, fn -> move_away(place, replaced) end) do
       finish(place, replaced)
     else
       error ->
         delete_new(place)
         error
     end
+  end
+
+  # What SQLite was still writing belongs to it. Left behind, it would damage the new one.
+  defp move_away(place, replaced) do
+    # On Windows a file that is open can't be moved. Then nothing has changed yet.
+    with :ok <- file(File.rename(place.database, replaced), place),
+         do: move_parts(place, replaced)
   end
 
   defp replaced(place), do: Path.join(place.backups, "#{place.name}-replaced-#{now()}.db")
@@ -427,7 +447,7 @@ defmodule Hob.Storage.Files do
     end
   end
 
-  # What SQLite was still writing belongs to the old database, and would damage the new one.
+  # A kill can have come before the parts of the old one were moved.
   defp put_new(place, replaced) do
     with :ok <- file(File.mkdir_p(place.backups), place),
          :ok <- move_parts(place, replaced) do
@@ -453,40 +473,57 @@ defmodule Hob.Storage.Files do
   defp delete_new(place),
     do: delete(for end_ <- ["", ".tmp", ".tmp-journal"], do: new(place) <> end_)
 
-  # Leaving WAL mode is something SQLite does only for the last one that has the file open. It
-  # also puts everything into the one file.
-  defp only_user(path, place, attempts \\ 100) do
-    case open(path, place, &query(&1, "PRAGMA journal_mode = DELETE")) do
-      {:error, reason} when is_binary(reason) ->
-        cond do
-          # SQLite can't open it, and so no one else has it open in earnest either.
-          not String.contains?(reason, @busy) ->
-            :ok
-
-          attempts > 1 ->
-            Process.sleep(10)
-            only_user(path, place, attempts - 1)
-
-          true ->
-            {:error, {:busy, "#{path} is open in another process"}}
-        end
-
-      _other ->
-        :ok
-    end
-  end
-
-  # Outside WAL mode `only_user/2` doesn't see others. One that is in the middle of writing would lose
-  # that, because SQLite's notes for it are moved away with the file.
-  defp nobody_writes(place) do
-    with {:error, reason} <- open(place.database, place, &Sqlite3.execute(&1, "BEGIN EXCLUSIVE")),
+  # SQLite puts everything into the one file then.
+  defp only_user(path, place) do
+    with {:error, reason} <- open(path, place, &leave_wal/1),
          true <- busy?(reason) do
-      {:error, {:busy, reason}}
+      {:error, {:busy, "#{path} is open in another process"}}
     else
-      # A damaged file can't be locked, and nobody can write to it either.
-      _free_or_damaged -> :ok
+      # If SQLite can't open it, no one else has it open in earnest either.
+      _left_or_unusable -> :ok
     end
   end
+
+  # Something SQLite does only for the last one that has the file open. It says so at once.
+  defp leave_wal(db, deadline \\ System.monotonic_time(:millisecond) + @closing_time) do
+    with {:error, reason} = error <- query(db, "PRAGMA journal_mode = DELETE") do
+      if busy?(reason) and System.monotonic_time(:millisecond) < deadline do
+        Process.sleep(10)
+        leave_wal(db, deadline)
+      else
+        error
+      end
+    end
+  end
+
+  # Runs `move` while no other program can write to the database or read it. One that waits for its turn
+  # has the moved file open afterwards, and SQLite refuses to write to a file that isn't where it was.
+  #
+  # On Windows the lock has to be given up just before, since an open file can't be moved. There a
+  # program that has the file open keeps it from being moved at all.
+  defp locking_others_out(place, move) do
+    case open(place.database, place, &move_locked(&1, :os.type(), move)) do
+      {:moved, result} -> result
+      :locked -> move.()
+      {:error, reason} -> not_locked(why(reason, place, :unreadable), reason, move)
+    end
+  end
+
+  defp move_locked(db, {:win32, _name}, _move), do: with(:ok <- lock_out(db), do: :locked)
+  defp move_locked(db, _unix, move), do: with(:ok <- lock_out(db), do: {:moved, move.()})
+
+  defp lock_out(db) do
+    with {:ok, _mode} <- leave_wal(db),
+         :ok <- Sqlite3.execute(db, "BEGIN EXCLUSIVE"),
+         {:ok, mode} <- query(db, "PRAGMA journal_mode") do
+      # In WAL mode that lock lets others read and wait to write. Somebody has just changed it back.
+      if mode == [["wal"]], do: {:error, "database is locked"}, else: :ok
+    end
+  end
+
+  # Nobody can write to a file that is no database, or that is read-only.
+  defp not_locked(kind, _reason, move) when kind in [:damaged, :not_writable], do: move.()
+  defp not_locked(kind, reason, _move), do: {:error, {kind, reason}}
 
   # ── Errors ────────────────────────────────────────────────────────────────
 

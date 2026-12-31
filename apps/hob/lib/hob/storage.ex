@@ -97,6 +97,10 @@ defmodule Hob.Storage do
         do: Keyword.delete(config, :pool_size),
         else: config
 
+    # Exqlite can't do with it.
+    config =
+      if config[:busy_timeout] == nil, do: Keyword.delete(config, :busy_timeout), else: config
+
     Keyword.merge([database: database_path(app)] ++ default_options(), config)
   end
 
@@ -201,6 +205,12 @@ defmodule Hob.Storage do
     if Process.whereis(repo) do
       raise ArgumentError,
             "#{inspect(repo)} is started already. Hob.Storage has to have the database to itself"
+    end
+
+    unless repo.__adapter__() == Ecto.Adapters.SQLite3 do
+      raise ArgumentError,
+            "Hob.Storage is for Ecto.Adapters.SQLite3, and #{inspect(repo)} uses " <>
+              inspect(repo.__adapter__())
     end
 
     config = repo.config()
@@ -427,8 +437,27 @@ defmodule Hob.Storage do
   catch
     kind, value ->
       error = Exception.normalize(kind, value, __STACKTRACE__)
-      {:error, error, Exception.format(kind, error, __STACKTRACE__)}
+      detail = Exception.format(kind, error, __STACKTRACE__)
+      {:error, reason_behind(error, repo, database), detail}
   end
+
+  # Another program can have come between `Files.connect/1` and the repo. The pool doesn't say so, and
+  # the words of its error don't either, so the database is asked again.
+  defp reason_behind(error, repo, database) do
+    with true <- no_connection?(error),
+         {:error, reason} <- repo |> started_with(own_options(database)) |> Files.connect() do
+      reason
+    else
+      _something_else -> error
+    end
+  end
+
+  defp no_connection?(%{__struct__: DBConnection.ConnectionError}), do: true
+  # As `Sandbox.start_owner!/2` fails.
+  defp no_connection?(%MatchError{term: {:error, {error, _stacktrace}}}),
+    do: no_connection?(error)
+
+  defp no_connection?(_error), do: false
 
   defp own_options(database),
     do: [database: database, pool: Sandbox, pool_size: 1, foreign_keys: :off]

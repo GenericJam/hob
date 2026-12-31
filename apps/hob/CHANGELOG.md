@@ -91,6 +91,7 @@
   `:busy`. It offered to start empty instead. (#90)
 - `Hob.Storage.solve/4` replaces no database another program is writing to. That program lost what it was
   writing if the file wasn't in WAL mode. (#90)
+- `Hob.Storage` refuses a repo that isn't for SQLite, and a `:busy_timeout` that is no number, by name. (#90)
 - `Hob.Windows` starts in a script that can load Mix and doesn't run it. (#83)
 - In production, neither the reason why the native side couldn't be followed nor the file in a stacktrace
   an app made up can bring data into a log. (#83)
