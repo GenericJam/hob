@@ -1,0 +1,70 @@
+# Publishes hob, hob_components and hob_native to Hex. Start it by hand, on the commit that
+# has the checksum files of the release (apps/hob/guides/deployment/native-builds.md,
+# "Publishing a release"). What is on Hex already is left out, so it can be started again.
+name: Publish to Hex
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hex
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HOB_SKIP_NATIVE: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: elixir-vibe/actions/setup-elixir@v1
+        with:
+          otp-version: "29.0.2"
+          elixir-version: "1.20.2"
+          deps-command: "true"
+          restore-plt-cache: "false"
+
+      - name: Read the version
+        id: version
+        run: |
+          version=$(sed -nE 's/^  @version "(.*)"$/\1/p' apps/hob_native/mix.exs)
+          case "$version" in
+            "" | *-dev*) echo "::error::hob_native is '$version', which is no release"; exit 1 ;;
+          esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - run: mix deps.get
+
+      # The packages as they are here, in an app without Rust: they load the archives of the
+      # GitHub release only if its checksums are here and the native sources are the same.
+      - name: Install native runtime dependencies
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          libxkbcommon0 libxkbcommon-x11-0
+      - run: mix hob.test.precompiled --host vanilla
+        env:
+          MIX_ENV: release
+      - run: mix hob.test.precompiled --host gpui_component
+        env:
+          MIX_ENV: release
+
+      # In this order: each package needs the ones before it to be on Hex.
+      - name: Publish
+        env:
+          HEX_API_KEY: ${{ secrets.HEX_API_KEY }}
+          MIX_ENV: dev
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [ -z "$HEX_API_KEY" ]; then echo "::error::the secret HEX_API_KEY is missing"; exit 1; fi
+          for package in hob hob_components hob_native; do
+            if mix hex.info "$package" "$VERSION" > /dev/null 2>&1; then
+              echo "::notice::$package $VERSION is on Hex already"
+            else
+              (cd "apps/$package" && mix hex.publish --yes)
+            fi
+          done
