@@ -448,21 +448,33 @@ pub(crate) fn window_process_follow_focus_impl<'a>(
     Ok(atoms::ok().encode(env))
 }
 
-/// The focus has moved. Returns which move that was.
-pub(crate) fn count_focus_move() -> u64 {
-    let mut follower = lock(&FOLLOWER);
-    follower.moves += 1;
-    follower.moves
+#[derive(Debug, PartialEq)]
+enum Look {
+    Tell(Option<u64>),
+    /// Again in a moment, if this is still the last move by then: between two windows none has
+    /// the focus.
+    Again(u64),
+    Nothing,
 }
 
-/// Whether the focus hasn't moved since that move.
-pub(crate) fn is_last_focus_move(moved: u64) -> bool {
-    lock(&FOLLOWER).moves == moved
-}
-
-/// Whether the follower thinks that one of the windows has the focus.
-pub(crate) fn focus_is_told() -> bool {
-    lock(&FOLLOWER).focused.is_some()
+impl Follower {
+    /// `focused` has the focus as it moves, or a moment after the move numbered `since`.
+    fn look(&mut self, focused: Option<u64>, since: Option<u64>) -> Look {
+        match since {
+            Some(moved) if moved != self.moves => return Look::Nothing,
+            Some(_last_move) => {}
+            None => self.moves += 1,
+        }
+        if self.focused == focused && !self.closed {
+            Look::Nothing
+        } else if focused.is_none() && since.is_none() {
+            Look::Again(self.moves)
+        } else {
+            self.focused = focused;
+            self.closed = false;
+            Look::Tell(focused)
+        }
+    }
 }
 
 /// Window `id`, whose runtime is `runtime`, has left the screen, and with it the focus it may
@@ -483,16 +495,63 @@ pub(crate) fn window_taken_away(runtime: &RuntimeState, id: u64) {
     follower.closed |= follower.focused == Some(id);
 }
 
-/// Tells the follower that `focused` has the focus, unless it knows. From the thread that draws.
-pub(crate) fn tell_focus(focused: Option<u64>) {
+/// Tells the follower which window has the focus, unless it knows (`Follower::look`). Returns the
+/// move after which to look again in a moment. From the thread that draws.
+pub(crate) fn tell_focus(focused: Option<u64>, since: Option<u64>) -> Option<u64> {
     let mut follower = lock(&FOLLOWER);
-    if follower.focused == focused && !follower.closed {
-        return;
+    match follower.look(focused, since) {
+        Look::Tell(focused) => {
+            if let Some(process) = follower.process {
+                let _ = OwnedEnv::new()
+                    .send_and_clear(&process, |env| (atoms::hob_focus(), focused).encode(env));
+            }
+            None
+        }
+        Look::Again(moved) => Some(moved),
+        Look::Nothing => None,
     }
-    follower.focused = focused;
-    follower.closed = false;
-    if let Some(process) = follower.process {
-        let _ = OwnedEnv::new()
-            .send_and_clear(&process, |env| (atoms::hob_focus(), focused).encode(env));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn follower(focused: Option<u64>) -> Follower {
+        Follower {
+            process: None,
+            focused,
+            closed: false,
+            moves: 0,
+        }
+    }
+
+    #[test]
+    fn a_focus_that_goes_from_window_to_window_is_never_told_as_lost() {
+        let mut follower = follower(Some(1));
+        assert_eq!(follower.look(None, None), Look::Again(1));
+        assert_eq!(follower.look(Some(2), None), Look::Tell(Some(2)));
+        // It leaves the second one too. The look after the first move comes now, and too early.
+        assert_eq!(follower.look(None, None), Look::Again(3));
+        assert_eq!(follower.look(None, Some(1)), Look::Nothing);
+        assert_eq!(follower.look(Some(1), None), Look::Tell(Some(1)));
+        assert_eq!(follower.look(Some(1), Some(3)), Look::Nothing);
+    }
+
+    #[test]
+    fn a_focus_that_is_gone_is_told_once() {
+        let mut follower = follower(Some(1));
+        assert_eq!(follower.look(None, None), Look::Again(1));
+        assert_eq!(follower.look(None, None), Look::Again(2));
+        assert_eq!(follower.look(None, Some(1)), Look::Nothing);
+        assert_eq!(follower.look(None, Some(2)), Look::Tell(None));
+        assert_eq!(follower.look(None, None), Look::Nothing);
+    }
+
+    #[test]
+    fn a_window_that_takes_the_id_of_a_closed_one_is_told() {
+        let mut follower = follower(Some(1));
+        follower.closed = true;
+        assert_eq!(follower.look(Some(1), None), Look::Tell(Some(1)));
+        assert_eq!(follower.look(Some(1), None), Look::Nothing);
     }
 }

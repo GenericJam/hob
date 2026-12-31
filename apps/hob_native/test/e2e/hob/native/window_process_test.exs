@@ -511,6 +511,28 @@ defmodule Hob.Native.WindowProcessE2ETest do
     assert log =~ "has menus, which can't be shown yet"
   end
 
+  @tag @x11
+  test "the menus of Hob.Runtime stay out of these windows", %{windows: windows} do
+    args = %{tag: :all, stay: false}
+    {:ok, before, _pid} = open(windows, :before, Told, args)
+    Linux.move_window!(Linux.window_id!("before"), 500, 0)
+    top = top(before)
+
+    {:ok, runtime} = Backend.start_runtime()
+    {:ok, lines} = Hob.Display.Native.menu_lines([{"File", [{"Save", "save", nil}]}])
+
+    on_exit(fn ->
+      Backend.set_menus(runtime, [])
+      Backend.stop_runtime(runtime)
+    end)
+
+    # They are drawn above the contents of a window, at once and in every later one.
+    {:ok, _} = Backend.set_menus(runtime, lines)
+    {:ok, later, _pid} = open(windows, :later, Told, args)
+    assert top(later) == top
+    refute eventually(fn -> top(before) != top end, 20)
+  end
+
   # ── Windows ───────────────────────────────────────────────────────────────
 
   defp open(windows, name, module, args) do
@@ -558,6 +580,19 @@ defmodule Hob.Native.WindowProcessE2ETest do
     {:ok, runtime} = GPUI.runtime(id)
     {:ok, layout} = Backend.inspect_layout(runtime, id)
     Enum.find(layout.elements, &(&1.id == "field")).value
+  end
+
+  # How far down the contents of a `Told` begin.
+  defp top(id) do
+    {:ok, runtime} = GPUI.runtime(id)
+    # The first question only makes the frames after it say where things are.
+    contents = fn ->
+      {:ok, layout} = Backend.inspect_layout(runtime, id)
+      Enum.find(layout.elements, &(&1.id == "all"))
+    end
+
+    assert eventually(fn -> contents.() != nil end)
+    contents.().y
   end
 
   defp gone?(title), do: Linux.window_presence!(nil, title).window == :missing

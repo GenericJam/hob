@@ -2615,21 +2615,13 @@ fn follow_focus(
     since: Option<u64>,
     cx: &mut gpui::App,
 ) {
-    use crate::window_process::{count_focus_move, focus_is_told, is_last_focus_move, tell_focus};
-
-    if since.is_some_and(|moved| !is_last_focus_move(moved)) {
-        return;
-    }
     let active = cx.active_window().map(|active| active.window_id());
     let focused = windows
         .iter()
         .find(|(_key, window)| window.has_process() && Some(window.handle.window_id()) == active)
         .map(|((_runtime_id, window_id), _window)| *window_id);
 
-    let moved = since.unwrap_or_else(count_focus_move);
-    if focused.is_some() || since.is_some() {
-        tell_focus(focused);
-    } else if focus_is_told() {
+    if let Some(moved) = crate::window_process::tell_focus(focused, since) {
         let timer = cx.background_executor().timer(FOCUS_SETTLES);
         cx.foreground_executor()
             .spawn(async move {
