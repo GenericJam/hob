@@ -27,7 +27,7 @@ defmodule Examples.ResourceRefImage.View do
     <div class="flex flex-col items-center justify-center w-[480px] h-[360px] gap-4 p-8 bg-slate-900">
       <text class="text-white text-2xl font-semibold">Reusable raster resource</text>
       <text style={[color: {:rgb, 0x94A3B8}]}>The snapshot carries a lightweight resource reference.</text>
-      <img raster={assigns.preview} label="Four-color raster preview" />
+      <img raster={@preview} label="Four-color raster preview" />
       <text style={[color: {:rgb, 0x86EFAC}]}>160 × 160 RGBA · installed once</text>
     </div>
     """

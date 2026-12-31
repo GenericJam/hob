@@ -1,6 +1,8 @@
 defmodule Hob.UI.ComponentsTest do
   use ExUnit.Case, async: true
 
+  import Hob.Template, only: [sigil_HOB: 2]
+
   alias Hob.Element
   alias Hob.Element.RefusedError
   alias Hob.Event.Tag
@@ -35,6 +37,27 @@ defmodule Hob.UI.ComponentsTest do
              })
 
     assert copy[:clipboard_text] == "value"
+  end
+
+  test "take @name from the assigns, in attributes, children and slots" do
+    assigns = %{label: "Save", changed?: false, open: true, actions: ["Copy", "Paste"]}
+
+    template = ~HOB"""
+    <div>
+      <UI.button id="save" label={@label} disabled={not @changed?} phx-click="save" />
+      <Overlay.dropdown_menu id="menu" label={@label} open={@open} phx-select="chosen">
+        <:trigger>{@label}</:trigger>
+        <:item :for={action <- @actions} value={action} disabled={not @changed?}>{action}</:item>
+      </Overlay.dropdown_menu>
+    </div>
+    """
+
+    assert %{children: [button, menu]} = Element.to_payload(template)
+    assert %{label: "Save", disabled: true} = button.attrs
+    assert menu.attrs.open
+    assert [%{children: ["Save"]}, copy, paste] = menu.children
+    assert %{attrs: %{label: "Copy", value: "Copy", disabled: true}} = copy
+    assert %{attrs: %{label: "Paste", value: "Paste", disabled: true}} = paste
   end
 
   test "builds bounded edge fades with closed edge values" do

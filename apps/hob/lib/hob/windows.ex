@@ -171,7 +171,7 @@ defmodule Hob.Windows do
   What else can go wrong comes back in the same shape in development and in production: of an error of
   the app's or the system's only the atoms, as in `{:enoent, :redacted}`, and of an exception a
   `Hob.Window.CrashReport.RedactedError` with its module and the stacktrace. Its `:message` is `nil`
-  in production. In development the log has the full reason (`:dev_warnings` of `start_link/1`).
+  in production. In development the reason in full is in the log (`:dev_warnings` of `start_link/1`).
   """
   @spec open(GenServer.server(), Socket.window_name(), module(), map(), keyword()) ::
           {:ok, Hob.Native.window_id(), pid()} | {:error, term()}

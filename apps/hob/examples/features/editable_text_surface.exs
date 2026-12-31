@@ -7,28 +7,28 @@ defmodule Features.EditableTextSurface.View do
     <div class="flex grow flex-col w-full h-full bg-slate-900 text-white">
       <div class="flex items-center justify-between px-4 py-2 bg-slate-800 border-b border-slate-700">
         <text class="font-semibold">Editable text primitives</text>
-        <text class="text-xs text-slate-400">revision {assigns.revision}</text>
+        <text class="text-xs text-slate-400">revision {@revision}</text>
       </div>
       <div class="flex grow min-h-0">
         <div
           class="flex w-12 flex-col items-end pr-3 bg-slate-950 text-slate-500"
-          style={[padding_top: {:px, assigns.gutter_offset}]}
+          style={[padding_top: {:px, @gutter_offset}]}
         >
-          {gutter(assigns.visible_rows, assigns.line_height)}
+          {gutter(@visible_rows, @line_height)}
         </div>
         <text_surface
           id="document"
           class="grow min-w-0 p-3 bg-slate-900 text-sm"
-          buffer={assigns.buffer}
-          focus_request={assigns.focus_request}
+          buffer={@buffer}
+          focus_request={@focus_request}
           tab_size={2}
-          decorations={assigns.decorations}
-          style_runs={assigns.style_runs}
-          inline_projections={assigns.inline_projections}
-          block_projections={assigns.block_projections}
-          geometry_ranges={assigns.geometry_ranges}
-          scroll_request={assigns.scroll_request}
-          scroll_to={assigns.scroll_to}
+          decorations={@decorations}
+          style_runs={@style_runs}
+          inline_projections={@inline_projections}
+          block_projections={@block_projections}
+          geometry_ranges={@geometry_ranges}
+          scroll_request={@scroll_request}
+          scroll_to={@scroll_to}
           phx-transaction="text-transaction"
           phx-selection-change="selection-changed"
           phx-viewport-change="viewport-changed"
@@ -39,11 +39,11 @@ defmodule Features.EditableTextSurface.View do
       </div>
       <div class="flex items-center justify-between px-4 py-2 bg-slate-800 border-t border-slate-700">
         <div class="flex items-center gap-3">
-          <text class="text-xs text-slate-400">{assigns.visible}</text>
-          <text class="text-xs text-slate-400">{assigns.caret}</text>
-          <text class="text-xs text-slate-400">{assigns.ranges}</text>
-          <text class="text-xs text-slate-400">{assigns.hit}</text>
-          <text class="text-xs text-slate-400">{assigns.status}</text>
+          <text class="text-xs text-slate-400">{@visible}</text>
+          <text class="text-xs text-slate-400">{@caret}</text>
+          <text class="text-xs text-slate-400">{@ranges}</text>
+          <text class="text-xs text-slate-400">{@hit}</text>
+          <text class="text-xs text-slate-400">{@status}</text>
         </div>
         <div class="flex items-center gap-2">
           <button phx-click="external-edit" class="px-3 py-1 bg-slate-700 rounded">External edit</button>

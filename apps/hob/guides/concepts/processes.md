@@ -49,7 +49,7 @@ defmodule MyApp.Note do
   def render(assigns) do
     ~HOB"""
     <div class="flex flex-col gap-4 p-4">
-      <Hob.UI.input id="text" label="Note" value={assigns.text} on_change={:text} />
+      <Hob.UI.input id="text" label="Note" value={@text} on_change={:text} />
       <Hob.UI.button id="save" label="Save" on_click={:save} />
     </div>
     """
@@ -147,10 +147,12 @@ assigns, and of a window's name only the atoms. All of those can hold what a per
 `:dev_warnings` of `Hob.Windows.start_link/1` decides. What `Hob.Windows.open/5` returns and
 `terminate/2` gets has the same shape in both, so what works in a test works in a release: an exception
 comes as a `Hob.Window.CrashReport.RedactedError` with its module, and of other reasons only the atoms
-are left. The one
-message a production log shows is that of `Hob.Element.RefusedError`: an element that waits for an event it never
-gets, as `on_click` on a `<text>`, or one that can't work in a window yet, as a dropdown menu. It
-holds names from the template and no value.
+are left. The reason in full is in the log.
+
+Two exceptions keep their message everywhere, and come as they are. They hold names from the app's code
+and no value. `Hob.Template.MissingAssignError` is a `@name` that isn't in the assigns.
+`Hob.Element.RefusedError` is an element that waits for an event it never gets, as `on_click` on a
+`<text>`, or one that can't work in a window yet, as a dropdown menu.
 
 ## Closing
 

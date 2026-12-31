@@ -15,10 +15,10 @@ defmodule Hob.Window.CrashReport do
   Adapted from `Mob.CrashReport`. Exceptions carry the terms they failed on: a `KeyError`'s
   message prints the map it searched, and a `FunctionClauseError`'s top stack frame holds
   the arguments. So of a crash the exception's module, the arities and the lines survive, not
-  its message or arguments. `Hob.Element.RefusedError` stays as it is: its message only holds
-  names from the template. An exit reason that isn't a crash keeps its atoms, so that
-  `{:shutdown, :closed}` still says something. A message keeps its tag and loses its payload,
-  atoms included: a toggle's `true` is the user's.
+  its message or arguments. `Hob.Element.RefusedError` and `Hob.Template.MissingAssignError` stay
+  as they are: they only hold names from the app's code. An exit reason that isn't a crash
+  keeps its atoms, so that `{:shutdown, :closed}` still says something. A message keeps its tag
+  and loses its payload, atoms included: a toggle's `true` is the user's.
 
   The coordinator reports with this on windows that died, so it must take any term at all: if
   it raised, every window would go down with it.
@@ -27,6 +27,7 @@ defmodule Hob.Window.CrashReport do
   import Kernel, except: [reraise: 3]
 
   alias Hob.Element.RefusedError
+  alias Hob.Template.MissingAssignError
 
   defmodule RedactedError do
     @moduledoc """
@@ -293,8 +294,9 @@ defmodule Hob.Window.CrashReport do
 
   defp wrap(%RedactedError{} = redacted, _stacktrace), do: redacted
 
-  # Its own words are safe.
+  # Their own words are safe.
   defp wrap(%RefusedError{} = refused, _stacktrace), do: refused
+  defp wrap(%MissingAssignError{} = missing, _stacktrace), do: missing
 
   defp wrap(error, stacktrace) do
     exception = Exception.normalize(:error, error, stacktrace)

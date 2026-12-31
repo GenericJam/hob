@@ -291,6 +291,9 @@ defmodule Hob.WindowTest do
         raising.(path),
         raising.(%KeyError{key: path, term: %{}}),
         raising.(%Hob.Element.RefusedError{message: "phx-scroll on a div"}),
+        raising.(
+          Hob.Template.MissingAssignError.exception(name: :titel, assigns: %{title: path})
+        ),
         fn _, _ -> :erlang.error({:badmatch, path}) end,
         fn _, _ -> String.to_integer(path) end,
         fn _, _ -> :erlang.raise(:error, :function_clause, [{Mod, :fun, [path], []}]) end,

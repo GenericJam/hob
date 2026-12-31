@@ -11,7 +11,7 @@ defmodule Hob.Window do
         def mount(_args, _session, socket), do: {:ok, assign(socket, done: false)}
 
         def render(assigns) do
-          ~HOB|<Hob.UI.button id="done" label="Done" disabled={assigns.done} on_click={:done} />|
+          ~HOB|<Hob.UI.button id="done" label="Done" disabled={@done} on_click={:done} />|
         end
 
         def handle_info({:click, :done, _info}, socket), do: {:noreply, assign(socket, done: true)}

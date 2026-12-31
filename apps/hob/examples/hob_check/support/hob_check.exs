@@ -23,27 +23,27 @@ defmodule Examples.HobCheck.View do
     <div class="flex grow flex-row gap-6 p-6">
       <div class="flex flex-col w-[600px] gap-2">
         <text class="text-xl font-semibold">Hob check</text>
-        {for {step, number} <- Enum.with_index(assigns.steps, 1), do: step(step, number, assigns.answers)}
+        {for {step, number} <- Enum.with_index(@steps, 1), do: step(step, number, @answers)}
       </div>
       <div class="flex flex-col w-[420px] gap-2">
-        <text class="text-2xl">{assigns.clock}</text>
+        <text class="text-2xl">{@clock}</text>
         <text class="text-sm font-semibold">One line</text>
-        <UI.input id="single" label="One line" value={assigns.single} phx-change="typed:single" />
+        <UI.input id="single" label="One line" value={@single} phx-change="typed:single" />
         <text class="text-sm font-semibold">Several lines</text>
-        <UI.input id="multi" label="Several lines" value={assigns.multi} multiline={true} phx-change="typed:multi" class="h-[110px]" />
-        <text class="text-sm">{"The app received: #{assigns.single} | #{assigns.multi}"}</text>
+        <UI.input id="multi" label="Several lines" value={@multi} multiline={true} phx-change="typed:multi" class="h-[110px]" />
+        <text class="text-sm">{"The app received: #{@single} | #{@multi}"}</text>
         <div class="flex gap-3">
           <UI.button id="open-dialog" label="Open dialog" phx-click="open" />
           <UI.button id="save" label="Save" variant="primary" phx-click="save" />
         </div>
-        {notes(assigns.selected)}
+        {notes(@selected)}
         <text class="text-sm font-semibold">Anything odd? Write it here</text>
-        <UI.input id="remarks" label="Anything odd? Write it here" value={assigns.remarks} multiline={true} phx-change="typed:remarks" class="h-[90px]" />
-        <text class="text-sm">{"Your answers are kept in #{assigns.results}"}</text>
-        <Overlay.dialog id="dialog" open={assigns.open} title="Rename the note" width={380} phx-change="dialog">
+        <UI.input id="remarks" label="Anything odd? Write it here" value={@remarks} multiline={true} phx-change="typed:remarks" class="h-[90px]" />
+        <text class="text-sm">{"Your answers are kept in #{@results}"}</text>
+        <Overlay.dialog id="dialog" open={@open} title="Rename the note" width={380} phx-change="dialog">
           <:content>
             <div class="flex flex-col gap-3 p-2">
-              <UI.input id="name" label="New name" value={assigns.name} phx-change="typed:name" />
+              <UI.input id="name" label="New name" value={@name} phx-change="typed:name" />
               <UI.button id="rename" label="Rename" variant="primary" phx-click="close" />
             </div>
           </:content>
@@ -59,11 +59,11 @@ defmodule Examples.HobCheck.View do
     ~HOB"""
     <div class="flex flex-col gap-1">
       <div class="flex items-center gap-2">
-        <text class="font-semibold w-[150px]">{"#{assigns.number}. #{assigns.title}"}</text>
-        <UI.button id={"#{assigns.id}-worked"} label={"Worked: #{assigns.number}"} variant={if assigns.answer == "worked", do: "primary", else: "secondary"} phx-click={"answer:worked:#{assigns.id}"} />
-        <UI.button id={"#{assigns.id}-failed"} label={"Didn't: #{assigns.number}"} variant={if assigns.answer == "failed", do: "primary", else: "secondary"} phx-click={"answer:failed:#{assigns.id}"} />
+        <text class="font-semibold w-[150px]">{"#{@number}. #{@title}"}</text>
+        <UI.button id={"#{@id}-worked"} label={"Worked: #{@number}"} variant={if @answer == "worked", do: "primary", else: "secondary"} phx-click={"answer:worked:#{@id}"} />
+        <UI.button id={"#{@id}-failed"} label={"Didn't: #{@number}"} variant={if @answer == "failed", do: "primary", else: "secondary"} phx-click={"answer:failed:#{@id}"} />
       </div>
-      <text class="text-sm">{assigns.text}</text>
+      <text class="text-sm">{@text}</text>
     </div>
     """
   end

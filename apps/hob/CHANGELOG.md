@@ -23,6 +23,15 @@
   production. In a production log a window's name is now reduced to its atoms. `:dev_warnings` decides,
   and raises if it isn't a boolean. (#83)
 - `Hob.Windows.open/5` returns a `Hob.Element.RefusedError` as it is, no longer wrapped. (#83)
+- `@name` in `~HOB` is `assigns.name`, as in HEEx: in text, attributes, `:if`, `:for`, `:key`, components,
+  slots and `<%= %>`. It was a module attribute, so the text stayed empty. `assigns.name` works as before.
+
+  **What an app changes:** a template that read a module attribute, as in `{@colours}`, calls a
+  function (`defp colours, do: @colours`, then `{colours()}`) or gets it as an assign. Otherwise it
+  raises, or doesn't compile where there is no variable `assigns`.
+- A name that isn't in the assigns raises `Hob.Template.MissingAssignError`, with the names that are and the
+  nearest one. The log of a `Hob.Window` shows it.
+- A template that reads no assign no longer causes the warning that `assigns` is unused.
 
 ### Fixed
 
@@ -51,6 +60,9 @@
   couldn't find or click one. (#33)
 - `os_a11y` no longer reports a control the inspector knows and leaves out because it is scrolled out
   of view, or an unnamed region. (#33)
+- `<%= expression %>` in `~HOB` works. It and any other EEx crashed the compiler; `<% %>` and EEx
+  blocks are now a compile error that says what to write. `<%!-- a comment --%>` draws nothing.
+- A syntax error in an expression of `~HOB` names the file. It said `nofile`.
 
 ## 0.1.0-rc.1 - 2026-12-31
 

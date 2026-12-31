@@ -21,7 +21,7 @@ defmodule GettingStarted.MultipleWindows.MainView do
     ~HOB"""
     <div class="flex grow flex-col items-center justify-center gap-4 p-8">
       <text class="text-xl font-semibold">Window topology belongs to the application</text>
-      <UI.button id="toggle-details" label={if(assigns.open, do: "Close details", else: "Open details")} variant="primary" phx-click="toggle_details" />
+      <UI.button id="toggle-details" label={if(@open, do: "Close details", else: "Open details")} variant="primary" phx-click="toggle_details" />
     </div>
     """
   end
