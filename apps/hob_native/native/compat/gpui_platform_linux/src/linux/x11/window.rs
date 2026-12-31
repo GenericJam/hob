@@ -54,6 +54,8 @@ x11rb::atom_manager! {
         TEXT_PLAIN_UTF8: b"text/plain;charset=utf-8",
         TEXT_PLAIN: b"text/plain",
         XDND_DATA,
+        // HOB PATCH: how a long list of dropped files comes, see `Xdnd`.
+        INCR,
         WM_PROTOCOLS,
         WM_DELETE_WINDOW,
         WM_CHANGE_STATE,

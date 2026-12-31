@@ -3,7 +3,7 @@ defmodule Hob.Element.RefusedError do
   An element that waits for an event that never comes, or that can't do yet what it seems to.
 
   The message holds names from the template, of elements and attributes, and never a value. So the
-  log of a `Hob.Window` shows it, which withholds the message of every other exception.
+  log of a `Hob.Window` shows it, which withholds the message of nearly every other exception.
   """
 
   defexception [:message]
@@ -15,20 +15,15 @@ defmodule Hob.Element.RefusedError do
   def never_sent(name, element),
     do: exception("#{name} on a #{element}: that element never sends it")
 
-  @doc "No `Hob.Window` hears of the event `name` yet."
+  @doc "There is no event `name`."
   @spec not_heard(name(), name()) :: Exception.t()
   def not_heard(name, element),
-    do: exception("#{name} on a #{element}: a Hob.Window hears of on_click and on_change only")
+    do: exception("#{name} on a #{element}: a Hob.Window has no event of that name")
 
   @doc "`element` was given without the event `name`, which it needs."
   @spec required(name(), atom()) :: Exception.t()
   def required(element, name) do
-    in_a_window =
-      case List.keyfind(Hob.Event.Tag.names(), name, 1) do
-        {on, _name} -> "or #{on} in a Hob.Window"
-        nil -> "which a Hob.Window doesn't hear of yet"
-      end
-
-    exception("#{element} requires #{name}, #{in_a_window}")
+    on = Hob.Event.Tag.attribute(name)
+    exception("#{element} requires #{name}, or #{on} in a Hob.Window")
   end
 end

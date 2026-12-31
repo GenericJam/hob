@@ -3,6 +3,8 @@ mod clipboard;
 mod display;
 mod event;
 mod window;
+// HOB PATCH: files dragged from another program.
+mod xdnd;
 mod xim_handler;
 
 pub(crate) use client::*;

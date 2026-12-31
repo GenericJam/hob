@@ -569,6 +569,7 @@ defmodule Hob.Display.Native do
   def handle_call(:drain_events, _from, state) do
     case Hob.Native.Backend.drain_events(state.runtime) do
       {:ok, events} ->
+        Enum.each(events, &Hob.Native.RefusedTransfer.log/1)
         state = forget_closed_windows(state, events)
         native_ui = state.native_ui && NativeUI.note_events(state.native_ui, events)
         # Changes of the UI scale since the last drain, for the windows' root views.
@@ -1265,7 +1266,9 @@ defmodule Hob.Display.Native do
   end
 
   defp update_or_reopen_window(runtime, %{id: id} = window) do
-    case Hob.Native.Backend.update_window(runtime, id, get_in(window, [:root, :tree])) do
+    tree = get_in(window, [:root, :tree])
+
+    case draw(tree, fn -> Hob.Native.Backend.update_window(runtime, id, tree) end) do
       {:ok, generation} -> {:ok, :updated, generation}
       {:error, "unknown_window"} -> open_window(runtime, window)
       {:error, reason} -> {:error, reason}
@@ -1273,10 +1276,25 @@ defmodule Hob.Display.Native do
   end
 
   defp open_window(runtime, window) do
-    case Hob.Native.Backend.open_window(runtime, window) do
+    tree = get_in(window, [:root, :tree])
+
+    case draw(tree, fn -> Hob.Native.Backend.open_window(runtime, window) end) do
       {:ok, generation} -> {:ok, :opened, generation}
       {:error, reason} -> {:error, reason}
     end
+  end
+
+  # The library says only "argument error" to a control it was built without.
+  defp draw(tree, call) do
+    call.()
+  rescue
+    error in ArgumentError ->
+      with {:ok, host} <- Hob.Native.Backend.host_info(),
+           message when is_binary(message) <- Hob.Native.Controls.refusal(tree, host) do
+        reraise ArgumentError, [message: message], __STACKTRACE__
+      else
+        _another_cause -> reraise error, __STACKTRACE__
+      end
   end
 
   defp each_ok(values, fun) do

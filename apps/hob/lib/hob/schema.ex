@@ -446,7 +446,7 @@ defmodule Hob.Schema do
 
   def apply_defaults(assigns, tag) when is_map(assigns) do
     defaults(tag)
-    |> Map.merge(assigns)
+    |> Map.merge(text_ids(assigns))
   end
 
   @spec validate_component_assigns!(map(), atom() | Component.t(), [atom()]) :: map()
@@ -459,13 +459,167 @@ defmodule Hob.Schema do
 
   def validate_component_assigns!(assigns, %Component{} = component, extra_attrs)
       when is_map(assigns) and is_list(extra_attrs) do
-    assigns = normalize_event_keys!(assigns, component)
+    assigns = assigns |> text_ids() |> normalize_event_keys!(component)
     validate_known_attrs!(assigns, component, extra_attrs)
     validate_declared_attrs!(assigns, component)
     validate_component_contract!(assigns, component.tag)
     validate_events!(assigns, component)
     validate_required_events!(assigns, component)
     assigns
+  end
+
+  # `id` names any of them for tests and the inspector. The controls check their own attributes.
+  @primitive_attrs for %Component{} = component <- @components,
+                       not String.starts_with?(Atom.to_string(component.tag), "ui_"),
+                       into: %{},
+                       do:
+                         {component.tag,
+                          Map.new(
+                            [id: :string, class: :class, style: :style] ++
+                              component.attrs ++
+                              Enum.map(component.events, fn {_event, name} -> {name, :event} end)
+                          )}
+
+  @doc """
+  The id of an element as the native side, events and tests have it: text. An app may write an
+  integer, as in `id={note.id}`. Any other term is left for the check of the attribute to refuse.
+  """
+  @spec id_text(term()) :: term()
+  def id_text(id) when is_integer(id), do: Integer.to_string(id)
+  def id_text(id), do: id
+
+  # The attributes that hold the id of an element: its own, or that of another one. To their type
+  # they are text like any other.
+  @id_attributes ~w(id parent_id drag_id selected reveal expanded scroll_to selected_column sort_column)a
+
+  @doc "The attributes that hold the id of an element, its own or another one's."
+  @spec id_attributes() :: [atom()]
+  def id_attributes, do: @id_attributes
+
+  @doc "Attributes with every id in them as `id_text/1` has it."
+  @spec text_ids(attrs) :: attrs when attrs: map() | keyword()
+  def text_ids(attrs) when is_map(attrs) do
+    Enum.reduce(@id_attributes, attrs, fn name, attrs ->
+      case attrs do
+        %{^name => value} when is_integer(value) or is_list(value) ->
+          %{attrs | name => ids(value)}
+
+        _no_integer ->
+          attrs
+      end
+    end)
+  end
+
+  def text_ids(attrs) when is_list(attrs) do
+    if Enum.any?(attrs, &integer_id?/1),
+      do:
+        Enum.map(attrs, &if(integer_id?(&1), do: {elem(&1, 0), id_text(elem(&1, 1))}, else: &1)),
+      else: attrs
+  end
+
+  defp ids(ids) when is_list(ids), do: Enum.map(ids, &id_text/1)
+  defp ids(id), do: id_text(id)
+
+  defp integer_id?({name, value}), do: is_integer(value) and name in @id_attributes
+
+  @doc """
+  Raises for an attribute of a lowercase tag that hob would pass over in silence: an unknown name,
+  or a value of the wrong shape. `nil` is an attribute that isn't there.
+  """
+  @spec validate_primitive_attrs!(keyword(), atom()) :: :ok
+  def validate_primitive_attrs!(attrs, tag) do
+    case @primitive_attrs do
+      %{^tag => types} ->
+        for {name, value} when value != nil <- attrs,
+            do: validate_primitive!(types, tag, name, value)
+
+        :ok
+
+      _a_component_or_unknown ->
+        :ok
+    end
+  end
+
+  # What `class` takes is checked where it is read, in `Hob.Element`.
+  defp validate_primitive!(types, tag, name, value) do
+    case types do
+      %{^name => :class} -> :ok
+      %{^name => :style} -> Hob.Element.check_style!(value, "#{tag} :style")
+      %{^name => :event} -> validate_event!(tag, name, value)
+      %{^name => type} -> validate_attr!(tag, name, type, value)
+      _unknown -> unknown_attr!(tag, name)
+    end
+  end
+
+  defp validate_event!(_tag, _name, event) when is_binary(event) and event != "", do: :ok
+
+  defp validate_event!(tag, name, event),
+    do: invalid_attr!(tag, name, "a non-empty string", event)
+
+  defp unknown_attr!(tag, name) do
+    # `Hob.Element` has words of its own for the tags of a `Hob.Window`.
+    unless Keyword.has_key?(Hob.Event.Tag.names(), name) do
+      raise ArgumentError, unknown_attribute(tag, Atom.to_string(name))
+    end
+  end
+
+  # The names as a template has them, `on_click` beside `phx-click`.
+  @attribute_names Map.new(@primitive_attrs, fn {tag, types} ->
+                     tags = for {on, name} <- Hob.Event.Tag.names(), types[name], do: on
+                     {tag, Enum.sort(Map.keys(types) ++ tags)}
+                   end)
+  @known_attributes Map.new(@attribute_names, fn {tag, names} ->
+                      {tag, MapSet.new(names, &Atom.to_string/1)}
+                    end)
+
+  @doc """
+  What to say about an attribute that the lowercase tag `tag` doesn't have, or `nil` if it has it. A
+  template asks when it is compiled, so that no window finds out.
+  """
+  @spec unknown_attribute(atom(), String.t()) :: String.t() | nil
+  def unknown_attribute(tag, name) do
+    case @known_attributes do
+      %{^tag => names} -> if name not in names, do: no_attribute(tag, name)
+      _a_component_or_unknown -> nil
+    end
+  end
+
+  defp no_attribute(_tag, "data-" <> _rest = name) do
+    "hob has no #{name}: nothing reads data-* attributes. A test finds an element by its id"
+  end
+
+  defp no_attribute(_tag, "aria-" <> _rest = name) do
+    "hob has no #{name}. In place of aria-* there are accessibility_role, accessibility_label, " <>
+      "accessibility_description and others, on #{tags_with("accessibility_label")}"
+  end
+
+  defp no_attribute(_tag, "phx-value-" <> rest = name) do
+    assign = String.replace(rest, "-", "_")
+
+    "hob has no #{name}. Put the value in the event: on_click={{:open, @#{assign}}} in a " <>
+      ~s(Hob.Window, phx-click={"open:\#{@#{assign}}"} in a Hob.View)
+  end
+
+  defp no_attribute(tag, name) do
+    elsewhere = tags_with(name)
+    nearest = Hob.Nearest.find(name, @known_attributes[tag])
+
+    cond do
+      elsewhere != "" ->
+        "a <#{tag}> has no #{name}. It is on: #{elsewhere}"
+
+      nearest ->
+        "a <#{tag}> has no #{name}; did you mean #{nearest}?"
+
+      true ->
+        "a <#{tag}> has no #{name}. It has #{Enum.map_join(@attribute_names[tag], ", ", &Atom.to_string/1)}"
+    end
+  end
+
+  defp tags_with(name) do
+    for({tag, names} <- @known_attributes, name in names, do: "<#{tag}>")
+    |> Enum.sort()
+    |> Enum.join(", ")
   end
 
   defp validate_declared_attrs!(assigns, component) do
@@ -573,9 +727,11 @@ defmodule Hob.Schema do
 
   # A tag is any term: `Hob.Window.Tree` turns it into the event's string.
   defp validate_required_events!(assigns, component) do
-    tagged = for {on, name} <- Hob.Event.Tag.names(), assigns[on] != nil, do: name
+    tagged? = &(assigns[Hob.Event.Tag.attribute(&1)] != nil)
 
-    Enum.each(component.required_events -- tagged, fn name ->
+    component.required_events
+    |> Enum.reject(tagged?)
+    |> Enum.each(fn name ->
       case Map.get(assigns, name) do
         nil -> raise RefusedError.required(component.tag, name)
         value when is_binary(value) and value != "" -> :ok
@@ -623,14 +779,14 @@ defmodule Hob.Schema do
   defp unheard(name, tag) do
     spelled_on? = String.starts_with?(Atom.to_string(name), "on_")
 
-    if spelled_on? and not Keyword.has_key?(Hob.Event.Tag.names(), name),
+    if spelled_on? and Hob.Event.Tag.native_name(name, tag) == nil,
       do: RefusedError.not_heard(name, tag),
       else: RefusedError.never_sent(name, tag)
   end
 
   defp event_attrs(component) do
     names = Keyword.values(component.events)
-    for({on, name} <- Hob.Event.Tag.names(), name in names, do: on) ++ names
+    for(name <- names, on = Hob.Event.Tag.attribute(name), do: on) ++ names
   end
 
   defp validate_attr!(tag, name, {:default, type}, value),
@@ -933,9 +1089,15 @@ defmodule Hob.Schema do
 
   defp expected_attr_type(:paint_commands), do: "at most 256 bounded paint commands"
 
+  defp invalid_attr!(tag, :id, _expected, value) do
+    raise ArgumentError,
+          "#{tag} :id must be a non-empty string or an integer; write anything else as text, " <>
+            ~S(as in id={"note-#{note.name}"}; it is ) <> Hob.ValueKind.name(value)
+  end
+
   defp invalid_attr!(tag, name, expected, value) do
     raise ArgumentError,
-          "#{tag} :#{name} must be #{expected}; got: #{inspect(value)}"
+          "#{tag} :#{name} must be #{expected}; it is #{Hob.ValueKind.name(value)}"
   end
 
   @doc "Returns all schema-owned versioned presentation contracts."

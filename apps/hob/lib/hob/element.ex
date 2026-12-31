@@ -26,30 +26,46 @@ defmodule Hob.Element do
     %{element | attrs: attrs}
   end
 
-  @doc "Converts an element tree into plain serializable maps/lists."
+  @doc """
+  Converts an element tree into plain serializable maps/lists.
+
+  A text needn't be UTF-8, as the name of a file isn't always: what isn't is shown as `\uFFFD`. An ID
+  must be, and raises `Hob.Element.RefusedError`: it would come back as another one.
+  """
   @spec to_payload(t() | child()) :: map() | String.t()
   def to_payload(%__MODULE__{} = element) do
     validate_component_ids!(element)
     payload(element)
   end
 
-  def to_payload(text) when is_binary(text), do: text
-  def to_payload(value) when is_integer(value) or is_float(value) or is_atom(value), do: value
+  def to_payload(text) when is_binary(text), do: shown(text)
+  def to_payload(value) when is_number(value) or is_atom(value), do: to_string(value)
+
+  def to_payload(value) do
+    raise ArgumentError,
+          "what stands between the tags must be an element, text, a number or an atom; turn " <>
+            "anything else into text, as with to_string/1; it is #{Hob.ValueKind.name(value)}"
+  end
 
   defp payload(%__MODULE__{} = element) do
+    element = %{element | attrs: Hob.Schema.text_ids(element.attrs)}
+    :ok = Hob.Schema.validate_primitive_attrs!(element.attrs, element.type)
+
     attrs =
       element
       |> refuse_tags!()
       |> name_live_region()
       |> validated_primitive_attrs()
-      |> normalize_class_attr()
+      |> normalize_class_attr(element.type)
+      |> refuse_unreadable_names!(element.type)
       |> attrs_to_payload()
       |> put_extension_version(element.type)
 
     %{
       type: element.type,
       attrs: attrs,
-      children: Enum.map(element.children, &payload/1)
+      # `nil` is nothing, as in HEEx: `{@note && @note.title}`.
+      children: for(child <- element.children, child != nil, do: payload(child))
     }
   end
 
@@ -57,7 +73,7 @@ defmodule Hob.Element do
 
   # `Hob.Window.Tree` has named them by now. A `Hob.View` would get a click it can't read.
   defp refuse_tags!(%__MODULE__{type: type, attrs: attrs} = element) do
-    for {on, name} <- Hob.Event.Tag.names(), {^on, tag} when tag != nil <- attrs do
+    for {on, tag} when tag != nil <- attrs, name = Hob.Event.Tag.native_name(on, type) do
       raise ArgumentError, "#{on} on a #{type} is for a Hob.Window; a Hob.View takes #{name}"
     end
 
@@ -179,27 +195,58 @@ defmodule Hob.Element do
     end
   end
 
-  defp normalize_class_attr(attrs) do
+  defp normalize_class_attr(attrs, type) do
     case Keyword.fetch(attrs, :class) do
-      {:ok, class} when is_binary(class) ->
-        %{style: class_style, unknown: unknown} = Hob.Tailwind.normalize(class)
+      {:ok, class} ->
+        text = Hob.Tailwind.join!(class, "#{type} :class")
+        %{style: class_style, unknown: unknown} = Hob.Tailwind.normalize(text)
         :ok = Hob.Tailwind.handle_unknown!(unknown)
-        style = merge_styles(class_style, Keyword.get(attrs, :style, []))
+        style = merge_styles(class_style, attrs[:style])
 
         attrs
-        |> Keyword.delete(:class)
+        |> Keyword.drop([:class, :style])
         |> put_attr(:style, style, style != [])
         |> put_attr(:class, Enum.join(unknown, " "), unknown != [])
 
-      _other ->
-        attrs
+      :error ->
+        # The native side takes a style as a list, and none as no attribute.
+        case Keyword.fetch(attrs, :style) do
+          {:ok, nil} -> Keyword.delete(attrs, :style)
+          {:ok, style} when is_map(style) -> Keyword.put(attrs, :style, Map.to_list(style))
+          _list_or_none -> attrs
+        end
     end
   end
 
-  defp merge_styles(class_style, style) when is_list(style), do: Keyword.merge(class_style, style)
+  @doc """
+  The style of a `class` with the value of `style=` over it, which wins as in HTML: a keyword list, a
+  map, or `nil` for none.
+  """
+  @spec merge_styles(keyword(), keyword() | map() | nil) :: keyword()
+  def merge_styles(class_style, nil), do: class_style
 
-  defp merge_styles(class_style, style) when is_map(style),
-    do: class_style |> Map.new() |> Map.merge(style) |> Map.to_list()
+  def merge_styles(class_style, style) do
+    :ok = check_style!(style, "style")
+    Keyword.merge(class_style, Enum.to_list(style))
+  end
+
+  @doc false
+  # A style is a keyword list, or a map with atoms as its keys.
+  @spec check_style!(term(), String.t()) :: :ok
+  def check_style!(style, owner) do
+    keyword? =
+      if is_map(style) and not is_struct(style),
+        do: Enum.all?(Map.keys(style), &is_atom/1),
+        else: Keyword.keyword?(style)
+
+    unless keyword? do
+      raise ArgumentError,
+            "#{owner} must be a keyword list or a map with atoms as keys; " <>
+              "it is #{Hob.ValueKind.name(style)}"
+    end
+
+    :ok
+  end
 
   defp put_attr(attrs, _key, _value, false), do: attrs
   defp put_attr(attrs, key, value, true), do: Keyword.put(attrs, key, value)
@@ -210,7 +257,7 @@ defmodule Hob.Element do
   end
 
   defp collect_component_ids(%__MODULE__{} = element, ids) do
-    id = Keyword.get(element.attrs, :id)
+    id = element.attrs |> Keyword.get(:id) |> Hob.Schema.id_text()
 
     ids =
       if MapSet.member?(@identified_tags, element.type) or (is_binary(id) and id != "") do
@@ -231,6 +278,36 @@ defmodule Hob.Element do
   end
 
   defp collect_component_ids(_primitive, ids), do: ids
+
+  # The native side takes only UTF-8.
+  defp shown(text), do: if(String.valid?(text), do: text, else: String.replace_invalid(text))
+
+  # What the native side compares, or gives back in an event.
+  @names MapSet.new(
+           [:drag_image | Hob.Schema.id_attributes()] ++ Keyword.values(Hob.Event.Tag.names())
+         )
+  # Of these the value is the ID of a choice, and not a text.
+  @choices [:ui_dropdown_menu_item, :ui_select, :ui_combobox, :ui_radio_group, :ui_tabs]
+
+  defp refuse_unreadable_names!(attrs, type) do
+    for {key, value} <- attrs, name <- names(key, value, type) do
+      if is_binary(name) and not String.valid?(name) do
+        raise Hob.Element.RefusedError,
+              "#{key} on a #{type} isn't UTF-8. Only a text may be anything, for it isn't " <>
+                "given back. A file's path belongs in the tag, which carries any bytes"
+      end
+    end
+
+    attrs
+  end
+
+  defp names(:value, value, type) when type in @choices, do: [value]
+
+  defp names(:options, options, type) when type in @choices and is_list(options),
+    do: Enum.map(options, &(is_map(&1) && &1[:value]))
+
+  defp names(:runs, runs, :ui_rich_text) when is_list(runs), do: Enum.map(runs, & &1.link)
+  defp names(key, value, _type), do: if(key in @names, do: List.wrap(value), else: [])
 
   defp attrs_to_payload(attrs) do
     attrs
@@ -313,7 +390,16 @@ defmodule Hob.Element do
     end)
   end
 
-  defp attr_value_to_payload(value) when is_tuple(value), do: Tuple.to_list(value)
+  defp attr_value_to_payload(value) when is_tuple(value),
+    do: value |> Tuple.to_list() |> Enum.map(&if(is_binary(&1), do: shown(&1), else: &1))
+
+  defp attr_value_to_payload(value) when is_binary(value), do: shown(value)
+
+  # An option of a select, or a paint command.
+  defp attr_value_to_payload(value) when is_map(value) and not is_struct(value) do
+    Map.new(value, fn {key, item} -> {key, if(is_binary(item), do: shown(item), else: item)} end)
+  end
+
   defp attr_value_to_payload(value), do: value
 
   defp map_struct_values(struct) do

@@ -4,6 +4,7 @@ defmodule Hob.Windows.MenusE2ETest do
   import ExUnit.CaptureLog
 
   alias Hob.Native.Backend
+  alias Hob.Native.GPUI
   alias Hob.TestSupport.Desktop.Linux
   alias Hob.TestSupport.Desktop.Told
 
@@ -45,7 +46,7 @@ defmodule Hob.Windows.MenusE2ETest do
     args = %{tag: :all, stay: false}
     {:ok, before, _pid} = open(windows, :before, Told, args)
     Linux.move_window!(Linux.window_id!("before"), 500, 0)
-    top = element(before, "all").y
+    top = top(before, "before")
 
     {:ok, runtime} = Backend.start_runtime()
     {:ok, lines} = Hob.Display.Native.menu_lines([{"File", [{"Save", "save", nil}]}])
@@ -58,7 +59,17 @@ defmodule Hob.Windows.MenusE2ETest do
     # They are drawn above the contents of a window, at once and in every later one.
     {:ok, _} = Backend.set_menus(runtime, lines)
     {:ok, later, _pid} = open(windows, :later, Told, args)
-    assert element(later, "all").y == top
-    refute eventually(fn -> element(before, "all").y != top end, 20)
+    assert top(later, "later") == top
+    refute eventually(fn -> top(before, "before") != top end, 20)
+  end
+
+  # How far down the contents of a `Told` begin.
+  defp top(id, title) do
+    {:ok, runtime} = GPUI.runtime(id)
+
+    # Only the frames after this say where things are, and a window that nothing happens to draws none.
+    {:ok, _layout} = Backend.inspect_layout(runtime, id)
+    Linux.resize!(Linux.window_id!(title), 410, 300)
+    element(id, "all").y
   end
 end

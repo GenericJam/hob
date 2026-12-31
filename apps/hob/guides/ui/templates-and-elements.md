@@ -23,12 +23,80 @@ alias Hob.UI
   <UI.checkbox
     id="remember"
     label="Remember me"
-    checked={assigns.remember}
+    checked={@remember}
     phx-change="remember_changed"
   />
 </div>
 """
 ```
+
+## Assigns
+
+`@name` is `assigns.name`, in every expression of a template:
+
+```elixir
+def note(assigns) do
+  ~HOB"""
+  <div class={@class}>
+    <text :for={line <- @lines}>{line}</text>
+    <UI.button id="save" label="Save" disabled={not @changed?} phx-click="save" />
+  </div>
+  """
+end
+```
+
+- The template needs a variable `assigns`: the argument of `render/1` or of a function
+  component, or one set before the template (`assigns = %{name: name}`). Without it `@name` is
+  a compile error.
+- A name that isn't in the assigns raises `Hob.Template.MissingAssignError`, which lists the
+  names that are and suggests the nearest. A component has only what its caller gives it;
+  `assigns[:name]` reads one that may be missing.
+- `<%= @name %>` between the tags is the same as `{@name}`. Other EEx (`<% %>`, `<%= if ... do %>`)
+  is a compile error; use `:if` and `:for`. `<%!-- a comment --%>` draws nothing.
+- `@name` can't stand in a pattern. Bind it to a variable before the template.
+- As in HEEx, `@name` never reads a module attribute. For a constant, call a function that
+  returns it (`defp colours, do: @colours`, and `{colours()}` in the template).
+
+## Classes and other attributes
+
+`class` takes text, or a list of text as in HEEx. `nil` and `false` in it are left out, and lists may be
+nested. That goes for every element, control and slot that takes a class:
+
+```elixir
+~HOB"""
+<div class={["p-4 rounded-md", @selected && "bg-blue-100", @problem && "border"]}>
+  <text :if={@problem}>{@problem}</text>
+</div>
+"""
+```
+
+- Any other value raises. `style=` wins over what a class says, as in HTML.
+- An attribute that a lowercase tag doesn't have (`<div colour="red">`) is a compile error, which names
+  the nearest one or the tags that have it. There is no `data-*`, `aria-*` or `phx-value-*`: a test
+  finds an element by its `id`, accessibility has `accessibility_label` and others, and a value goes
+  into the event (`on_click={{:open, @id}}`, or `phx-click={"open:#{@id}"}` in a `Hob.View`).
+- A value of the wrong shape raises when the element is drawn. An attribute that is `nil` counts as
+  not written.
+- An `id` is text or an integer: `id={@note.id}` is the text `"5"`, and events and tests have that text.
+  The attributes that name an id take either as well: `selected`, `reveal`, `expanded` of an accordion,
+  `parent_id`, `scroll_to`, `drag_id`, `selected_column` and `sort_column`.
+- Attributes can't be spread (`<div {@rest}>`); it is a compile error.
+
+## Text between the tags
+
+Between the tags go elements, text, numbers and atoms. Turn anything else into text first, as with
+`to_string/1`.
+
+- Only `nil` and `""` show nothing. `false` shows "false", as in HEEx, so write `:if` and not `&&`:
+  `<text :if={@new}>New</text>`.
+- White space in the template follows the rule of HTML. Between two texts it is one space, a line
+  break too, and at the ends it is nothing. So a long text can go over several lines. Beside an element
+  it is a space only in a `<text>` or a `<span>`; other tags and components lay their children out. Text from an
+  expression stays as it is: `{"  indented"}`.
+- `&lt;`, `&gt;`, `&amp;`, `&quot;`, `&#39;`, `&apos;` and `&nbsp;` are the characters they stand for, in the
+  text of the template and in quoted attributes. Any other `&name;` stays as written, and so does all
+  that an expression returns.
+- `<!-- a comment -->` draws nothing, as `<%!-- a comment --%>`.
 
 ## Conditional and repeated elements
 
@@ -37,14 +105,14 @@ alias Hob.UI
 ```elixir
 ~HOB"""
 <div class="flex flex-col gap-2">
-  <text :if={assigns.problem}>{assigns.problem}</text>
+  <text :if={@problem}>{@problem}</text>
   <UI.button
-    :for={file <- assigns.files}
+    :for={file <- @files}
     :key={file.path}
     label={file.name}
     phx-click="open_file"
   />
-  <.empty_state :if={assigns.files == []} />
+  <.empty_state :if={@files == []} />
 </div>
 """
 ```
@@ -96,7 +164,7 @@ and its children take its place in the parent:
 
 ```elixir
 <div class="flex flex-wrap items-center gap-x-1">
-  <template :for={{crumb, index} <- Enum.with_index(assigns.crumbs)}>
+  <template :for={{crumb, index} <- Enum.with_index(@crumbs)}>
     <text :if={index > 0}>/</text>
     <UI.button id={"crumb-" <> crumb.id} label={crumb.name} phx-click="open_crumb" />
   </template>
@@ -119,6 +187,18 @@ Lowercase tags are renderer primitives such as `div`, `text`, `input`, and
 `Hob.UI.Overlay`; internal tags such as `<ui_button>` are rejected at template
 compile time instead of bypassing their public builder contracts. Duplicate
 attributes and unknown tags are also compile errors.
+
+`<.name>` calls the function `name/1` as Elixir finds it: one of the module's own, private or
+not, or an imported one. So `<.button>` works after `import Hob.UI`, and `<.dialog>` after
+`import Hob.UI.Overlay`. When there is no such function, the compile error says which module has
+one. If the module defines a function that it also imports, Elixir refuses the call; leave it out
+of the import (`import Hob.UI, except: [button: 1]`).
+
+A control that shows its label takes it from between the tags as well:
+`<UI.button id="add">Add {@count} rows</UI.button>` is `label={"Add #{@count} rows"}`, for screen
+readers too. That goes for the button, checkbox, switch, sidebar item, table column and separator.
+Give one of the two; both raise. The other controls show nothing that stands between their tags,
+and raise if something does.
 
 Component events use `phx-*` attributes because the template and callback
 vocabulary intentionally follows Phoenix conventions familiar to Elixir users;

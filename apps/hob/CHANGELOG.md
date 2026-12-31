@@ -9,6 +9,125 @@
 - The windows of `Hob.Windows` are drawn at the text size the user has set for all apps, and follow it.
   `Hob.Windows.set_ui_scale/2` and the option `:ui_scale` give an app a setting of its own. (#64)
 - `Hob.Stream.open/2`: a stream for the windows of `Hob.Windows`. (#64)
+- The windows of `Hob.Window` are on the screen: `Hob.Native.GPUI` in `hob_native` shows them. A window
+  stays on the screen while its process is restarted. What it can't do yet is refused by name. (#12)
+- `on_click={tag}` and `on_change={tag}` in `~HOB`, with any term as the tag.
+- `use Hob.Window, title: "To-do", size: {420, 560}`: the options of `Hob.Window.Options` are the
+  window's own, and what it is opened with wins. They were ignored. Any other option is a compile
+  error that names the right ones. (#83)
+- `use Hob.Window` imports what `Hob.Socket` has for a socket: `assign`, `update`, `assign_new`,
+  `start_async`, `cancel_async`, `open_window`, `focus_window` and `close_window`. (#83)
+- A window's name is any term, such as `{:details, id}`, but no integer, which is a window's ID. (#83)
+- Every event of every element reaches a `Hob.Window`, each under its own name: `on_submit={tag}` arrives as
+  `{:submit, tag, text}`, and so do `on_range`, `on_drop`, `on_transaction` and the others. The guide
+  "Events of a window" has the table. (#63)
+- `<list>` and `<item>` can be dragged and take a drop, as a `<div>` can: `drag_id`, `on_drop` and the
+  others, or `phx-item-drop` in a `Hob.View`. (#63)
+
+### Changed
+
+- `on_click` and `on_change` on an element of a `Hob.View` raise when it is rendered. They are for
+  a `Hob.Window`; a view got an event it couldn't read, or none.
+- A control given without an event it needs, or with one it doesn't have, raises
+  `Hob.Element.RefusedError`, which names both. It was an `ArgumentError`.
+- `handle_event/3` in a `Hob.Window` is a compile error that shows the right form, and so are
+  `handle_window_event/3`, `handle_params/3`, `handle_call/3`, `handle_cast/2` and
+  `handle_continue/2`. Nothing ever called them. (#83)
+- The arguments of `Hob.Windows.open/5` are a map, as those of `Hob.Socket.open_window/5` were. Anything
+  else raises. In a keyword list there, options such as `title:` were lost among the assigns. (#83)
+- Outside production the log tells a window's failure in full, where it said `:redacted` or "message
+  withheld", and the exception `Hob.Windows.open/5` returns has its message. Its shape is the same as in
+  production. In a production log a window's name is now reduced to its atoms. `:dev_warnings` decides,
+  and raises if it isn't a boolean. (#83)
+- `Hob.Windows.open/5` returns a `Hob.Element.RefusedError` as it is, no longer wrapped. (#83)
+- `@name` in `~HOB` is `assigns.name`, as in HEEx: in text, attributes, `:if`, `:for`, `:key`, components,
+  slots and `<%= %>`. It was a module attribute, so the text stayed empty. `assigns.name` works as before.
+
+  **What an app changes:** a template that read a module attribute, as in `{@colours}`, calls a
+  function (`defp colours, do: @colours`, then `{colours()}`) or gets it as an assign. Otherwise it
+  raises, or doesn't compile where there is no variable `assigns`.
+- A name that isn't in the assigns raises `Hob.Template.MissingAssignError`, with the names that are and the
+  nearest one. The log of a `Hob.Window` shows it.
+- A template that reads no assign no longer causes the warning that `assigns` is unused.
+- `<.name>` finds an imported function, so `<.button>` works after `import Hob.UI`, and a private one of the
+  module. It looked for a public function of the module only. When there is none, the compile error names
+  the module that has it, or the nearest name. (#83)
+- White space in the text of a template follows the rule of HTML: between two texts it is one space, a line
+  break too, and at the ends and beside an element it is nothing. In a `<text>` and a `<span>` it is a space
+  beside an element too. `{@first} {@last}` had no space.
+
+  **What an app may notice:** a text written over several lines is one line now. Put a line break
+  that should be drawn into an expression, as in `{"one\ntwo"}`.
+- `class` takes lists, nested, with `nil` and `false` left out, as in HEEx, on elements, controls, slots and
+  `UI.field`. A list was passed on and no style was applied. Any other value that isn't text raises. (#83)
+- `style=` wins over `class`, always. Beside a `class="..."` it lost. `style={nil}` and `style={%{...}}` work
+  beside any class.
+- An attribute that a lowercase tag doesn't have is a compile error, with the nearest name or the tags that
+  have it. It was ignored in silence. `data-*`, `aria-*` and `phx-value-*` say what hob has in their place.
+- A value of the wrong shape in an attribute of a lowercase tag raises, as a `phx-click` that is an atom.
+  It was ignored in silence.
+- An `id` may be an integer, on lowercase tags and controls: `id={note.id}`. It becomes its text, and
+  `Hob.Test` and `Hob.Inspector` find the element by either. The attributes that name an id take an
+  integer too, as `selected`, `reveal`, `expanded`, `parent_id` and `scroll_to`.
+- `&lt;`, `&gt;`, `&amp;`, `&quot;`, `&#39;`, `&apos;` and `&nbsp;` in the text of a template and in quoted
+  attributes are the characters they stand for. They were shown as written, though the error about a `<`
+  in text advises `&lt;`. What an expression returns stays as it is.
+- `<!-- a comment -->` in a template draws nothing. It was shown.
+- `nil` between the tags shows nothing, as in HEEx. In a `<text>` it showed "nil", and in a `<div>` the
+  window refused the whole tree, as it did for a number there. A value that can't be shown raises and says
+  what to write.
+- `<div {@rest}>` is a compile error; the attributes were ignored.
+- The message about a value of the wrong shape says what kind of value it is, not the value, which can be the
+  user's.
+- A text that is shown may hold any bytes, as the name of a file does: `\uFFFD` is drawn for what isn't
+  UTF-8. That goes for texts, labels, names for screen readers, values of fields and titles of windows. It
+  ended a `Hob.View`'s app. An ID or an event's name that isn't UTF-8 raises
+  `Hob.Element.RefusedError`, which names the attribute. (#63)
+- Up to 100,000 files can be dropped at once, and their paths are binaries that needn't be UTF-8. More than
+  64, or one such path, was refused without a word. A drop or a paste of more than that, or than 16 MiB,
+  isn't given, and `Hob.Transfer.Payload` says so in `refused`; a paste of more than 1 MiB looked like an
+  empty clipboard. Copied files are in `external_paths` of a paste on macOS and Windows. (#63)
+- The `name` of a file picked with `phx-file-read` is the system's own bytes, and needn't be UTF-8 on
+  Linux. What wasn't came as `\uFFFD`, so it wasn't the file's name. (#63)
+
+### Fixed
+
+- `Hob.Windows` starts in a script that can load Mix and doesn't run it. (#83)
+- In production, neither the reason why the native side couldn't be followed nor the file in a stacktrace
+  an app made up can bring data into a log. (#83)
+- A file that doesn't answer, as a pipe or one on a lost network drive, no longer stops all file
+  access of the app when `Hob.Image.load/1` reads it or `Hob.Surface` starts a program in such a
+  folder. The guide's example has it right now too. (#83)
+- `<%= expression %>` in `~HOB` works. It and any other EEx crashed the compiler; `<% %>` and EEx
+  blocks are now a compile error that says what to write. `<%!-- a comment --%>` draws nothing.
+- A syntax error in an expression of `~HOB` names the file. It said `nofile`.
+- An attribute without a value (`<UI.input multiline />`) is `true`. It crashed the compiler.
+
+## 0.1.0-rc.2 - 2026-12-31
+
+### Fixed
+
+- A secret given to a flow (`secrets:`, `--secret`) is also masked where `inspect/1` or JSON quotes it,
+  and where a text was cut short in the middle of it. With a quote, a backslash or a line break in it, it
+  stayed readable in the flow's errors, its trace, the output of `mix hob.smoke` and the JUnit file. (#78)
+- A trace that records a whole `run_flow` as one step masks the flow's secrets in the application's
+  log messages too. (#78)
+- A secret that is also a word of the report, like `failure`, no longer makes a flow pass whose
+  application logged an error, or its trace unreadable. (#78)
+- `Hob.Settings.get/2` and `all/0` no longer raise at the start of an app on a slow disk or a busy
+  machine. They did when a `put/2` came first and the settings took over 200 ms to read, and
+  `Hob.WindowPlacement.load/1` then said that no placement was saved.
+- `Hob.Settings` waits only once for a database that doesn't answer when an app starts, 5 seconds for
+  all callers together. A slow error, or a value stored while another process asked for it, made the
+  next callers wait again. A setting deleted before anything was read counts as missing at once.
+- `os_a11y` compares one frame with itself. A frame drawn between its two readings appeared as
+  differences. (#33)
+- The inspector has an accordion's headers, as buttons that are open or closed (`expanded`). An agent
+  couldn't find or click one. (#33)
+- `os_a11y` no longer reports a control the inspector knows and leaves out because it is scrolled out
+  of view, or an unnamed region. (#33)
+
+## 0.1.0-rc.1 - 2026-12-31
 
 ### Removed
 
@@ -70,22 +189,13 @@
   dialogs, `dialogs/2`, `modal`, `tab_order`, `covering/3`, and `dialog_close` stay
   accurate. (#127)
 
-### Changed
-
-- `on_click` and `on_change` on an element of a `Hob.View` raise when it is rendered. They are for
-  a `Hob.Window`; a view got an event it couldn't read, or none.
-- A control given without an event it needs, or with one it doesn't have, raises
-  `Hob.Element.RefusedError`, which names both. It was an `ArgumentError`.
-
 ### Added
 
-- hob's new core. What an app uses today is unchanged. Its windows are on the screen; menus,
-  plugins and surfaces have nothing native yet.
+- The Elixir half of hob's new core. Nothing native shows it yet: it has only met a stand-in
+  in hob's tests, and what an app uses today is unchanged.
   - `Hob.Window`, `Hob.Windows` and `Hob.Socket`: one process for each window, opened by name
-    and restarted if it dies. The window stays on the screen meanwhile. Native input arrives in
-    `handle_info/2`; a click is always `{:click, tag, info}`, with the keys held in `info`.
-    `Hob.Native.GPUI` in `hob_native` shows them. What it can't do yet is refused by name. (#12)
-  - `on_click={tag}` and `on_change={tag}` in `~HOB`, with any term as the tag.
+    and restarted if it dies. Native input arrives in `handle_info/2`; a click is always
+    `{:click, tag, info}`, with the keys held in `info`.
   - `Hob.Menu`: menus described in `menus/1`, checked, and completed with each system's
     standard items. A menu with a mistake in it is still shown, without what can't work.
   - `Hob.History`: back and forward for a window or each pane, with each system's shortcuts.

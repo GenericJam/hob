@@ -14,7 +14,10 @@ defmodule Hob.Surface.ReaderTest do
   defp start(shell_script) do
     Process.flag(:trap_exit, true)
     reader = Reader.start_link(["sh", "-c", shell_script], [], @limits)
-    assert_receive {^reader, {:started, os_pid}}, 5_000
+    # Longer than the reader waits itself, so that a failure says what it was. A computer that
+    # tries to sleep stands still for seconds while the clock goes on.
+    assert_receive {^reader, said}, 40_000
+    assert {:started, os_pid} = said
     {reader, os_pid}
   end
 

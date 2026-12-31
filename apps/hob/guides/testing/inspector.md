@@ -158,8 +158,8 @@ endpoint against the app's.
 
 The result's `outcome` says what happened: `dropped on attachments`; `no drop: released
 over sidebar, which is no drop target for files`; `no drop: drop target attachments has
-no phx-drop handler`; `rejected: drop target attachments took no drop` (over 64 paths,
-or paths too long); or `cancelled: ...`. In layouts and `at`, a drop target for files
+no phx-drop handler`; `rejected: drop target attachments took no drop`; `refused:
+drop target attachments was offered more than 100,000 files or 16 MiB of paths`; or `cancelled: ...`. In layouts and `at`, a drop target for files
 has the feature `file_drop`. The same on macOS, Linux X11 and Wayland and Windows,
 headless too.
 
@@ -390,8 +390,8 @@ Two switches, both meant for development only:
 
 1. **A development build of the native library.** Any `MIX_ENV` except `prod` and
    `release` builds it with window capture (gpui's test-support features), into its own
-   `priv/native/hob_nif_*-inspect` library next to the production one (once hob has
-   releases, a precompiled install downloads the `-inspect` archive). That is what `mix run`,
+   `priv/native/hob_nif_*-inspect` library next to the production one (where the library is
+   downloaded, the `-inspect` archive is). That is what `mix run`,
    `iex -S mix` and `mix test` give you; nothing to configure. A production build
    (`MIX_ENV=prod`, a release) leaves capture out: everything below still works there
    except `screenshot` and the live view.
@@ -1261,9 +1261,26 @@ Replaying a flow containing a secret placeholder raises an error naming the fiel
 the caller supplies it via `secrets: %{"password" => value}` (`Hob.Inspector.Flow.run/3`),
 `"secrets": {"password": "..."}` (`run_flow` over the endpoint/MCP), or `--secret
 password` (reads `HOB_SECRET_PASSWORD`, preferred) / `--secret password=...` (visible in
-the process list) on `mix hob.smoke` and `mix hob.inspect run_flow`. Supplied secrets
-are never written to traces or failure reports. `mix hob.gen.flow_test` turns secret
-steps into `System.fetch_env!("HOB_SECRET_<FIELD>")`.
+the process list) on `mix hob.smoke` and `mix hob.inspect run_flow`. `mix hob.gen.flow_test`
+turns secret steps into `System.fetch_env!("HOB_SECRET_<FIELD>")`.
+
+Your application may print, log or return a secret it was given. Hob looks for it in the finished
+text and masks what it finds. That is a net and not a wall: if you need to be certain, use the
+password of a test account. In the flow's report and
+trace, and in what `mix hob.smoke` prints and writes, it is replaced by `[masked]`: as it is,
+as `inspect/1` or JSON quotes it, and its first part where a text was cut (`hunt…`). This has
+limits:
+
+- **Short secrets.** There is no shortest one: with the secret `a`, every `a` in a value or a
+  message is masked, and the report is hard to read. Use a long test secret that appears nowhere
+  else. Before a cut, even one letter or number is masked if the secret can start with it:
+  `step 1...` can become `step [masked]...`.
+- **Changed secrets.** One your application changed is not found: in base64, as a hash, in upper
+  case, as a number instead of a text, or only its middle or end.
+- **Pictures.** A screenshot or video shows what the window shows.
+- **Other commands.** `logs`, `events`, `assigns`, `stubs`, `eval`, the dev server's `output` and
+  its dashboard don't know the secrets of an earlier flow. They show what your application wrote.
+  So do the crash reports in `HOB_CRASH_DIR`.
 
 Steps run in order and the first that fails stops the flow; the reply's `failed` names
 it (`index` from 1, `cmd`, `args`, `error`). Around the flow the app's health is

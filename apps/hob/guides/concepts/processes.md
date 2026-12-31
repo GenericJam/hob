@@ -36,20 +36,18 @@ sequenceDiagram
 
 ```elixir
 defmodule MyApp.Note do
-  use Hob.Window
-
-  alias Hob.Socket
+  use Hob.Window, title: "Note", size: {600, 400}
 
   @impl Hob.Window
   def mount(%{path: path}, _session, socket) do
-    {:ok, Socket.assign(socket, path: path, text: File.read!(path), saved: true)}
+    {:ok, assign(socket, path: path, text: File.read!(path, [:raw]), saved: true)}
   end
 
   @impl Hob.Window
   def render(assigns) do
     ~HOB"""
     <div class="flex flex-col gap-4 p-4">
-      <Hob.UI.input id="text" label="Note" value={assigns.text} on_change={:text} />
+      <Hob.UI.input id="text" label="Note" value={@text} on_change={:text} />
       <Hob.UI.button id="save" label="Save" on_click={:save} />
     </div>
     """
@@ -57,17 +55,17 @@ defmodule MyApp.Note do
 
   @impl Hob.Window
   def handle_info({:change, :text, text}, socket) do
-    {:noreply, Socket.assign(socket, text: text, saved: false)}
+    {:noreply, assign(socket, text: text, saved: false)}
   end
 
   def handle_info({:click, :save, _info}, socket) do
     %{path: path, text: text} = socket.assigns
-    {:noreply, Socket.start_async(socket, :save, fn -> save(path, text) end)}
+    {:noreply, start_async(socket, :save, fn -> save(path, text) end)}
   end
 
   @impl Hob.Window
   def handle_async(:save, {:ok, text}, socket) do
-    {:noreply, Socket.assign(socket, :saved, socket.assigns.text == text)}
+    {:noreply, assign(socket, :saved, socket.assigns.text == text)}
   end
 
   def handle_async(:save, {:exit, _reason}, socket), do: {:noreply, socket}
@@ -77,18 +75,30 @@ defmodule MyApp.Note do
   def handle_close(socket), do: {:stay, socket}
 
   defp save(path, text) do
-    File.write!(path, text)
+    File.write!(path, text, [:raw])
     text
   end
 end
 ```
 
+`[:raw]` matters for a file the user chose: without it every file operation of the app goes through
+one process of Erlang, and one that doesn't come back, as on a pipe or a network drive that is gone,
+stops all the others.
+
+`use Hob.Window` takes the options of `Hob.Window.Options` as the window's own, and imports `~HOB`,
+`assign`, `update`, `assign_new`, `start_async`, `cancel_async`, `open_window`, `focus_window` and
+`close_window` from `Hob.Socket`.
+
 Start one `Hob.Windows` under your supervisor (a second one isn't started) and open windows by name:
 
 ```elixir
 {:ok, windows} = Hob.Windows.start_link(native: Hob.Native.GPUI, app_name: "Notes")
-{:ok, _id, _pid} = Hob.Windows.open(windows, :note, MyApp.Note, %{path: "note.txt"}, title: "Note", size: {600, 400})
+{:ok, _id, _pid} = Hob.Windows.open(windows, :note, MyApp.Note, %{path: "note.txt"})
+{:ok, _id, _pid} = Hob.Windows.open(windows, {:note, "b.txt"}, MyApp.Note, %{path: "b.txt"}, title: "b.txt")
 ```
+
+A name is any term, as a tag is, but no integer: that is a window's ID. The options given here win
+over those after `use Hob.Window`.
 
 `Hob.Window.Options` lists the options. A wrong one raises. Opening a name that is open focuses that window. From inside a window use
 `Hob.Socket.open_window/5`, `focus_window/2` and `close_window/2`.
@@ -107,10 +117,14 @@ Start one `Hob.Windows` under your supervisor (a second one isn't started) and o
   for anybody, and let a window scroll: at 200 % half as much fits. For a setting of the app's own,
   as a zoom, there is `Hob.Windows.set_ui_scale/2`. A window hears `{:window, :ui_scale, scale}` and
   needn't handle it.
+- **`on_submit={tag}` arrives as `{:submit, tag, value}`,** and so for every other event:
+  [Events of a window](events.md) has them all.
 - **A tag is any term,** and comes back as it was: `on_click={{:open, path}}`. `on_click={nil}` is
   no click at all.
 - **A slow window gets every edit, late.** The field shows what is typed at once. The window's
   process handles the edits one by one, so at 200 ms each it needs 200 seconds for 1,000 letters.
+- **There is no `handle_event/3`,** nor `handle_call/3` and the like. Defining one in a window is a
+  compile error that shows what to write.
 - **A mistyped tag warns** in development, and does nothing in a release. A problem with the
   menus is logged once, in development too, by its place and kind.
 - **The system decides about the focus.** `focus_window` asks for it, and the window that gets it
@@ -132,10 +146,19 @@ Start one `Hob.Windows` under your supervisor (a second one isn't started) and o
 | The native side doesn't take a tree | The newest one is sent again, six times over about 3 seconds. Then one error is logged, and the window shows an old state until its next change |
 | It dies again and again | After 5 restarts in 10 seconds the window is closed for good, and the log says so |
 
-Logs name the exception and the line, never its message, the arguments or the assigns. The one
-message they show is that of `Hob.Element.RefusedError`: an element that waits for an event it never
-gets, as `on_click` on a `<text>`, or one that can't work in a window yet, as a dropdown menu. It
-holds names from the template and no value.
+In development and tests, the log says what went wrong in full, and names the window as you did. **In
+production it doesn't:** it names the exception and the line, never its message, the arguments or the
+assigns, and of a window's name only the atoms. All of those can hold what a person typed. The
+`:dev_warnings` of `Hob.Windows.start_link/1` decides. What `Hob.Windows.open/5` returns and
+`terminate/2` gets has the same shape in both, so what works in a test works in a release: an exception
+comes as a `Hob.Window.CrashReport.RedactedError` with its module, and of other reasons only the atoms
+are left. The reason in full is in the log.
+
+Two exceptions keep their message everywhere, and come as they are. They hold names from the app's code
+and no value. `Hob.Template.MissingAssignError` is a `@name` that isn't in the assigns.
+`Hob.Element.RefusedError` is an element that waits for an event it never gets, as `on_click` on a
+`<text>`, or one that can't work in a window yet, as an image by
+reference.
 
 ## Closing
 

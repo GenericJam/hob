@@ -1706,10 +1706,11 @@ pub(crate) fn render_container_primitive(
                     height: f32::from(bounds.size.height) as f64 / scale,
                     coordinate_space: crate::ui_scale::APP_COORDINATE_SPACE.to_string(),
                 };
+                let listener = runtime_for_bounds.events.listener();
                 let changed = runtime_for_bounds
                     .element_bounds
                     .lock()
-                    .map(|mut known| known.observe(window_id, &value))
+                    .map(|mut known| known.observe(window_id, listener, &event, &value))
                     .unwrap_or(false);
                 if changed {
                     let _ = push_event(

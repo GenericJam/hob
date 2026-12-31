@@ -2,12 +2,55 @@
 
 ## Unreleased
 
+### Added
+
+- Windows of the new core, `Hob.Window`, are on the screen through `Hob.Native.GPUI`, tried on Linux
+  (X11) only. Menus, plugins and surfaces have nothing native yet. The changelog of `apps/hob` has
+  the rest. (#12)
+
+## 0.1.0-rc.2 - 2026-12-31
+
+Fixes for 0.1.0-rc.1. An app only changes the version. What 0.1.0-rc.1 says under "What to know" still
+holds, except that a new app no longer needs a setting for buttons and fields: `Hob.Window` isn't
+connected to real windows yet, and names can still change before 0.1.0. The changelogs of `hob` and
+`hob_native` have the rest.
+
+### Changed
+
+- An app gets the controls of `hob_components` without a setting. Before, the README's first example
+  crashed with "argument error" in a new app. `config :hob_native, Hob.Native, host: :vanilla` takes the
+  smaller library without them. (#71)
+
+### Fixed
+
+- A surface's program is started again when the computer stood still during its start. Before, the
+  surface gave up for good after five seconds. A program that is already running isn't taken for
+  hung because of such a time either.
+- A surface that ended within milliseconds of its start could leave its program running, on Linux
+  and probably on macOS.
+- A control in an app whose library has none is named in the message. It said "argument error". (#71)
+
+## 0.1.0-rc.1 - 2026-12-31
+
+The first release of hob on Hex, to try out. Names and behaviour can still change before 0.1.0.
+
+**What to know:**
+
+- Apps draw through `Hob.Application`, `Hob.View` and `Hob.Runtime`. The new window core,
+  `Hob.Window`, is in the package and isn't connected to real windows yet.
+- An app downloads its native library for macOS on Apple silicon, Linux on x86-64 with glibc and
+  Windows on x86-64. Elsewhere it is built from source. The one for Linux needs glibc 2.35; with
+  an older one, set `HOB_BUILD_FROM_SOURCE=1`.
+- Not tried by a person yet: a scaled display on Windows, and Wayland. Typing, VoiceOver and two
+  displays were tried by hand on a Mac before the move to the official GPUI crates; since then
+  only the automatic tests have, with real windows.
+
 - The fork is hob now: modules are `Hob.*`, the sigil is `~HOB`, the apps and their
   configuration are `hob`, `hob_components`, `hob_native` and `hob_dev`, Mix tasks
   `mix hob.*`, environment variables `HOB_*`, runtime messages `{:hob, ...}` and
   `{:hob_reload, ...}`, and the cache folder `hob`. There are no aliases for the old
   names; `docs/porting-from-gpui.md` lists what an app changes. Versions start again at
-  0.1.0-dev, and with no hob release yet the native library is always built from source.
+  0.1.0-rc.1, the first release on Hex.
 
 - Built on the official crates: gpui 0.3.0 and gpui-component 1.2.0 from crates.io, in place
   of pinned git revisions of Zed and gpui-component. Building from source needs Rust 1.100.
@@ -79,10 +122,9 @@
 
 ### Added
 
-- The new core: a process for each window, on the screen through `Hob.Native.GPUI` and tried on
-  Linux (X11) only. Menus described from a window's state, back and forward, plugins, and regions
-  drawn by an outside program are there in Elixir, and nothing native shows them yet. The
-  changelog of `apps/hob` lists the modules. (#12)
+- The Elixir half of the new core: a process for each window, menus described from its state,
+  back and forward, plugins, and regions drawn by an outside program. Nothing native shows it
+  yet. The changelog of `apps/hob` lists the modules.
 - Classes `tabular-nums` (digits of one width, inherited, also in rich text and inputs),
   `normal-nums`, and `shadow-none` (a `UI.input` or `UI.Overlay.dialog` without its
   shadow). (#144)

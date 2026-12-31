@@ -27,6 +27,7 @@ defmodule Hob.Window.Server do
 
   require Logger
 
+  alias Hob.Event.Tag
   alias Hob.Socket
   alias Hob.Window.Async
   alias Hob.Window.CrashReport
@@ -115,6 +116,7 @@ defmodule Hob.Window.Server do
 
     {mount, opts} = Keyword.split(opts, [:args, :session, :options])
     state = struct!(__MODULE__, opts)
+    CrashReport.show_reasons(state.dev_warnings)
     socket = Socket.new(state.module, window_id: state.window_id, name: state.name)
 
     {:ok, %{state | socket: socket}, {:continue, {:open, Map.new(mount)}}}
@@ -173,7 +175,7 @@ defmodule Hob.Window.Server do
   # Crashing on it would cost the window its unsaved assigns.
   defp unknown_request(kind, request, state) do
     Logger.error(
-      "[hob] window #{inspect(state.name)} was sent a #{kind} it doesn't know, " <>
+      "[hob] window #{inspect(CrashReport.name(state.name))} (#{state.window_id}) was sent a #{kind} it doesn't know, " <>
         "#{inspect(CrashReport.message(request))}; send it a message instead"
     )
 
@@ -237,7 +239,7 @@ defmodule Hob.Window.Server do
   after
     # Before the app cleans up, or a task could still write what terminate/2 is saving.
     Async.stop_all(state.tasks)
-    if state.frame, do: run_terminate(CrashReport.reason(reason), state)
+    if state.frame, do: run_terminate(CrashReport.returned(reason), state)
     if state.open?, do: close_if_alone(state)
     CrashReport.scrub_process()
   end
@@ -247,7 +249,8 @@ defmodule Hob.Window.Server do
 
   defp summary(%__MODULE__{} = state) do
     state
-    |> Map.take([:module, :window_id, :name, :open?])
+    |> Map.take([:module, :window_id, :open?])
+    |> Map.put(:name, CrashReport.name(state.name))
     |> Map.put(:assigns, Map.new(state.socket.assigns, fn {key, _value} -> {key, :redacted} end))
   end
 
@@ -302,7 +305,7 @@ defmodule Hob.Window.Server do
   defp close_native(state) do
     with {:error, reason} when reason != :unknown_window <- state.native.close(state.window_id) do
       Logger.warning(
-        "[hob] window #{inspect(state.name)} (#{state.window_id}) did not close: " <>
+        "[hob] window #{inspect(CrashReport.name(state.name))} (#{state.window_id}) did not close: " <>
           CrashReport.format(reason)
       )
     end
@@ -314,8 +317,10 @@ defmodule Hob.Window.Server do
   defp close_if_alone(state) do
     window = Map.take(state, [:native, :window_id, :name])
     {process, coordinator} = {self(), state.coordinator}
+    shown? = CrashReport.reasons_shown?()
 
     spawn(fn ->
+      CrashReport.show_reasons(shown?)
       monitor = Process.monitor(process)
 
       receive do
@@ -559,7 +564,7 @@ defmodule Hob.Window.Server do
   defp retry_update(state, [], reason) do
     unless state.gave_up? do
       Logger.error(
-        "[hob] window #{inspect(state.name)} (#{state.window_id}) could not be updated and " <>
+        "[hob] window #{inspect(CrashReport.name(state.name))} (#{state.window_id}) could not be updated and " <>
           "shows an old state until its next change: " <> CrashReport.format(reason)
       )
     end
@@ -587,7 +592,7 @@ defmodule Hob.Window.Server do
   defp close(steps, unhandled, state) do
     with [_ | _] = events <- Enum.filter(unhandled, &match?({:message, _event}, &1)) do
       Logger.debug(
-        "[hob] window #{inspect(state.name)} (#{state.window_id}) closed with " <>
+        "[hob] window #{inspect(CrashReport.name(state.name))} (#{state.window_id}) closed with " <>
           "#{length(events)} drained events unhandled"
       )
     end
@@ -725,9 +730,12 @@ defmodule Hob.Window.Server do
   # info, the shape is what the author has to see.
   defp clause(message) do
     case CrashReport.message(message) do
-      {:click, tag, _info} -> "{:click, #{inspect(tag)}, info}"
-      {event, tag, _value} -> "{#{inspect(event)}, #{inspect(tag)}, value}"
-      other -> inspect(other)
+      {event, tag, _third} ->
+        third = if Tag.info?(event), do: "info", else: "value"
+        "{#{inspect(event)}, #{inspect(tag)}, #{third}}"
+
+      other ->
+        inspect(other)
     end
   end
 

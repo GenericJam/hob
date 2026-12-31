@@ -1,8 +1,11 @@
-use std::{env, error::Error, fs::File, io, io::Write, process, thread};
+mod drag;
+
+use std::{env, error::Error, fs::File, io, io::Write, process, thread, time::Duration};
 use x11rb::{
     connection::Connection,
     properties::WmSizeHints,
     protocol::{
+        xinput,
         xproto::{
             AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConfigureWindowAux,
             ConnectionExt, CreateWindowAux, EventMask, ImageFormat, PropMode, WindowClass,
@@ -29,11 +32,20 @@ fn main() -> Result<(), Box<dyn Error>> {
         [command] if command == "stale-window-manager" => stale_window_manager(),
         [command] if command == "clear-window-manager" => clear_window_manager(),
         [command, actions @ ..] if command == "keys" => keys(actions),
+        [command, window] if command == "watch-keys" => watch_keys(window.parse()?),
+        [command, delay, names @ ..] if command == "tap-keys" => tap_keys(delay.parse()?, names),
+        [command, window, x, y, list, how @ ..] if command == "drag-files" => drag::files(
+            window.parse()?,
+            (x.parse()?, y.parse()?),
+            &std::fs::read(list)?,
+            how.first().map_or("at-once", String::as_str),
+        ),
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "usage: hob-e2e-driver close-window WINDOW_ID | minimum-size WINDOW_ID | \
              capture-window WINDOW_ID PATH | window-manager | stale-window-manager | \
-             clear-window-manager | keys (down|up KEY)...",
+             clear-window-manager | keys (down|up KEY)... | watch-keys WINDOW_ID | \
+             tap-keys DELAY_MS KEY... | drag-files WINDOW_ID X Y LIST_PATH [HOW]",
         )
         .into()),
     }
@@ -77,14 +89,135 @@ fn minimum_size(window: u32) -> Result<(), Box<dyn Error>> {
 /// Presses and releases keys through XTest, to the focused window, all in one request
 /// batch: the X server queues the events together, so the app reads them in one go.
 /// `KEY` is a keysym name (see `keysym`).
+/// Presses and releases each key, `delay` ms after the one before. Both go to the server in one
+/// batch: a key that stays down while this program gets no processor time would be repeated.
+/// (xdotool waits in between, and switching the repeat off doesn't always reach XTest's keyboard.)
+fn tap_keys(delay: u64, keys: &[String]) -> Result<(), Box<dyn Error>> {
+    let (connection, _screen) = x11rb::connect(None)?;
+    let keyboard = Keyboard::of(&connection)?;
+    let keycodes = keys
+        .iter()
+        .map(|key| keyboard.keycode(key))
+        .collect::<Result<Vec<_>, _>>()?;
+    for keycode in keycodes {
+        for event in [KEY_PRESS_EVENT, KEY_RELEASE_EVENT] {
+            connection.xtest_fake_input(event, keycode, CURRENT_TIME, x11rb::NONE, 0, 0, 0)?;
+        }
+        connection.flush()?;
+        thread::sleep(Duration::from_millis(delay));
+    }
+    connection.get_input_focus()?.reply()?;
+    Ok(())
+}
+
+/// Which key makes which symbol.
+struct Keyboard {
+    first: u8,
+    per_keycode: usize,
+    symbols: Vec<u32>,
+}
+
+impl Keyboard {
+    fn of(connection: &RustConnection) -> Result<Self, Box<dyn Error>> {
+        let setup = connection.setup();
+        let first = setup.min_keycode;
+        let mapping = connection
+            .get_keyboard_mapping(first, setup.max_keycode - first + 1)?
+            .reply()?;
+        Ok(Self {
+            first,
+            per_keycode: usize::from(mapping.keysyms_per_keycode),
+            symbols: mapping.keysyms,
+        })
+    }
+
+    fn keycode(&self, name: &str) -> Result<u8, Box<dyn Error>> {
+        let invalid = |message: String| io::Error::new(io::ErrorKind::InvalidInput, message);
+        let symbol = keysym(name).ok_or_else(|| invalid(format!("unknown key {name}")))?;
+        let index = self
+            .symbols
+            .chunks(self.per_keycode)
+            .position(|symbols| symbols.contains(&symbol))
+            .ok_or_else(|| invalid(format!("no keycode for {name}")))?;
+        Ok(self.first + u8::try_from(index)?)
+    }
+
+    /// The name `keycode` takes, of the symbol the key makes by itself.
+    fn name(&self, keycode: u8) -> String {
+        let row = usize::from(keycode - self.first) * self.per_keycode;
+        match self.symbols.get(row) {
+            Some(0xff08) => "BackSpace".to_string(),
+            Some(0x0020) => "space".to_string(),
+            Some(&symbol) => char::from_u32(symbol).map_or(symbol.to_string(), String::from),
+            None => keycode.to_string(),
+        }
+    }
+}
+
+/// Until its input ends, writes a line for every key: `pressed KEY` for one that was really pressed,
+/// and `delivered KEY` or `repeated KEY` for each press the server gave the window. A key that is
+/// held down repeats: the window gets more presses, and there is no raw event for them.
+fn watch_keys(window: u32) -> Result<(), Box<dyn Error>> {
+    use xinput::{ConnectionExt as _, Device, EventMask as XiMask, XIEventMask};
+
+    let (connection, screen) = x11rb::connect(None)?;
+    let setup = connection.setup();
+    let root = setup.roots[screen].root;
+    let keyboard = Keyboard::of(&connection)?;
+
+    connection.xinput_xi_query_version(2, 2)?.reply()?;
+    connection.xinput_xi_select_events(
+        root,
+        &[XiMask {
+            deviceid: Device::ALL_MASTER.into(),
+            mask: vec![XIEventMask::RAW_KEY_PRESS],
+        }],
+    )?;
+    // Any number of programs may ask for these, and the window's own still gets them all. Not so in
+    // XInput's form, which has a mark for repeats: who asks for that takes them from the window.
+    connection
+        .change_window_attributes(
+            window,
+            &ChangeWindowAttributesAux::new().event_mask(EventMask::KEY_PRESS),
+        )?
+        .check()?;
+
+    thread::spawn(|| {
+        let _ = io::copy(&mut io::stdin(), &mut io::sink());
+        process::exit(0);
+    });
+    let mut out = io::stdout();
+    writeln!(out, "watching")?;
+    out.flush()?;
+
+    // Really pressed, and not delivered yet.
+    let mut pressed = Vec::new();
+    loop {
+        match connection.wait_for_event()? {
+            Event::XinputRawKeyPress(key) => {
+                let keycode = u8::try_from(key.detail)?;
+                pressed.push(keycode);
+                writeln!(out, "pressed {} {}", keyboard.name(keycode), key.time)?;
+            }
+            Event::KeyPress(key) => {
+                let how = match pressed.iter().position(|keycode| *keycode == key.detail) {
+                    Some(at) => {
+                        pressed.remove(at);
+                        "delivered"
+                    }
+                    None => "repeated",
+                };
+                writeln!(out, "{how} {} {}", keyboard.name(key.detail), key.time)?;
+            }
+            _ => continue,
+        }
+        out.flush()?;
+    }
+}
+
 fn keys(keys: &[String]) -> Result<(), Box<dyn Error>> {
     let (connection, _screen) = x11rb::connect(None)?;
-    let setup = connection.setup();
-    let (min_keycode, max_keycode) = (setup.min_keycode, setup.max_keycode);
-    let mapping = connection
-        .get_keyboard_mapping(min_keycode, max_keycode - min_keycode + 1)?
-        .reply()?;
-    let per_keycode = usize::from(mapping.keysyms_per_keycode);
+    let keyboard = Keyboard::of(&connection)?;
     let invalid = |message: String| io::Error::new(io::ErrorKind::InvalidInput, message);
 
     if !keys.len().is_multiple_of(2) {
@@ -96,13 +229,7 @@ fn keys(keys: &[String]) -> Result<(), Box<dyn Error>> {
             "up" => KEY_RELEASE_EVENT,
             action => return Err(invalid(format!("keys: {action} is not down or up")).into()),
         };
-        let keysym = keysym(&pair[1]).ok_or_else(|| invalid(format!("unknown key {}", pair[1])))?;
-        let index = mapping
-            .keysyms
-            .chunks(per_keycode)
-            .position(|keysyms| keysyms.contains(&keysym))
-            .ok_or_else(|| invalid(format!("no keycode for {}", pair[1])))?;
-        let keycode = min_keycode + u8::try_from(index)?;
+        let keycode = keyboard.keycode(&pair[1])?;
         connection.xtest_fake_input(event, keycode, CURRENT_TIME, x11rb::NONE, 0, 0, 0)?;
     }
     // A round trip: the server has handled the fake input before this returns.

@@ -3,7 +3,8 @@ defmodule Hob.Window.Options do
   The options a window is opened with, as the app gives them and as `c:Hob.Native.open/4` gets
   them.
 
-  The one place where they are put together. The names and meanings are those of
+  The one place where they are put together: what `Hob.Windows.open/5` gets wins over what follows
+  `use Hob.Window`, and that over the defaults here. The names and meanings are those of
   `Hob.WindowSpec`. They hold from when the window is opened, again after a crash too.
   """
 
@@ -15,7 +16,7 @@ defmodule Hob.Window.Options do
   Checks the app's options and adds the defaults.
 
     * `:title` - text for the title bar and the system's window lists, at most 512 bytes. Empty
-      by default.
+      by default. What isn't UTF-8 in it is shown as `\uFFFD`.
     * `:size` - `{width, height}`, whole numbers of points before the UI scale. By default the
       native side chooses.
     * `:min_size` - the smallest size the user can make it, in the same way. None by default.
@@ -29,13 +30,49 @@ defmodule Hob.Window.Options do
   @spec new!(keyword()) :: Hob.Native.options()
   def new!(opts) do
     :ok = check_names!(opts, Keyword.keys(@defaults))
-    options = Map.new(@defaults ++ opts)
+    options = shown_title(Map.new(@defaults ++ opts))
 
     for {name, value} <- options, not valid?(name, value) do
       raise ArgumentError, "the window option #{inspect(name)} must be #{expected(name)}"
     end
 
     options
+  end
+
+  defp shown_title(%{title: title} = options) when is_binary(title),
+    do: %{options | title: String.replace_invalid(title)}
+
+  defp shown_title(options), do: options
+
+  @doc "As `new!/1`, with the options after `module`'s `use Hob.Window` for defaults."
+  @spec new!(module(), keyword()) :: Hob.Native.options()
+  def new!(module, opts) do
+    # What the app got wrong is told first, and by itself.
+    _valid = new!(opts)
+    given = given(module)
+    _valid = new!(given)
+    new!(Keyword.merge(given, opts))
+  end
+
+  @doc """
+  Raises `ArgumentError` unless a window's arguments are a map. A keyword list there is most often
+  meant as options, which would be lost in the assigns.
+  """
+  @spec check_args!(term()) :: :ok
+  def check_args!(args) when is_map(args), do: :ok
+
+  def check_args!(_args) do
+    raise ArgumentError,
+          "a window's arguments are a map, as in %{title: ...}. Its options come after them, as in " <>
+            "%{}, title: \"To-do\", or in use Hob.Window"
+  end
+
+  # A window need not `use Hob.Window`. What isn't a module at all is refused elsewhere.
+  defp given(module) do
+    if is_atom(module) and Code.ensure_loaded?(module) and
+         function_exported?(module, :__hob_window_options__, 0),
+       do: module.__hob_window_options__(),
+       else: []
   end
 
   @doc """
@@ -51,7 +88,11 @@ defmodule Hob.Window.Options do
 
     with [_ | _] = unknown <- names |> Enum.uniq() |> Enum.reject(&(&1 in allowed)) do
       raise ArgumentError,
-            "unknown options #{inspect(unknown)}; the options are #{inspect(allowed)}"
+            "unknown options #{inspect(unknown)}; the options are #{inspect(allowed)}" <>
+              if(:size in allowed and Enum.any?(unknown, &(&1 in [:width, :height])),
+                do: ". Width and height are one option: size: {480, 600}",
+                else: ""
+              )
     end
 
     with [_ | _] = repeated <- Enum.uniq(names -- Enum.uniq(names)) do
@@ -62,7 +103,7 @@ defmodule Hob.Window.Options do
   end
 
   defp valid?(:title, title),
-    do: is_binary(title) and byte_size(title) <= @max_title_bytes and String.valid?(title)
+    do: is_binary(title) and byte_size(title) <= @max_title_bytes
 
   defp valid?(name, nil) when name in [:size, :min_size], do: true
 
@@ -73,7 +114,7 @@ defmodule Hob.Window.Options do
   defp valid?(:chrome, chrome), do: chrome in [:system, :content]
   defp valid?(_name, _value), do: false
 
-  defp expected(:title), do: "valid UTF-8 text of at most #{@max_title_bytes} bytes"
+  defp expected(:title), do: "text of at most #{@max_title_bytes} bytes"
   defp expected(:resizable), do: "a boolean"
   defp expected(:chrome), do: ":system or :content"
   defp expected(_size), do: "{width, height}, both positive integers"

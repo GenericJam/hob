@@ -8,18 +8,18 @@ defmodule GettingStarted.FocusTimer.View do
     ~HOB"""
     <div class="flex grow flex-col items-center justify-center gap-4 p-8">
       <text class="text-xl font-semibold">Focus session</text>
-      <text class="text-3xl">{format_time(assigns.remaining)}</text>
+      <text class="text-3xl">{format_time(@remaining)}</text>
       <UI.progress
         id="focus-progress"
         label="Session progress"
-        value={assigns.duration - assigns.remaining}
-        max={assigns.duration}
+        value={@duration - @remaining}
+        max={@duration}
         class="w-[320px]"
       />
-      <text class="text-sm text-slate-500">{status_label(assigns.status)}</text>
+      <text class="text-sm text-slate-500">{status_label(@status)}</text>
       <div class="flex gap-3">
-        <UI.button id="start" label={start_label(assigns.status)} variant="primary" phx-click="start" />
-        <UI.button id="pause" label="Pause" disabled={assigns.status != :running} phx-click="pause" />
+        <UI.button id="start" label={start_label(@status)} variant="primary" phx-click="start" />
+        <UI.button id="pause" label="Pause" disabled={@status != :running} phx-click="pause" />
         <UI.button id="reset" label="Reset" phx-click="reset" />
       </div>
     </div>

@@ -8,6 +8,9 @@ selection,
 undo, scrolling, shaping, hit testing, and geometry mechanics without adding
 file, language, syntax, gutter, tab, completion, or IDE policy.
 
+The examples here are of a `Hob.View`. In a `Hob.Window` the events have other names and bring structs
+([Events of a window](events.md)); buffers, edits and requests are the same.
+
 Use `Hob.UI.input/1` for ordinary controlled single-line form fields. Use
 `<text_surface>` when text needs persistent Rope storage, revisioned external
 edits, native undo and redo, multiline composition, or document geometry.
@@ -37,8 +40,8 @@ Render the persistent resource directly:
 ```elixir
 <text_surface
   id="document"
-  buffer={assigns.buffer}
-  focus_request={assigns.focus_request}
+  buffer={@buffer}
+  focus_request={@focus_request}
   soft_wrap={true}
   tab_size={2}
   phx-transaction="document-transaction"
@@ -156,8 +159,8 @@ A surface can act as a bounded multiline composer:
 ```elixir
 <text_surface
   id="composer"
-  buffer={assigns.draft_buffer}
-  focus_request={assigns.composer_focus_request}
+  buffer={@draft_buffer}
+  focus_request={@composer_focus_request}
   soft_wrap={true}
   auto_grow={true}
   min_lines={2}
@@ -198,9 +201,9 @@ To move the primary caret and reveal a logical position, update both
 ```elixir
 <text_surface
   id="document"
-  buffer={assigns.buffer}
-  scroll_to={assigns.scroll_to}
-  scroll_request={assigns.scroll_request}
+  buffer={@buffer}
+  scroll_to={@scroll_to}
+  scroll_request={@scroll_request}
 />
 ```
 
@@ -216,8 +219,8 @@ while their bounded values remain unchanged.
 ```elixir
 <text_surface
   id="document"
-  buffer={assigns.buffer}
-  geometry_ranges={assigns.geometry_ranges}
+  buffer={@buffer}
+  geometry_ranges={@geometry_ranges}
   phx-viewport-change="viewport-changed"
   phx-geometry-change="caret-changed"
   phx-range-geometry-change="ranges-changed"
@@ -261,11 +264,11 @@ language, diagnostic, completion, and product policy:
 ```elixir
 <text_surface
   id="document"
-  buffer={assigns.buffer}
-  decorations={assigns.decorations}
-  style_runs={assigns.style_runs}
-  inline_projections={assigns.inline_projections}
-  block_projections={assigns.block_projections}
+  buffer={@buffer}
+  decorations={@decorations}
+  style_runs={@style_runs}
+  inline_projections={@inline_projections}
+  block_projections={@block_projections}
 />
 ```
 

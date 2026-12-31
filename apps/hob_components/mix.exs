@@ -1,7 +1,7 @@
 defmodule Hob.Components.MixProject do
   use Mix.Project
 
-  @version "0.1.0-dev"
+  @version "0.1.0-rc.2"
   @source_url "https://github.com/GenericJam/hob"
   @umbrella_root __DIR__ |> Path.dirname() |> Path.dirname()
   # False when the package is fetched as a dependency (parent directory is not `apps`).
@@ -73,6 +73,8 @@ defmodule Hob.Components.MixProject do
     [
       main: "Hob.UI",
       source_ref: "v#{@version}",
+      # The packages are folders of one repository.
+      source_url_pattern: "#{@source_url}/blob/v#{@version}/apps/hob_components/%{path}#L%{line}",
       filter_modules: &documented_module?/2,
       groups_for_modules: [
         Components: [Hob.UI, Hob.UI.Overlay],

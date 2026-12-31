@@ -10,7 +10,7 @@ defmodule Hob.Native.NIF.Request do
 
   @config [
     build_native: Application.compile_env(:hob_native, :build_native, true),
-    host: Application.compile_env(:hob_native, [Hob.Native, :host], :vanilla),
+    host: Application.compile_env(:hob_native, [Hob.Native, :host], :gpui_component),
     # RustlerPrecompiled's own force-build settings count as asking for a source build, so
     # Hob.Native.NIF builds, names and installs the library as for any source build.
     rustler_precompiled: [

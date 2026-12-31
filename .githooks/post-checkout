@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-root="$(git rev-parse --show-toplevel)"
-common_dir="$(git rev-parse --git-common-dir)"
-if [[ "$common_dir" != /* ]]; then
-  common_dir="$root/$common_dir"
-fi
+# On Windows git writes `C:/...` and the shell `/c/...`; both paths are the shell's here.
+root="$(cd "$(git rev-parse --show-toplevel)" && pwd -P)"
+common_dir="$(git rev-parse --path-format=absolute --git-common-dir)"
 main="$(cd "$common_dir/.." && pwd -P)"
 
 if [[ "$root" == "$main" ]]; then

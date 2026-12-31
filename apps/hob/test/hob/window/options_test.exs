@@ -24,11 +24,27 @@ defmodule Hob.Window.OptionsTest do
     end
   end
 
+  test "a title may have a file's name in it, whatever bytes that has" do
+    assert Options.new!(title: <<"caf", 233, ".jpg">>).title == "caf\uFFFD.jpg"
+  end
+
+  defmodule Odd do
+    def __hob_window_options__, do: :persistent_term.get(__MODULE__)
+  end
+
+  test "a module's own options are checked too" do
+    on_exit(fn -> :persistent_term.erase(Odd) end)
+
+    for options <- [:no_list, [:title], [width: 480], [size: 480]] do
+      :persistent_term.put(Odd, options)
+      assert_raise ArgumentError, fn -> Options.new!(Odd, title: "A") end
+    end
+  end
+
   test "a wrong value or name raises, and the value is not quoted" do
     wrong = [
       title: nil,
       title: :secret,
-      title: "secret" <> <<255>>,
       title: String.duplicate("a", 513),
       size: {0, 10},
       size: {10.5, 10},

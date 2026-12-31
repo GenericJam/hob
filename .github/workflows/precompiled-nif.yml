@@ -13,7 +13,7 @@ on:
       dry_run:
         description: >-
           Build and upload the archives as workflow artifacts only: no attestation, no
-          release, no checksum manifest. A run for a tag publishes only without it.
+          release but a draft that is deleted, no checksum manifest. A run for a tag publishes only without it.
         type: boolean
         default: true
 
@@ -81,6 +81,7 @@ jobs:
           otp-version: "29.0.2"
           elixir-version: "1.20.2"
           deps-command: "true"
+          cache-prefix: precompiled-nif-${{ hashFiles('mix.exs', 'apps/*/mix.exs') }}
           restore-plt-cache: "false"
 
       - name: Read package version
@@ -157,41 +158,56 @@ jobs:
           name: ${{ steps.build.outputs.file-name }}
           path: ${{ steps.build.outputs.file-path }}
 
+  # One job for all archives: twelve at once would each make the release of the tag. A dry run
+  # uploads them to a draft, which only maintainers can see, and deletes it.
+  publish:
+    name: Publish the archives
+    needs: build_release
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: archives
+          merge-multiple: true
+
       # RustlerPrecompiled also lists each target's archive without a variant suffix
-      # (`mix rustler_precompiled.download --all`): the vanilla release build.
-      - name: Prepare default archive
-        if: matrix.variant.name == 'vanilla'
-        shell: bash
-        env:
-          ARCHIVE: ${{ steps.build.outputs.file-path }}
+      # (`mix rustler_precompiled.download --all`): a copy of the vanilla release build. hob_native
+      # always asks for a variant, so no app downloads it.
+      - name: Add the archives without a suffix
+        working-directory: archives
         run: |
-          mkdir -p default-archives
-          name=$(basename "$ARCHIVE")
-          cp "$ARCHIVE" "default-archives/${name/--vanilla/}"
+          for archive in *--vanilla.*; do cp "$archive" "${archive/--vanilla/}"; done
+          ls -l
+          test "$(ls | wc -l)" -eq 15
 
-      - name: Publish default archive
-        if: env.PUBLISH == 'true' && matrix.variant.name == 'vanilla'
-        uses: softprops/action-gh-release@v2
+      - name: Publish them
+        id: release
+        uses: softprops/action-gh-release@v3
         with:
-          prerelease: ${{ steps.version.outputs.prerelease }}
+          draft: ${{ env.PUBLISH != 'true' }}
+          prerelease: ${{ needs.build_release.outputs.prerelease }}
           make_latest: false
-          tag_name: ${{ github.ref_name }}
-          files: default-archives/*
+          name: v${{ needs.build_release.outputs.version }}
+          tag_name: ${{ env.PUBLISH == 'true' && github.ref_name || format('rehearsal-{0}', github.run_id) }}
+          fail_on_unmatched_files: true
+          files: archives/*
 
-      - name: Publish variant archive
-        if: env.PUBLISH == 'true'
-        uses: softprops/action-gh-release@v2
-        with:
-          prerelease: ${{ steps.version.outputs.prerelease }}
-          make_latest: false
-          name: v${{ steps.version.outputs.version }}
-          tag_name: ${{ github.ref_name }}
-          files: ${{ steps.build.outputs.file-path }}
+      - name: Count them, and delete the draft of a dry run
+        if: always() && steps.release.outputs.id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: repos/${{ github.repository }}/releases/${{ steps.release.outputs.id }}
+        run: |
+          count=$(gh api "$RELEASE/assets?per_page=100" --jq length)
+          if [ "$PUBLISH" != "true" ]; then gh api -X DELETE "$RELEASE"; fi
+          # More when a run is repeated after the checksums are there.
+          test "$count" -ge 15
 
   checksum:
     name: Generate RustlerPrecompiled checksums
     if: startsWith(github.ref, 'refs/tags/') && !inputs.dry_run
-    needs: build_release
+    needs: [build_release, publish]
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
@@ -201,6 +217,7 @@ jobs:
         with:
           otp-version: "29.0.2"
           elixir-version: "1.20.2"
+          cache-prefix: precompiled-nif-${{ hashFiles('mix.exs', 'apps/*/mix.exs') }}
           restore-plt-cache: "false"
 
       - uses: dtolnay/rust-toolchain@1.100.0
@@ -246,7 +263,7 @@ jobs:
           --output ../../release-notes.md
 
       - name: Publish checksum and canonical release metadata
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           name: v${{ needs.build_release.outputs.version }}
           tag_name: ${{ github.ref_name }}

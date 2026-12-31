@@ -8,6 +8,7 @@
 //! without the container, as gpui's own element state does.
 
 use crate::event::ScrollGeometry;
+use crate::event_queue::Reported;
 use crate::*;
 use std::{
     cell::{Cell, RefCell},
@@ -61,7 +62,7 @@ pub(crate) struct ScrollState {
 
 #[derive(Default)]
 struct Report {
-    sent: Option<ScrollGeometry>,
+    sent: Reported<ScrollGeometry>,
     latest: Option<ScrollGeometry>,
     /// The executor's clock: the deterministic one in native tests.
     sent_at: Option<gpui::animation_clock::Instant>,
@@ -418,7 +419,7 @@ pub(crate) fn overlay(overlay: Overlay) -> gpui::AnyElement {
 
 /// Draws the window again once this frame is done: a refresh while it is drawn does
 /// nothing.
-fn redraw_after_frame(window: &mut gpui::Window, cx: &mut gpui::App) {
+pub(crate) fn redraw_after_frame(window: &mut gpui::Window, cx: &mut gpui::App) {
     window.defer(cx, |window, _cx| window.refresh());
 }
 
@@ -434,7 +435,8 @@ fn report(
 ) {
     let mut scroll = state.borrow_mut();
     let report = &mut scroll.report;
-    if report.timer || report.sent.as_ref() == Some(&geometry) {
+    let listener = runtime.events.listener();
+    if report.timer || report.sent.knows(listener, event, &geometry) {
         report.latest = Some(geometry);
         return;
     }
@@ -445,7 +447,7 @@ fn report(
         .map(|at| REPORT_INTERVAL.saturating_sub(now.saturating_duration_since(at)))
         .unwrap_or_default();
     if wait.is_zero() {
-        report.sent = Some(geometry.clone());
+        report.sent.is_news(listener, event, geometry.clone());
         report.latest = Some(geometry.clone());
         report.sent_at = Some(now);
         drop(scroll);
@@ -466,13 +468,16 @@ fn report(
         let mut scroll = state.borrow_mut();
         let report = &mut scroll.report;
         report.timer = false;
-        if report.latest != report.sent {
-            report.sent = report.latest.clone();
+        let (Some(event), Some(geometry)) = (report.event.clone(), report.latest.clone()) else {
+            return;
+        };
+        if report
+            .sent
+            .is_news(runtime.events.listener(), &event, geometry.clone())
+        {
             report.sent_at = Some(executor.now());
-            if let (Some(event), Some(geometry)) = (report.event.clone(), report.sent.clone()) {
-                drop(scroll);
-                emit(&runtime, window_id, &event, geometry);
-            }
+            drop(scroll);
+            emit(&runtime, window_id, &event, geometry);
         }
     })
     .detach();

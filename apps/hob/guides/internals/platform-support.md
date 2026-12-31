@@ -1,7 +1,7 @@
 # Platform support and development status
 
-Hob is an unreleased project. It has no supported historical public
-API, wire payload, snapshot format, native artifact, or platform matrix.
+Hob has release candidates and no stable release yet. Until 0.1.0 it promises no
+stable public API, and it never supports an older wire payload or snapshot format.
 Internal contracts may change directly while the architecture is being built.
 Version fields validate the components that are running now; they do not imply
 support for older project revisions.
@@ -11,25 +11,21 @@ support for older project revisions.
 Development currently uses Elixir `~> 1.20` and the Rust toolchain pinned in
 `rust-toolchain.toml`. Renderer-independent sessions, remote servers, and
 `Hob.Test` do not require a Rust toolchain, native library, or display server.
-Native source builds require the pinned Rust toolchain.
-
-These are current development requirements, not release guarantees.
+Native source builds require the pinned Rust toolchain. An application on one of the
+three systems below downloads its native library and needs no Rust.
 
 ## Platform validation
 
-The intended first distribution target is x86-64 GNU/Linux under X11. Native
-interaction tests run under Xvfb with Mesa Lavapipe when a Linux host is
-available.
-
-Apple silicon macOS and x86-64 Windows were precompiled targets of the GPUI fork, with
-native build, artifact inspection, NIF loading, and runtime startup evidence; hob has
-published no library yet. Windows
+Releases have native libraries for x86-64 GNU/Linux (glibc 2.35 or newer), Apple silicon
+macOS and x86-64 Windows. Each release is checked by an application that loads them
+without Rust. The desktop tests, with real windows, run under Xvfb with Mesa Lavapipe on
+Linux, on a real Mac, and on Windows. Windows
 native windows must run in an interactive desktop session rather than a Windows
 OpenSSH session. Linux ARM, musl, Intel macOS, Windows ARM, and other target
 triples are not currently validated.
 
 See [Native builds and deployment](native-builds.html) for current prerequisites
-and the proposed artifact process.
+and how releases are made.
 
 ## Architectural boundary
 
@@ -59,8 +55,8 @@ required peer capabilities so mismatched development processes fail before
 mounting a session.
 
 Capabilities describe optional behavior within the current wire shape. They do
-not preserve older protocol revisions. When the protocol changes before the
-first release, the implementation, fixtures, and version may be changed or
+not preserve older protocol revisions. When the protocol changes before
+0.1.0, the implementation, fixtures, and version may be changed or
 replaced directly; no historical peer version is retained unless a concrete
 development need requires it.
 
@@ -79,7 +75,6 @@ operating systems.
 
 ## Release policy
 
-Public stability, semantic-versioning guarantees, deprecation periods, retained
-wire versions, supported artifacts, and a platform matrix will be defined when
-the first release is prepared. Until then, optimize for a coherent design,
-truthful behavior, and strong tests rather than hypothetical compatibility.
+Public stability, deprecation periods, retained wire versions and a platform matrix will be
+defined with 0.1.0. Until then names and behaviour can change between release candidates,
+and the changelogs say what did.

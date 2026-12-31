@@ -1,0 +1,17 @@
+%{
+  "hob_nif-v0.1.0-rc.2-nif-2.15-x86_64-pc-windows-msvc--gpui-component-inspect.dll.tar.gz" => "sha256:42950555583183c8adc50f20b32c5745655336fa5825ee26f51dde97a7eb6d05",
+  "hob_nif-v0.1.0-rc.2-nif-2.15-x86_64-pc-windows-msvc--gpui-component.dll.tar.gz" => "sha256:61c5f8909a62619a13e1e21c89c2c5c7f746ba047e0ac4cccd4736acf8941c1f",
+  "hob_nif-v0.1.0-rc.2-nif-2.15-x86_64-pc-windows-msvc--vanilla-inspect.dll.tar.gz" => "sha256:64a27f55132cd8cc474e8bbd64599fc83e34db85f49068ad8202057e1238a153",
+  "hob_nif-v0.1.0-rc.2-nif-2.15-x86_64-pc-windows-msvc--vanilla.dll.tar.gz" => "sha256:66ba1886cd9c20322fa00387d5f4806cc1a76227bdb5599721ab7c411ec08d29",
+  "hob_nif-v0.1.0-rc.2-nif-2.15-x86_64-pc-windows-msvc.dll.tar.gz" => "sha256:66ba1886cd9c20322fa00387d5f4806cc1a76227bdb5599721ab7c411ec08d29",
+  "libhob_nif-v0.1.0-rc.2-nif-2.15-aarch64-apple-darwin--gpui-component-inspect.so.tar.gz" => "sha256:d4a74d38cc6a2a921fb3f9e5d69ca5febe61805254492149ee420ae7d0d8a782",
+  "libhob_nif-v0.1.0-rc.2-nif-2.15-aarch64-apple-darwin--gpui-component.so.tar.gz" => "sha256:1f731edd8d44daf78c27dc79cc3408f8fa81502af145fc647afead52ec2230c9",
+  "libhob_nif-v0.1.0-rc.2-nif-2.15-aarch64-apple-darwin--vanilla-inspect.so.tar.gz" => "sha256:58dede78b0a51dfa8df26023c461257d165480dfeaed370d840d4bee76118288",
+  "libhob_nif-v0.1.0-rc.2-nif-2.15-aarch64-apple-darwin--vanilla.so.tar.gz" => "sha256:d354e41455827504e089cd63d8217064a1a671c6bd3feac8252eb77910725290",
+  "libhob_nif-v0.1.0-rc.2-nif-2.15-aarch64-apple-darwin.so.tar.gz" => "sha256:d354e41455827504e089cd63d8217064a1a671c6bd3feac8252eb77910725290",
+  "libhob_nif-v0.1.0-rc.2-nif-2.15-x86_64-unknown-linux-gnu--gpui-component-inspect.so.tar.gz" => "sha256:003aa6ba93690fb141dc75a53d73ef0423e73f7b8ca499658a1d63819d412c6e",
+  "libhob_nif-v0.1.0-rc.2-nif-2.15-x86_64-unknown-linux-gnu--gpui-component.so.tar.gz" => "sha256:9068e7ab60456beae5f033cab50ab8235bc6340fb216d7f2789747dc5bfc79ab",
+  "libhob_nif-v0.1.0-rc.2-nif-2.15-x86_64-unknown-linux-gnu--vanilla-inspect.so.tar.gz" => "sha256:8b8d691fb6a4fcb078aab6b971ed4a1a18264e114be0559d520fa5a6b785ce6d",
+  "libhob_nif-v0.1.0-rc.2-nif-2.15-x86_64-unknown-linux-gnu--vanilla.so.tar.gz" => "sha256:3dc7e657a8510d9df1e93a0b9ad96ca0ab8514f4a5e15f629cd287672bb25507",
+  "libhob_nif-v0.1.0-rc.2-nif-2.15-x86_64-unknown-linux-gnu.so.tar.gz" => "sha256:3dc7e657a8510d9df1e93a0b9ad96ca0ab8514f4a5e15f629cd287672bb25507",
+}

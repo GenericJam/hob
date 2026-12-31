@@ -8,7 +8,7 @@ defmodule Hob.Window.TreeTest do
   alias Hob.Window.Tree
 
   test "elements become plain maps, and anything else stays" do
-    click = Tag.encode(:save)
+    click = Tag.encode(:click, :save)
 
     assert %{type: :div, children: [%{type: :button, attrs: %{"phx-click": ^click}}]} =
              Tree.encode(~HOB"<div><button on_click={:save}>Save</button></div>")
@@ -18,24 +18,38 @@ defmodule Hob.Window.TreeTest do
 
   test "an event no window hears of is refused, however deep it is" do
     refused = [
-      {~HOB|<div><div phx-scroll="moved"><text>a</text></div></div>|,
-       ~r/phx-scroll on a div: .*only/},
-      {~HOB"<div><button on_press={:a}>a</button></div>", ~r/on_press on a button: .*only/},
-      {~HOB"<div><text on_click={:a}>a</text></div>", ~r/on_click on a text: .*never sends it/},
-      {~HOB"<div on_change={:a}></div>", ~r/on_change on a div: .*never sends it/}
+      {[type: :div, attrs: ["phx-hit-test": "moved"]],
+       ~r/phx-hit-test on a div: .*never sends it/},
+      {[type: :div, attrs: ["phx-hold": "moved"]],
+       ~r/phx-hold on a div: .*no event of that name/},
+      {[type: :div, attrs: ["phx-scroll": "moved"]], ~r/phx-scroll on a div: .*never sends it/},
+      {[type: :div, attrs: [on_pointer: :a]], ~r/on_pointer on a div without an id/},
+      {[type: :scroll, attrs: [on_bounds: :a]], ~r/on_bounds on a scroll without an id/},
+      {[type: :button, attrs: [on_press: :a]], ~r/on_press on a button: .*no event of that name/},
+      {[type: :text, attrs: [on_click: :a]], ~r/on_click on a text: .*never sends it/},
+      {[type: :div, attrs: [on_change: :a]], ~r/on_change on a div: .*never sends it/},
+      {[type: :div, attrs: [on_submit: :a]], ~r/on_submit on a div: .*never sends it/}
     ]
 
     for {element, message} <- refused,
-        do: assert_raise(RefusedError, message, fn -> Tree.encode(element) end)
+        do: assert_raise(RefusedError, message, fn -> Tree.encode(nested(element)) end)
 
-    assert %{type: :div} = Tree.encode(~HOB"<div phx-scroll={nil}></div>")
+    assert %{type: :div} = Tree.encode(nested(type: :div, attrs: ["phx-scroll": nil]))
   end
 
-  test "something that could be dragged, but dropped nowhere, is refused" do
-    assert_raise RefusedError, ~r/drag_id on a div: .*phx-item-drop/, fn ->
+  test "a drag that couldn't start, or a drop on nothing with a name, is refused" do
+    assert_raise RefusedError, ~r/on a div without a drag_id/, fn ->
       Tree.encode(~HOB"""
-      <div id="row" drag_id="row"></div>
+      <div id="row" on_drag_start={:row}></div>
       """)
+    end
+
+    assert_raise RefusedError, ~r/on_drop on a div without an id/, fn ->
+      Tree.encode(~HOB"<div on_drop={:row}></div>")
+    end
+
+    assert_raise RefusedError, ~r/on_drag_enter on a div: .*never sends it/, fn ->
+      Tree.encode(nested(type: :div, attrs: [id: "row", on_drag_enter: :row]))
     end
   end
 
@@ -54,4 +68,36 @@ defmodule Hob.Window.TreeTest do
       Tree.encode(~HOB|<div id="row" drag_image={7}></div>|)
     end
   end
+
+  test "a row of a list can be dragged, and a list takes a drop" do
+    assert %{children: [%{attrs: %{drag_id: "a"}}]} =
+             Tree.encode(~HOB"""
+             <list id="rows" on_drop={:last}>
+               <item id="a" drag_id="a" drop_axis="vertical" on_drag_start={:a} on_drop={:on_a}></item>
+             </list>
+             """)
+  end
+
+  test "a button is followed by its id, and says so" do
+    assert_raise RefusedError, ~r/on_focus on a button without an id/, fn ->
+      Tree.encode(~HOB"<button on_focus={:a}>a</button>")
+    end
+  end
+
+  test "places of ranges are refused without any ranges" do
+    surface = fn attrs ->
+      attrs = [id: "text", buffer: %Hob.Text.Buffer{ref: make_ref()}, on_geometry: :a] ++ attrs
+      %Element{type: :text_surface, attrs: attrs}
+    end
+
+    assert_raise RefusedError, ~r/on_geometry on a text_surface without geometry_ranges/, fn ->
+      Tree.encode(surface.([]))
+    end
+
+    # There may be none just now, as when nothing is found.
+    assert %{type: :text_surface} = Tree.encode(surface.(geometry_ranges: []))
+  end
+
+  # Made by hand: a template with such an attribute doesn't compile.
+  defp nested(fields), do: %Element{type: :div, children: [struct!(Element, fields)]}
 end

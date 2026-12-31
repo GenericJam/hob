@@ -110,19 +110,6 @@ impl InspectScroll {
         }
     }
 
-    /// Whether what it scrolls is laid out after its record, which is under it: a virtual
-    /// collection's list, and the rows a scrollbar is drawn over.
-    fn laid_out_later(&self) -> bool {
-        use crate::element::scroll::Scrollbar;
-
-        match self {
-            Self::List(_list) => true,
-            Self::Handle { scrollbar, .. } | Self::Grid { scrollbar, .. } => {
-                *scrollbar == Scrollbar::Over
-            }
-        }
-    }
-
     /// Its view, how far it is scrolled and can be, and its scrollbar's thumb, for a
     /// content origin of `origin`.
     fn drawn(
@@ -988,19 +975,15 @@ pub(crate) fn layer_observer(
 ) -> gpui::AnyElement {
     use gpui::IntoElement;
 
-    // A list recorded before its items (under them) is laid out after its record: it
-    // measures the items it brings into view and keeps its scroll within them then. Its
-    // view and scroll are read again once it has been, as it is painted.
-    let later = meta
-        .scroll
-        .clone()
-        .filter(InspectScroll::laid_out_later)
-        .map(|scroll| (meta.index, scroll));
+    // What scrolls can be laid out after its record, which is under it: until then its handle
+    // has the frame before, and in the first one no size at all. Its view and scroll are read
+    // again as it is painted, when everything has its place.
+    let scrolls = meta.scroll.clone().map(|scroll| (meta.index, scroll));
     let paint_runtime = runtime.clone();
     gpui::canvas(
         move |bounds, window, _cx| observe(&runtime, key, &meta, bounds, window, Vec::new()),
         move |bounds, _prepaint, window, _cx| {
-            if let Some((index, scroll)) = &later {
+            if let Some((index, scroll)) = &scrolls {
                 let origin = crate::window::content_bounds(window).origin;
                 let drawn = scroll.drawn(bounds, origin, paint_runtime.ui_scale());
                 paint_runtime.inspector.set_scroll(

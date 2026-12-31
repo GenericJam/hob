@@ -2,7 +2,7 @@ defmodule Hob.Native.MixProject do
   use Mix.Project
 
   # The precompiled NIFs' version too: Hob.Native.NIF downloads release v<version>.
-  @version "0.1.0-dev"
+  @version "0.1.0-rc.2"
   @source_url "https://github.com/GenericJam/hob"
   @umbrella_root __DIR__ |> Path.dirname() |> Path.dirname()
   # False when the package is fetched as a dependency (parent directory is not `apps`).
@@ -164,6 +164,8 @@ defmodule Hob.Native.MixProject do
     [
       main: "Hob.Display.Native",
       source_ref: "v#{@version}",
+      # The packages are folders of one repository.
+      source_url_pattern: "#{@source_url}/blob/v#{@version}/apps/hob_native/%{path}#L%{line}",
       filter_modules: &documented_module?/2,
       groups_for_modules: [
         Native: [Hob.Display.Native, Hob.Image]
