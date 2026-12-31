@@ -180,7 +180,13 @@ defmodule Hob.TestSupport.FakeNative do
     {:reply, :ok, %{state | windows: %{}, focus: [], focused: nil, follower: nil}}
   end
 
-  def handle_call({:follow_focus, pid}, _from, state), do: {:reply, :ok, %{state | follower: pid}}
+  def handle_call({:follow_focus, pid}, _from, state) do
+    left_behind =
+      for {id, window} <- state.windows, window.open?, not Process.alive?(window.notify), do: id
+
+    state = Enum.reduce(left_behind, state, &close_window(&2, &1, :other))
+    {:reply, :ok, %{state | follower: pid}}
+  end
 
   def handle_call({:exit_after_next_open, reason}, _from, state),
     do: {:reply, :ok, %{state | exit_after_open: {:exit, reason}}}
@@ -312,6 +318,11 @@ defmodule Hob.TestSupport.FakeNative do
   defp focus(state, id) do
     if state.follower, do: send(state.follower, {:hob_focus, id})
     %{state | focused: id}
+  end
+
+  defp close_window(state, id, by) do
+    {:ok, window} = handle_request({:close, by}, state.windows[id], state)
+    state |> put(window) |> move_focus({:close, by}, id)
   end
 
   defp closed_by(caller, window), do: if(caller == window.notify, do: :window, else: :other)

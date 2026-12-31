@@ -798,7 +798,10 @@ defmodule Hob.Windows do
       {:error, reason} when reason != :unknown_window ->
         native_failed(function, id, CrashReport.format(reason))
 
-      _done_or_unknown ->
+      {:error, :unknown_window} ->
+        :unknown_window
+
+      _done ->
         :ok
     end
   catch
@@ -825,13 +828,11 @@ defmodule Hob.Windows do
           "Reason: " <> CrashReport.format(reason)
       )
 
+      kept = call_native(state.native, :keep, entry.id)
       # One that can't be kept is opened anew.
-      with :failed <- call_native(state.native, :keep, entry.id),
-           do: call_native(state.native, :close, entry.id)
-
+      if kept == :failed, do: call_native(state.native, :close, entry.id)
       pid = start_window(state, entry.id, entry.spec)
-      # It has the focus all along, and its new process doesn't know.
-      if state.focused == entry.id, do: send(pid, {:window, :focus})
+      state = keep_focus(state, entry.id, pid, kept)
 
       put(state, %{
         entry
@@ -852,6 +853,18 @@ defmodule Hob.Windows do
       gone(state, entry)
     end
   end
+
+  # A window that was kept has the focus all along, and its new process doesn't know. A new window
+  # has to be given it.
+  defp keep_focus(%{focused: id} = state, id, pid, :ok) do
+    send(pid, {:window, :focus})
+    state
+  end
+
+  defp keep_focus(%{focused: id} = state, id, _pid, _not_kept),
+    do: %{state | focused: nil, wanted: List.delete(state.wanted, id) ++ [id]}
+
+  defp keep_focus(state, _id, _pid, _kept), do: state
 
   defp await_windows(monitors, _native) when monitors == %{}, do: :ok
 

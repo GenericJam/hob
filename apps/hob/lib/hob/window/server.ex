@@ -224,6 +224,8 @@ defmodule Hob.Window.Server do
     # Before the app cleans up, or a task could still write what terminate/2 is saving.
     Async.stop_all(state.tasks)
     if state.frame, do: run_terminate(CrashReport.reason(reason), state)
+    # That may have taken long enough for the coordinator to go.
+    unless Process.alive?(state.coordinator), do: close_native(state)
     CrashReport.scrub_process()
   end
 

@@ -571,20 +571,17 @@ defmodule Hob.WindowsTest do
       await(fn -> :sys.get_state(windows).windows == %{} end)
     end
 
-    test "asks the next one if that has taken over meanwhile", %{
+    test "asks the next one if that has the window by the time it is heard", %{
       windows: windows,
       id: id,
       pid: pid
     } do
       Process.exit(pid, :kill)
       assert_receive {:blocked, new}
-      # The request is on its way as the new process takes the window over.
-      :sys.suspend(windows)
-      Fake.push(id, {:window, :close_request})
       send(new, :go)
-      assert_receive {:hob_fake, :take_over, ^id, _frame, _drained}
-      send(windows, {:hob_window_opened, id, new})
-      :sys.resume(windows)
+      await(fn -> state(windows, :a).status == :ok end)
+      send(windows, {:hob_close_request, id})
+      assert_receive :asked
       await(fn -> Windows.whereis(windows, :a) == nil end)
       refute Fake.windows()[id].open?
     end
@@ -904,6 +901,32 @@ defmodule Hob.WindowsTest do
       assert log =~ "Hob.Native.keep/1 failed for window #{id}"
       assert [_, {:close, [], :other}, {:open, _frame} | _] = Fake.log(id) -- [:focus]
       assert state(windows, :a).assigns == %{count: 1}
+    end
+
+    test "gives a window that couldn't be kept the focus back", %{windows: windows} do
+      {:ok, _a, _pid} = Windows.open(windows, :a, Scripted)
+      {:ok, b, pid} = Windows.open(windows, :b, Scripted)
+      Fake.fail_next(b, :keep, :refused)
+      crash(windows, b, pid)
+      assert Fake.focused() == b
+      assert focused(windows) == :b
+    end
+
+    test "leaves no window behind when the coordinator is killed during terminate/2" do
+      test = self()
+      {:ok, windows} = GenServer.start(Windows, native: Fake)
+      terminate = fn _reason, socket -> block(test, socket) end
+      {:ok, id, pid} = Windows.open(windows, :a, Scripted, %{terminate: terminate})
+      Fake.fail_next(id, :drain, :lock_failed)
+      Fake.click(id, :any)
+      assert_receive {:blocked, ^pid}
+      assert Fake.windows()[id].open?
+
+      monitor = Process.monitor(pid)
+      Process.exit(windows, :kill)
+      send(pid, :go)
+      assert_receive {:DOWN, ^monitor, :process, ^pid, _reason}
+      refute Fake.windows()[id].open?
     end
 
     test "survives a native side that fails to keep and to close the window", %{
