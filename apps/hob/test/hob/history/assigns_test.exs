@@ -139,13 +139,17 @@ defmodule Hob.History.AssignsTest do
     end
   end
 
-  defp apply_assign_cmd(assigns, name, {:go, p}), do: Assigns.go(assigns, name, p)
-  defp apply_assign_cmd(assigns, name, :back), do: Assigns.back(assigns, name)
-  defp apply_assign_cmd(assigns, name, :forward), do: Assigns.forward(assigns, name)
-  defp apply_assign_cmd(assigns, name, {:jump, n}), do: Assigns.jump(assigns, name, n)
-  defp apply_assign_cmd(assigns, name, {:replace, p}), do: Assigns.replace(assigns, name, p)
-  defp apply_assign_cmd(assigns, name, {:remove, p}), do: Assigns.remove(assigns, name, p)
+  defp apply_assign_cmd(assigns, name, cmd) do
+    current = Assigns.current(assigns, name)
 
-  defp apply_assign_cmd(assigns, name, {:reject_kind, kind}),
-    do: Assigns.reject(assigns, name, Gen.predicate(kind))
+    case Gen.resolve(cmd, current, Assigns.entries(assigns, name, :back)) do
+      {:go, p} -> Assigns.go(assigns, name, p)
+      :back -> Assigns.back(assigns, name)
+      :forward -> Assigns.forward(assigns, name)
+      {:jump, n} -> Assigns.jump(assigns, name, n)
+      {:replace, p} -> Assigns.replace(assigns, name, p)
+      {:remove, p} -> Assigns.remove(assigns, name, p)
+      {:reject_kind, kind} -> Assigns.reject(assigns, name, Gen.predicate(kind))
+    end
+  end
 end
