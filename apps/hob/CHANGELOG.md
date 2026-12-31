@@ -6,6 +6,8 @@
 
 - `Hob.Picture`: a picture as a value, for `img` in a `Hob.Window`. Any process makes one, any window
   shows it, and it is freed when nobody holds or shows it. (#64)
+- The windows of `Hob.Windows` are drawn at the text size the user has set for all apps, and follow it.
+  `Hob.Windows.set_ui_scale/2` and the option `:ui_scale` give an app a setting of its own. (#64)
 - `Hob.Stream.open/2`: a stream for the windows of `Hob.Windows`. (#64)
 
 ### Removed

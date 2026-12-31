@@ -225,6 +225,10 @@ defmodule Hob.Native.Facade do
         apply(Hob.Native.Backend.module(), :window_process_keep, [_window_id])
       end
 
+      def window_process_ui_scale(_scale) do
+        apply(Hob.Native.Backend.module(), :window_process_ui_scale, [_scale])
+      end
+
       def window_process_close(_window_id) do
         apply(Hob.Native.Backend.module(), :window_process_close, [_window_id])
       end

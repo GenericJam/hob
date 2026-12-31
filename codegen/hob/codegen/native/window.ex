@@ -366,6 +366,12 @@ defmodule Hob.Codegen.Native.Window do
     do: window_process_keep_impl(nif_env(), window_id)
   )
 
+  # The UI scale of every window that has a process; 0 follows the system's text size.
+  @spec window_process_ui_scale(R.f64()) :: R.nif_result(term())
+  defnif(window_process_ui_scale(scale),
+    do: window_process_ui_scale_impl(nif_env(), scale)
+  )
+
   @spec window_process_close(R.u64()) :: R.nif_result(term())
   defnif(window_process_close(window_id),
     do: window_process_close_impl(nif_env(), window_id)

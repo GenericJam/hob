@@ -26,6 +26,7 @@ defmodule Hob.Native.GPUI.Events do
   # ── About the window ──────────────────────────────────────────────────────
 
   defp event(%{type: :window_close_request}), do: [{:window, :close_request}]
+  defp event(%{type: :ui_scale, value: scale}), do: [{:window, :ui_scale, scale}]
 
   # ── Pictures ──────────────────────────────────────────────────────────────
 

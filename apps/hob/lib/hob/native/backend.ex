@@ -321,6 +321,12 @@ defmodule Hob.Native.Backend do
   @doc "Keeps the window of a process that has died, for the next one to open the same ID."
   def window_process_keep(window_id), do: call(:window_process_keep, [window_id])
 
+  @doc """
+  Sets the UI scale of every window that has a process, now open or later; `0.0` follows the
+  system's text size. Returns the scale they have now.
+  """
+  def window_process_ui_scale(scale), do: call(:window_process_ui_scale, [scale])
+
   @doc "Closes a window that has a process. Returns how many of its events nobody saw."
   def window_process_close(window_id), do: call(:window_process_close, [window_id])
 

@@ -218,6 +218,30 @@ defmodule Hob.WindowsTest do
     end
   end
 
+  describe "the UI scale" do
+    test "is the system's text size, or the app's own number", %{windows: windows} do
+      assert_received {:hob_fake, :ui_scale, :system}
+      assert :ok = Windows.set_ui_scale(windows, 2)
+      assert_received {:hob_fake, :ui_scale, 2.0}
+      assert :ok = Windows.set_ui_scale(windows, :system)
+      assert_received {:hob_fake, :ui_scale, :system}
+
+      for wrong <- [0, -1, "1", nil] do
+        assert_raise ArgumentError, ~r/UI scale/, fn -> Windows.set_ui_scale(windows, wrong) end
+      end
+    end
+
+    test "can be given as the coordinator starts" do
+      stop_supervised!(Windows)
+      start_supervised!({Windows, native: Fake, ui_scale: 1.25})
+      assert_received {:hob_fake, :ui_scale, 1.25}
+
+      assert_raise ArgumentError, ~r/UI scale/, fn ->
+        Windows.start_link(native: Fake, ui_scale: 0)
+      end
+    end
+  end
+
   describe "called from a window about itself" do
     test "open/5 and close/3 say so instead of waiting for it", %{windows: windows} do
       ask = fn _session, socket ->

@@ -41,6 +41,7 @@ defmodule Hob.Native do
 
   ### About the window
 
+    * `{:window, :ui_scale, scale}` - the window is drawn at another UI scale from now on.
     * `{:window, :close_request}` - the user asked to close the window: its close button, the menu
       item Close or its shortcut, or the system's own way. The window stays until `c:close/1`.
 
@@ -54,6 +55,16 @@ defmodule Hob.Native do
 
   Streams (`Hob.Stream.open/2`) aren't a window's. Their frames go past the windows' processes, also
   while one of them is restarted.
+
+  ## The UI scale
+
+  One for all windows, now open or later: lengths in a tree, and the sizes of a window, are multiplied
+  by it. `:system` is the system's text size, which the native side follows by itself.
+  `c:set_ui_scale/1` doesn't wait until it is known; a window that opens waits for it half a second at
+  most.
+
+  When it changes each window gets `{:window, :ui_scale, scale}`. Lengths are scaled as a tree is read,
+  so a frame has to follow, even an unchanged one. If several changes wait, only the last is there.
 
   ## Menu items with an `os_action`
 
@@ -183,7 +194,7 @@ defmodule Hob.Native do
           {:click, tag :: term(), %{modifiers: [modifier()]}}
           | {:change, tag :: term(), value :: term()}
 
-  @type window_event :: {:window, :close_request}
+  @type window_event :: {:window, :close_request} | {:window, :ui_scale, float()}
 
   @typedoc "`:unknown_window` means that no window with this ID is open for the caller."
   @type error :: {:error, :unknown_window | term()}
@@ -259,6 +270,12 @@ defmodule Hob.Native do
   `{:error, :already_followed}`, for the two would take the focus and the windows from each other.
   """
   @callback follow_focus(pid()) :: :ok | error()
+
+  @doc """
+  Draws every window, now open or later, at this UI scale: a number above 0, or `:system` for the
+  system's text size. `Hob.Windows` calls it as it starts, before it opens a window.
+  """
+  @callback set_ui_scale(float() | :system) :: :ok | error()
 
   @doc """
   Closes the window. Its queued events are dropped and counted, and so are those that still come for

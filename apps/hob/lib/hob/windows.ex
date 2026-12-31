@@ -47,6 +47,7 @@ defmodule Hob.Windows do
     :native,
     :name,
     :session,
+    :ui_scale,
     :max_restarts,
     :restart_window_ms,
     :close_timeout,
@@ -103,6 +104,7 @@ defmodule Hob.Windows do
     * `:native` - the module implementing `Hob.Native`: `Hob.Native.GPUI`, or a stand-in in a
       test. Required.
     * `:name` - the name to register the process under.
+    * `:ui_scale` - how large every window is drawn, as in `set_ui_scale/2`. `:system` by default.
     * `:session` - a map given to every window's `mount/3`.
     * `:max_restarts` and `:restart_window_ms` - how many times a window is restarted within
       that time before it is given up on. 5 in 10,000 ms by default.
@@ -120,6 +122,7 @@ defmodule Hob.Windows do
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(opts) do
     _valid = close_timeout!(opts)
+    _valid = opts |> Keyword.get(:ui_scale, :system) |> ui_scale!()
     unless opts[:native], do: raise(ArgumentError, "the option :native is required")
     {server_opts, init_opts} = Keyword.split(opts, [:name])
     GenServer.start_link(__MODULE__, init_opts, server_opts)
@@ -220,6 +223,28 @@ defmodule Hob.Windows do
     GenServer.call(server, {:close, target, force?, timeout}, :infinity)
   end
 
+  @doc """
+  Draws every window, now open or later, `scale` times as large as its templates say, like a
+  browser's zoom: text, spacing, borders and boxes grow together, and so do the sizes a window opens
+  with.
+
+  `:system`, which the coordinator starts with, is the text size the user has set for all apps, and is
+  followed as it changes: Accessibility on Windows and macOS, Large Text or the text scaling factor
+  under GNOME, the font size under KDE. A number is for an app with a setting of its own. The system's
+  text size counts for nothing then.
+
+  Each open window hears `{:window, :ui_scale, scale}`. Places and sizes that events tell are as
+  large as in the templates, whatever the scale is.
+  """
+  @spec set_ui_scale(GenServer.server(), number() | :system) :: :ok | {:error, term()}
+  def set_ui_scale(server, scale), do: GenServer.call(server, {:set_ui_scale, ui_scale!(scale)})
+
+  defp ui_scale!(:system), do: :system
+  defp ui_scale!(scale) when is_number(scale) and scale > 0, do: scale / 1
+
+  defp ui_scale!(_other),
+    do: raise(ArgumentError, "the UI scale must be a number above 0 or :system")
+
   @doc "Returns the process of an open window by name or ID, or `nil`."
   @spec whereis(GenServer.server(), target()) :: pid() | nil
   def whereis(server, target), do: GenServer.call(server, {:whereis, target})
@@ -302,8 +327,12 @@ defmodule Hob.Windows do
     Process.flag(:trap_exit, true)
     native = Keyword.fetch!(opts, :native)
 
-    case native.follow_focus(self()) do
-      :ok -> {:ok, new(native, opts)}
+    scale = opts |> Keyword.get(:ui_scale, :system) |> ui_scale!()
+
+    with :ok <- native.follow_focus(self()),
+         :ok <- native.set_ui_scale(scale) do
+      {:ok, new(native, opts)}
+    else
       {:error, reason} -> {:stop, reason}
     end
   end
@@ -390,6 +419,9 @@ defmodule Hob.Windows do
       do: {:reply, {:error, :own_window}, state},
       else: {:noreply, request_open(state, spec, {:call, from})}
   end
+
+  defp answer_call({:set_ui_scale, scale}, _from, state),
+    do: {:reply, state.native.set_ui_scale(scale), state}
 
   defp answer_call({:focus, target}, _from, state) do
     case move_focus(state, target) do

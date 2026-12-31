@@ -102,6 +102,11 @@ Start one `Hob.Windows` under your supervisor (a second one isn't started) and o
   `handle_info({:click, :row, %{modifiers: [:shift]}}, socket)`. A plain click has `[]`.
 - **To refuse an edit, change nothing.** After a `{:change, tag, value}` the tree is sent even
   if it is the same, and the field goes back to it.
+- **Windows are as large as the user wants text to be.** Someone who has set larger text for all apps
+  gets the whole window larger, text and boxes alike, and it follows the setting. So write sizes as
+  for anybody, and let a window scroll: at 200 % half as much fits. For a setting of the app's own,
+  as a zoom, there is `Hob.Windows.set_ui_scale/2`. A window hears `{:window, :ui_scale, scale}` and
+  needn't handle it.
 - **A tag is any term,** and comes back as it was: `on_click={{:open, path}}`. `on_click={nil}` is
   no click at all.
 - **A slow window gets every edit, late.** The field shows what is typed at once. The window's

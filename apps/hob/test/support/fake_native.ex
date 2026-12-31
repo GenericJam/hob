@@ -73,6 +73,10 @@ defmodule Hob.TestSupport.FakeNative do
   def click(window_id, tag, modifiers \\ []),
     do: push(window_id, {:click, tag, %{modifiers: modifiers}})
 
+  @doc "Has a window drawn at another UI scale."
+  @spec scale(Hob.Native.window_id(), float()) :: :ok | {:error, :unknown_window}
+  def scale(window_id, scale), do: push(window_id, {:window, :ui_scale, scale})
+
   @doc "Queues `events` while the next `drain/1` runs, after it has taken the queue."
   @spec inject_on_next_drain(Hob.Native.window_id(), [Hob.Native.event()]) ::
           :ok | {:error, :unknown_window}
@@ -83,6 +87,7 @@ defmodule Hob.TestSupport.FakeNative do
   defp checked({:click, _tag, %{modifiers: held}} = event) when is_list(held), do: event
   defp checked({:change, _tag, _value} = event), do: event
   defp checked({:window, :close_request} = event), do: event
+  defp checked({:window, :ui_scale, scale} = event) when is_float(scale), do: event
 
   @doc """
   Makes the next `:drain`, `:update`, `:focus`, `:keep` or `:close` of the window return
@@ -152,6 +157,9 @@ defmodule Hob.TestSupport.FakeNative do
   @impl Hob.Native
   def follow_focus(pid), do: GenServer.call(__MODULE__, {:follow_focus, pid})
 
+  @impl Hob.Native
+  def set_ui_scale(scale), do: GenServer.call(__MODULE__, {:set_ui_scale, scale})
+
   defp call(window_id, request) do
     case GenServer.call(__MODULE__, {:window, window_id, request}) do
       {:error, fun} when is_function(fun, 0) -> fun.()
@@ -184,6 +192,12 @@ defmodule Hob.TestSupport.FakeNative do
     if state.follower not in [nil, pid] and Process.alive?(state.follower),
       do: {:reply, {:error, :already_followed}, state},
       else: {:reply, :ok, %{close_left_behind(state) | follower: pid}}
+  end
+
+  # What the text size of the system is, only a test can say: it pushes the event.
+  def handle_call({:set_ui_scale, scale}, _from, state) do
+    if state.subscriber, do: send(state.subscriber, {:hob_fake, :ui_scale, scale})
+    {:reply, :ok, state}
   end
 
   def handle_call({:exit_after_next_open, reason}, _from, state),

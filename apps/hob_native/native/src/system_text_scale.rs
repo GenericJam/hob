@@ -16,6 +16,8 @@
 //!   `XDG_CURRENT_DESKTOP` unset) `portals.conf` has to name one (`[preferred]`
 //!   `default=gnome;gtk`).
 //!
+//! The windows of `Hob.Windows` follow it by themselves (`windows_follow`), without a process.
+//!
 //! Anything else (no setting, an unreadable one) reads as 1.0.
 //!
 //! Following displays (`follow`) are sent `{:hob_system_text_scale, scale}` whenever the
@@ -26,7 +28,8 @@
 //! whole-number scale, so the factor the session had then is applied already.
 
 use rustler::{Atom, Encoder, Env, LocalPid, NifResult, OwnedEnv, Term};
-use std::sync::{LazyLock, Mutex, MutexGuard, Once, PoisonError};
+use std::sync::{Condvar, LazyLock, Mutex, MutexGuard, Once, PoisonError};
+use std::time::Duration;
 
 use crate::atoms;
 
@@ -58,6 +61,21 @@ static FOLLOWERS: Mutex<Followers> = Mutex::new(Followers {
     last: None,
 });
 static WATCH: Once = Once::new();
+
+/// Whether the windows that have a process of their own follow the setting.
+static WINDOWS: Mutex<Following> = Mutex::new(Following::No);
+/// `WINDOWS` has its first answer.
+static ANSWERED: Condvar = Condvar::new();
+/// One read-and-tell at a time, so the last change reported is the one read last.
+static READING: Mutex<()> = Mutex::new(());
+
+#[derive(Clone, Copy, PartialEq)]
+enum Following {
+    No,
+    /// The setting is being read for the first time.
+    Asked,
+    Yes,
+}
 
 struct Followers {
     pids: Vec<LocalPid>,
@@ -105,6 +123,41 @@ pub(crate) fn follow(pid: LocalPid) -> (f64, bool) {
     (scale, simulated)
 }
 
+/// Has the windows that have a process of their own follow the setting from now on, or not. It
+/// doesn't wait: reading the setting for the first time takes a desktop portal that doesn't
+/// answer 25 seconds.
+pub(crate) fn windows_follow(follow: bool) {
+    let mut windows = lock(&WINDOWS);
+    if !follow {
+        *windows = Following::No;
+        ANSWERED.notify_all();
+    } else if *windows == Following::No {
+        *windows = Following::Asked;
+        std::thread::spawn(|| {
+            WATCH.call_once(|| platform::watch(changed_from_watcher));
+            changed_from_watcher();
+        });
+    }
+}
+
+/// Waits until the windows have the first answer, if they follow the setting, for a window that
+/// opens: it would open at one size and jump to the other.
+pub(crate) fn await_first_answer(timeout: Duration) {
+    let _ = ANSWERED.wait_timeout_while(lock(&WINDOWS), timeout, |windows| {
+        *windows == Following::Asked
+    });
+}
+
+/// Tells the windows that follow the setting to be drawn at `scale`. `env` is a NIF's.
+fn tell_windows(scale: f64, env: Option<Env>) {
+    let mut windows = lock(&WINDOWS);
+    if *windows != Following::No {
+        crate::window_process::scale_windows(scale as f32, env);
+        *windows = Following::Yes;
+        ANSWERED.notify_all();
+    }
+}
+
 /// Stops telling `pid` about changes.
 pub(crate) fn unfollow(pid: &LocalPid) {
     lock(&FOLLOWERS).pids.retain(|follower| follower != pid);
@@ -121,20 +174,20 @@ pub(crate) fn simulate(env: Env, scale: Option<f64>) -> Result<(f64, bool), &'st
     let (setting, simulated) = current();
     let scale = ui_scale(setting);
     notify(scale, |pid| env.send(pid, message(env, scale)).is_ok());
+    tell_windows(scale, Some(env));
     Ok((setting, simulated))
 }
 
 /// The system's setting changed (a platform watcher's thread, which the VM doesn't
 /// manage): tells the followers unless a simulation hides it.
 fn changed_from_watcher() {
-    // One read-and-tell at a time, so the last change reported is the one read last.
-    static READING: Mutex<()> = Mutex::new(());
     let _reading = lock(&READING);
     let scale = ui_scale(current().0);
     let mut owned = OwnedEnv::new();
     notify(scale, |pid| {
         owned.send_and_clear(pid, |env| message(env, scale)).is_ok()
     });
+    tell_windows(scale, None);
 }
 
 /// How much of GNOME's text scaling `factor` an X11 window scale of `xft_dpi` / 96 holds:

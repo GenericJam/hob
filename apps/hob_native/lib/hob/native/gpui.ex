@@ -27,7 +27,8 @@ defmodule Hob.Native.GPUI do
   ### Pictures
 
   An `img` shows a `Hob.Picture`, a `Hob.Raster`, or by its name a stream of `Hob.Stream.open/2`. The
-  UI scale of `Hob.Display.Native` is for its own windows only, and so are its resources and streams.
+  resources and streams of `Hob.Display.Native` are for its own windows only, and so is its UI scale:
+  these have that of `Hob.Windows`.
 
   ### Menus and dialogs
 
@@ -102,6 +103,12 @@ defmodule Hob.Native.GPUI do
   @impl Hob.Native
   def follow_focus(pid) do
     with :ok <- Backend.window_process_follow_focus(pid), do: Gaps.warn_of_inspector()
+  end
+
+  @impl Hob.Native
+  def set_ui_scale(scale) do
+    scale = if scale == :system, do: 0.0, else: scale
+    with {:ok, _scale} <- Backend.window_process_ui_scale(scale), do: :ok
   end
 
   @impl Hob.Native

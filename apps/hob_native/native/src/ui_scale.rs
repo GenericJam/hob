@@ -4,7 +4,11 @@
 //! inspector stay in window points; only what the template asks for is bigger.
 
 use crate::window::{Allowance, TitleBarPlacement};
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::Cell,
+    rc::Rc,
+    sync::atomic::{AtomicU32, Ordering},
+};
 
 /// The scale a display starts with: lengths as the template wrote them.
 pub(crate) const DEFAULT: f32 = 1.0;
@@ -14,6 +18,22 @@ pub(crate) const DEFAULT: f32 = 1.0;
 /// window points divided by the display's UI scale, so window points only at a scale of 1.
 #[cfg(feature = "real-gpui")]
 pub(crate) const APP_COORDINATE_SPACE: &str = "template_points";
+
+/// The UI scale of the windows that have a process of their own (`crate::window_process`), as
+/// `f32` bits: one for all of them, now open or later.
+#[cfg(feature = "real-gpui")]
+static OF_WINDOWS: AtomicU32 = AtomicU32::new(DEFAULT.to_bits());
+
+#[cfg(feature = "real-gpui")]
+pub(crate) fn of_windows() -> f32 {
+    f32::from_bits(OF_WINDOWS.load(Ordering::Acquire))
+}
+
+/// Returns whether that is another one than before.
+#[cfg(feature = "real-gpui")]
+pub(crate) fn set_of_windows(scale: f32) -> bool {
+    OF_WINDOWS.swap(scale.to_bits(), Ordering::AcqRel) != scale.to_bits()
+}
 
 thread_local! {
     static DECODING: Cell<f32> = const { Cell::new(DEFAULT) };

@@ -10,9 +10,9 @@ defmodule Hob.Window.Server do
   the window goes back to the newest state in the batch that can: one bad click doesn't take
   the typing before it along.
 
-  An unchanged tree isn't sent, except after a `{:change, tag, value}`. A native input keeps
-  what the user typed until a tree answers it, so a handler that refuses an edit by changing
-  nothing still has to be heard.
+  An unchanged tree isn't sent, except after a `{:change, tag, value}` and a new UI scale. A native
+  input keeps what the user typed until a tree answers it, so a handler that refuses an edit by
+  changing nothing still has to be heard.
 
   A tree the native side didn't take is sent again by itself, for about three seconds. What is
   sent is always the newest one, and nothing is drained for it, so it claims no event that
@@ -367,7 +367,7 @@ defmodule Hob.Window.Server do
 
   # Handles every input, then renders once. `events` are the native events among them.
   defp handle_inputs(inputs, events, state) do
-    state = %{state | send_due?: state.send_due? or Enum.any?(events, &edit?/1)}
+    state = %{state | send_due?: state.send_due? or Enum.any?(events, &answered?/1)}
 
     case run(inputs, [], state) do
       {:open, steps} -> shown(show(steps, state))
@@ -385,8 +385,10 @@ defmodule Hob.Window.Server do
     %{state | pictures: shown, collect_due?: due?}
   end
 
-  defp edit?({:change, _tag, _value}), do: true
-  defp edit?(_event), do: false
+  defp answered?({:change, _tag, _value}), do: true
+  # The native side needs the tree again to draw it at the new scale.
+  defp answered?({:window, :ui_scale, _scale}), do: true
+  defp answered?(_event), do: false
 
   # Runs one callback per input. `steps` are the sockets they returned with the requests in
   # them, newest first; an input that failed or went unhandled leaves no step.
@@ -704,6 +706,7 @@ defmodule Hob.Window.Server do
 
   # Every window is told, whether the app cares or not.
   defp unhandled({:window, :focus}, _state), do: :ok
+  defp unhandled({:window, _what, _value}, _state), do: :ok
 
   defp unhandled(message, %{dev_warnings: true} = state) do
     if CrashReport.ui_event?(message) do

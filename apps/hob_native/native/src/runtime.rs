@@ -207,6 +207,7 @@ impl RuntimeResource {
         Self::with_state(RuntimeState {
             events: EventQueue::of_window(process),
             own_window: Some(id),
+            ui_scale: AtomicU32::new(crate::ui_scale::of_windows().to_bits()),
             ..RuntimeState::new()
         })
     }

@@ -200,7 +200,8 @@ use window_codec::*;
 use window_process::{
     window_process_close_impl, window_process_drain_impl, window_process_dropped_impl,
     window_process_focus_impl, window_process_follow_focus_impl, window_process_keep_impl,
-    window_process_open_impl, window_process_runtime_impl, window_process_update_impl,
+    window_process_open_impl, window_process_runtime_impl, window_process_ui_scale_impl,
+    window_process_update_impl,
 };
 
 fn load(env: Env, _load_info: Term) -> bool {
