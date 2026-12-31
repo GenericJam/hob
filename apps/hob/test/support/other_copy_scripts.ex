@@ -73,6 +73,8 @@ defmodule Hob.TestSupport.OtherCopy.Scripts do
     :ok = Application.load(app)
     {:ok, _} = TestRepo.start_link()
     {:ok, _} = Settings.start_link()
+    # On a busy machine loading all the modules can take longer than the 5 seconds get/2 waits.
+    :ok = Settings.flush()
     say(Settings.get(key, :missing))
   end
 
