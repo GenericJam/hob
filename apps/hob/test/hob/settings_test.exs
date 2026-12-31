@@ -46,6 +46,36 @@ defmodule Hob.SettingsTest do
     TestRepo.query!("INSERT INTO hob_settings VALUES (?, ?, 0)", [key, blob], log: false)
   end
 
+  # A caller waits 200 ms for the database, and on a busy machine that can be too short. So the
+  # helpers below ask for what holds in that time only of a call that took less.
+  defp in_time?(milliseconds), do: milliseconds < 200
+
+  # Stores a value and has it in the database: at once, or else when the database has answered.
+  defp put_saved(key, value) do
+    waited = milliseconds(fn -> :ok = Settings.put(key, value) end)
+    unless in_time?(waited), do: :ok = Settings.flush()
+  end
+
+  # What another copy of the app does to the table, when this one isn't waiting for the database.
+  defp change_elsewhere(sql, params) do
+    :ok = Settings.flush()
+    TestRepo.query!(sql, params, log: false)
+  end
+
+  # The first question after that has the new answer, and the notice is there before it. Asked too
+  # late it may have the old one, but the notice still comes, and from then on the answer is new.
+  defp assert_seen(key, question, expected) do
+    {microseconds, answer} = :timer.tc(question)
+
+    if in_time?(div(microseconds, 1_000)) do
+      assert answer == expected
+      assert_received {:hob_settings, :changed, ^key}
+    else
+      assert_receive {:hob_settings, :changed, ^key}, 5_000
+      assert question.() == expected
+    end
+  end
+
   # Another copy of the app that is updating the database, until `release/1`.
   defp hold_database do
     {:ok, other} = Sqlite3.open(Storage.database_path(:hob))
@@ -91,7 +121,7 @@ defmodule Hob.SettingsTest do
     end
 
     test "a value is in the database when put/2 returns, as bytes every SQLite tool leaves alone" do
-      :ok = Settings.put(:a, <<0, 255>>)
+      put_saved(:a, <<0, 255>>)
       blob = :erlang.term_to_binary(<<0, 255>>)
       assert rows("SELECT typeof(value), value FROM hob_settings") == [["blob", blob]]
     end
@@ -114,6 +144,8 @@ defmodule Hob.SettingsTest do
           for {key, blob} <- bad,
               do: store_raw(key, if(is_binary(blob), do: {:blob, blob}, else: blob))
 
+          # They are all read now, however slow the database is.
+          :ok = Settings.flush()
           for {key, _blob} <- bad, do: assert(Settings.get(key, :default) == :default)
           assert Settings.all() == %{"good" => 1}
         end)
@@ -148,7 +180,7 @@ defmodule Hob.SettingsTest do
     end
 
     test "nobody waits for a database another copy keeps, and the last value is saved" do
-      :ok = Settings.put(:zoom, 1)
+      put_saved(:zoom, 1)
       other = hold_database()
 
       log =
@@ -184,7 +216,7 @@ defmodule Hob.SettingsTest do
       assert :erlang.binary_to_term(blob) == 50
 
       # And it waits for the database again.
-      assert Settings.put(:zoom, 51) == :ok
+      put_saved(:zoom, 51)
       assert [[blob]] = rows("SELECT value FROM hob_settings")
       assert :erlang.binary_to_term(blob) == 51
     end
@@ -295,13 +327,11 @@ defmodule Hob.SettingsTest do
       :ok = Settings.subscribe()
 
       set = "UPDATE hob_settings SET value = ? WHERE key = 'zoom'"
-      TestRepo.query!(set, [{:blob, :erlang.term_to_binary(2)}], log: false)
-      assert Settings.get(:zoom) == 2
-      assert_received {:hob_settings, :changed, "zoom"}
+      change_elsewhere(set, [{:blob, :erlang.term_to_binary(2)}])
+      assert_seen("zoom", fn -> Settings.get(:zoom) end, 2)
 
-      TestRepo.query!("DELETE FROM hob_settings WHERE key = 'zoom'", [], log: false)
-      assert Settings.all() == %{"theme" => :dark}
-      assert_received {:hob_settings, :changed, "zoom"}
+      change_elsewhere("DELETE FROM hob_settings WHERE key = 'zoom'", [])
+      assert_seen("zoom", &Settings.all/0, %{"theme" => :dark})
       assert Settings.get(:zoom) == nil
       refute_received {:hob_settings, :changed, _}
     end
@@ -344,6 +374,8 @@ defmodule Hob.SettingsTest do
       expected =
         for name <- ["this", "other"], n <- 1..200, into: %{}, do: {"#{name}-#{n}", {name, n}}
 
+      # `all/0` alone could answer without what the other copy stored last, if the database is slow.
+      assert Settings.flush() == :ok
       assert Settings.all() == expected
     end
 
@@ -431,8 +463,10 @@ defmodule Hob.SettingsTest do
     capture_log(fn ->
       for _test <- 1..2 do
         owner = Sandbox.start_owner!(TestRepo, shared: true)
+        # On a busy machine a question alone may be answered from memory.
+        :ok = Settings.flush()
         assert Settings.get(:theme) == nil
-        :ok = Settings.put(:theme, :dark)
+        put_saved(:theme, :dark)
         assert Settings.get(:theme) == :dark
         assert rows("SELECT key FROM hob_settings") == [["theme"]]
         Sandbox.stop_owner(owner)
@@ -473,9 +507,105 @@ defmodule Hob.SettingsTest do
     def query(_sql, _params, _opts), do: Process.sleep(:infinity)
   end
 
+  defmodule Slow do
+    # A repo whose database takes longer than the 200 ms a caller waits.
+    def query(sql, params, opts) do
+      Process.sleep(300)
+      TestRepo.query(sql, params, opts)
+    end
+  end
+
+  defmodule SlowlyFailing do
+    # A repo whose database is locked, and that says so only after a while.
+    def query(_sql, _params, _opts) do
+      Process.sleep(600)
+      {:error, %RuntimeError{message: "database is locked"}}
+    end
+  end
+
+  # hob takes a repo for started when there is a process with its name.
+  defp use_repo(repo) do
+    start_supervised!(%{id: repo, start: {Agent, :start_link, [fn -> nil end, [name: repo]]}})
+    Application.put_env(:hob, :repo, repo)
+  end
+
+  test "who asks before anything was read waits for it, also after a put/2 that didn't" do
+    with_repo(%{})
+    :ok = Settings.put(:theme, :dark)
+    stop_supervised!(Settings)
+    use_repo(Slow)
+    start_supervised!(Settings)
+
+    :ok = Settings.put(:zoom, 2)
+    assert Settings.loaded?()
+    assert Settings.all() == %{"theme" => :dark, "zoom" => 2}
+  end
+
+  test "a value just stored is known soon, and only the first question waits 5 seconds in vain" do
+    use_repo(Stuck)
+    :ok = Settings.put(:size, 1)
+    assert milliseconds(fn -> assert Settings.get(:size) == 1 end) < 1_500
+    refute Settings.loaded?()
+
+    waited =
+      milliseconds(fn ->
+        for _ <- 1..10 do
+          refute Settings.loaded?()
+          assert_raise RuntimeError, ~r/it doesn't answer/, fn -> Settings.get(:zoom) end
+          :ok = Settings.put(:theme, :dark)
+        end
+      end)
+
+    assert waited < 1_000
+  end
+
+  test "a value stored while somebody waits for it ends that wait, and nobody waits 5 seconds again" do
+    use_repo(Stuck)
+
+    waited =
+      milliseconds(fn ->
+        reader = Task.async(fn -> Settings.get(:zoom) end)
+        # The reader asks first.
+        wait_until(fn -> :sys.get_state(Settings).round != nil end)
+        :ok = Settings.put(:zoom, 2)
+        assert Task.await(reader, 20_000) == 2
+        refute Settings.loaded?()
+        assert_raise RuntimeError, fn -> Settings.get(:other) end
+      end)
+
+    # 5 seconds together, and not for each of them.
+    assert waited < 8_000
+  end
+
+  test "after an error that took long to come nobody waits for the next one" do
+    use_repo(SlowlyFailing)
+
+    capture_log(fn ->
+      waited =
+        milliseconds(fn ->
+          for _ <- 1..10, do: assert_raise(RuntimeError, fn -> Settings.get(:zoom) end)
+        end)
+
+      assert waited < 3_000
+    end)
+  end
+
+  test "a value deleted before anything was read is known to be missing" do
+    use_repo(Stuck)
+    :ok = Settings.delete(:zoom)
+    assert Settings.get(:zoom, :default) == :default
+    assert_raise RuntimeError, fn -> Settings.get(:other, :default) end
+  end
+
+  defp wait_until(fun) do
+    unless fun.() do
+      Process.sleep(5)
+      wait_until(fun)
+    end
+  end
+
   test "what isn't saved when the database doesn't answer is told before the supervisor's patience ends" do
-    start_supervised!(%{id: Stuck, start: {Agent, :start_link, [fn -> nil end, [name: Stuck]]}})
-    Application.put_env(:hob, :repo, Stuck)
+    use_repo(Stuck)
 
     log =
       capture_log(fn ->

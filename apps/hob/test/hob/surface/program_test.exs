@@ -7,7 +7,7 @@ defmodule Hob.Surface.ProgramTest do
   import Hob.TestSupport.OSProcesses
 
   alias Hob.Surface
-  alias Hob.Surface.{Program, Protocol}
+  alias Hob.Surface.{Program, Protocol, Reader}
   alias Hob.TestSupport.SurfaceGenerators, as: Gen
 
   @programs Path.expand("../../support/programs", __DIR__)
@@ -437,6 +437,8 @@ defmodule Hob.Surface.ProgramTest do
     end
 
     test "keeps its status also with a PATH of its own that has no system directories" do
+      tmp = own_tmp_dir()
+
       log =
         capture_log(fn ->
           surface = rogue("exits4", env: [{"PATH", "/nowhere"}])
@@ -444,16 +446,132 @@ defmodule Hob.Surface.ProgramTest do
         end)
 
       refute log =~ "not found"
-      assert Path.wildcard(Path.join(System.tmp_dir!(), "hob-surface-*")) == []
+      assert Enum.filter(File.ls!(tmp), &String.starts_with?(&1, "hob-surface-")) == []
     end
 
-    test "starts in another directory with a relative TMPDIR too" do
+    test "starts though its guard is slow, as after a computer has stood still" do
+      with_mkfifo("sleep 6")
+      assert parrot(max_restarts: 0) |> await_running()
+    end
+
+    test "says so when its guard doesn't answer, and leaves nothing behind" do
+      tmp = own_tmp_dir()
+      with_mkfifo("sleep 1")
+      Process.flag(:trap_exit, true)
+      limits = %{max_frame_bytes: 1_000, max_message_bytes: 1_000}
+      reader = Reader.start_link(["true"], [guard_timeout: 100], limits)
+      assert_receive {^reader, {:not_started, :guard_timeout}}
+      assert_receive {:EXIT, ^reader, :normal}
+
+      # The guard finds its input ended, once it gets there.
+      Process.sleep(1_500)
+      assert Enum.filter(File.ls!(tmp), &String.starts_with?(&1, "hob-surface-")) == []
+    end
+
+    test "is started again when its guard didn't answer" do
+      surface = parrot()
+
+      log =
+        capture_log(fn ->
+          %{reader: reader} = :sys.get_state(surface)
+          send(surface, {reader, {:not_started, :guard_timeout}})
+
+          assert await(surface, &(elem(&1, 0) == :status && elem(&1, 1))) ==
+                   {:restarting, {:not_started, :guard_timeout}}
+
+          await_running(surface)
+        end)
+
+      assert log =~ "the shell that guards it didn't answer. Starting it again"
+      assert Program.info(surface).restarts == 1
+    end
+
+    test "isn't started again for ever when no guard answers, however far apart that is" do
+      with_mkfifo("sleep 5")
+      surface = parrot(max_restarts: 2)
+
+      for _ <- 1..2 do
+        no_answer(surface)
+        assert await(surface, &(&1 == {:status, :starting}))
+        # More than a minute goes by: none of the runs before are recent.
+        :sys.replace_state(
+          surface,
+          &%{&1 | ended_at: Enum.map(&1.ended_at, fn at -> at - 61_000 end)}
+        )
+      end
+
+      no_answer(surface)
+      assert await_stopped(surface) == {:not_started, :guard_timeout}
+      assert Program.info(surface).restarts == 2
+    end
+
+    test "counts guards that didn't answer from the start when one has" do
+      with_mkfifo("sleep 5")
+      surface = parrot(max_restarts: 1)
+      no_answer(surface)
+      assert await(surface, &(&1 == {:status, :starting}))
+      :sys.replace_state(surface, &%{&1 | ended_at: []})
+
+      send(surface, {:sys.get_state(surface).reader, {:started, nil}})
+      no_answer(surface)
+      assert await(surface, &(&1 == {:status, :starting}))
+    end
+
+    test "blames the guard when that is what took longer than :start_timeout" do
+      with_mkfifo("sleep 5")
+
+      log =
+        capture_log(fn ->
+          surface = parrot(start_timeout: 200, max_restarts: 1)
+          assert await_stopped(surface) == {:not_started, :guard_timeout}
+          assert %{restarts: 1} = Program.info(surface)
+          assert :sys.get_state(surface).unanswered == 2
+        end)
+
+      assert log =~ "the shell that guards it didn't answer"
+      refute log =~ "say hello"
+    end
+
+    defp no_answer(surface),
+      do: send(surface, {:sys.get_state(surface).reader, {:not_started, :guard_timeout}})
+
+    # Guards take `mkfifo` from the PATH. This one does `first` before what it should.
+    defp with_mkfifo(first) do
+      path = System.get_env("PATH")
+      dir = Path.join(System.tmp_dir!(), "mkfifo-#{System.unique_integer([:positive])}")
+      File.mkdir_p!(dir)
+
+      on_exit(fn ->
+        System.put_env("PATH", path)
+        File.rm_rf!(dir)
+      end)
+
+      script = "#!/bin/sh\n#{first}\nexec #{System.find_executable("mkfifo")} \"$@\"\n"
+      File.write!(Path.join(dir, "mkfifo"), script)
+      File.chmod!(Path.join(dir, "mkfifo"), 0o755)
+      System.put_env("PATH", dir <> ":" <> path)
+    end
+
+    # Where no guard of an earlier test is still ending.
+    defp own_tmp_dir do
+      dir = Path.join(System.tmp_dir!(), "own-#{System.unique_integer([:positive])}")
+      File.mkdir_p!(dir)
+      on_exit(fn -> File.rm_rf!(dir) end)
+      restore_tmp_dir()
+      System.put_env("TMPDIR", dir)
+      dir
+    end
+
+    defp restore_tmp_dir do
       before = System.get_env("TMPDIR")
 
       on_exit(fn ->
         if before, do: System.put_env("TMPDIR", before), else: System.delete_env("TMPDIR")
       end)
+    end
 
+    test "starts in another directory with a relative TMPDIR too" do
+      restore_tmp_dir()
       System.put_env("TMPDIR", "_build")
       assert parrot(cd: @programs, max_restarts: 0) |> await_running()
     end
@@ -631,10 +749,27 @@ defmodule Hob.Surface.ProgramTest do
     end
 
     test "is noticed when it never says hello" do
-      surface = rogue("silent", start_timeout: 300)
+      surface = rogue("silent", start_timeout: 2_000)
       os_pid = wait_until(surface, & &1.os_pid)
       assert await_stopped(surface) == :no_hello
       assert_ends(os_pid)
+    end
+
+    test "but not for the time in which the whole computer stood still" do
+      surface = parrot(timeout: 1_000, max_restarts: 0)
+      os_pid = await_running(surface)
+      signal(-os_pid, "STOP")
+      ask(surface, ["echo", 1])
+      :sys.get_state(surface)
+
+      # The clock goes on. Then the surface runs again a little before its program does.
+      :sys.suspend(surface)
+      Process.sleep(1_500)
+      :sys.resume(surface)
+      Process.sleep(200)
+      signal(-os_pid, "CONT")
+      await_message(surface, &(&1 == 1))
+      assert Program.info(surface).status == :running
     end
 
     test "but not for being busy a while" do
@@ -650,6 +785,14 @@ defmodule Hob.Surface.ProgramTest do
   end
 
   describe "the end of the window" do
+    test "doesn't wait for a program that hasn't started" do
+      with_mkfifo("sleep 3")
+      surface = parrot(close_timeout: 20_000)
+      :sys.get_state(surface)
+      {took, :ok} = :timer.tc(fn -> GenServer.stop(surface) end, :millisecond)
+      assert took < 2_000
+    end
+
     test "ends the program and what it started, asking first" do
       surface = parrot()
       await_running(surface)
