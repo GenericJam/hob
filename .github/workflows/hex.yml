@@ -16,7 +16,8 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Most of it is for the person who has to approve.
+    timeout-minutes: 90
     env:
       HOB_SKIP_NATIVE: "1"
     steps:
@@ -53,11 +54,20 @@ jobs:
         env:
           MIX_ENV: release
 
-      # In this order: each package needs the ones before it to be on Hex.
+      # In this order: each package needs the ones before it to be on Hex. Hex holds what a key
+      # publishes until an owner approves it at https://hex.pm/dashboard/staged-releases, unless
+      # that is switched off for the package; --wait waits for that.
+      #
+      # ERL_LIBS: for the documentation, mix hex.publish compiles the package's siblings without
+      # their own dependencies on the code path, and that fails.
+      - run: mix compile
+        env:
+          MIX_ENV: dev
       - name: Publish
         env:
           HEX_API_KEY: ${{ secrets.HEX_API_KEY }}
           MIX_ENV: dev
+          ERL_LIBS: ${{ github.workspace }}/_build/dev/lib
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           if [ -z "$HEX_API_KEY" ]; then echo "::error::the secret HEX_API_KEY is missing"; exit 1; fi
@@ -65,6 +75,6 @@ jobs:
             if mix hex.info "$package" "$VERSION" > /dev/null 2>&1; then
               echo "::notice::$package $VERSION is on Hex already"
             else
-              (cd "apps/$package" && mix hex.publish --yes)
+              (cd "apps/$package" && mix hex.publish --yes --wait)
             fi
           done
