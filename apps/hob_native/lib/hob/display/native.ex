@@ -56,6 +56,7 @@ defmodule Hob.Display.Native do
   alias Hob.Display.Native.ThemeColors
   alias Hob.Inspector.NativeUI
   alias Hob.Native.Environment
+  alias Hob.Native.Tools
 
   @behaviour Hob.Display
 
@@ -173,15 +174,8 @@ defmodule Hob.Display.Native do
 
   @impl Hob.Display
   def capture_window(display, window_id, opts)
-      when is_integer(window_id) and window_id > 0 and is_list(opts) do
-    rect =
-      case Keyword.get(opts, :rect) do
-        nil -> []
-        {x, y, w, h} -> Enum.map([x, y, w, h], &(&1 / 1))
-      end
-
-    GenServer.call(display, {:capture_window, window_id, rect}, 30_000)
-  end
+      when is_integer(window_id) and window_id > 0 and is_list(opts),
+      do: GenServer.call(display, {:capture_window, window_id, opts}, 30_000)
 
   @doc """
   Whether windows can be captured: not by a build without window capture (`MIX_ENV=prod`
@@ -190,21 +184,7 @@ defmodule Hob.Display.Native do
   display there, e.g. `xvfb-run`.
   """
   @impl Hob.Display
-  def capture_support(_display) do
-    case Hob.Native.Backend.capture_support() do
-      {:ok, nil} ->
-        :ok
-
-      {:error, "capture_unsupported" <> _} ->
-        {:error, "this native library was built without window capture (MIX_ENV=prod or release)"}
-
-      {:error, "capture_unavailable: " <> reason} ->
-        {:error, reason}
-
-      {:error, reason} ->
-        {:error, to_string(reason)}
-    end
-  end
+  def capture_support(_display), do: Tools.capture_support()
 
   @impl Hob.Display
   def inject_input(display, window_id, input)
@@ -221,7 +201,7 @@ defmodule Hob.Display.Native do
   """
   @impl Hob.Display
   def clock(display, request),
-    do: GenServer.call(display, {:clock, clock_args(request)}, 20_000)
+    do: GenServer.call(display, {:clock, request}, 20_000)
 
   @doc """
   Real platform input the windows received (`c:Hob.Display.observe_input/2`,
@@ -229,7 +209,7 @@ defmodule Hob.Display.Native do
   """
   @impl Hob.Display
   def observe_input(display, action) when action in [:start, :drain, :stop],
-    do: GenServer.call(display, {:observe_input, Atom.to_string(action)})
+    do: GenServer.call(display, {:observe_input, action})
 
   @doc """
   A window's frame times and the process's resident memory (`c:Hob.Display.frame_times/3`,
@@ -267,16 +247,6 @@ defmodule Hob.Display.Native do
   @doc false
   # Closes a stream it opened and lets go of it (`Hob.Stream.close/1`).
   def close_stream(display, stream), do: GenServer.call(display, {:close_stream, stream})
-
-  defp clock_args(:status), do: {"status", 0, ""}
-
-  defp clock_args({action, caret}) when action in [:pause, :resume, :finish],
-    do: {Atom.to_string(action), 0, clock_caret(caret)}
-
-  defp clock_args({:advance, ms, caret}) when is_integer(ms) and ms >= 0,
-    do: {"advance", ms, clock_caret(caret)}
-
-  defp clock_caret(caret) when caret in [:hide, :initial], do: Atom.to_string(caret)
 
   @doc """
   Changes the process-global native component theme, with this display's `:theme_colors`
@@ -585,29 +555,19 @@ defmodule Hob.Display.Native do
   end
 
   def handle_call({:await_frame, window_id, timeout}, from, state) do
-    async_frame_reply(from, fn ->
-      Hob.Native.Backend.await_frame(state.runtime, window_id, timeout)
+    Hob.Display.Support.async_reply(from, fn ->
+      Tools.await_frame(state.runtime, window_id, timeout)
     end)
 
     {:noreply, state}
   end
 
-  def handle_call({:frame_token, window_id}, _from, state) do
-    reply =
-      case Hob.Native.Backend.frame_token(state.runtime, window_id) do
-        {:ok, generation} -> {:ok, generation}
-        {:error, "unknown_window"} -> {:error, :window_not_found}
-        {:error, "hob_command_timeout"} -> {:error, :timeout}
-        {:error, "hob_runtime_stopped"} -> {:error, :runtime_stopped}
-        {:error, reason} -> {:error, reason}
-      end
-
-    {:reply, reply, state}
-  end
+  def handle_call({:frame_token, window_id}, _from, state),
+    do: {:reply, Tools.frame_token(state.runtime, window_id), state}
 
   def handle_call({:await_frame_after, window_id, generation, timeout}, from, state) do
-    async_frame_reply(from, fn ->
-      Hob.Native.Backend.await_frame_after(state.runtime, window_id, generation, timeout)
+    Hob.Display.Support.async_reply(from, fn ->
+      Tools.await_frame_after(state.runtime, window_id, generation, timeout)
     end)
 
     {:noreply, state}
@@ -655,7 +615,7 @@ defmodule Hob.Display.Native do
   # no longer kept), for `Hob.Inspector` to pair the two exactly. Trees older than that
   # one are no frame's any more: they go.
   def handle_call({:inspect_layout, window_id}, _from, state) do
-    case Hob.Native.Backend.inspect_layout(state.runtime, window_id) do
+    case Tools.inspect_layout(state.runtime, window_id) do
       {:ok, %{generation: generation} = layout} when generation > 0 ->
         layout = Map.put(layout, :tree, drawn_tree(state, window_id, generation))
         state = forget_trees_before(%{state | inspected: true}, window_id, generation)
@@ -666,51 +626,14 @@ defmodule Hob.Display.Native do
     end
   end
 
-  def handle_call({:inspect_window, window_id}, _from, state) do
-    reply =
-      case Hob.Native.Backend.inspect_window(state.runtime, window_id) do
-        {:error, "unknown_window"} -> {:error, :window_not_found}
-        other -> other
-      end
+  def handle_call({:inspect_window, window_id}, _from, state),
+    do: {:reply, Tools.inspect_window(state.runtime, window_id), state}
 
-    {:reply, reply, state}
-  end
+  def handle_call({:capture_window, window_id, opts}, _from, state),
+    do: {:reply, Tools.capture_window(state.runtime, window_id, opts), state}
 
-  def handle_call({:capture_window, window_id, rect}, _from, state) do
-    reply =
-      case Hob.Native.Backend.capture_window(state.runtime, window_id, rect) do
-        {:error, "unknown_window"} -> {:error, :window_not_found}
-        {:error, "capture_unsupported" <> _} -> {:error, :capture_not_built}
-        {:error, "capture_unavailable: " <> reason} -> {:error, {:capture_unavailable, reason}}
-        other -> other
-      end
-
-    {:reply, reply, state}
-  end
-
-  def handle_call({:inject_input, window_id, input}, _from, state) do
-    # A file drag's paths follow the kind, button and key.
-    names =
-      [Map.fetch!(input, :kind), Map.get(input, :button) || "", Map.get(input, :key) || ""] ++
-        (Map.get(input, :paths) || [])
-
-    numbers = Enum.map([:x, :y, :delta_x, :delta_y, :clicks], &((Map.get(input, &1) || 0) / 1))
-
-    reply =
-      case Hob.Native.Backend.inject_input(
-             state.runtime,
-             window_id,
-             names,
-             numbers,
-             Map.get(input, :modifiers) || []
-           ) do
-        {:ok, _} -> :ok
-        {:error, "unknown_window"} -> {:error, :window_not_found}
-        {:error, reason} -> {:error, reason}
-      end
-
-    {:reply, reply, state}
-  end
+  def handle_call({:inject_input, window_id, input}, _from, state),
+    do: {:reply, Tools.inject_input(state.runtime, window_id, input), state}
 
   def handle_call({:announce, window_id, text, politeness}, _from, state) do
     reply =
@@ -785,22 +708,13 @@ defmodule Hob.Display.Native do
   end
 
   def handle_call({:frame_times, window_id, since}, _from, state),
-    do: {:reply, Hob.Native.Backend.frame_times(state.runtime, window_id, since), state}
+    do: {:reply, Tools.frame_times(state.runtime, window_id, since), state}
 
   # Reading can wait for a frame (see `os_accessibility/2`): the reply comes from a task.
   def handle_call({:os_accessibility, window_id}, from, state) do
     runtime = state.runtime
 
-    Hob.Display.Support.async_reply(
-      from,
-      fn -> Hob.Native.Backend.os_accessibility(runtime, window_id) end,
-      fn
-        {:error, "unknown_window"} -> {:error, :window_not_found}
-        {:error, "os_accessibility_unsupported: " <> reason} -> {:error, {:unsupported, reason}}
-        reply -> reply
-      end
-    )
-
+    Hob.Display.Support.async_reply(from, fn -> Tools.os_accessibility(runtime, window_id) end)
     {:noreply, state}
   end
 
@@ -844,7 +758,7 @@ defmodule Hob.Display.Native do
   end
 
   def handle_call({:observe_input, action}, _from, state) do
-    {:reply, Hob.Native.Backend.observe_input(state.runtime, action), state}
+    {:reply, Tools.observe_input(state.runtime, action), state}
   end
 
   def handle_call({:native_ui, :take_opened}, _from, state) do
@@ -857,19 +771,9 @@ defmodule Hob.Display.Native do
     {:reply, {:ok, NativeUI.describe(native_ui)}, %{state | native_ui: native_ui}}
   end
 
-  def handle_call({:clock, {action, ms, caret}}, from, state) do
+  def handle_call({:clock, request}, from, state) do
     runtime = state.runtime
-
-    Hob.Display.Support.async_reply(from, fn ->
-      case Hob.Native.Backend.clock(runtime, action, ms, caret) do
-        {:ok, status} -> {:ok, status}
-        {:error, "frame_timeout" <> _} -> {:error, :timeout}
-        {:error, "hob_command_timeout"} -> {:error, :timeout}
-        {:error, "hob_runtime_stopped"} -> {:error, :runtime_stopped}
-        {:error, reason} -> {:error, reason}
-      end
-    end)
-
+    Hob.Display.Support.async_reply(from, fn -> Tools.clock(runtime, request) end)
     {:noreply, state}
   end
 
@@ -919,16 +823,6 @@ defmodule Hob.Display.Native do
       {:error, reason} -> {:error, reason}
     end
   end
-
-  defp async_frame_reply(from, call),
-    do: Hob.Display.Support.async_reply(from, call, &normalize_frame_reply/1)
-
-  defp normalize_frame_reply({:ok, _window_id}), do: :ok
-  defp normalize_frame_reply({:error, "unknown_window"}), do: {:error, :window_not_found}
-  defp normalize_frame_reply({:error, "window_closed"}), do: {:error, :window_closed}
-  defp normalize_frame_reply({:error, "hob_command_timeout"}), do: {:error, :timeout}
-  defp normalize_frame_reply({:error, "hob_runtime_stopped"}), do: {:error, :runtime_stopped}
-  defp normalize_frame_reply({:error, reason}), do: {:error, reason}
 
   defp native_compiled do
     if Hob.Native.available?() do
@@ -1065,26 +959,11 @@ defmodule Hob.Display.Native do
   defp environment_request(state, {:ui_scale, scale}) when is_number(scale) and scale > 0,
     do: set_environment_ui_scale(state, scale)
 
-  defp environment_request(state, :text_scale), do: text_scale(state, "read", 0.0)
-
-  defp environment_request(state, {:text_scale, :system}),
-    do: text_scale(state, "simulate", 0.0)
-
-  defp environment_request(state, {:text_scale, scale}) when is_number(scale) and scale > 0,
-    do: text_scale(state, "simulate", scale / 1)
-
-  defp environment_request(state, :appearance), do: appearance(state, "")
-
-  defp environment_request(state, {:appearance, mode}) when mode in [:light, :dark, :system],
-    do: appearance(state, Atom.to_string(mode))
-
-  defp environment_request(state, {:clipboard, :get}), do: clipboard(state, "read", "")
-  defp environment_request(state, {:clipboard, :clear}), do: clipboard(state, "clear", "")
-
-  defp environment_request(state, {:clipboard, {:set, text}}) when is_binary(text),
-    do: clipboard(state, "write", text)
-
-  defp environment_request(_state, request), do: {:error, {:invalid_request, request}}
+  # A simulated text size reaches the followers, this display among them, as a message
+  # (`handle_info/2`) handled after this reply.
+  defp environment_request(state, request) do
+    with {:ok, reply} <- Tools.environment(state.runtime, request), do: {:ok, reply, state}
+  end
 
   defp set_environment_ui_scale(state, scale) do
     with {:ok, state} <- set_ui_scale_state(state, scale),
@@ -1092,32 +971,6 @@ defmodule Hob.Display.Native do
   end
 
   defp ui_scale_status(state), do: %{ui_scale: state.ui_scale, system: state.follows_system}
-
-  # A simulated change reaches the followers, this display among them, as a message
-  # (`handle_info/2`) handled after this reply.
-  defp text_scale(state, action, scale) do
-    case Hob.Native.Backend.text_scale(action, scale) do
-      {:ok, {scale, simulated}} -> {:ok, %{text_scale: scale, simulated: simulated}, state}
-      {:error, reason} -> {:error, reason}
-    end
-  end
-
-  defp appearance(state, mode) do
-    case Hob.Native.Backend.appearance(state.runtime, mode) do
-      {:ok, {name, simulated}} ->
-        {:ok, %{appearance: String.to_existing_atom(name), simulated: simulated}, state}
-
-      {:error, reason} ->
-        {:error, reason}
-    end
-  end
-
-  defp clipboard(state, action, text) do
-    case Hob.Native.Backend.clipboard(state.runtime, action, text) do
-      {:ok, text} -> {:ok, %{text: text}, state}
-      {:error, reason} -> {:error, reason}
-    end
-  end
 
   defp apply_ui_scale(runtime, scale) do
     case Hob.Native.Backend.set_ui_scale(runtime, scale / 1) do

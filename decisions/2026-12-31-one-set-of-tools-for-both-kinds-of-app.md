@@ -1,7 +1,7 @@
 # One set of tools for both kinds of app
 
 - Date: 2026-12-31
-- Status: accepted; the tests (`Hob.Test`) are built, the inspector is next
+- Status: accepted; built, and tried on Linux (X11) only
 - Source: #66, #17
 
 ## Context
@@ -25,6 +25,9 @@ kinds of app.
 - **Windows tell observers** what they handled. A process that asked for it gets, from each window,
   the events, the assigns and the tree after every step, and any callback that failed. A window
   without observers does no work for it. The helper is one observer, a test is another.
+- **A layout is matched with the very tree its frame drew.** The window's process tells observers the
+  number the native side gave each tree, and the layout has that number. Without it a window that
+  changes all the time could not be read. The helper keeps the trees of the last second.
 - **The native side answers for what is on the screen**, with one optional function beside
   `Hob.Native`'s callbacks, that takes the requests `Hob.Display` has for tools: layout, input,
   pixels, frames. `Hob.Display.Native` and `Hob.Native.GPUI` share the code behind it.
@@ -57,6 +60,9 @@ Turned down:
 ## Consequences
 
 - When `Hob.Runtime` goes, its half goes, and the calls get a module of their own.
-- An observer is sent all assigns after every step. That is for development and tests.
+- An observer is sent all assigns after every step, and nothing slows a window down for it. That is
+  for development and tests. With the busiest window of `examples/two_windows`, which draws in a tight
+  loop, the helper keeps up.
+- An app that has a `Hob.Runtime` and a `Hob.Windows` has two endpoints, as one with two runtimes does.
 - The names, roles and states still come from what hob records of each element, not from the tree
   the system gets (#33).

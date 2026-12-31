@@ -74,7 +74,9 @@ defmodule Hob.Windows do
     # doesn't change when a window's process dies: the window is still there.
     focused: nil,
     # Who is told what the windows handle (`observe/2`).
-    observers: []
+    observers: [],
+    # The process that answers the tools, once one has asked (`Hob.Inspector.Windows`).
+    inspector: nil
   ]
 
   @typedoc """
@@ -88,6 +90,7 @@ defmodule Hob.Windows do
   @type window_info :: %{
           id: Hob.Native.window_id(),
           name: Socket.window_name(),
+          title: String.t(),
           module: module(),
           pid: pid(),
           focused: boolean(),
@@ -284,6 +287,8 @@ defmodule Hob.Windows do
       `callback` is `:open` for all that runs before the window is shown, and `:render` for
       `menus/1` too. `args` are without the socket. `failure` is `{kind, reason, stacktrace}` or
       `{:bad_return_value, value}`.
+    * `{:frame, number, tree}` when the native side has taken a tree, if it numbers them
+      (`c:Hob.Native.tool/3`).
     * `{:unhandled, event}` for a UI event no clause of `handle_info/2` matched.
 
   What went wrong in a step comes before the step. Nothing is redacted: keep it out of logs.
@@ -324,10 +329,13 @@ defmodule Hob.Windows do
     native = Keyword.fetch!(opts, :native)
 
     case native.follow_focus(self()) do
-      :ok -> {:ok, new(native, opts)}
+      :ok -> {:ok, native |> new(opts) |> inspected_from_the_start()}
       {:error, reason} -> {:stop, reason}
     end
   end
+
+  defp inspected_from_the_start(state),
+    do: if(Hob.Inspector.Server.enabled?(), do: inspected(state), else: state)
 
   defp new(native, opts) do
     %__MODULE__{
@@ -449,6 +457,7 @@ defmodule Hob.Windows do
         %{
           id: id,
           name: entry.spec.name,
+          title: entry.spec.options.title,
           module: entry.spec.module,
           pid: entry.pid,
           focused: state.focused == id,
@@ -459,11 +468,28 @@ defmodule Hob.Windows do
     {:reply, windows, state}
   end
 
-  # Crashing on it would take every window down.
-  defp answer_call(request, _from, state) do
-    log_unknown("call", request)
-    {:noreply, state}
+  # `Hob.Inspector` asks as it asks a `Hob.Runtime`. Crashing on any other call would take every
+  # window down.
+  defp answer_call(request, from, state) do
+    if Hob.Inspector.Windows.answers?(request) do
+      state = inspected(state)
+      Hob.Inspector.Windows.forward(state.inspector, request, from)
+      {:noreply, state}
+    else
+      log_unknown("call", request)
+      {:noreply, state}
+    end
   end
+
+  defp inspected(%{inspector: nil} = state) do
+    {:registered_name, name} = Process.info(self(), :registered_name)
+    app = if name == [], do: __MODULE__, else: name
+    {:ok, pid} = Hob.Inspector.Windows.start(state.native, app)
+    Process.monitor(pid)
+    %{state | inspector: pid}
+  end
+
+  defp inspected(state), do: state
 
   defp log_unknown(kind, request) do
     Logger.error(
@@ -545,6 +571,9 @@ defmodule Hob.Windows do
       {_id, entry} -> ended(state, entry, reason)
     end
   end
+
+  defp handle_message({:DOWN, monitor, :process, pid, reason}, %{inspector: pid} = state),
+    do: handle_message({:DOWN, monitor, :process, pid, reason}, %{state | inspector: nil})
 
   defp handle_message({:DOWN, _monitor, :process, pid, _reason}, state),
     do: observed_by(List.delete(state.observers, pid), state)

@@ -91,6 +91,14 @@ defmodule Hob.Window.Server do
   @spec observed_by(pid(), [pid()]) :: :ok
   def observed_by(pid, observers), do: GenServer.cast(pid, {:observed_by, observers})
 
+  @doc "Sends the tree there is once more, so that the native side draws a frame."
+  @spec draw_again(pid()) :: :ok
+  def draw_again(pid), do: GenServer.cast(pid, :draw_again)
+
+  @doc "Has the window render again, with the code there is now, and sends the tree in any case."
+  @spec render_again(pid()) :: :ok
+  def render_again(pid), do: GenServer.cast(pid, :render_again)
+
   @doc """
   Asks the window to close, through its `handle_close/1`.
 
@@ -121,6 +129,7 @@ defmodule Hob.Window.Server do
   def handle_continue({:open, mount}, state) do
     case open(mount, state) do
       {:ok, requests, state} ->
+        tell_frame(state)
         tell_step([], state)
         send(state.coordinator, {:hob_window_opened, state.window_id, self()})
         {:noreply, perform(requests, state)}
@@ -169,8 +178,27 @@ defmodule Hob.Window.Server do
   # They start with what is there. Before the window is open there is nothing yet.
   def handle_cast({:observed_by, observers}, state) do
     state = %{state | observers: observers}
-    if state.frame, do: tell_step([], state)
+
+    if state.frame do
+      tell_frame(state)
+      tell_step([], state)
+    end
+
     {:noreply, state}
+  end
+
+  def handle_cast(request, %{frame: nil} = state) when request in [:draw_again, :render_again],
+    do: {:noreply, state}
+
+  def handle_cast(:draw_again, state),
+    do: shown(send_frame(state.frame, %{state | send_due?: true}))
+
+  def handle_cast(:render_again, state) do
+    state = show([{state.socket, []}], %{state | send_due?: true})
+    tell_step([], state)
+    shown(state)
+  catch
+    kind, reason -> CrashReport.reraise(kind, reason, __STACKTRACE__)
   end
 
   def handle_cast(request, state), do: unknown_request("cast", request, state)
@@ -539,7 +567,9 @@ defmodule Hob.Window.Server do
   defp send_frame(frame, state, delays) do
     case state.native.update(state.window_id, frame) do
       :ok ->
-        %{state | frame: frame, send_due?: false, retry: nil, gave_up?: false}
+        state = %{state | frame: frame, send_due?: false, retry: nil, gave_up?: false}
+        tell_frame(state)
+        state
 
       {:error, :unknown_window} ->
         %{state | frame: frame, gone?: true}
@@ -747,6 +777,16 @@ defmodule Hob.Window.Server do
   end
 
   # ── Observers ─────────────────────────────────────────────────────────────
+
+  # The native side has taken the tree. Its number is that of the newest one, and no other process
+  # can send one.
+  defp tell_frame(%{observers: []}), do: :ok
+
+  defp tell_frame(%{native: native, window_id: id} = state) do
+    with true <- function_exported?(native, :tool, 3),
+         {:ok, number} <- native.tool(id, :generation, []),
+         do: tell(state, {:frame, number, state.frame.tree})
+  end
 
   defp tell_step(events, state) do
     step = %{

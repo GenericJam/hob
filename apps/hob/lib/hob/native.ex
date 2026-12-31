@@ -106,6 +106,12 @@ defmodule Hob.Native do
   `c:open/4` doesn't ask for the focus. On Linux the window manager may give it to a new window all
   the same, and then that is told like any other.
 
+  ## Tools
+
+  `Hob.Inspector` looks at a window and drives it through `c:tool/3`, with the requests `Hob.Display`
+  has for the same. Both functions for it are optional. A stand-in without them has windows with a tree
+  and assigns, and nothing on a screen.
+
   ## Who calls what, on which thread
 
     * **The window's own process**, which is its `notify`, calls `c:open/4`, `c:update/2` and
@@ -258,4 +264,26 @@ defmodule Hob.Native do
   been closed already.
   """
   @callback close(window_id()) :: :ok | error()
+
+  @doc """
+  The requests `c:tool/3` can answer here, such as `:inspect_layout`. One that can't work in this
+  build or on this system, such as `:capture_window` without window capture, isn't among them.
+  """
+  @callback tools() :: [atom()]
+
+  @doc """
+  Answers a tool. `request` and `args` are a callback of `Hob.Display` and its arguments after the
+  display and the window: `tool(7, :capture_window, [[rect: {0, 0, 10, 10}]])`.
+
+  One is not a display's: `:generation`, without arguments, is the number of the window's newest tree.
+  A layout has the number of the tree that was drawn, so that a tool can tell which one it shows.
+
+  `:clock`, `:environment` and `:observe_input` are about the app, and any of its windows will do.
+  `:observe_input` answers with the input of the window that is given. Any process may call this,
+  and it may take long.
+  """
+  @callback tool(window_id(), request :: atom(), args :: [term()]) ::
+              :ok | {:ok, term()} | {:error, term()}
+
+  @optional_callbacks tools: 0, tool: 3
 end

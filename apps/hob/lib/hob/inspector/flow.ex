@@ -597,8 +597,8 @@ defmodule Hob.Inspector.Flow do
 
   defp health(runtime) do
     pid = GenServer.whereis(runtime) || raise ArgumentError, "the runtime is not running"
-    state = :sys.get_state(pid)
-    {:ok, %{report: Diagnostics.health(pid), pids: {pid, state.session, state.display}}}
+    tools = Hob.Runtime.tools(pid)
+    {:ok, %{report: Diagnostics.health(pid), pids: {pid, tools.session, tools.display}}}
   rescue
     error in ArgumentError -> {:error, Exception.message(error)}
   catch

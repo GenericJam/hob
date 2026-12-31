@@ -26,14 +26,14 @@ defmodule Hob.Inspector.Diagnostics do
   def health(runtime) do
     pid = GenServer.whereis(runtime)
     info = Runtime.info(runtime)
-    state = :sys.get_state(pid)
+    tools = Runtime.tools(runtime)
     logs = Hob.Inspector.Log.since(0, :warning)
 
     %{
       runtime: process(pid),
-      session: process(state.session),
-      display: process(state.display),
-      display_module: inspect(state.display_module),
+      session: process(tools.session),
+      display: process(tools.display),
+      display_module: inspect(tools.display_module),
       revision: info.revision,
       synchronized: info.synchronized?,
       windows: info.windows,
@@ -303,31 +303,49 @@ defmodule Hob.Inspector.Diagnostics do
   @doc "What this build of the inspector can do here."
   @spec capabilities(GenServer.server()) :: map()
   def capabilities(runtime) do
-    state = :sys.get_state(GenServer.whereis(runtime))
-    module = state.display_module
+    %{display_module: module} = tools = Runtime.tools(runtime)
     Code.ensure_loaded(module)
+    requests = tools[:requests] || display_requests(module, tools.display)
     headless = function_exported?(module, :headless?, 0) and module.headless?()
 
     %{
       commands: Hob.Inspector.Server.commands(),
-      layout: function_exported?(module, :inspect_layout, 2),
-      input: function_exported?(module, :inject_input, 3),
-      screenshot: function_exported?(module, :capture_window, 3) and captures?(module, state),
-      clock: function_exported?(module, :clock, 2),
-      environment: function_exported?(module, :environment, 2),
-      frame_times: function_exported?(module, :frame_times, 3),
-      os_a11y:
-        function_exported?(module, :os_accessibility, 2) and Hob.Inspector.OSA11y.reader?(),
+      layout: :inspect_layout in requests,
+      input: :inject_input in requests,
+      screenshot: :capture_window in requests,
+      clock: :clock in requests,
+      environment: :environment in requests,
+      frame_times: :frame_times in requests,
+      os_a11y: :os_accessibility in requests and Hob.Inspector.OSA11y.reader?(),
       headless: headless,
       # A person's input to record: real windows on the screen.
-      record: function_exported?(module, :observe_input, 2) and not headless,
+      record: :observe_input in requests and not headless,
       reload: Code.ensure_loaded?(Mix.Project) and Mix.Project.get() != nil,
       os: :os.type() |> Tuple.to_list() |> Enum.map_join("/", &to_string/1)
     }
   end
 
-  defp captures?(module, state),
+  # The callbacks of `Hob.Display` this one has, with their arity.
+  @display_requests [
+    inspect_layout: 2,
+    inject_input: 3,
+    capture_window: 3,
+    clock: 2,
+    environment: 2,
+    frame_times: 3,
+    os_accessibility: 2,
+    observe_input: 2
+  ]
+
+  defp display_requests(module, display) do
+    for {request, arity} <- @display_requests,
+        function_exported?(module, request, arity),
+        request != :capture_window or captures?(module, display),
+        do: request
+  end
+
+  defp captures?(module, display),
     do:
       not function_exported?(module, :capture_support, 1) or
-        module.capture_support(state.display) == :ok
+        module.capture_support(display) == :ok
 end

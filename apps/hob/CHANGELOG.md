@@ -81,6 +81,9 @@
   - `Hob.Test.open_window!/3` opens a window in a test, without a screen or drawn by GPUI. `click/3`,
     `change/4`, `assigns/2`, `tree/2` and others take it, and a callback that raises fails the
     test. `Hob.Windows.observe/2` tells a tool what the windows handle. (#66)
+  - `Hob.Inspector`, `mix hob.inspect`, the MCP server, flows and traces take a `Hob.Windows` as they
+    take a `Hob.Runtime`. Windows are found by name too, a busy one says so and holds up no other, and
+    `Hob.Native` has two optional functions for it, `tools/0` and `tool/3`. (#66)
   - `Hob.Menu`: menus described in `menus/1`, checked, and completed with each system's
     standard items. A menu with a mistake in it is still shown, without what can't work.
   - `Hob.History`: back and forward for a window or each pane, with each system's shortcuts.

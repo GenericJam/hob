@@ -192,9 +192,11 @@ mix ci
 - To check a UI change in a real window, drive it with the inspector, not by asking a
   person: run `mix hob.server` (MCP endpoint; `apps/hob_dev/README.md`) or start the
   app with `HOB_INSPECT=1` and use `mix hob.inspect` (`apps/hob/guides/testing/inspector.md`).
-- The inspector doesn't reach the windows of `Hob.Windows` yet. A test looks at one with
-  the helpers of `Hob.TestSupport.Desktop.WindowCase`, as those in
-  `apps/hob_native/test/e2e/hob/windows/` do. A new file there runs with `mix hob.test.e2e`.
+- The inspector takes an app of `Hob.Window`s as it takes any other: in Elixir its
+  `Hob.Windows`, by name or process. `--window` and `window` take a window's name too, as
+  `windows` lists it. A test of such a window on a real screen goes in
+  `apps/hob_native/test/e2e/hob/windows/`, with `Hob.TestSupport.Desktop.WindowCase`, and
+  runs with `mix hob.test.e2e`.
 - In an app's own repository (Hob as a dependency): give its `mix.exs` the
   `hob.inspect` alias from the inspector guide ("From a terminal"), or each
   `mix hob.inspect` after a change to a Hob path dependency first rebuilds Hob and its

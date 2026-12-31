@@ -9,6 +9,7 @@ defmodule Hob.Window.Written do
 
   alias Hob.Event.Tag
 
+  @names Keyword.values(Tag.names())
   @written Map.new(Tag.names(), fn {on, name} -> {name, on} end)
 
   @doc "Anything but an encoded element is left alone."
@@ -18,6 +19,25 @@ defmodule Hob.Window.Written do
   end
 
   def tree(other), do: other
+
+  @doc """
+  The same with the names the native side reads, which are those `Hob.Inspector` knows:
+  `"phx-click": :save`.
+  """
+  @spec tags(term()) :: term()
+  def tags(%{type: _type, attrs: attrs, children: children} = node) when is_map(attrs) do
+    attrs =
+      Enum.reduce(@names, attrs, fn name, attrs ->
+        case attrs do
+          %{^name => value} when is_binary(value) -> %{attrs | name => Tag.decode(value)}
+          _none -> attrs
+        end
+      end)
+
+    %{node | attrs: attrs, children: Enum.map(children, &tags/1)}
+  end
+
+  def tags(other), do: other
 
   defp attribute({name, value}) when is_binary(value) do
     case @written do
