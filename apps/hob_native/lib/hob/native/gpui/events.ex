@@ -9,9 +9,32 @@ defmodule Hob.Native.GPUI.Events do
   alias Hob.Event.Tag
   alias Hob.Native.GPUI.Gaps
 
-  @doc "The events of a window, oldest first. Runs in the window's process."
+  # Each says how things are now, so an older one that is still waiting says nothing more.
+  @states [:range, :bounds, :scroll]
+
+  @doc """
+  The events of a window, oldest first. Runs in the window's process.
+
+  Of a range, a place and a scroll position only the newest for each tag is there. A window that
+  takes long to load rows would otherwise load all those that were scrolled past.
+  """
   @spec from_native([map()]) :: [Hob.Native.event()]
-  def from_native(events), do: Enum.flat_map(events, &event/1)
+  def from_native(events), do: events |> Enum.flat_map(&event/1) |> newest_states()
+
+  defp newest_states(events) do
+    {events, _seen} =
+      List.foldr(events, {[], MapSet.new()}, fn event, {later, seen} ->
+        state = with {kind, tag, _info} when kind in @states <- event, do: {kind, tag}
+
+        cond do
+          state == event -> {[event | later], seen}
+          state in seen -> {later, seen}
+          true -> {[event | later], MapSet.put(seen, state)}
+        end
+      end)
+
+    events
+  end
 
   # ── From an element ───────────────────────────────────────────────────────
 
@@ -37,5 +60,14 @@ defmodule Hob.Native.GPUI.Events do
   # ── Values ────────────────────────────────────────────────────────────────
 
   defp value(:click, native), do: Map.get(native, :value, %{modifiers: []})
-  defp value(kind, native), do: if(Tag.info?(kind), do: %{}, else: native[:value])
+  defp value(kind, _native) when kind in [:confirm, :focus, :blur], do: %{}
+  defp value(:bounds, native), do: Map.take(native.value, [:x, :y, :width, :height])
+
+  defp value(:pointer, %{value: [phase, x, y, width, height]}) do
+    phase = elem({:down, :move, :up}, trunc(phase))
+    %{phase: phase, x: x, y: y, width: width, height: height}
+  end
+
+  defp value(kind, native) when kind in [:keydown, :keyup], do: %{key: native[:value]}
+  defp value(_kind, native), do: native[:value]
 end

@@ -18,8 +18,8 @@ def handle_info({:submit, :save, name}, socket), do: {:noreply, save(socket, nam
 
 ## All of them
 
-The third element is a value, or `info`: a map of facts about what happened. `info` is always there,
-also when it is empty.
+The third element is what was entered or chosen, or `info`: a map of facts about what happened. `info`
+is always there, also when it is empty.
 
 | Attribute | On | Arrives as | When |
 |---|---|---|---|
@@ -34,9 +34,13 @@ also when it is empty.
 | `on_toggle` | `UI.tree` | `{:toggle, tag, id}` | A branch should fold or unfold |
 | `on_sort` | `UI.data_table` | `{:sort, tag, column_id}` | The head of a sortable column was clicked |
 | `on_cell_change` | `UI.data_table` | `{:cell_change, tag, [row_id, column_id]}` | A cell was chosen |
-| `on_range` | Lists, tables, trees, `UI.code_viewer` | `{:range, tag, %{first: first, last: last}}` | Other rows are needed |
+| `on_range` | Lists, tables, trees, `UI.code_viewer` | `{:range, tag, info}`, with `first` and `last` | Other rows are needed |
 | `on_link` | `UI.rich_text` | `{:link, tag, link}` | A link was followed |
 | `on_focus`, `on_blur` | `UI.input`, `<text_input>`, `<text_surface>`, `<button>` | `{:focus, tag, info}`, `{:blur, tag, info}` | It got the focus, or lost it |
+| `on_pointer` | `<div>` with an `id` | `{:pointer, tag, info}`, with `phase`, `x`, `y`, `width` and `height` | The primary button went down on it, moved while held, went up |
+| `on_bounds` | Containers and `<button>`, with an `id` | `{:bounds, tag, info}`, with `x`, `y`, `width` and `height` | It was laid out at another place or size |
+| `on_scroll` | `<scroll>` | `{:scroll, tag, info}`, with `offset_y`, `max_offset_y`, `viewport_height` and `content_height` | It moved, or its size or content changed |
+| `on_keydown`, `on_keyup` | `<text_input>` | `{:keydown, tag, info}`, `{:keyup, tag, info}`, with `key` | A key in the field |
 
 An attribute an element doesn't have, or a control without the event it needs, fails to render, and
 the log names it (`Hob.Element.RefusedError`). What no window hears of yet is listed in the docs of
@@ -50,6 +54,10 @@ the log names it (`Hob.Element.RefusedError`). What no window hears of yet is li
   you render it with another `expanded`; `on_sort` sorts nothing by itself.
 - **The change comes first.** A double click on a row sends its `:change` and then its `:activate`, and
   Enter in a field comes after the last edit. The order is the one it happened in.
+- **A slow window skips what is out of date.** Of several `:range`, `:bounds` or `:scroll` with the same
+  tag that waited, only the newest comes. So give two lists two tags. A pointer's `:move` is replaced the
+  same way, but never its `:down` or `:up`. Every other event always comes.
+- **Places are in template points,** the unit of `w-[100px]`.
 - **`{:window, :focus}` is the window's own**, and has no tag. `on_focus` is a field's.
 
 ## One of each
@@ -149,4 +157,45 @@ Text with a link (`Hob.Text.RichRun` says which part, and what its `link` is):
 <Hob.UI.rich_text id="about" label="About" text={assigns.text} runs={assigns.runs} on_link={:follow} />
 
 def handle_info({:link, :follow, link}, socket), do: {:noreply, follow(socket, link)}
+```
+
+A bar between two panes that can be dragged. `x` counts from the bar, which moves along with the pane,
+so each move is a difference from where it was pressed:
+
+```elixir
+<div id="gap" class="w-[8px] h-full cursor-move" on_pointer={:gap}></div>
+
+def handle_info({:pointer, :gap, %{phase: :down, x: x}}, socket), do: {:noreply, Socket.assign(socket, :pressed, x)}
+def handle_info({:pointer, :gap, %{phase: :up}}, socket), do: {:noreply, socket}
+
+def handle_info({:pointer, :gap, %{phase: :move, x: x}}, socket),
+  do: {:noreply, Socket.update(socket, :width, &(&1 + x - socket.assigns.pressed))}
+```
+
+A picture made as large as the room there is for it:
+
+```elixir
+<div id="room" class="w-full grow" on_bounds={:room}>...</div>
+
+def handle_info({:bounds, :room, %{width: width, height: height}}, socket),
+  do: {:noreply, Socket.assign(socket, :room, {width, height})}
+```
+
+A page number that follows the scrolling:
+
+```elixir
+<scroll id="pages" class="w-full h-full" on_scroll={:pages}>...</scroll>
+
+def handle_info({:scroll, :pages, %{offset_y: y}}, socket),
+  do: {:noreply, Socket.assign(socket, :page, trunc(y / 800) + 1)}
+```
+
+A field that Escape empties. `key` is what the key types, or its name. The keys held with it aren't told,
+and shortcuts don't belong here. `on_keyup` is written the same way:
+
+```elixir
+<text_input id="find" value={assigns.find} on_change={:find} on_keydown={:find_key} />
+
+def handle_info({:keydown, :find_key, %{key: "escape"}}, socket), do: {:noreply, Socket.assign(socket, :find, "")}
+def handle_info({:keydown, :find_key, _info}, socket), do: {:noreply, socket}
 ```

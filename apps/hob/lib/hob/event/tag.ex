@@ -32,7 +32,12 @@ defmodule Hob.Event.Tag do
     range: :"phx-range",
     confirm: :"phx-confirm",
     focus: :"phx-focus",
-    blur: :"phx-blur"
+    blur: :"phx-blur",
+    pointer: :"phx-pointer",
+    bounds: :"phx-bounds-change",
+    scroll: :"phx-scroll",
+    keydown: :"phx-keydown",
+    keyup: :"phx-keyup"
   ]
 
   # Nobody writes the first byte in a name by accident.
@@ -46,8 +51,19 @@ defmodule Hob.Event.Tag do
            Enum.flat_map(@attributes, fn {kind, on, name} -> [{on, kind}, {name, kind}] end)
          )
 
-  # These say how something happened, and have no value: `{:click, tag, info}`.
-  @with_info [:click, :confirm, :focus, :blur]
+  # These bring a map of facts, `{:click, tag, info}`. The others bring what was entered or chosen.
+  @with_info [
+    :click,
+    :confirm,
+    :focus,
+    :blur,
+    :range,
+    :pointer,
+    :bounds,
+    :scroll,
+    :keydown,
+    :keyup
+  ]
 
   @type kind :: atom()
 

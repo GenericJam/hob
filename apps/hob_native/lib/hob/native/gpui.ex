@@ -18,10 +18,9 @@ defmodule Hob.Native.GPUI do
 
   ### Events
 
-  A window doesn't hear of the pointer, of keys, of how far a `<scroll>` is scrolled or of where an
-  element is. A tree that asks for one, with `phx-scroll` for example, fails to render. So does one
-  with a control that would need one: a drop target or something to drag, and a button that copies,
-  pastes or picks a file. Of a `<text_surface>` it hears Enter and the focus, not the edits.
+  A window doesn't hear of anything dragged or dropped, nor of the clipboard. A tree with a drop target
+  or something to drag fails to render, and so does one with a button that copies, pastes or picks a
+  file. Of a `<text_surface>` it hears Enter and the focus, not the edits.
 
   ### Pictures
 

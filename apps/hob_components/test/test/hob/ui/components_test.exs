@@ -221,7 +221,6 @@ defmodule Hob.UI.ComponentsTest do
     native = components |> Enum.flat_map(&Keyword.values(&1.events)) |> Enum.uniq()
 
     assert Enum.sort(native -- Keyword.values(Tag.names())) == [
-             :"phx-bounds-change",
              :"phx-clipboard-read",
              :"phx-clipboard-write",
              :"phx-copy",
@@ -236,11 +235,7 @@ defmodule Hob.UI.ComponentsTest do
              :"phx-item-drag-over",
              :"phx-item-drag-start",
              :"phx-item-drop",
-             :"phx-keydown",
-             :"phx-keyup",
-             :"phx-pointer",
              :"phx-range-geometry-change",
-             :"phx-scroll",
              :"phx-selection-change",
              :"phx-transaction",
              :"phx-viewport-change"

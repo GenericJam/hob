@@ -19,8 +19,12 @@ defmodule Hob.Window.TreeTest do
 
   test "an event no window hears of is refused, however deep it is" do
     refused = [
+      {~HOB|<div><div phx-item-drop="moved"><text>a</text></div></div>|,
+       ~r/phx-item-drop on a div: .*no event of that name yet/},
       {~HOB|<div><div phx-scroll="moved"><text>a</text></div></div>|,
-       ~r/phx-scroll on a div: .*no event of that name yet/},
+       ~r/phx-scroll on a div: .*never sends it/},
+      {~HOB"<div><div on_pointer={:a}></div></div>", ~r/on_pointer on a div without an id/},
+      {~HOB"<scroll on_bounds={:a}></scroll>", ~r/on_bounds on a scroll without an id/},
       {~HOB"<div><button on_press={:a}>a</button></div>",
        ~r/on_press on a button: .*no event of that name yet/},
       {~HOB"<div><text on_click={:a}>a</text></div>", ~r/on_click on a text: .*never sends it/},

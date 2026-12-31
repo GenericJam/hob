@@ -30,6 +30,7 @@ defmodule Hob.Window.Tree do
     for {name, value} when value != nil <- attrs, do: check_event!(name, type)
     element = %{element | attrs: Tag.put_names(attrs)}
     refuse_dead!(element)
+    refuse_unnamed!(element)
 
     %{element | children: Enum.map(children, &name_events/1)}
   end
@@ -95,6 +96,15 @@ defmodule Hob.Window.Tree do
   defp dead_enter?(attrs) do
     attrs[:"phx-submit"] == nil and attrs[:multiline] == true and attrs[:newlines] != false and
       attrs[:submit_policy] != "newline"
+  end
+
+  # The native side follows these by the element's ID.
+  @followed_by_id [on_pointer: :"phx-pointer", on_bounds: :"phx-bounds-change"]
+
+  defp refuse_unnamed!(%Element{type: type, attrs: attrs}) do
+    for {on, name} <- @followed_by_id, attrs[name] != nil, attrs[:id] in [nil, ""] do
+      raise RefusedError, "#{on} on a #{type} without an id; give the element one"
+    end
   end
 
   # ── Pictures ──────────────────────────────────────────────────────────────

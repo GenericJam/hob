@@ -1,0 +1,58 @@
+defmodule Hob.Native.GPUI.EventsTest do
+  use ExUnit.Case, async: true
+  use ExUnitProperties
+
+  alias Hob.Event.Tag
+  alias Hob.Native.GPUI.Events
+
+  @states [:range, :bounds, :scroll]
+
+  test "the pointer's phase is a word" do
+    pointer = &native(:pointer, :crop, [&1, 1.5, -2.0, 30.0, 40.0])
+
+    assert [{:pointer, :crop, down}, {:pointer, :crop, move}, {:pointer, :crop, up}] =
+             Events.from_native([pointer.(0.0), pointer.(1.0), pointer.(2.0)])
+
+    assert down == %{phase: :down, x: 1.5, y: -2.0, width: 30.0, height: 40.0}
+    assert %{phase: :move} = move
+    assert %{phase: :up} = up
+  end
+
+  test "of a place only the newest one waiting comes, and never another's" do
+    events = [
+      native(:range, :a, %{first: 0, last: 9}),
+      native(:change, :a, "x"),
+      native(:range, :b, %{first: 5, last: 6}),
+      native(:range, :a, %{first: 50, last: 59}),
+      native(:change, :a, "x")
+    ]
+
+    assert Events.from_native(events) == [
+             {:change, :a, "x"},
+             {:range, :b, %{first: 5, last: 6}},
+             {:range, :a, %{first: 50, last: 59}},
+             {:change, :a, "x"}
+           ]
+  end
+
+  property "only an older state with the same tag is left out, and the order stays" do
+    check all given <- list_of({member_of([:range, :scroll, :change]), member_of([:a, :b])}) do
+      told =
+        given
+        |> Enum.with_index()
+        |> Enum.map(fn {{kind, tag}, at} -> native(kind, tag, at) end)
+        |> Events.from_native()
+
+      numbers = Enum.map(told, &elem(&1, 2))
+      assert numbers == Enum.sort(numbers)
+
+      for {{kind, tag}, at} <- Enum.with_index(given) do
+        newer? = {kind, tag} in Enum.drop(given, at + 1)
+        assert {kind, tag, at} in told == (kind not in @states or not newer?)
+      end
+    end
+  end
+
+  defp native(kind, tag, value),
+    do: %{type: kind, window_id: 1, event: Tag.encode(kind, tag), value: value}
+end
