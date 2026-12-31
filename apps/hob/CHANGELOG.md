@@ -81,6 +81,9 @@
 
 ### Changed
 
+- `use Hob.Test` without `native:` no longer imports the helpers that only a native UI has: `press`,
+  `type`, `hover`, `focus`, `scroll`, `drag`, `resize`, `bounds`, `settle`, `advance`, `accessible` and
+  `aria_snapshot`. They clashed with a test's own helpers of these names. (#83)
 - `on_click` and `on_change` on an element of a `Hob.View` raise when it is rendered. They are for
   a `Hob.Window`; a view got an event it couldn't read, or none.
 - A control given without an event it needs, or with one it doesn't have, raises

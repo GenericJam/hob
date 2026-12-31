@@ -113,6 +113,10 @@ defmodule Hob.Test.WindowTest do
     def handle_info(message, socket), do: {:noreply, Socket.assign(socket, :heard, message)}
   end
 
+  # `Hob.Test` has functions with these names, for a native UI. They would clash.
+  defp press(window, tag), do: click(window, tag)
+  defp type(window, text), do: change(window, :title, text)
+
   describe "looking" do
     test "shows the assigns, the tree as it was written and its words" do
       window = open_window!(Notes, %{title: "Milk"}, session: %{user: "Ada"})
@@ -184,6 +188,11 @@ defmodule Hob.Test.WindowTest do
 
       for event <- [{:drop, {:drop, 1}, %{x: 1}}, {:submit, {:add, 1}, "c"}],
           do: assert(window |> dispatch(event) |> heard.() == event)
+    end
+
+    test "a test without a native UI can have a press/2 and a type/2 of its own" do
+      window = open_window!(Notes)
+      assert window |> type("Milk") |> press({:save, 1}) |> assigns() |> Map.fetch!(:saved) == 1
     end
 
     test "a menu item is clicked by its tag" do

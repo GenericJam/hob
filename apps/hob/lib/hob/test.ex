@@ -18,7 +18,9 @@ defmodule Hob.Test do
   `native_test` target.
 
   Both modes import one concise helper vocabulary; the first argument identifies
-  whether an interaction targets a window, a runtime or an interactive UI.
+  whether an interaction targets a window, a runtime or an interactive UI. Those that only
+  a native UI has, such as `press/3` and `type/2`, are imported with `native:` only, so
+  that a test without it can have helpers with these names.
 
   ## A `Hob.Window`
 
@@ -66,15 +68,34 @@ defmodule Hob.Test do
   alias Hob.Test.UI
   alias Hob.Test.Window
 
+  # Those that take nothing but a native UI.
+  @drawn_only [
+    accessible: 2,
+    advance: 2,
+    aria_snapshot: 1,
+    aria_snapshot: 2,
+    bounds: 2,
+    drag: 3,
+    focus: 2,
+    hover: 2,
+    press: 2,
+    press: 3,
+    resize: 2,
+    scroll: 3,
+    settle: 1,
+    type: 2
+  ]
+
   defmacro __using__(opts) do
     {native_opts, case_opts} = Keyword.pop(opts, :native)
 
     native_opts = session_opts!(:native, native_opts)
+    left_out = if native_opts, do: [], else: @drawn_only
 
     quote do
       use ExUnit.Case, unquote(case_opts)
 
-      import Hob.Test
+      import Hob.Test, except: unquote(left_out)
       import Hob.Tree, only: [all: 2, find: 2, find!: 2, path: 2]
 
       if unquote(native_opts != nil) do
