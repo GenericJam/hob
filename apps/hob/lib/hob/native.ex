@@ -66,7 +66,13 @@ defmodule Hob.Native do
       `{:drag_leave, tag, %{x: x, y: y}}` and `{:drop, tag, %{paths: paths, x: x, y: y}}` - files of
       another program, over a drop target and dropped on it. `x` and `y` count from the top left of
       the window.
+      Paths are binaries, as the system has them, and needn't be UTF-8. A drop of more than 16 MiB of
+      paths has `refused: :too_large` in place of `paths`, and no `:drag_enter` came before it.
     * `{:copy, tag, %{}}` - a text was put on the clipboard.
+    * `{:paste, tag, %{text: text, paths: paths}}` - what is on the clipboard, asked for by a button.
+      `text` is `nil` if there is none. `paths` are the files that were copied, where the system gives
+      them (macOS and Windows; on Linux their names come as the text). Of more than 16 MiB it is
+      `%{refused: :too_large}`.
 
   From a `<text_surface>`, all with the `:revision` of its `Hob.Text.Buffer`:
 
@@ -96,10 +102,8 @@ defmodule Hob.Native do
     * `{:sort, tag, column_id}` - the head of a column was clicked.
     * `{:cell_change, tag, [row_id, column_id]}` - another cell of a table was chosen.
     * `{:link, tag, link}` - a link in rich text was followed.
-    * `{:paste, tag, text}` - the text on the clipboard, asked for by a button. `nil` if there is none,
-      or more than 1 MiB.
     * `{:file, tag, result}` - the file the user picked: `{:ok, %{name: name, data: data}}`,
-      `:cancelled` or `{:error, reason}`.
+      with the name as a binary like any path, `:cancelled` or `{:error, reason}`.
 
   ### About the window
 
@@ -259,7 +263,8 @@ defmodule Hob.Native do
           | {:keydown | :keyup, tag :: term(), %{key: String.t()}}
           | {:drag_start | :drag_end, tag :: term(), %{drag_id: String.t()}}
           | {:drag_over | :drop, tag :: term(), %{drag_id: String.t(), side: :before | :after}}
-          | {:drag_enter | :drop, tag :: term(), %{paths: [Path.t()], x: number(), y: number()}}
+          | {:drag_enter | :drop, tag :: term(), %{paths: [binary()], x: number(), y: number()}}
+          | {:drop, tag :: term(), %{refused: :too_large, x: number(), y: number()}}
           | {:drag_over | :drag_leave, tag :: term(), %{x: number(), y: number()}}
           | {:copy, tag :: term(), %{}}
           | {:transaction, tag :: term(),
@@ -273,9 +278,10 @@ defmodule Hob.Native do
           | {:geometry, tag :: term(),
              %{ranges: [Hob.Text.RangeGeometry.t()], revision: non_neg_integer()}}
           | {:hit, tag :: term(), %{position: Hob.Text.Position.t(), revision: non_neg_integer()}}
-          | {:paste, tag :: term(), String.t() | nil}
+          | {:paste, tag :: term(), %{text: String.t() | nil, paths: [binary()]}}
+          | {:paste, tag :: term(), %{refused: :too_large}}
           | {:file, tag :: term(),
-             {:ok, %{name: String.t(), data: binary()}} | :cancelled | {:error, String.t()}}
+             {:ok, %{name: binary(), data: binary()}} | :cancelled | {:error, String.t()}}
 
   @type window_event :: {:window, :close_request}
 

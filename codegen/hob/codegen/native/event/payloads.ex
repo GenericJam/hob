@@ -25,7 +25,8 @@ defmodule Hob.Codegen.Native.Event.Payloads do
 
   @type transfer_payload :: %{
           required(:text) => R.option(String.t()),
-          required(:external_paths) => R.vec(String.t())
+          required(:external_paths) => R.vec(ExternalPath.t()),
+          required(:refused) => R.option(TransferRefusal.t())
         }
 
   @type transfer_event_value :: %{

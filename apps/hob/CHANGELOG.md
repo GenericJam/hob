@@ -68,6 +68,10 @@
   a `Hob.Window`; a view got an event it couldn't read, or none.
 - A control given without an event it needs, or with one it doesn't have, raises
   `Hob.Element.RefusedError`, which names both. It was an `ArgumentError`.
+- Dropped files come however many there are, and their paths are binaries that needn't be UTF-8. More than
+  64, or one such path, was refused without a word. A drop or a paste of more than 16 MiB isn't given, and
+  `Hob.Transfer.Payload` says so in `refused`; a paste of more than 1 MiB looked like an empty
+  clipboard. Copied files are in `external_paths` of a paste on macOS and Windows. (#63)
 
 ### Added
 

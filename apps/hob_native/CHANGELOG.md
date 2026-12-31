@@ -20,6 +20,8 @@
 - On Linux, `GPUI_HEADLESS` in the environment means nothing to an app: `HOB_HEADLESS=1`
   is the way to run one off the screen.
 
+- On Linux (X11) all files of a drop arrive. Of a long list only the first 4 KB did, some 60 files, the
+  last with its name cut off, and nothing of a list that the other program sent in pieces. (#63)
 - `Hob.Display.Native.set_menus/2` refuses a name, label, command or shortcut with a tab
   or line break in it, or that isn't UTF-8, with `{:error, {:invalid_menu_text, text}}`.
   Tabs and line breaks became spaces, so choosing such an item sent another command; text

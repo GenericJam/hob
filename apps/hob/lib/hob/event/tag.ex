@@ -96,6 +96,7 @@ defmodule Hob.Event.Tag do
     :drag_enter,
     :drag_leave,
     :copy,
+    :paste,
     :transaction,
     :selection,
     :viewport,

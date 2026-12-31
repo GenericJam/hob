@@ -160,6 +160,14 @@ pub struct Xdnd {
     drag_type: u32,
     retrieved: bool,
     position: Point<Pixels>,
+    // HOB PATCH: upstream reads the first 4 KB of the list of files, asks for it again at each
+    // move, and forgets a drop that comes before it.
+    /// The list has been asked for.
+    requested: bool,
+    /// What has come of a list the source sends in pieces.
+    pieces: Option<Vec<u8>>,
+    /// The files were dropped before the list was there.
+    dropped: bool,
 }
 
 #[derive(Debug)]
@@ -949,6 +957,31 @@ impl X11Client {
             .map(|window_reference| window_reference.window.clone())
     }
 
+    // HOB PATCH: tells the window of the files, and of the drop if that came first.
+    fn xdnd_files_arrived(&self, target: xproto::Window, window: X11WindowStatePtr, list: Vec<u8>) {
+        let mut state = self.0.borrow_mut();
+        state.xdnd_state.retrieved = true;
+        let (position, dropped) = (state.xdnd_state.position, state.xdnd_state.dropped);
+        drop(state);
+        window.handle_input(PlatformInput::FileDrop(FileDropEvent::Entered {
+            position,
+            paths: gpui::ExternalPaths(uri_list_paths(&list)),
+        }));
+        if !dropped {
+            return;
+        }
+        let state = self.0.borrow();
+        xdnd_send_finished(
+            &state.xcb_connection,
+            &state.atoms,
+            target,
+            state.xdnd_state.other_window,
+        );
+        drop(state);
+        window.handle_input(PlatformInput::FileDrop(FileDropEvent::Submit { position }));
+        self.0.borrow_mut().xdnd_state = Xdnd::default();
+    }
+
     fn handle_event(&self, event: Event) -> Option<()> {
         match event {
             Event::UnmapNotify(event) => {
@@ -996,6 +1029,8 @@ impl X11Client {
                 }
 
                 if event.type_ == state.atoms.XdndEnter {
+                    // HOB PATCH: nothing of an earlier drag that never ended.
+                    state.xdnd_state = Xdnd::default();
                     state.xdnd_state.other_window = atom;
                     if (arg1 & 0x1) == 0x1 {
                         state.xdnd_state.drag_type = xdnd_get_supported_atom(
@@ -1028,7 +1063,8 @@ impl X11Client {
                             px(pos.win_y as f32 / state.scale_factor),
                         );
                     }
-                    if !state.xdnd_state.retrieved {
+                    if !state.xdnd_state.requested {
+                        state.xdnd_state.requested = true;
                         check_reply(
                             || "Failed to convert selection for drag and drop",
                             state.xcb_connection.convert_selection(
@@ -1052,6 +1088,12 @@ impl X11Client {
                     drop(state);
                     window
                         .handle_input(PlatformInput::FileDrop(FileDropEvent::Pending { position }));
+                } else if event.type_ == state.atoms.XdndDrop
+                    && state.xdnd_state.requested
+                    && !state.xdnd_state.retrieved
+                {
+                    // HOB PATCH: `xdnd_files_arrived` ends it.
+                    state.xdnd_state.dropped = true;
                 } else if event.type_ == state.atoms.XdndDrop {
                     xdnd_send_finished(
                         &state.xcb_connection,
@@ -1066,44 +1108,25 @@ impl X11Client {
                     self.0.borrow_mut().xdnd_state = Xdnd::default();
                 }
             }
+            // HOB PATCH: the whole list of files, however long (`xdnd_take_property`).
             Event::SelectionNotify(event) => {
                 let window = self.get_window(event.requestor)?;
-                let state = self.0.borrow_mut();
-                let reply = get_reply(
-                    || "Failed to get XDND_DATA",
-                    state.xcb_connection.get_property(
-                        false,
-                        event.requestor,
-                        state.atoms.XDND_DATA,
-                        AtomEnum::ANY,
-                        0,
-                        1024,
-                    ),
-                )
-                .log_err();
-                let Some(reply) = reply else {
+                let mut state = self.0.borrow_mut();
+                if !state.xdnd_state.requested || state.xdnd_state.retrieved {
                     return Some(());
-                };
-                if let Ok(file_list) = str::from_utf8(&reply.value) {
-                    let paths: SmallVec<[_; 2]> = file_list
-                        .lines()
-                        .filter_map(|path| Url::parse(path).log_err())
-                        .filter_map(|url| match url.to_file_path() {
-                            Ok(url) => Some(url),
-                            Err(()) => {
-                                log::error!("Failed turn {url:?} into a file path");
-                                None
-                            }
-                        })
-                        .collect();
-                    let input = PlatformInput::FileDrop(FileDropEvent::Entered {
-                        position: state.xdnd_state.position,
-                        paths: gpui::ExternalPaths(paths),
-                    });
-                    drop(state);
-                    window.handle_input(input);
-                    self.0.borrow_mut().xdnd_state.retrieved = true;
                 }
+                let (kind, list) = if event.property == x11rb::NONE {
+                    log::error!("the source of a drag gave no list of its files");
+                    (x11rb::NONE, Vec::new())
+                } else {
+                    xdnd_take_property(&state.xcb_connection, &state.atoms, event.requestor)?
+                };
+                if kind == state.atoms.INCR {
+                    state.xdnd_state.pieces = Some(Vec::new());
+                    return Some(());
+                }
+                drop(state);
+                self.xdnd_files_arrived(event.requestor, window, list);
             }
             Event::ConfigureNotify(event) => {
                 let bounds = Bounds {
@@ -1124,6 +1147,25 @@ impl X11Client {
             }
             Event::PropertyNotify(event) => {
                 let window = self.get_window(event.window)?;
+                // HOB PATCH: the next piece of a long list of files. An empty one ends it.
+                let mut state = self.0.borrow_mut();
+                if event.atom == state.atoms.XDND_DATA
+                    && event.state == xproto::Property::NEW_VALUE
+                    && state.xdnd_state.pieces.is_some()
+                {
+                    let (_kind, piece) =
+                        xdnd_take_property(&state.xcb_connection, &state.atoms, event.window)?;
+                    let pieces = state.xdnd_state.pieces.get_or_insert_default();
+                    if !piece.is_empty() {
+                        pieces.extend(piece);
+                        return Some(());
+                    }
+                    let list = state.xdnd_state.pieces.take().unwrap_or_default();
+                    drop(state);
+                    self.xdnd_files_arrived(event.window, window, list);
+                    return Some(());
+                }
+                drop(state);
                 window
                     .property_notify(event)
                     .context("X11: Failed to handle property notify")
@@ -2507,13 +2549,57 @@ fn xdnd_get_supported_atom(
     .log_with_level(Level::Warn)
         && let Some(atoms) = reply.value32()
     {
-        for atom in atoms {
-            if xdnd_is_atom_supported(atom, supported_atoms) {
-                return atom;
-            }
+        // HOB PATCH: the files, also from a source that offers their names as a text first.
+        let offered: Vec<_> = atoms
+            .filter(|atom| xdnd_is_atom_supported(*atom, supported_atoms))
+            .collect();
+        if offered.contains(&supported_atoms.TextUriList) {
+            return supported_atoms.TextUriList;
+        }
+        if let Some(atom) = offered.first() {
+            return *atom;
         }
     }
     0
+}
+
+/// HOB PATCH: takes what the source of a drag has put on the window: its type, and all of it.
+/// Taking it away lets the source go on with the next piece.
+fn xdnd_take_property(
+    xcb_connection: &XCBConnection,
+    atoms: &XcbAtoms,
+    window: xproto::Window,
+) -> Option<(u32, Vec<u8>)> {
+    let reply = get_reply(
+        || "Failed to get XDND_DATA",
+        xcb_connection.get_property(true, window, atoms.XDND_DATA, AtomEnum::ANY, 0, u32::MAX / 4),
+    )
+    .log_err()?;
+    Some((reply.type_, reply.value))
+}
+
+/// HOB PATCH: the paths of a `text/uri-list`, byte for byte: a name needn't be UTF-8, whether the
+/// source writes such a byte as `%E9` or as it is.
+fn uri_list_paths(list: &[u8]) -> SmallVec<[PathBuf; 2]> {
+    list.split(|byte| *byte == b'\n')
+        .map(|line| line.trim_ascii())
+        .filter(|line| !line.is_empty() && !line.starts_with(b"#"))
+        .filter_map(|line| {
+            let mut uri = String::with_capacity(line.len());
+            for byte in line {
+                if byte.is_ascii() {
+                    uri.push(char::from(*byte));
+                } else {
+                    uri.push_str(&format!("%{byte:02X}"));
+                }
+            }
+            let path = Url::parse(&uri).log_err()?.to_file_path();
+            if path.is_err() {
+                log::error!("no file of this computer: {uri}");
+            }
+            path.ok()
+        })
+        .collect()
 }
 
 fn xdnd_send_finished(
@@ -3202,6 +3288,18 @@ fn keymap_keycodes(keys: &[u8; 31]) -> impl Iterator<Item = xproto::Keycode> + '
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // HOB PATCH: see `uri_list_paths`.
+    #[test]
+    fn a_uri_list_gives_paths_byte_for_byte() {
+        use std::os::unix::ffi::OsStrExt;
+
+        let list = b"# copied\r\nfile:///tmp/a%20b.png\r\nfile:///tmp/caf%E9\r\nfile:///tmp/r\xe9sum\xe9\r\nhttps://example.org/\r\nnot a uri\r\nfile:///tmp/last";
+        let paths = uri_list_paths(list);
+        let paths: Vec<_> = paths.iter().map(|path| path.as_os_str().as_bytes()).collect();
+        let expected: [&[u8]; 4] = [b"/tmp/a b.png", b"/tmp/caf\xe9", b"/tmp/r\xe9sum\xe9", b"/tmp/last"];
+        assert_eq!(paths, expected);
+    }
 
     // HOB PATCH: see `KeyEventCoalescer` and `is_auto_repeat_release`.
     fn key(detail: xproto::Keycode, time: xproto::Timestamp) -> xproto::KeyPressEvent {

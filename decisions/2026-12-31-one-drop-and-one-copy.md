@@ -37,5 +37,5 @@ Turned down:
 ## Consequences
 
 - The rule "write `on_` for `phx-`" doesn't hold for these. The table in the guide "Events of a window" does.
-- Still open: a drag of more than 64 files, or with a path that isn't UTF-8, is refused by the native side
-  without a word. That is so for a `Hob.View` too, and is a change in Rust.
+- A drag of more than 64 files, or with a path that isn't UTF-8, was refused without a word when this was
+  written. `2026-12-31-dropped-paths-are-binaries-without-a-count.md` changed that, and what a paste brings.

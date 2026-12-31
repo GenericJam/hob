@@ -80,15 +80,17 @@ The handler receives a canonical public payload:
 ```elixir
 def handle_event(
       "clipboard-read",
-      %{value: %Hob.Transfer.Payload{text: text, external_paths: []}},
+      %{value: %Hob.Transfer.Payload{text: text}},
       assigns
     ) do
   {:noreply, %{assigns | pasted_text: text}}
 end
 ```
 
-Clipboard text is valid UTF-8 and bounded to 1 MiB. A non-text, empty, or
-oversized clipboard produces `text: nil`; arbitrary MIME bytes are not exposed.
+Clipboard text is valid UTF-8. A non-text or empty clipboard produces `text: nil`; arbitrary MIME
+bytes are not exposed. Files that were copied are in `external_paths` on macOS and Windows; on Linux
+their names come as the text. A text of more than 16 MiB isn't given: `refused` is `:too_large`, and
+the log says so.
 When `phx-click` is also present, the clipboard event is emitted first.
 
 Write bounded text by pairing `clipboard_text` with
@@ -167,14 +169,13 @@ Payload bounds are:
 
 | Value | Bound |
 | --- | ---: |
-| Text | 1 MiB |
-| Unique external paths | 64 |
-| One UTF-8 path | 4 KiB |
-| All unique paths | 256 KiB |
+| Text | 16 MiB |
+| All unique paths together | 16 MiB |
 | Stable target ID | 128 bytes |
 
-Duplicate paths are removed in first-seen order. Invalid or unrepresentable
-UTF-8 paths are rejected rather than converted lossily.
+Duplicate paths are removed in first-seen order. A path is a binary, byte for byte as the system has it,
+and needn't be UTF-8: show it with `String.replace_invalid/1`. A drop of more than that brings no paths:
+the payload's `refused` is `:too_large`, no `:drag_enter` came before it, and the log names the target.
 
 ## Dragging items within a window
 

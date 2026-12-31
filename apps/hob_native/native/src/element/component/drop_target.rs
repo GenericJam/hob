@@ -37,7 +37,10 @@ impl ComponentDropTarget {
         let Ok(mut session) = self.session.lock() else {
             return;
         };
-        if let (Some(active), Some(event)) = (session.take(), self.leave_event.as_deref()) {
+        if let (Some(active), Some(event)) = (
+            session.take().filter(TransferSession::entered),
+            self.leave_event.as_deref(),
+        ) {
             emit_transfer(
                 &self.runtime,
                 crate::InputKind::DragLeave,
@@ -47,7 +50,7 @@ impl ComponentDropTarget {
                     target_id: &self.id,
                     session_id: active.session_id,
                     position: active.last_position,
-                    paths: None,
+                    offer: None,
                 },
             );
         }
@@ -145,7 +148,6 @@ pub(crate) fn render(
         ))
         .can_drop(|value, _window, _cx| value.is::<gpui::ExternalPaths>())
         .on_drag_move::<gpui::ExternalPaths>(move |event, _window, cx| {
-            let paths = bounded_paths(event.drag(cx));
             let Ok(mut session) = move_session.lock() else {
                 return;
             };
@@ -162,16 +164,26 @@ pub(crate) fn render(
                 return;
             }
             if session.is_none() {
-                let Some(paths) = paths else {
+                // Read once for a drag, not for each move: there may be thousands.
+                let offer = hob_core::transfer::paths(
+                    event
+                        .drag(cx)
+                        .paths()
+                        .iter()
+                        .map(std::path::PathBuf::as_path),
+                );
+                // A text from another program, or nothing.
+                if offer.as_ref().is_ok_and(Vec::is_empty) {
                     return;
-                };
+                }
                 let session_id = NEXT_TRANSFER_SESSION_ID.fetch_add(1, Ordering::Relaxed);
                 *session = Some(TransferSession {
                     session_id,
                     last_position: position,
-                    paths: paths.clone(),
+                    offer: offer.clone(),
                 });
-                if let Some(event_name) = enter_event.as_deref() {
+                // One that is too large is only told when it is dropped.
+                if let (Some(event_name), Ok(_paths)) = (enter_event.as_deref(), &offer) {
                     emit_transfer(
                         &move_runtime,
                         crate::InputKind::DragEnter,
@@ -181,13 +193,13 @@ pub(crate) fn render(
                             target_id: &move_target_id,
                             session_id,
                             position,
-                            paths: Some(paths),
+                            offer: Some(offer),
                         },
                     );
                 }
             }
             if let (Some(event_name), Some(session)) = (move_event.as_deref(), session.as_mut()) {
-                if session.last_position == position {
+                if session.last_position == position || session.offer.is_err() {
                     return;
                 }
                 session.last_position = position;
@@ -200,7 +212,7 @@ pub(crate) fn render(
                         target_id: &move_target_id,
                         session_id: session.session_id,
                         position,
-                        paths: None,
+                        offer: None,
                     },
                 );
             }
@@ -222,7 +234,7 @@ pub(crate) fn render(
                         target_id: &target_id,
                         session_id: active.session_id,
                         position: window.mouse_position(),
-                        paths: Some(active.paths),
+                        offer: Some(active.offer),
                     },
                 );
             }
@@ -235,7 +247,19 @@ pub(crate) fn render(
 struct TransferSession {
     session_id: u64,
     last_position: gpui::Point<gpui::Pixels>,
-    paths: Vec<String>,
+    offer: Offer,
+}
+
+/// The paths of a drag, or that they are too large.
+#[cfg(feature = "components")]
+type Offer = Result<Vec<Vec<u8>>, hob_core::transfer::TooLarge>;
+
+#[cfg(feature = "components")]
+impl TransferSession {
+    /// Whether the app was told that it came, and so has to be told that it left.
+    fn entered(&self) -> bool {
+        self.offer.is_ok()
+    }
 }
 
 #[cfg(feature = "components")]
@@ -247,7 +271,7 @@ fn terminate_session(
     target_id: &str,
     position: gpui::Point<gpui::Pixels>,
 ) {
-    if let (Some(active), Some(event)) = (session.take(), event) {
+    if let (Some(active), Some(event)) = (session.take().filter(TransferSession::entered), event) {
         emit_transfer(
             runtime,
             crate::InputKind::DragLeave,
@@ -257,22 +281,10 @@ fn terminate_session(
                 target_id,
                 session_id: active.session_id,
                 position,
-                paths: None,
+                offer: None,
             },
         );
     }
-}
-
-#[cfg(any(feature = "components", test))]
-fn bounded_path_strings<'a>(
-    paths: impl IntoIterator<Item = &'a std::path::Path>,
-) -> Option<Vec<String>> {
-    hob_core::transfer::bounded_path_strings(paths)
-}
-
-#[cfg(feature = "components")]
-fn bounded_paths(paths: &gpui::ExternalPaths) -> Option<Vec<String>> {
-    bounded_path_strings(paths.paths().iter().map(std::path::PathBuf::as_path))
 }
 
 #[cfg(feature = "components")]
@@ -280,7 +292,7 @@ struct TransferEmission<'a> {
     target_id: &'a str,
     session_id: u64,
     position: gpui::Point<gpui::Pixels>,
-    paths: Option<Vec<String>>,
+    offer: Option<Offer>,
 }
 
 #[cfg(feature = "components")]
@@ -291,10 +303,9 @@ fn emit_transfer(
     event: &str,
     emission: TransferEmission<'_>,
 ) {
-    let payload = emission.paths.map(|external_paths| crate::TransferPayload {
-        text: None,
-        external_paths,
-    });
+    let payload = emission
+        .offer
+        .map(|offer| crate::TransferPayload::of(offer.map(|paths| (None, paths))));
     // Template points, like the app's own lengths (window points at UI scale 1).
     let scale = f64::from(runtime.ui_scale());
     let _ = crate::push_event(
@@ -327,7 +338,6 @@ pub(crate) fn render(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::{Path, PathBuf};
 
     #[cfg(feature = "components")]
     #[gpui::test]
@@ -585,36 +595,51 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn bounds_and_deduplicates_external_paths() {
-        let paths = [
-            Path::new("/tmp/a"),
-            Path::new("/tmp/a"),
-            Path::new("/tmp/b"),
-        ];
-        assert_eq!(
-            bounded_path_strings(paths),
-            Some(vec!["/tmp/a".to_string(), "/tmp/b".to_string()])
-        );
+    /// The window has to hear of it, or the user drops and nothing happens.
+    #[cfg(feature = "components")]
+    #[gpui::test]
+    fn a_drag_that_is_too_large_is_told_when_it_is_dropped(cx: &mut gpui::TestAppContext) {
+        use gpui::{point, px, size, FileDropEvent, IntoElement};
+        use smallvec::smallvec;
+        use std::path::PathBuf;
 
-        let paths = (0..65)
-            .map(|index| PathBuf::from(format!("/{index}")))
-            .collect::<Vec<_>>();
-        assert_eq!(
-            bounded_path_strings(paths.iter().map(PathBuf::as_path)),
-            None
+        let runtime = std::sync::Arc::new(crate::runtime::RuntimeState::new());
+        let state = std::sync::Arc::new(crate::WindowState::new(drop_target_tree(), Vec::new()));
+        let runtime_for_view = runtime.clone();
+        let (view, cx) = cx.add_window_view(move |_window, _cx| {
+            crate::ElixirRoot::new(state, runtime_for_view, 7, false, false, false)
+        });
+        cx.draw(
+            point(px(0.0), px(0.0)),
+            size(px(200.0), px(120.0)),
+            |_window, _cx| view.clone().into_any_element(),
         );
-    }
+        let position = point(px(20.0), px(20.0));
+        let long = "a".repeat(hob_core::transfer::MAX_TRANSFER_BYTES + 1);
+        let entered = || FileDropEvent::Entered {
+            position,
+            paths: gpui::ExternalPaths(smallvec![PathBuf::from(&long)]),
+        };
 
-    #[test]
-    fn duplicate_paths_do_not_consume_aggregate_limit_twice() {
-        let long = format!("/{}", "a".repeat(hob_core::transfer::MAX_PATH_BYTES - 1));
-        let paths = (0..hob_core::transfer::MAX_PATHS)
-            .map(|_| PathBuf::from(&long))
-            .collect::<Vec<_>>();
+        cx.simulate_event(entered());
+        cx.simulate_event(FileDropEvent::Exited);
+        assert!(runtime.events.waiting().is_empty());
+
+        cx.simulate_event(entered());
+        cx.simulate_event(FileDropEvent::Pending {
+            position: point(px(30.0), px(25.0)),
+        });
+        cx.simulate_event(FileDropEvent::Submit { position });
+        let events = runtime.events.waiting();
+        assert_eq!(transfer_kinds(&events), vec!["drop"]);
+        let [crate::NativeEvent::Transfer { value, .. }] = &events[..] else {
+            panic!("one event");
+        };
+        let payload = value.payload.as_ref().expect("a payload");
         assert_eq!(
-            bounded_path_strings(paths.iter().map(PathBuf::as_path)),
-            Some(vec![long])
+            payload.refused,
+            Some(crate::event::TransferRefusal::TooLarge)
         );
+        assert!(payload.external_paths.is_empty());
     }
 }

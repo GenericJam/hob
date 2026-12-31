@@ -314,7 +314,7 @@ pub(crate) fn encode_file_dialog_event<'a>(
 pub(crate) fn encode_file_dialog_selected<'a>(
     env: Env<'a>,
     operation_id: u64,
-    name: String,
+    name: ExternalPath,
     size: u64,
     data: Term<'a>,
 ) -> NifResult<Term<'a>> {

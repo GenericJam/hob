@@ -370,7 +370,7 @@ defmodule Hob.Event do
     size = Map.get(value, :size)
     data = Map.get(value, :data)
 
-    valid_operation_id?(id) and bounded_string?(name, 4_096, false) and is_integer(size) and
+    valid_operation_id?(id) and is_binary(name) and name != "" and is_integer(size) and
       size >= 0 and is_binary(data) and byte_size(data) == size and size <= @max_file_read_bytes
   end
 

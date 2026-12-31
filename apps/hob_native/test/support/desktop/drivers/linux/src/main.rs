@@ -5,8 +5,9 @@ use x11rb::{
     protocol::{
         xproto::{
             AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConfigureWindowAux,
-            ConnectionExt, CreateWindowAux, EventMask, ImageFormat, PropMode, WindowClass,
-            KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
+            ConnectionExt, CreateWindowAux, EventMask, ImageFormat, PropMode, Property,
+            SelectionNotifyEvent, WindowClass, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
+            SELECTION_NOTIFY_EVENT,
         },
         xtest::ConnectionExt as _,
         Event,
@@ -29,11 +30,18 @@ fn main() -> Result<(), Box<dyn Error>> {
         [command] if command == "stale-window-manager" => stale_window_manager(),
         [command] if command == "clear-window-manager" => clear_window_manager(),
         [command, actions @ ..] if command == "keys" => keys(actions),
+        [command, window, x, y, list, how @ ..] if command == "drag-files" => drag_files(
+            window.parse()?,
+            (x.parse()?, y.parse()?),
+            &std::fs::read(list)?,
+            how,
+        ),
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "usage: hob-e2e-driver close-window WINDOW_ID | minimum-size WINDOW_ID | \
              capture-window WINDOW_ID PATH | window-manager | stale-window-manager | \
-             clear-window-manager | keys (down|up KEY)...",
+             clear-window-manager | keys (down|up KEY)... | \
+             drag-files WINDOW_ID X Y LIST_PATH [in-pieces] [drop-first]",
         )
         .into()),
     }
@@ -266,4 +274,123 @@ fn capture_window(window: u32, path: &str) -> Result<(), Box<dyn Error>> {
         file.write_all(&padding)?;
     }
     Ok(())
+}
+
+/// Drags files onto a window and drops them at a point of it, as a file manager does (XDND 5).
+/// `list` is the `text/uri-list` it offers. `in-pieces` sends that in pieces of 64 KB (INCR), as
+/// toolkits do with a long one, and `drop-first` drops before the window has been given it.
+/// Returns once the window has said that it is done.
+fn drag_files(
+    window: u32,
+    (x, y): (i16, i16),
+    list: &[u8],
+    how: &[String],
+) -> Result<(), Box<dyn Error>> {
+    let in_pieces = how.iter().any(|word| word == "in-pieces");
+    let drop_first = how.iter().any(|word| word == "drop-first");
+    let (connection, screen) = x11rb::connect(None)?;
+    let root = connection.setup().roots[screen].root;
+    let source = connection.generate_id()?;
+    let aux = CreateWindowAux::new();
+    let class = WindowClass::INPUT_ONLY;
+    connection
+        .create_window(0, source, root, 0, 0, 1, 1, 0, class, 0, &aux)?
+        .check()?;
+    let selection = atom(&connection, b"XdndSelection")?;
+    let uri_list = atom(&connection, b"text/uri-list")?;
+    let incr = atom(&connection, b"INCR")?;
+    let finished = atom(&connection, b"XdndFinished")?;
+    let copy = atom(&connection, b"XdndActionCopy")?;
+    connection
+        .set_selection_owner(source, selection, CURRENT_TIME)?
+        .check()?;
+
+    let tell = |name: &[u8], data: [u32; 5]| -> Result<(), Box<dyn Error>> {
+        let message = ClientMessageEvent::new(32, window, atom(&connection, name)?, data);
+        connection
+            .send_event(false, window, EventMask::NO_EVENT, message)?
+            .check()?;
+        Ok(())
+    };
+    let drop_files = || tell(b"XdndDrop", [source, 0, CURRENT_TIME, 0, 0]);
+    let at = connection
+        .translate_coordinates(window, root, x, y)?
+        .reply()?;
+    let place = (u32::from(at.dst_x as u16) << 16) | u32::from(at.dst_y as u16);
+    connection
+        .warp_pointer(x11rb::NONE, window, 0, 0, 0, 0, x, y)?
+        .check()?;
+    tell(b"XdndEnter", [source, 5 << 24, uri_list, 0, 0])?;
+    tell(b"XdndPosition", [source, 0, place, CURRENT_TIME, copy])?;
+
+    let mut pieces = list.chunks(65_536);
+    let mut sending = None;
+    let mut dropped = false;
+    loop {
+        match connection.wait_for_event()? {
+            Event::SelectionRequest(request) => {
+                if drop_first {
+                    drop_files()?;
+                    dropped = true;
+                    // Long enough for the window to have read it.
+                    thread::sleep(std::time::Duration::from_millis(200));
+                }
+                let (to, property) = (request.requestor, request.property);
+                if in_pieces {
+                    let watched =
+                        ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE);
+                    connection.change_window_attributes(to, &watched)?.check()?;
+                    let size = [u32::try_from(list.len())?];
+                    connection
+                        .change_property32(PropMode::REPLACE, to, property, incr, &size)?
+                        .check()?;
+                    sending = Some(property);
+                } else {
+                    connection
+                        .change_property8(PropMode::REPLACE, to, property, request.target, list)?
+                        .check()?;
+                }
+                let notice = SelectionNotifyEvent {
+                    response_type: SELECTION_NOTIFY_EVENT,
+                    sequence: 0,
+                    time: request.time,
+                    requestor: to,
+                    selection: request.selection,
+                    target: request.target,
+                    property,
+                };
+                connection
+                    .send_event(false, to, EventMask::NO_EVENT, notice)?
+                    .check()?;
+                if !in_pieces && !dropped {
+                    drop_files()?;
+                    dropped = true;
+                }
+            }
+            // The window has taken a piece: the next, and at last an empty one.
+            Event::PropertyNotify(notice)
+                if Some(notice.atom) == sending && notice.state == Property::DELETE =>
+            {
+                let piece = pieces.next().unwrap_or_default();
+                connection
+                    .change_property8(
+                        PropMode::REPLACE,
+                        notice.window,
+                        notice.atom,
+                        uri_list,
+                        piece,
+                    )?
+                    .check()?;
+                if piece.is_empty() {
+                    sending = None;
+                    if !dropped {
+                        drop_files()?;
+                        dropped = true;
+                    }
+                }
+            }
+            Event::ClientMessage(message) if message.type_ == finished => return Ok(()),
+            _ => {}
+        }
+    }
 }

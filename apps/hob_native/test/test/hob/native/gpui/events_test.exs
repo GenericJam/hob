@@ -2,6 +2,8 @@ defmodule Hob.Native.GPUI.EventsTest do
   use ExUnit.Case, async: true
   use ExUnitProperties
 
+  import ExUnit.CaptureLog
+
   alias Hob.Event.Tag
   alias Hob.Native.GPUI.Events
 
@@ -27,6 +29,29 @@ defmodule Hob.Native.GPUI.EventsTest do
           {%{operation_id: 1, status: :error, reason: "too big"}, {:error, "too big"}}
         ],
         do: assert(Events.from_native([native(:file, 7, native)]) == [{:file, 7, told}])
+  end
+
+  test "what was pasted, dropped or was too large, which the log says" do
+    path = <<"/tmp/caf", 233>>
+    given = %{text: nil, external_paths: [path], refused: nil}
+    refused = %{text: nil, external_paths: [], refused: :too_large}
+    drop = &native(:drop, :add, %{target_id: "zone", x: 1.0, y: 2.0, payload: &1})
+
+    assert Events.from_native([native(:paste, :in, given), drop.(given)]) == [
+             {:paste, :in, %{text: nil, paths: [path]}},
+             {:drop, :add, %{paths: [path], x: 1.0, y: 2.0}}
+           ]
+
+    log =
+      capture_log(fn ->
+        assert Events.from_native([native(:paste, :in, refused), drop.(refused)]) == [
+                 {:paste, :in, %{refused: :too_large}},
+                 {:drop, :add, %{refused: :too_large, x: 1.0, y: 2.0}}
+               ]
+      end)
+
+    assert log =~ "a paste wasn't taken"
+    assert log =~ ~s(files dropped on "zone" weren't taken)
   end
 
   test "of a place only the newest one waiting comes, and never another's" do

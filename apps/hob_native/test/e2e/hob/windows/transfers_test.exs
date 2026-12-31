@@ -85,6 +85,38 @@ defmodule Hob.Windows.TransfersE2ETest do
     assert_receive {:told, {:drop, {:add, 1}, %{paths: ^paths, x: 60.0, y: 70.0}}}, 30_000
   end
 
+  # From another program, through the X server. A long list comes in pieces.
+  for {name, how} <- [
+        {"at once", []},
+        {"in pieces", ["in-pieces"]},
+        {"dropped before the list is there", ["in-pieces", "drop-first"]}
+      ] do
+    @tag x11()
+    test "5,000 files, one with a name that isn't UTF-8, #{name}", %{windows: windows} do
+      view = fn _assigns ->
+        ~HOB"""
+        <div class="w-full h-full bg-white">
+          <UI.drop_target id="zone" class="w-[200px] h-[100px]" on_drag_enter={:enter} on_drop={:add}>
+            <text>Drop here</text>
+          </UI.drop_target>
+        </div>
+        """
+      end
+
+      live = live(windows, %{}, view)
+
+      paths = [
+        <<"/photos/caf", 233, ".jpg">> | for(n <- 2..5_000, do: "/photos/2026/holiday #{n}.jpg")
+      ]
+
+      Linux.drag_files!(live.window, 60, 50, paths, unquote(how))
+
+      assert_receive {:told, {:drag_enter, :enter, %{paths: ^paths}}}, 30_000
+      assert_receive {:told, {:drop, :add, %{paths: ^paths, x: x, y: y}}}, 30_000
+      assert {round(x), round(y)} == {60, 50}
+    end
+  end
+
   @tag x11()
   test "a button copies a text, and another reads it", %{windows: windows} do
     text = "café ✓ #{System.unique_integer([:positive])}"
@@ -103,7 +135,7 @@ defmodule Hob.Windows.TransfersE2ETest do
     assert_receive {:told, {:copy, {:copied, 1}, info}}, 30_000
     assert info == %{}
     click(live, "paste")
-    assert_receive {:told, {:paste, {:pasted, 1}, ^text}}, 30_000
+    assert_receive {:told, {:paste, {:pasted, 1}, %{text: ^text, paths: []}}}, 30_000
   end
 
   @tag x11()
@@ -139,7 +171,7 @@ defmodule Hob.Windows.TransfersE2ETest do
     keys(live, "ctrl+c")
     assert_receive {:told, {:copy, {:copied, :line}, %{}}}, 30_000
     click(live, "paste")
-    assert_receive {:told, {:paste, :pasted, "IO.puts(1)"}}, 30_000
+    assert_receive {:told, {:paste, :pasted, %{text: "IO.puts(1)"}}}, 30_000
   end
 
   defp drag_files(live, kind, x, y, paths) do

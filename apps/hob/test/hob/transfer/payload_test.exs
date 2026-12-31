@@ -1,5 +1,6 @@
 defmodule Hob.Transfer.PayloadTest do
   use ExUnit.Case, async: true
+  use ExUnitProperties
 
   alias Hob.Transfer.Payload
 
@@ -38,46 +39,59 @@ defmodule Hob.Transfer.PayloadTest do
            } = event.value
   end
 
-  test "builds bounded text and display-machine path facts" do
+  test "builds text and path facts, each path once" do
     payload = Payload.new(text: "hello", external_paths: ["/tmp/a", "/tmp/a", "/tmp/b"])
 
     assert Payload.to_payload(payload) == %{
              text: "hello",
-             external_paths: ["/tmp/a", "/tmp/b"]
+             external_paths: ["/tmp/a", "/tmp/b"],
+             refused: nil
            }
   end
 
-  test "accepts each independent boundary" do
-    assert %Payload{} = Payload.new(text: :binary.copy("x", 1_048_576))
-    assert %Payload{} = Payload.new(external_paths: List.duplicate("/tmp/a", 64))
-    assert %Payload{} = Payload.new(external_paths: [:binary.copy("x", 4_096)])
+  test "a path is what the system has: any bytes, any length, any number of them" do
+    paths =
+      [<<"/tmp/caf", 233>>, "/" <> :binary.copy("x", 5_000)] ++ for(n <- 1..5_000, do: "/#{n}")
+
+    assert %Payload{external_paths: ^paths} = Payload.new(external_paths: paths)
   end
 
-  test "rejects unbounded or malformed text and paths" do
-    assert_raise ArgumentError, ~r/no larger than 1 MiB/, fn ->
-      Payload.new(text: :binary.copy("x", 1_048_577))
+  property "paths come back as they were, whatever bytes they are" do
+    check all paths <- uniq_list_of(binary(min_length: 1)) do
+      payload = Payload.new(external_paths: paths)
+      assert payload.external_paths == paths
+      assert payload |> Payload.to_payload() |> Payload.new() == payload
+    end
+  end
+
+  test "only the size of all together is limited" do
+    most = :binary.copy("x", 16 * 1_024 * 1_024)
+    assert %Payload{} = Payload.new(text: most)
+    assert %Payload{} = Payload.new(external_paths: [most, most])
+
+    assert_raise ArgumentError, ~r/no larger than 16 MiB/, fn ->
+      Payload.new(text: most <> "x")
     end
 
-    paths = Enum.map(0..64, &"/tmp/#{&1}")
-
-    assert_raise ArgumentError, ~r/at most 64 unique external paths/, fn ->
-      Payload.new(external_paths: paths)
+    assert_raise ArgumentError, ~r/no more than 16 MiB/, fn ->
+      Payload.new(external_paths: [most, "x"])
     end
+  end
 
-    assert_raise ArgumentError, ~r/no larger than 4096 bytes/, fn ->
-      Payload.new(external_paths: [:binary.copy("x", 4_097)])
-    end
+  test "a refused one brings nothing" do
+    assert %Payload{text: nil, external_paths: []} = Payload.new(refused: :too_large)
 
-    assert_raise ArgumentError, ~r/valid UTF-8/, fn ->
-      Payload.new(text: <<255>>)
-    end
+    for odd <- [%{refused: :too_large, text: "a"}, %{refused: "secret"}],
+        do: assert_raise(ArgumentError, ~r/brings nothing/, fn -> Payload.new(odd) end)
+  end
 
-    assert_raise ArgumentError, ~r/valid UTF-8/, fn ->
-      Payload.new(external_paths: [<<255>>])
-    end
+  test "rejects malformed text and paths" do
+    assert_raise ArgumentError, ~r/valid UTF-8/, fn -> Payload.new(text: <<255>>) end
 
-    assert_raise ArgumentError, ~r/non-empty UTF-8 strings/, fn ->
-      Payload.new(external_paths: [""])
+    for paths <- [[""], [:a]] do
+      assert_raise ArgumentError, ~r/non-empty binaries/, fn ->
+        Payload.new(external_paths: paths)
+      end
     end
 
     assert_raise ArgumentError, ~r/must be a list/, fn ->

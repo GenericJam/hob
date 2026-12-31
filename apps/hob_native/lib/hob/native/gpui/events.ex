@@ -9,6 +9,7 @@ defmodule Hob.Native.GPUI.Events do
   alias Hob.Event.Tag
   alias Hob.Native.GPUI.Gaps
   alias Hob.Native.GPUI.TextEvents
+  alias Hob.Native.RefusedTransfer
 
   # Each says how things are now, so an older one that is still waiting says nothing more.
   @states [:range, :bounds, :scroll, :selection, :viewport, :caret, :geometry]
@@ -21,7 +22,10 @@ defmodule Hob.Native.GPUI.Events do
   takes long to load rows would otherwise load all those that were scrolled past.
   """
   @spec from_native([map()]) :: [Hob.Native.event()]
-  def from_native(events), do: events |> Enum.flat_map(&event/1) |> newest_states()
+  def from_native(events) do
+    Enum.each(events, &RefusedTransfer.log/1)
+    events |> Enum.flat_map(&event/1) |> newest_states()
+  end
 
   defp newest_states(events) do
     {events, _seen} =
@@ -84,11 +88,20 @@ defmodule Hob.Native.GPUI.Events do
   # Files of another program.
   defp value(kind, %{value: value}) when kind in [:drag_enter, :drag_over, :drag_leave, :drop] do
     place = Map.take(value, [:x, :y])
-    if value.payload, do: Map.put(place, :paths, value.payload.external_paths), else: place
+
+    case value.payload do
+      nil -> place
+      %{refused: nil, external_paths: paths} -> Map.put(place, :paths, paths)
+      %{refused: reason} -> Map.put(place, :refused, reason)
+    end
   end
 
   defp value(:copy, _native), do: %{}
-  defp value(:paste, native), do: native.value.text
+
+  defp value(:paste, %{value: %{refused: nil} = value}),
+    do: %{text: value.text, paths: value.external_paths}
+
+  defp value(:paste, %{value: %{refused: reason}}), do: %{refused: reason}
 
   defp value(:file, %{value: value}) do
     case value do
