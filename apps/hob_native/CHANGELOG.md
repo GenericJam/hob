@@ -26,6 +26,11 @@
 
 ### Added
 
+- macOS no longer slows the Erlang VM down while the app's windows are covered or hidden
+  (App Nap): a process that wakes up every second was up to 28 seconds late. The Mac still
+  goes to sleep by itself. `config :hob, app_nap: true` allows it again
+  (`Hob.Display.Native.app_nap?/0`). (#41)
+
 - `THIRD_PARTY_NOTICES.md` in `priv` and in the precompiled archives: the licences of
   everything in the native library and of the Elixir packages hob needs. The release of an
   app carries it. (GenericJam/hob#3)

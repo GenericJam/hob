@@ -56,7 +56,8 @@ defmodule Hob.MixProject do
       {:file_system, "~> 1.0", optional: true},
       {:req, "~> 0.5", optional: true},
       {:phoenix_live_view, "~> 1.2.8"},
-      {:safe_rpc, "~> 0.1.14"},
+      # 0.1.15 to 0.1.17 hold plug at 1.20, which has CVE-2026-155471.
+      {:safe_rpc, "~> 0.1.14 and < 0.1.15"},
       {:stream_data, "~> 1.4", only: [:dev, :test], runtime: false},
       {:ex_doc, "~> 0.40.3", only: :dev, runtime: false}
     ]
