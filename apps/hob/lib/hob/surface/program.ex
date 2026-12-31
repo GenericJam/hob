@@ -304,6 +304,10 @@ defmodule Hob.Surface.Program do
   def handle_info({reader, {:started, os_pid}}, %{reader: reader} = state),
     do: {:noreply, %{state | os_pid: os_pid}}
 
+  # The computer stood still, or was very busy. That passes, unlike the other reasons.
+  def handle_info({reader, {:not_started, :guard_timeout}}, %{reader: reader} = state),
+    do: {:noreply, program_ended(state, {:not_started, :guard_timeout})}
+
   def handle_info({reader, {:not_started, reason}}, %{reader: reader} = state),
     do: {:noreply, give_up(state, {:not_started, reason})}
 
@@ -640,6 +644,10 @@ defmodule Hob.Surface.Program do
   defp sentence(:no_hello), do: "It didn't say hello in time and was killed"
   defp sentence({:refused, reason}), do: "It was killed for what it sent: #{inspect(reason)}"
   defp sentence({:lost, reason}), do: "It was lost: #{inspect(reason)}"
+
+  defp sentence({:not_started, :guard_timeout}),
+    do: "It couldn't be started: the shell that guards it didn't answer"
+
   defp sentence({:not_started, reason}), do: "It couldn't be started: #{inspect(reason)}"
 
   defp sentence({:unsupported_versions, versions}),

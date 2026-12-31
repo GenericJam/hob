@@ -71,9 +71,17 @@ defmodule Hob.Surface.OSProcess do
   exec "$@" 3<&- 4<&-
   """
 
+  # A computer that tries to go to sleep and can't freezes every process for up to 20 seconds
+  # on Linux, and the clock goes on. So this is for a guard that will never answer.
+  @guard_timeout 30_000
+
   @doc """
   Starts `command`, an executable and its arguments, for the caller, which gets
   `{port, {:data, bytes}}` and `{port, {:exit_status, status}}` from both ports.
+
+  Options are `:env`, `:cd` and `:guard_timeout`, how many milliseconds the guard has to
+  answer (#{@guard_timeout}). `{:error, :guard_timeout}` means that it didn't. Nothing was
+  started then, and trying again can work.
   """
   @spec start([String.t(), ...], keyword()) :: {:ok, t()} | {:error, term()}
   def start([executable | args], opts \\ []) do
@@ -85,14 +93,14 @@ defmodule Hob.Surface.OSProcess do
     cond do
       path == nil -> {:error, {:not_found, executable}}
       opts[:cd] && not File.dir?(opts[:cd]) -> {:error, {:not_found, opts[:cd]}}
-      true -> start(:os.type(), path, args, options)
+      true -> start(:os.type(), path, args, options, opts[:guard_timeout] || @guard_timeout)
     end
   end
 
   defp env(false), do: false
   defp env(value), do: to_charlist(value)
 
-  defp start({:unix, _name}, path, args, options) do
+  defp start({:unix, _name}, path, args, options, timeout) do
     name = "hob-surface-" <> Integer.to_string(:rand.uniform(2 ** 64), 36)
     pipe = System.tmp_dir!() |> Path.expand() |> Path.join(name)
     tools = Enum.map(["rm", "cat"], &(System.find_executable(&1) || &1))
@@ -109,14 +117,14 @@ defmodule Hob.Surface.OSProcess do
       {^guard, {:exit_status, status}} ->
         {:error, {:guard_failed, status}}
     after
-      5_000 ->
+      timeout ->
         send(guard, {self(), :close})
-        {:error, :guard_failed}
+        {:error, :guard_timeout}
     end
   end
 
   # `set /p` reads a line and fails when there is none, at the end of the input.
-  defp start({:win32, _name}, path, args, options) do
+  defp start({:win32, _name}, path, args, options, _timeout) do
     port = open(path, args, options)
     os_pid = os_pid(port)
     command = "set /p _= || taskkill /F /T /PID #{os_pid} >nul 2>&1"

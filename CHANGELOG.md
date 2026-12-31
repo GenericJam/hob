@@ -10,6 +10,8 @@
 
 ### Fixed
 
+- A surface's program is started again when the computer stood still during its start. Before, the
+  surface gave up for good after five seconds.
 - A control in an app whose library has none is named in the message. It said "argument error". (#71)
 
 ## 0.1.0-rc.1 - 2026-12-31
