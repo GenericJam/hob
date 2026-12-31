@@ -18,6 +18,7 @@ defmodule Hob.Windows.DarkStartE2ETest do
     end
   end
 
+  asked = System.monotonic_time(:millisecond)
   {:ok, windows} = Hob.Windows.start_link(native: Hob.Native.GPUI)
   {:ok, _id, _pid} = Hob.Windows.open(windows, :first, First, %{test: self()})
 
@@ -29,23 +30,32 @@ defmodule Hob.Windows.DarkStartE2ETest do
     end
   end
 
-  IO.puts("told " <> Enum.join(told.(told, []), " "))
+  first =
+    receive do
+      {:told, {:window, :appearance, appearance}} -> appearance
+    end
+
+  took = System.monotonic_time(:millisecond) - asked
+  IO.puts("told " <> Enum.join([took | told.(told, [first])], " "))
   System.halt(0)
   """
 
   @tag x11()
   test "on a dark desktop the first window is dark from the start" do
-    # Drawing takes a while too: an answer after 100 ms comes in time without any wait.
-    env = dark_desktop(200)
+    # A window's first frame takes time too, how long depends on the machine. The desktop answers
+    # when a window that didn't wait would have been drawn already.
+    assert {drawn_after, ["dark"]} = appearances(dark_desktop(0))
+    env = dark_desktop(drawn_after + 100)
     # On a busy machine it can come too late.
-    assert Enum.any?(1..3, fn _ -> appearances(env) == ["dark"] end)
+    assert Enum.any?(1..3, fn _ -> match?({_ms, ["dark"]}, appearances(env)) end)
   end
 
   @tag x11()
   test "a desktop that is slow to answer doesn't hold the first window up" do
-    assert appearances(dark_desktop(2_000)) == ["light", "dark"]
+    assert {_ms, ["light", "dark"]} = appearances(dark_desktop(2_000))
   end
 
+  # What the first window of a new VM hears, and after how many milliseconds it hears the first.
   defp appearances(env) do
     code_path = for path <- :code.get_path(), do: ["-pa", to_string(path)]
     args = List.flatten(code_path) ++ ["-e", @told]
@@ -53,7 +63,8 @@ defmodule Hob.Windows.DarkStartE2ETest do
     {output, status} = System.cmd(elixir, args, env: env, stderr_to_stdout: true)
     assert status == 0, output
     assert [_, told] = Regex.run(~r/^told (.*)$/m, output), output
-    String.split(told)
+    [took | appearances] = String.split(told)
+    {String.to_integer(took), appearances}
   end
 
   # A session bus of its own, with a portal that takes `delay` ms to say that the desktop is dark.
