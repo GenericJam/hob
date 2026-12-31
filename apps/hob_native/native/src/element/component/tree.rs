@@ -47,6 +47,9 @@ struct VisibleTree {
     item_height: f32,
     /// The layer and tree generation the tree was rendered in (`crate::inspect::in_layer`).
     layer: (u64, u64),
+    /// The events the view had handled when it rendered this tree. The window may have a newer one
+    /// by the time the rows render.
+    acknowledged_events: u64,
 }
 
 #[cfg(feature = "components")]
@@ -175,6 +178,7 @@ pub(crate) fn render(
             crate::inspect::current_layer(),
             crate::inspect::current_generation(),
         ),
+        acknowledged_events: context.acknowledged_events,
     };
     let processor = context.cx.processor(move |root, range, window, cx| {
         let (layer, generation) = visible_tree.layer;
@@ -295,7 +299,7 @@ fn render_visible(
 
     let runtime = root.runtime.clone();
     let window_id = root.window_id;
-    let acknowledged_events = root.window_state.acknowledged_events();
+    let acknowledged_events = tree.acknowledged_events;
     let tree_id = tree.id.as_str();
     let Some(component) = root.components.tree_mut(tree_id) else {
         return Vec::new();

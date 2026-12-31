@@ -40,6 +40,9 @@ struct VisibleList {
     item_height: f32,
     /// The layer and tree generation the list was rendered in (`crate::inspect::in_layer`).
     layer: (u64, u64),
+    /// The events the view had handled when it rendered this tree. The window may have a newer one
+    /// by the time the rows render.
+    acknowledged_events: u64,
 }
 
 #[cfg(feature = "components")]
@@ -149,6 +152,7 @@ pub(crate) fn render(
             crate::inspect::current_layer(),
             crate::inspect::current_generation(),
         ),
+        acknowledged_events: context.acknowledged_events,
     };
     let processor = context.cx.processor(move |root, range, window, cx| {
         let (layer, generation) = visible_list.layer;
@@ -283,7 +287,7 @@ fn render_visible_items(
 
     let runtime = root.runtime.clone();
     let window_id = root.window_id;
-    let acknowledged_events = root.window_state.acknowledged_events();
+    let acknowledged_events = list.acknowledged_events;
     let list_id = list.id.as_str();
     let Some(component) = root.components.virtual_list_mut(list_id) else {
         return Vec::new();

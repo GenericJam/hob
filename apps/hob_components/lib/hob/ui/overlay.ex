@@ -9,6 +9,7 @@ defmodule Hob.UI.Overlay do
 
   alias Hob.Components.Schema, as: ComponentsSchema
   alias Hob.Element
+  alias Hob.Element.RefusedError
   alias Hob.Template.Component.Slot
 
   require ComponentsSchema
@@ -233,7 +234,7 @@ defmodule Hob.UI.Overlay do
   end
 
   defp dropdown_menu_item!(%Slot{} = slot) do
-    attrs = Map.new(slot.attrs)
+    attrs = slot |> without_tags!(:item) |> Map.fetch!(:attrs) |> Map.new()
     value = dropdown_menu_item_value!(slot)
     disabled = Map.get(attrs, :disabled, false)
     checked = Map.get(attrs, :checked, false)
@@ -317,15 +318,24 @@ defmodule Hob.UI.Overlay do
   defp optional_slot!(assigns, name, component) do
     case Map.get(assigns, name, []) do
       [] -> nil
-      [%Slot{} = slot] -> slot
+      [%Slot{} = slot] -> without_tags!(slot, name)
       _other -> raise ArgumentError, "#{component} accepts at most one :#{name} slot"
     end
   end
 
   defp one_slot!(assigns, name, component) do
     case Map.get(assigns, name, []) do
-      [%Slot{} = slot] -> slot
+      [%Slot{} = slot] -> without_tags!(slot, name)
       _other -> raise ArgumentError, "#{component} requires exactly one :#{name} slot"
     end
+  end
+
+  # A slot sends no events: a click on one is the overlay's.
+  defp without_tags!(%Slot{attrs: attrs} = slot, name) do
+    for {on, _event} <- Hob.Event.Tag.names(), Keyword.get(attrs, on) != nil do
+      raise RefusedError.never_sent(on, "slot :#{name}")
+    end
+
+    slot
   end
 end

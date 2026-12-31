@@ -371,6 +371,58 @@ fn os_accessibility<'a>(
 ) -> NifResult<Term<'a>> {
     os_accessibility_impl(env, runtime, window_id)
 }
+#[rustler::nif(schedule = "DirtyIo")]
+#[allow(unused_variables)]
+fn window_process_open<'a>(env: Env<'a>, window: Term<'a>) -> NifResult<Term<'a>> {
+    window_process_open_impl(env, window)
+}
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(unused_variables)]
+fn window_process_update<'a>(
+    env: Env<'a>,
+    window_id: u64,
+    tree: Term<'a>,
+) -> NifResult<Term<'a>> {
+    window_process_update_impl(env, window_id, tree)
+}
+#[rustler::nif]
+#[allow(unused_variables)]
+fn window_process_drain<'a>(env: Env<'a>, window_id: u64) -> NifResult<Term<'a>> {
+    window_process_drain_impl(env, window_id)
+}
+#[rustler::nif]
+#[allow(unused_variables)]
+fn window_process_focus<'a>(env: Env<'a>, window_id: u64) -> NifResult<Term<'a>> {
+    window_process_focus_impl(env, window_id)
+}
+#[rustler::nif]
+#[allow(unused_variables)]
+fn window_process_follow_focus<'a>(
+    env: Env<'a>,
+    process: Term<'a>,
+) -> NifResult<Term<'a>> {
+    window_process_follow_focus_impl(env, process)
+}
+#[rustler::nif]
+#[allow(unused_variables)]
+fn window_process_keep<'a>(env: Env<'a>, window_id: u64) -> NifResult<Term<'a>> {
+    window_process_keep_impl(env, window_id)
+}
+#[rustler::nif]
+#[allow(unused_variables)]
+fn window_process_close<'a>(env: Env<'a>, window_id: u64) -> NifResult<Term<'a>> {
+    window_process_close_impl(env, window_id)
+}
+#[rustler::nif]
+#[allow(unused_variables)]
+fn window_process_runtime<'a>(env: Env<'a>, window_id: u64) -> NifResult<Term<'a>> {
+    window_process_runtime_impl(env, window_id)
+}
+#[rustler::nif]
+#[allow(unused_variables)]
+fn window_process_dropped<'a>(env: Env<'a>) -> NifResult<Term<'a>> {
+    window_process_dropped_impl(env)
+}
 fn decode_update<'a>(request: UpdateRequest<'a>) -> NifResult<(u64, ElementNode)> {
     match decode_tree(request.tree) {
         Ok(tree) => Ok((request.window_id, tree)),

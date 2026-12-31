@@ -5,7 +5,8 @@ defmodule Hob.Window.CrashReport do
   Adapted from `Mob.CrashReport`. Exceptions carry the terms they failed on: a `KeyError`'s
   message prints the map it searched, and a `FunctionClauseError`'s top stack frame holds
   the arguments. So of a crash the exception's module, the arities and the lines survive, not
-  its message or arguments. An exit reason that isn't a crash keeps its atoms, so that
+  its message or arguments. `Hob.Element.RefusedError` keeps its message, which only holds
+  names from the template. An exit reason that isn't a crash keeps its atoms, so that
   `{:shutdown, :closed}` still says something. A message keeps its tag and loses its payload,
   atoms included: a toggle's `true` is the user's.
 
@@ -15,12 +16,16 @@ defmodule Hob.Window.CrashReport do
 
   import Kernel, except: [reraise: 3]
 
+  alias Hob.Element.RefusedError
+
   defmodule RedactedError do
     @moduledoc "Stands in for a raised exception, so formatters still print a banner."
 
-    defexception [:exception]
+    defexception [:exception, :message]
 
     @impl true
+    def message(%{message: message}) when message != nil, do: message
+
     def message(%{exception: exception}) do
       "#{inspect(exception)} (message withheld: exception messages can carry assigns)"
     end
@@ -224,6 +229,10 @@ defmodule Hob.Window.CrashReport do
   defp keep_atoms(_term), do: :redacted
 
   defp redact_exception(%RedactedError{} = redacted, _stacktrace), do: redacted
+
+  # Its own words are safe.
+  defp redact_exception(%RefusedError{message: message}, _stacktrace),
+    do: %RedactedError{exception: RefusedError, message: message}
 
   defp redact_exception(error, stacktrace) do
     exception = Exception.normalize(:error, error, stacktrace)

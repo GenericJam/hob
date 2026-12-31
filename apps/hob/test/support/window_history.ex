@@ -14,11 +14,14 @@ defmodule Hob.TestSupport.WindowHistory do
     * a tree the native side refused is sent again, or a newer one, and keeps the same rules;
     * a window that closes itself has handled everything, unless what it handled last closed
       it. One that is closed by the coordinator was killed, and may leave anything;
-    * nothing happens after the window has closed, until it is opened again.
+    * nothing happens after the window has closed, until it is opened again;
+    * a window whose process was killed is kept, and the next one starts from nothing: what waited
+      or came meanwhile is never handled, and its first tree counts it all the same.
   """
 
   @new %{
     open?: false,
+    kept?: false,
     queued: [],
     unhandled: [],
     batch: [],
@@ -38,6 +41,7 @@ defmodule Hob.TestSupport.WindowHistory do
   defp check([], model, seen) do
     cond do
       not model.open? -> :ok
+      model.kept? -> broken("no process took the window over", seen)
       model.queued != [] -> broken("events were never drained", seen)
       model.unhandled != [] -> broken("drained events were never handled", seen)
       model.refused? -> broken("a refused tree was never sent again", seen)
@@ -68,7 +72,26 @@ defmodule Hob.TestSupport.WindowHistory do
 
   defp step(_entry, %{open?: false}), do: "something happened after the window closed"
 
+  defp step({:keep, dropped}, %{queued: queued}) when dropped != queued,
+    do: "a window was kept with something else than what was queued"
+
+  defp step({:keep, dropped}, model),
+    do: %{@new | open?: true, kept?: true, drained: model.drained + length(dropped)}
+
+  defp step({:take_over, frame}, %{kept?: true} = model) do
+    if frame.tree == contents(@new),
+      do: %{model | kept?: false, shown: frame.tree},
+      else: "taken over with a state left over"
+  end
+
+  defp step({:take_over, _frame}, _model), do: "taken over from a process"
+
+  defp step({:close, [], :other}, %{kept?: true} = model), do: %{model | open?: false}
+  defp step({:unheard, _event}, %{kept?: true} = model), do: model
+
   defp step(:focus, model), do: model
+
+  defp step(_entry, %{kept?: true}), do: "something happened while no process had the window"
 
   defp step({:push, event}, model), do: %{model | queued: model.queued ++ [event]}
 

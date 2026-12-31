@@ -426,7 +426,7 @@ fn handle_non_stop_command(session: &mut TestSession, command: TestCommand) {
     match command {
         TestCommand::Render { tree, reply } => {
             let view = session.view.clone();
-            let acknowledged_events = session.runtime.delivered_events();
+            let acknowledged_events = session.runtime.events.drained();
             view.update(&mut session.context.cx, |root, cx| {
                 root.window_state.replace_tree(*tree, acknowledged_events);
                 cx.notify();
@@ -607,8 +607,9 @@ fn handle_non_stop_command(session: &mut TestSession, command: TestCommand) {
         TestCommand::Events { reply } => {
             let result = session
                 .runtime
-                .take_events()
-                .ok_or_else(|| "native_test_lock_failed".to_string());
+                .events
+                .drain()
+                .map_err(|_closed| "native_test_closed".to_string());
             let _ = reply.send(result);
         }
         TestCommand::A11y { reply } => {

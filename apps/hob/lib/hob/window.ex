@@ -2,8 +2,8 @@ defmodule Hob.Window do
   @moduledoc """
   What an app author writes: one window, run in a process of its own.
 
-  Nothing native shows such a window yet; what can be shown today is a `Hob.View` in a
-  `Hob.WindowSpec`, run by `Hob.Runtime`.
+  `Hob.Windows` opens it, and `Hob.Native.GPUI` shows it; its docs say what is still missing there
+  that a `Hob.View` in `Hob.Runtime` has. The menus of `c:menus/1` are the largest piece.
 
   Only `render/1` is required. Three things differ from LiveView:
 
@@ -25,11 +25,18 @@ defmodule Hob.Window do
 
   @doc """
   Prepares the window, in its own process, before it is shown. Without it the window's
-  arguments become its assigns. Runs again if the window's process has to be restarted.
+  arguments become its assigns. Runs again if the window's process has to be restarted; the window
+  shows its last picture until then.
   """
   @callback mount(args :: map(), session :: map(), socket()) :: {:ok, socket()} | {:error, term()}
 
-  @doc "The window's contents."
+  @doc """
+  The window's contents, in `~HOB`. `on_click={tag}` on an element that can be clicked, such as a
+  `<div>` or a `<button>`, and `on_change={tag}` on a control say what `c:handle_info/2` hears, with
+  any term as the tag. No other event reaches a window yet. A tree that waits for one that never
+  comes fails to render, and so does one with a control that would look alive and do nothing, as a
+  dropdown menu with items to choose. The log says which it was (`Hob.Element.RefusedError`).
+  """
   @callback render(assigns :: map()) :: tree()
 
   @doc """
@@ -58,7 +65,8 @@ defmodule Hob.Window do
   @callback handle_close(socket()) :: {:close, socket()} | {:stay, socket()}
 
   @doc """
-  Cleans up as the window's process ends. The native window is closed first. Doesn't run if
+  Cleans up as the window's process ends. The native window is closed first, unless the process
+  crashed: then it stays for the next one, which starts once this is done. Doesn't run if
   the window was never shown, or if its process was killed, as it is when it takes longer
   than the `:close_timeout` of `Hob.Windows.start_link/1`.
   """
@@ -75,6 +83,8 @@ defmodule Hob.Window do
   defmacro __using__(_opts) do
     quote do
       @behaviour Hob.Window
+
+      import Hob.Template, only: [sigil_HOB: 2]
     end
   end
 end

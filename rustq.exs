@@ -295,6 +295,22 @@ generate "native-stubs", "apps/hob/lib/hob/native/generated.ex" do
           test_crash: MetaAST.function!(Hob.Codegen.Native.Window, :test_crash),
           observe_input: MetaAST.function!(Hob.Codegen.Native.Window, :observe_input),
           os_accessibility: MetaAST.function!(Hob.Codegen.Native.Window, :os_accessibility),
+          window_process_open: MetaAST.function!(Hob.Codegen.Native.Window, :window_process_open),
+          window_process_update:
+            MetaAST.function!(Hob.Codegen.Native.Window, :window_process_update),
+          window_process_drain:
+            MetaAST.function!(Hob.Codegen.Native.Window, :window_process_drain),
+          window_process_focus:
+            MetaAST.function!(Hob.Codegen.Native.Window, :window_process_focus),
+          window_process_follow_focus:
+            MetaAST.function!(Hob.Codegen.Native.Window, :window_process_follow_focus),
+          window_process_keep: MetaAST.function!(Hob.Codegen.Native.Window, :window_process_keep),
+          window_process_close:
+            MetaAST.function!(Hob.Codegen.Native.Window, :window_process_close),
+          window_process_runtime:
+            MetaAST.function!(Hob.Codegen.Native.Window, :window_process_runtime),
+          window_process_dropped:
+            MetaAST.function!(Hob.Codegen.Native.Window, :window_process_dropped),
           put_resource: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :put_resource),
           drop_resource: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :drop_resource),
           stream_open: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :stream_open),

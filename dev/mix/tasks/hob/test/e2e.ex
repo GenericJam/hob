@@ -22,6 +22,9 @@ defmodule Mix.Tasks.Hob.Test.E2e do
        apps/hob_native/test/e2e/hob/native/multi_window_topology_test.exs
        apps/hob_native/test/e2e/hob/native/covered_window_test.exs
      )},
+    {"windows with a process", ~w(
+       apps/hob_native/test/e2e/hob/native/window_process_test.exs
+     )},
     {"remote display", ~w(apps/hob_native/test/e2e/hob/remote)},
     {"agent tooling", ~w(apps/hob_dev/test/e2e)},
     {"native controls and examples", ~w(

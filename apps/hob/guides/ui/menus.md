@@ -120,7 +120,7 @@ is shown as `開く(O)…`, and without `:letter` it has none.
 once, in development. Give it the app's name, which About and a Mac's app menu show:
 
 ```elixir
-{Hob.Windows, native: MyApp.Native, app_name: "Notes"}
+{Hob.Windows, native: Hob.Native.GPUI, app_name: "Notes"}
 ```
 
 For the Settings item, or another option, give it the function to read menus with. It is called only

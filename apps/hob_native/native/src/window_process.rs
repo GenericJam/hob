@@ -1,0 +1,568 @@
+//! Windows with a process of their own: the native side of the behaviour `Hob.Native`
+//! (`Hob.Native.GPUI`). Its docs are the contract; this is how it is kept.
+//!
+//! Each open window has a runtime to itself (`RuntimeState`), with a queue of its own
+//! (`crate::event_queue`), so everything that draws a window and sends its events is the code
+//! the old path uses. What differs hangs on `RuntimeState::own_window`: with one, its process is
+//! told of waiting events, and the focus is followed.
+//!
+//! `WINDOWS` says which IDs are open and whose they are. The thread that draws never takes its
+//! lock, and no call holds it while it waits or decodes a tree.
+//!
+//! A window outlives its process. `window_process_keep_impl` takes it from the dead one, and the
+//! next process to open the same ID gets it, with everything that is native in it: its place, its
+//! focus, the caret in a text field.
+//!
+//! A NIF runs on after its process was killed, and the window may be closed or have another
+//! process by then. So a call looks its window up once and then works on that one. Once closed it
+//! takes no tree and no event, whatever has its ID by then, and a tree is only taken from the
+//! process that has the window (`WindowState::replace_tree_of`).
+
+use crate::event_queue::{Closed, Pushed, Told};
+use crate::runtime::RuntimeState;
+use crate::window::{SharedWindow, WindowCommandReply, WindowState};
+use crate::*;
+use rustler::{Error, LocalPid, OwnedEnv};
+use std::collections::HashMap;
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Mutex, MutexGuard, PoisonError,
+};
+
+/// What a process is told about window `window_id`: `{:hob_events, window_id}` or
+/// `{:hob_close_request, window_id}`.
+pub(crate) struct Notice {
+    process: LocalPid,
+    told: Told,
+    window_id: u64,
+}
+
+impl Notice {
+    /// What has to be told after an event was queued in `runtime`, if anything.
+    pub(crate) fn of(runtime: &RuntimeState, pushed: &Pushed) -> Option<Self> {
+        let (process, told) = pushed.tell?;
+        Some(Self {
+            process,
+            told,
+            window_id: runtime.own_window?,
+        })
+    }
+
+    /// Only from the thread that draws: `send_and_clear` panics on a thread of the BEAM. A
+    /// process that is gone needs no notice.
+    pub(crate) fn send(&self) {
+        let _ = OwnedEnv::new().send_and_clear(&self.process, |env| self.message(env));
+    }
+
+    /// From a NIF, whose environment is `env`.
+    pub(crate) fn send_from(&self, env: Env) {
+        let _ = env.send(&self.process, self.message(env));
+    }
+
+    fn message<'a>(&self, env: Env<'a>) -> Term<'a> {
+        let told = match self.told {
+            Told::Events => atoms::hob_events(),
+            Told::CloseRequest => atoms::hob_close_request(),
+        };
+        (told, self.window_id).encode(env)
+    }
+}
+
+#[derive(Clone)]
+struct ProcessWindow {
+    id: u64,
+    /// None while the window is kept for its next process.
+    process: Option<LocalPid>,
+    /// Which of the window's processes that is (`WindowState::next_owner`).
+    owner: u64,
+    runtime: ResourceArc<RuntimeResource>,
+    state: SharedWindow,
+    /// Ends the wait of the `open` that made the window.
+    opened: WindowCommandReply,
+}
+
+static WINDOWS: Mutex<Option<HashMap<u64, Arc<ProcessWindow>>>> = Mutex::new(None);
+
+/// Events that nobody will see, because their window closed before they were drained.
+static DROPPED: AtomicU64 = AtomicU64::new(0);
+
+/// How long a window may take to open. Software rendering can take long over the first.
+const OPEN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+type Windows = HashMap<u64, Arc<ProcessWindow>>;
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn with_windows<T>(work: impl FnOnce(&mut Windows) -> T) -> T {
+    work(lock(&WINDOWS).get_or_insert_default())
+}
+
+pub(crate) fn count_dropped(events: usize) {
+    DROPPED.fetch_add(events as u64, Ordering::Relaxed);
+}
+
+fn unknown_window() -> Error {
+    Error::Term(Box::new(atoms::unknown_window()))
+}
+
+/// The open window `id`, whoever asks.
+fn find(id: u64) -> NifResult<Arc<ProcessWindow>> {
+    with_windows(|windows| windows.get(&id).cloned())
+        .filter(|window| window.is_open())
+        .ok_or_else(unknown_window)
+}
+
+/// The open window `id`, if the calling process is the one it belongs to.
+fn own(env: Env, id: u64) -> NifResult<Arc<ProcessWindow>> {
+    find(id).and_then(|window| {
+        if window.process == Some(env.pid()) {
+            Ok(window)
+        } else {
+            Err(unknown_window())
+        }
+    })
+}
+
+/// A tree that can't be read is an answer, not a crash: a crash would cost the window its state.
+fn readable<T>(result: NifResult<T>) -> NifResult<T> {
+    result.map_err(|error| match error {
+        Error::Term(_) => error,
+        _other => Error::Term(Box::new(atoms::invalid_tree())),
+    })
+}
+
+impl ProcessWindow {
+    fn is_open(&self) -> bool {
+        !self.runtime.state.events.is_closed()
+    }
+
+    fn command(&self, command: WindowCommand) -> NifResult<()> {
+        self.runtime
+            .command_tx
+            .unbounded_send(command)
+            .map_err(|_| Error::Term(Box::new("hob_runtime_stopped")))
+    }
+
+    /// Has the newest tree drawn, unless that is asked for already.
+    fn redraw(&self) -> NifResult<()> {
+        if self.state.ask_for_redraw() {
+            self.command(WindowCommand::Redraw {
+                runtime_id: self.runtime.id,
+                window_id: self.id,
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Ends the window. The queue is what says so: from here on no call finds the window, and no
+    /// event gets in. Returns how many events were still waiting, and whose window it was.
+    fn close(&self) -> Result<(usize, Option<LocalPid>), Closed> {
+        let (waiting, process) = self.runtime.state.events.close()?;
+        count_dropped(waiting);
+        // Closed here, so the runtime has nothing left to stop once the last call lets go of it.
+        self.runtime.stopped.store(true, Ordering::Release);
+        // Refused only by a GPUI that has stopped, and its windows with it.
+        let _ = self.command(WindowCommand::Close {
+            runtime_id: self.runtime.id,
+            window_id: self.id,
+            reply: self.opened.clone(),
+        });
+        let _ = self.opened.try_send(Err("closed".to_string()));
+        Ok((waiting, process))
+    }
+}
+
+/// Opens a window for the calling process and waits until it is there, or gives it the one that
+/// is kept for it: on a dirty IO scheduler.
+pub(crate) fn window_process_open_impl<'a>(env: Env<'a>, window: Term<'a>) -> NifResult<Term<'a>> {
+    let config = readable(window.decode::<Decoded>().and_then(normalize))?;
+    let kept = find(config.id)
+        .ok()
+        .filter(|window| window.process.is_none());
+    match kept {
+        Some(window) => take_over(env, &window, config.tree),
+        None => open(env, config),
+    }
+}
+
+/// Gives the calling process a window whose process has died. Its first tree is drawn after
+/// everything the user did before: nobody will answer that any more.
+fn take_over<'a>(env: Env<'a>, kept: &Arc<ProcessWindow>, tree: Term<'a>) -> NifResult<Term<'a>> {
+    let runtime = &kept.runtime.state;
+    let tree = readable(ui_scale::decoding(runtime.ui_scale(), || decode_tree(tree)))?;
+    let window = Arc::new(ProcessWindow {
+        process: Some(alive(env)?),
+        ..(**kept).clone()
+    });
+
+    with_windows(|windows| {
+        let process = alive(env)?;
+        // It may have been closed, or its keeper may have taken it back.
+        if !windows
+            .get(&kept.id)
+            .is_some_and(|current| Arc::ptr_eq(current, kept))
+        {
+            return Err(unknown_window());
+        }
+        let generation = kept
+            .state
+            .replace_tree_of(kept.owner, tree, runtime.events.drained())
+            .ok_or_else(unknown_window)?;
+        runtime
+            .events
+            .take_over(process, generation)
+            .map_err(|Closed| unknown_window())?;
+        windows.insert(kept.id, window.clone());
+        Ok(())
+    })?;
+    window.redraw()?;
+    Ok(atoms::ok().encode(env))
+}
+
+/// The calling process, unless it has been killed.
+fn alive(env: Env) -> NifResult<LocalPid> {
+    let process = env.pid();
+    if process.is_alive(env) {
+        Ok(process)
+    } else {
+        Err(Error::Term(Box::new(atoms::notify_is_dead())))
+    }
+}
+
+fn open<'a>(env: Env<'a>, config: Config<'a>) -> NifResult<Term<'a>> {
+    let id = config.id;
+    let runtime = RuntimeResource::of_window(id, env.pid())
+        .map_err(|reason| Error::Term(Box::new(reason)))?;
+    let tree = readable(ui_scale::decoding(runtime.state.ui_scale(), || {
+        decode_tree(config.tree)
+    }))?;
+    let state =
+        Arc::new(WindowState::new(tree, Vec::new()).with_release_focus(config.release_focus));
+    // Room for every answer: the window's, its closing's, and that of the call that closes it.
+    let (opened, answer) = std::sync::mpsc::sync_channel(3);
+    let command = open_command(&runtime, config, state.clone(), opened.clone());
+    let window = Arc::new(ProcessWindow {
+        id,
+        process: Some(env.pid()),
+        owner: 0,
+        runtime: ResourceArc::new(runtime),
+        state,
+        opened,
+    });
+
+    // One step: whoever closes the window of a process that was killed does it after the kill,
+    // so it either finds the window here, or the process is found dead here. And the command to
+    // close it comes after the one to open it.
+    with_windows(|windows| {
+        alive(env)?;
+        if windows.get(&id).is_some_and(|window| window.is_open()) {
+            return Err(Error::Term(Box::new(atoms::already_open())));
+        }
+        window.command(command)?;
+        windows.insert(id, window.clone());
+        Ok(())
+    })?;
+
+    let reason = match answer.recv_timeout(OPEN_TIMEOUT) {
+        Ok(Ok(())) => return Ok(atoms::ok().encode(env)),
+        Ok(Err(reason)) => reason,
+        Err(_no_answer) => "hob_command_timeout".to_string(),
+    };
+    // After an error there is no window, not even one that would still come. If this process was
+    // killed, the next one may have taken it over already, and has to look.
+    if let Ok((_waiting, Some(process))) = window.close() {
+        if process != env.pid() {
+            let notice = Notice {
+                process,
+                told: Told::Events,
+                window_id: id,
+            };
+            // Not from here: the BEAM sends nothing for a process that is dead.
+            std::thread::spawn(move || notice.send());
+        }
+    }
+    forget(id, &window.runtime);
+    Err(Error::Term(Box::new(reason)))
+}
+
+/// Takes window `id` out of `WINDOWS`, unless its ID is another window's by now.
+fn forget(id: u64, runtime: &ResourceArc<RuntimeResource>) {
+    with_windows(|windows| {
+        if windows
+            .get(&id)
+            .is_some_and(|current| current.runtime.id == runtime.id)
+        {
+            windows.remove(&id);
+        }
+    });
+}
+
+/// Gives the window a new tree: on a dirty CPU scheduler, for the decoding.
+pub(crate) fn window_process_update_impl<'a>(
+    env: Env<'a>,
+    id: u64,
+    tree: Term<'a>,
+) -> NifResult<Term<'a>> {
+    let window = own(env, id)?;
+    let runtime = &window.runtime.state;
+    // Before the decoding: the tree was drawn after the events drained up to this call.
+    let drained = runtime.events.drained();
+    let tree = readable(ui_scale::decoding(runtime.ui_scale(), || decode_tree(tree)))?;
+    if !window.is_open() {
+        return Err(unknown_window());
+    }
+    // None as well if the window is another process's by now.
+    window
+        .state
+        .replace_tree_of(window.owner, tree, drained)
+        .ok_or_else(unknown_window)?;
+    window.redraw()?;
+    Ok(atoms::ok().encode(env))
+}
+
+/// Takes the window's events, as the maps the old path sends (`encode_native_event`).
+pub(crate) fn window_process_drain_impl(env: Env, id: u64) -> NifResult<Term> {
+    let events = own(env, id)?
+        .runtime
+        .state
+        .events
+        .drain()
+        .map_err(|Closed| unknown_window())?;
+    let events = events
+        .into_iter()
+        .map(|event| encode_native_event(env, event))
+        .collect::<NifResult<Vec<Term>>>()?;
+    Ok((atoms::ok(), events).encode(env))
+}
+
+/// Asks for the focus. The system may refuse, and nothing tells of that.
+pub(crate) fn window_process_focus_impl(env: Env, id: u64) -> NifResult<Term> {
+    let window = find(id)?;
+    window.command(WindowCommand::Activate {
+        runtime_id: window.runtime.id,
+        window_id: id,
+        focus: true,
+        reply: nobody(),
+    })?;
+    Ok(atoms::ok().encode(env))
+}
+
+/// Keeps the window of a process that has died for the next one. The calling process is told if
+/// the user asks to close it until then.
+pub(crate) fn window_process_keep_impl(env: Env, id: u64) -> NifResult<Term> {
+    let keeper = env.pid();
+    let kept = with_windows(|windows| {
+        let window = windows
+            .get(&id)
+            .filter(|window| window.is_open())
+            .ok_or_else(unknown_window)?;
+        if window.process.is_some_and(|process| process.is_alive(env)) {
+            return Err(Error::Term(Box::new(atoms::process_is_alive())));
+        }
+        let kept = window
+            .runtime
+            .state
+            .events
+            .keep(keeper)
+            .map_err(|Closed| unknown_window())?;
+        let window = ProcessWindow {
+            process: None,
+            owner: window.state.next_owner(),
+            ..(**window).clone()
+        };
+        windows.insert(id, Arc::new(window));
+        Ok(kept)
+    })?;
+    count_dropped(kept.dropped);
+    if kept.close_requested {
+        let told = Told::CloseRequest;
+        Notice {
+            process: keeper,
+            told,
+            window_id: id,
+        }
+        .send_from(env);
+    }
+    Ok(atoms::ok().encode(env))
+}
+
+/// Closes the window and says how many of its events nobody saw.
+pub(crate) fn window_process_close_impl(env: Env, id: u64) -> NifResult<Term> {
+    let window = with_windows(|windows| windows.remove(&id)).ok_or_else(unknown_window)?;
+    let (waiting, _process) = window.close().map_err(|Closed| unknown_window())?;
+    Ok((atoms::ok(), waiting as u64).encode(env))
+}
+
+/// The runtime of an open window, for the calls that look at one (`inspect_layout`,
+/// `capture_window`, `frame_token`).
+pub(crate) fn window_process_runtime_impl(env: Env, id: u64) -> NifResult<Term> {
+    Ok((atoms::ok(), find(id)?.runtime.clone()).encode(env))
+}
+
+pub(crate) fn window_process_dropped_impl(env: Env) -> NifResult<Term> {
+    Ok((atoms::ok(), DROPPED.load(Ordering::Relaxed)).encode(env))
+}
+
+/// For a command whose answer nobody waits for.
+fn nobody() -> WindowCommandReply {
+    std::sync::mpsc::sync_channel(1).0
+}
+
+struct Follower {
+    process: Option<LocalPid>,
+    /// The window it was last told of.
+    focused: Option<u64>,
+    /// That window has closed. Its ID may be another's by the time that one gets the focus.
+    closed: bool,
+    /// How often the focus has moved.
+    moves: u64,
+}
+
+static FOLLOWER: Mutex<Follower> = Mutex::new(Follower {
+    process: None,
+    focused: None,
+    closed: false,
+    moves: 0,
+});
+
+/// From now on `process` is told which window has the focus. It starts without windows: those
+/// without a process that an earlier one left behind are closed, or nobody ever could. Refused
+/// while that one lives.
+pub(crate) fn window_process_follow_focus_impl<'a>(
+    env: Env<'a>,
+    process: Term<'a>,
+) -> NifResult<Term<'a>> {
+    let process = process.decode::<LocalPid>()?;
+    {
+        let mut follower = lock(&FOLLOWER);
+        if follower
+            .process
+            .is_some_and(|before| before != process && before.is_alive(env))
+        {
+            return Ok((atoms::error(), atoms::already_followed()).encode(env));
+        }
+        follower.process = Some(process);
+    }
+    let left_behind = with_windows(|windows| {
+        let left = |window: &Arc<ProcessWindow>| {
+            !window.process.is_some_and(|process| process.is_alive(env))
+        };
+        windows
+            .extract_if(|_id, window| left(window))
+            .collect::<Vec<_>>()
+    });
+    for (_id, window) in left_behind {
+        let _ = window.close();
+    }
+    Ok(atoms::ok().encode(env))
+}
+
+#[derive(Debug, PartialEq)]
+enum Look {
+    Tell(Option<u64>),
+    /// Again in a moment, if this is still the last move by then: between two windows none has
+    /// the focus.
+    Again(u64),
+    Nothing,
+}
+
+impl Follower {
+    /// `focused` has the focus as it moves, or a moment after the move numbered `since`.
+    fn look(&mut self, focused: Option<u64>, since: Option<u64>) -> Look {
+        match since {
+            Some(moved) if moved != self.moves => return Look::Nothing,
+            Some(_last_move) => {}
+            None => self.moves += 1,
+        }
+        if self.focused == focused && !self.closed {
+            Look::Nothing
+        } else if focused.is_none() && since.is_none() {
+            Look::Again(self.moves)
+        } else {
+            self.focused = focused;
+            self.closed = false;
+            Look::Tell(focused)
+        }
+    }
+}
+
+/// Window `id`, whose runtime is `runtime`, has left the screen, and with it the focus it may
+/// have had. If nobody asked for that its process is told to look.
+pub(crate) fn window_taken_away(runtime: &RuntimeState, id: u64) {
+    if let Ok((waiting, process)) = runtime.events.close() {
+        count_dropped(waiting);
+        if let Some(process) = process {
+            Notice {
+                process,
+                told: Told::Events,
+                window_id: id,
+            }
+            .send();
+        }
+    }
+    let mut follower = lock(&FOLLOWER);
+    follower.closed |= follower.focused == Some(id);
+}
+
+/// Tells the follower which window has the focus, unless it knows (`Follower::look`). Returns the
+/// move after which to look again in a moment. From the thread that draws.
+pub(crate) fn tell_focus(focused: Option<u64>, since: Option<u64>) -> Option<u64> {
+    let mut follower = lock(&FOLLOWER);
+    match follower.look(focused, since) {
+        Look::Tell(focused) => {
+            if let Some(process) = follower.process {
+                let _ = OwnedEnv::new()
+                    .send_and_clear(&process, |env| (atoms::hob_focus(), focused).encode(env));
+            }
+            None
+        }
+        Look::Again(moved) => Some(moved),
+        Look::Nothing => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn follower(focused: Option<u64>) -> Follower {
+        Follower {
+            process: None,
+            focused,
+            closed: false,
+            moves: 0,
+        }
+    }
+
+    #[test]
+    fn a_focus_that_goes_from_window_to_window_is_never_told_as_lost() {
+        let mut follower = follower(Some(1));
+        assert_eq!(follower.look(None, None), Look::Again(1));
+        assert_eq!(follower.look(Some(2), None), Look::Tell(Some(2)));
+        // It leaves the second one too. The look after the first move comes now, and too early.
+        assert_eq!(follower.look(None, None), Look::Again(3));
+        assert_eq!(follower.look(None, Some(1)), Look::Nothing);
+        assert_eq!(follower.look(Some(1), None), Look::Tell(Some(1)));
+        assert_eq!(follower.look(Some(1), Some(3)), Look::Nothing);
+    }
+
+    #[test]
+    fn a_focus_that_is_gone_is_told_once() {
+        let mut follower = follower(Some(1));
+        assert_eq!(follower.look(None, None), Look::Again(1));
+        assert_eq!(follower.look(None, None), Look::Again(2));
+        assert_eq!(follower.look(None, Some(1)), Look::Nothing);
+        assert_eq!(follower.look(None, Some(2)), Look::Tell(None));
+        assert_eq!(follower.look(None, None), Look::Nothing);
+    }
+
+    #[test]
+    fn a_window_that_takes_the_id_of_a_closed_one_is_told() {
+        let mut follower = follower(Some(1));
+        follower.closed = true;
+        assert_eq!(follower.look(Some(1), None), Look::Tell(Some(1)));
+        assert_eq!(follower.look(Some(1), None), Look::Nothing);
+    }
+}

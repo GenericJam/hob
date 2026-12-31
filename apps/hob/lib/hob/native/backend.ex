@@ -279,6 +279,40 @@ defmodule Hob.Native.Backend do
   @doc "Waits until a window drew a stream's frame `seq` or a later one."
   def stream_await(stream, seq, timeout_ms), do: call(:stream_await, [stream, seq, timeout_ms])
 
+  @doc """
+  Opens a window for the calling process, which gets `{:hob_events, id}` when events wait
+  (`Hob.Native.GPUI`). `window` is what `open_window/2` takes.
+  """
+  def window_process_open(window), do: call(:window_process_open, [window])
+
+  @doc "Gives the calling process's window a new tree, without waiting until it is drawn."
+  def window_process_update(window_id, tree),
+    do: call(:window_process_update, [window_id, tree])
+
+  @doc "Takes the events of the calling process's window."
+  def window_process_drain(window_id), do: call(:window_process_drain, [window_id])
+
+  @doc "Asks for the focus for a window that has a process."
+  def window_process_focus(window_id), do: call(:window_process_focus, [window_id])
+
+  @doc "Has `pid` told which window that has a process gets the focus."
+  def window_process_follow_focus(pid), do: call(:window_process_follow_focus, [pid])
+
+  @doc "Keeps the window of a process that has died, for the next one to open the same ID."
+  def window_process_keep(window_id), do: call(:window_process_keep, [window_id])
+
+  @doc "Closes a window that has a process. Returns how many of its events nobody saw."
+  def window_process_close(window_id), do: call(:window_process_close, [window_id])
+
+  @doc """
+  The native runtime of a window that has a process, for the functions here that look at a
+  window: `inspect_layout/2`, `capture_window/3`, `frame_token/2`.
+  """
+  def window_process_runtime(window_id), do: call(:window_process_runtime, [window_id])
+
+  @doc "How many events of windows that have a process were dropped, as they had closed."
+  def window_process_dropped, do: call(:window_process_dropped, [])
+
   @doc "Drains pending native events."
   def drain_events(runtime), do: call(:drain_events, [runtime])
 

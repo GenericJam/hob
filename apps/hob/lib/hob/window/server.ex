@@ -30,6 +30,7 @@ defmodule Hob.Window.Server do
   alias Hob.Socket
   alias Hob.Window.Async
   alias Hob.Window.CrashReport
+  alias Hob.Window.Tree
 
   defstruct [
     :module,
@@ -208,12 +209,14 @@ defmodule Hob.Window.Server do
       # The app's terminate/2 may take its time. The coordinator sees to it that it ends, and
       # has to know the reason by then: OTP only logs it afterwards.
       reason = CrashReport.reason(reason)
+      stopped? = CrashReport.stopped?(reason)
 
-      if CrashReport.stopped?(reason),
+      if stopped?,
         do: send(state.coordinator, {:hob_window_closed, state.window_id, self()}),
         else: send(state.coordinator, {:hob_window_crashed, state.window_id, self(), reason})
 
-      close_native(state)
+      # After a crash the coordinator keeps the window for the next process, or closes it.
+      if stopped? or not Process.alive?(state.coordinator), do: close_native(state)
     end
   catch
     kind, crash -> CrashReport.reraise(kind, crash, __STACKTRACE__)
@@ -221,6 +224,7 @@ defmodule Hob.Window.Server do
     # Before the app cleans up, or a task could still write what terminate/2 is saving.
     Async.stop_all(state.tasks)
     if state.frame, do: run_terminate(CrashReport.reason(reason), state)
+    if state.open?, do: close_if_alone(state)
     CrashReport.scrub_process()
   end
 
@@ -288,6 +292,23 @@ defmodule Hob.Window.Server do
           CrashReport.format(reason)
       )
     end
+  end
+
+  # The coordinator may go while this process ends. The next one closes the windows without a
+  # process, but this one still has its own then. So somebody looks once it has none: if the
+  # coordinator is gone by then nobody else will close it, and if it goes later, the next one does.
+  defp close_if_alone(state) do
+    window = Map.take(state, [:native, :window_id, :name])
+    {process, coordinator} = {self(), state.coordinator}
+
+    spawn(fn ->
+      monitor = Process.monitor(process)
+
+      receive do
+        {:DOWN, ^monitor, :process, ^process, _reason} ->
+          unless Process.alive?(coordinator), do: close_native(window)
+      end
+    end)
   end
 
   defp run_terminate(reason, state) do
@@ -438,7 +459,7 @@ defmodule Hob.Window.Server do
   defp frame(assigns, %{module: module} = state) do
     described = if function_exported?(module, :menus, 1), do: module.menus(assigns), else: []
     {_described, menus, _problems} = read = read_menus(described, state)
-    {%{tree: module.render(assigns), menus: menus}, read}
+    {%{tree: Tree.encode(module.render(assigns)), menus: menus}, read}
   end
 
   defp read_menus(described, %{menus_read: {described, _menus, _problems} = read}), do: read
