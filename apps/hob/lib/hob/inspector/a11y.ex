@@ -927,8 +927,19 @@ defmodule Hob.Inspector.A11y do
   defp contrast_subject?(element) do
     element.visible and element.enabled and
       ((element.tag == "text" and not blank?(element[:text])) or
-         (element.tag in @component_tags and not blank?(element.name)))
+         (element.tag in @component_tags and not blank?(element.name) and
+            not empty_input?(element)))
   end
+
+  # An input doesn't draw its label, only what is typed or the placeholder. With neither,
+  # the color that contrasts most with its background is its border.
+  defp empty_input?(%{tag: "ui_input", attrs: attrs} = element) do
+    # The model keeps a masked input's value to itself.
+    value = if element.masked, do: attrs[:value], else: element.value
+    blank?(value) and blank?(attrs[:placeholder])
+  end
+
+  defp empty_input?(_element), do: false
 
   # `{:ok, text, background}` from the recorded styles, or `:unknown`: the text run's own
   # background and the colors painted before it under its centre, down to the first
