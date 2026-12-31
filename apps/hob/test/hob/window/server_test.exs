@@ -3,6 +3,8 @@ defmodule Hob.Window.ServerTest do
 
   import ExUnit.CaptureLog
 
+  alias Hob.Element
+  alias Hob.Event.Tag
   alias Hob.Menu
   alias Hob.Socket
   alias Hob.TestSupport.FakeNative, as: Fake
@@ -12,6 +14,18 @@ defmodule Hob.Window.ServerTest do
 
   @moduletag :capture_log
   @secret "SECRET-ASSIGN"
+
+  defmodule Titled do
+    use Hob.Window
+
+    @impl Hob.Window
+    def render(%{typo?: true} = assigns), do: ~HOB(<text>{@titel}</text>)
+    def render(assigns), do: ~HOB(<text>{@title}</text>)
+
+    @impl Hob.Window
+    def handle_info({:change, :typo?, value}, socket),
+      do: {:noreply, Socket.assign(socket, :typo?, value)}
+  end
 
   setup do
     start_supervised!({Fake, subscriber: self()})
@@ -32,6 +46,63 @@ defmodule Hob.Window.ServerTest do
 
       {id, pid} = open(windows, Scripted, %{mount: mount})
       assert_received {:hob_fake, :open, ^id, %{tree: %{pid: ^pid, session: %{user: :alice}}}, 0}
+    end
+  end
+
+  describe "a tree of elements" do
+    test "goes to the native side as plain maps", %{windows: windows} do
+      {id, _pid} = open(windows, Scripted, %{render: &elements/1, ids: ["a", "b"]})
+
+      assert_received {:hob_fake, :open, ^id, %{tree: %{type: :div, children: [a, _b]}}, 0}
+      assert %{type: :button, attrs: %{id: "a", "phx-click": click}} = a
+      assert Tag.decode(click) == {:pick, "a"}
+    end
+
+    test "with a mistake in it counts as a render/1 that raised", %{windows: windows} do
+      {id, _pid} = open(windows, Scripted, %{render: &elements/1, ids: ["a"]})
+
+      log =
+        capture_log(fn ->
+          Fake.push(id, {:change, :ids, ["a", "a"]})
+          assert_receive {:hob_fake, :update, ^id, %{tree: %{children: [_only]}}, 1}
+        end)
+
+      assert log =~ "render/1 or menus/1 failed"
+      assert assigns(windows).ids == ["a"]
+    end
+
+    test "that waits for an event no window gets is refused by name", %{windows: windows} do
+      render = fn _assigns -> %Element{type: :div, attrs: ["phx-scroll": @secret]} end
+
+      assert {:error, {%{exception: Hob.Element.RefusedError, message: message}, _stacktrace}} =
+               Windows.open(windows, :main, Scripted, %{render: render})
+
+      assert message =~ "phx-scroll on a div"
+      refute message =~ @secret
+    end
+
+    test "reads @title from the assigns, and the log names one that isn't there",
+         %{windows: windows} do
+      {id, _pid} = open(windows, Titled, %{title: @secret})
+      assert_received {:hob_fake, :open, ^id, %{tree: %{children: [@secret]}}, 0}
+
+      log =
+        capture_log(fn ->
+          Fake.push(id, {:change, :typo?, true})
+          assert_receive {:hob_fake, :update, ^id, _frame, 1}
+        end)
+
+      assert log =~ "render/1 or menus/1 failed"
+      assert log =~ "@titel"
+      assert log =~ "Did you mean @title?"
+      refute log =~ @secret
+    end
+
+    defp elements(%{ids: ids}) do
+      children =
+        for id <- ids, do: %Element{type: :button, attrs: [id: id, on_click: {:pick, id}]}
+
+      %Element{type: :div, children: children}
     end
   end
 
@@ -172,10 +243,10 @@ defmodule Hob.Window.ServerTest do
       log =
         capture_log(fn ->
           Fake.click(id, &count/1)
-          for _try <- 1..7, do: assert_receive({:hob_fake, :refused, ^id}, 2_000)
+          for _try <- 1..7, do: assert_receive({:hob_fake, :refused, ^id})
           # The next change is worth new tries, but not another line.
           Fake.click(id, &count/1)
-          for _try <- 1..7, do: assert_receive({:hob_fake, :refused, ^id}, 2_000)
+          for _try <- 1..7, do: assert_receive({:hob_fake, :refused, ^id})
           await_drained(windows, id)
         end)
 
@@ -249,7 +320,8 @@ defmodule Hob.Window.ServerTest do
       Fake.click(id, &count/1)
       await_reopened(id)
       Fake.click(id, &count/1)
-      assert_receive {:hob_fake, :update, ^id, %{tree: %{count: 1}}, 1}
+      # The first click is lost with the process, and still counts as drained.
+      assert_receive {:hob_fake, :update, ^id, %{tree: %{count: 1}}, 2}
     end
   end
 
@@ -486,6 +558,7 @@ defmodule Hob.Window.ServerTest do
       options =
         [native: Fake, read_menus: fn {menus, problems} -> {menus, problems} end] ++ options
 
+      :ok = stop_supervised(Windows)
       windows = start_supervised!({Windows, options}, id: make_ref())
 
       args = %{
@@ -607,6 +680,7 @@ defmodule Hob.Window.ServerTest do
 
     test "is ignored in silence where warnings are off" do
       options = [native: Fake, dev_warnings: false]
+      :ok = stop_supervised(Windows)
       windows = start_supervised!({Windows, options}, id: :quiet)
       {id, _pid} = open(windows, Scripted)
 
@@ -977,7 +1051,9 @@ defmodule Hob.Window.ServerTest do
   end
 
   defp await_reopened(id) do
-    await(fn -> Enum.count(Fake.log(id), &match?({:open, _frame}, &1)) == 2 end)
+    await(fn ->
+      Enum.count(Fake.log(id), &(is_tuple(&1) and elem(&1, 0) in [:open, :take_over])) == 2
+    end)
   end
 
   defp await(condition, tries \\ 100_000) do

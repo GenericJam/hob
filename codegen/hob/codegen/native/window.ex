@@ -5,7 +5,10 @@ defmodule Hob.Codegen.Native.Window do
     otp_app: :hob_native,
     build: false,
     load: false,
-    rust_sources: ["apps/hob_native/native/src/window_codec.rs"]
+    rust_sources: [
+      "apps/hob_native/native/src/window_codec.rs",
+      "apps/hob_native/native/src/window_process.rs"
+    ]
 
   alias RustQ.Type, as: R
 
@@ -330,6 +333,51 @@ defmodule Hob.Codegen.Native.Window do
   defnif os_accessibility(runtime, window_id) do
     os_accessibility_impl(nif_env(), runtime, window_id)
   end
+
+  # Windows with a process of their own (`Hob.Native.GPUI`, `src/window_process.rs`). Only
+  # opening waits for the thread that draws; an update decodes a whole tree.
+  @nif schedule: :dirty_io
+  @spec window_process_open(term()) :: R.nif_result(term())
+  defnif(window_process_open(window), do: window_process_open_impl(nif_env(), window))
+
+  @nif schedule: :dirty_cpu
+  @spec window_process_update(R.u64(), term()) :: R.nif_result(term())
+  defnif window_process_update(window_id, tree) do
+    window_process_update_impl(nif_env(), window_id, tree)
+  end
+
+  @spec window_process_drain(R.u64()) :: R.nif_result(term())
+  defnif(window_process_drain(window_id),
+    do: window_process_drain_impl(nif_env(), window_id)
+  )
+
+  @spec window_process_focus(R.u64()) :: R.nif_result(term())
+  defnif(window_process_focus(window_id),
+    do: window_process_focus_impl(nif_env(), window_id)
+  )
+
+  @spec window_process_follow_focus(term()) :: R.nif_result(term())
+  defnif(window_process_follow_focus(process),
+    do: window_process_follow_focus_impl(nif_env(), process)
+  )
+
+  @spec window_process_keep(R.u64()) :: R.nif_result(term())
+  defnif(window_process_keep(window_id),
+    do: window_process_keep_impl(nif_env(), window_id)
+  )
+
+  @spec window_process_close(R.u64()) :: R.nif_result(term())
+  defnif(window_process_close(window_id),
+    do: window_process_close_impl(nif_env(), window_id)
+  )
+
+  @spec window_process_runtime(R.u64()) :: R.nif_result(term())
+  defnif(window_process_runtime(window_id),
+    do: window_process_runtime_impl(nif_env(), window_id)
+  )
+
+  @spec window_process_dropped() :: R.nif_result(term())
+  defnif(window_process_dropped(), do: window_process_dropped_impl(nif_env()))
 
   @type root :: %{
           required(:tree) => term()

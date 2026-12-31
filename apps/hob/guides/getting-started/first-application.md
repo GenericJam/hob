@@ -56,6 +56,7 @@ they can also be loaded without starting a native display and tested through
 
 A view renders a `%Hob.Element{}` tree from assigns. The `~HOB` sigil accepts
 HEEx-shaped tags, expressions, aliases, native components, and named slots.
+In an expression `@name` is `assigns.name`, as in HEEx.
 
 ```elixir
 defmodule MyApp.WelcomeView do
@@ -209,13 +210,13 @@ Interactive native controls are controlled by root-view assigns:
   label="Display name"
   required={true}
   help="Used in shared workspace activity."
-  error={assigns.errors[:name]}
+  error={@errors[:name]}
 >
   <Hob.UI.input
     id="display-name"
     label="Display name"
-    value={assigns.name}
-    focus_request={assigns.name_focus_request}
+    value={@name}
+    focus_request={@name_focus_request}
     phx-change="name_changed"
     phx-submit="save"
   />

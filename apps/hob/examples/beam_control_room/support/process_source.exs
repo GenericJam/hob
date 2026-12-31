@@ -15,12 +15,12 @@ defmodule Examples.BeamControlRoom.ProcessView do
         <div class="flex items-center justify-between gap-4">
           <div class="flex flex-col">
             <text class="text-white text-2xl font-semibold">BEAM process table</text>
-            <text style={[color: {:rgb, 0x94A3B8}]}>{summary(assigns.processes, processes, assigns.paused)}</text>
+            <text style={[color: {:rgb, 0x94A3B8}]}>{summary(@processes, processes, @paused)}</text>
           </div>
           <UI.button
             id="pause-updates"
-            label={pause_label(assigns.paused)}
-            variant={pause_variant(assigns.paused)}
+            label={pause_label(@paused)}
+            variant={pause_variant(@paused)}
             phx-click="toggle_pause"
           />
         </div>
@@ -28,8 +28,8 @@ defmodule Examples.BeamControlRoom.ProcessView do
           <UI.input
             id="process-filter"
             label="Process filter"
-            value={assigns.filter}
-            focus_request={assigns.filter_focus_request}
+            value={@filter}
+            focus_request={@filter_focus_request}
             placeholder="Filter processes by PID, name, or function"
             cleanable={true}
             phx-change="filter_changed"
@@ -37,7 +37,7 @@ defmodule Examples.BeamControlRoom.ProcessView do
           <UI.select
             id="process-sort"
             label="Process sort order"
-            value={assigns.sort}
+            value={@sort}
             options={sort_options()}
             phx-change="sort_changed"
           />
@@ -147,8 +147,8 @@ defmodule Examples.BeamControlRoom.ProcessView do
 
     ~HOB"""
     <div class="flex flex-col">
-      <text class="text-white">{assigns.process.name}</text>
-      <text style={[color: {:rgb, 0x94A3B8}]}>{assigns.process.current_function}</text>
+      <text class="text-white">{@process.name}</text>
+      <text style={[color: {:rgb, 0x94A3B8}]}>{@process.current_function}</text>
     </div>
     """
   end
@@ -233,15 +233,15 @@ defmodule Examples.BeamControlRoom.ProcessView do
 
     ~HOB"""
     <div class="flex flex-col gap-3">
-      <text class="text-white text-xl font-semibold">{assigns.process.pid}</text>
-      <text style={[color: {:rgb, 0x94A3B8}]}>{assigns.process.name}</text>
-      {hidden_selection_notice(assigns.hidden)}
-      {detail("Status", assigns.process.status)}
-      {detail("Current function", assigns.process.current_function)}
-      {detail("Initial call", assigns.process.initial_call)}
-      {detail("Memory", format_bytes(assigns.process.memory))}
-      {detail("Mailbox", Integer.to_string(assigns.process.message_queue_len))}
-      {detail("Reductions", format_integer(assigns.process.reductions))}
+      <text class="text-white text-xl font-semibold">{@process.pid}</text>
+      <text style={[color: {:rgb, 0x94A3B8}]}>{@process.name}</text>
+      {hidden_selection_notice(@hidden)}
+      {detail("Status", @process.status)}
+      {detail("Current function", @process.current_function)}
+      {detail("Initial call", @process.initial_call)}
+      {detail("Memory", format_bytes(@process.memory))}
+      {detail("Mailbox", Integer.to_string(@process.message_queue_len))}
+      {detail("Reductions", format_integer(@process.reductions))}
     </div>
     """
   end
@@ -251,8 +251,8 @@ defmodule Examples.BeamControlRoom.ProcessView do
 
     ~HOB"""
     <div class="flex flex-col gap-1">
-      <text style={[color: {:rgb, 0x94A3B8}]}>{assigns.label}</text>
-      <text class="text-white">{assigns.value}</text>
+      <text style={[color: {:rgb, 0x94A3B8}]}>{@label}</text>
+      <text class="text-white">{@value}</text>
     </div>
     """
   end

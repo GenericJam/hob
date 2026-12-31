@@ -600,7 +600,7 @@ mod tests {
         });
         cx.run_until_parked();
 
-        assert_eq!(runtime.take_events().expect("event queue").len(), 1);
+        assert_eq!(runtime.events.drain().expect("event queue").len(), 1);
         cx.update(|window, cx| assert!(window.focused(cx).is_none()));
     }
 }

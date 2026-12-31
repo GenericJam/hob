@@ -33,7 +33,7 @@ runs = [
 <UI.rich_text
   id="message-body"
   label="Message"
-  text={assigns.text}
+  text={@text}
   runs={runs}
   phx-link="open_link"
   class="text-slate-300 leading-6"

@@ -125,6 +125,7 @@ many_assertions = [
            excluded: [
              # ~HOB templates: compiling and running one is the call.
              "apps/hob/test/hob/template_test.exs",
+             "apps/hob/test/hob/template/assigns_test.exs",
              "apps/hob/test/hob/template/components_test.exs",
              "apps/hob_components/test/test/hob/ui/pan_zoom_test.exs",
              # The ~RGB and ~RGBA sigils.

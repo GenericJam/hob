@@ -2,6 +2,18 @@
 
 ## 0.1.0-rc.2 - 2026-12-31
 
+### Changed
+
+- `@name` in `~HOB` is `assigns.name`, as in HEEx: in text, attributes, `:if`, `:for`, `:key`, components,
+  slots and `<%= %>`. It was a module attribute, so the text stayed empty. `assigns.name` works as before.
+
+  **What an app changes:** a template that read a module attribute, as in `{@colours}`, calls a
+  function (`defp colours, do: @colours`, then `{colours()}`) or gets it as an assign. Otherwise it
+  raises, or doesn't compile where there is no variable `assigns`.
+- A name that isn't in the assigns raises `Hob.Template.MissingAssignError`, with the names that are and the
+  nearest one. The log of a `Hob.Window` shows it.
+- A template that reads no assign no longer causes the warning that `assigns` is unused.
+
 ### Fixed
 
 - A secret given to a flow (`secrets:`, `--secret`) is also masked where `inspect/1` or JSON quotes it,
@@ -23,6 +35,9 @@
   couldn't find or click one. (#33)
 - `os_a11y` no longer reports a control the inspector knows and leaves out because it is scrolled out
   of view, or an unnamed region. (#33)
+- `<%= expression %>` in `~HOB` works. It and any other EEx crashed the compiler; `<% %>` and EEx
+  blocks are now a compile error that says what to write. `<%!-- a comment --%>` draws nothing.
+- A syntax error in an expression of `~HOB` names the file. It said `nofile`.
 
 ## 0.1.0-rc.1 - 2026-12-31
 
@@ -86,13 +101,22 @@
   dialogs, `dialogs/2`, `modal`, `tab_order`, `covering/3`, and `dialog_close` stay
   accurate. (#127)
 
+### Changed
+
+- `on_click` and `on_change` on an element of a `Hob.View` raise when it is rendered. They are for
+  a `Hob.Window`; a view got an event it couldn't read, or none.
+- A control given without an event it needs, or with one it doesn't have, raises
+  `Hob.Element.RefusedError`, which names both. It was an `ArgumentError`.
+
 ### Added
 
-- The Elixir half of hob's new core. Nothing native shows it yet: it has only met a stand-in
-  in hob's tests, and what an app uses today is unchanged.
+- hob's new core. What an app uses today is unchanged. Its windows are on the screen; menus,
+  plugins and surfaces have nothing native yet.
   - `Hob.Window`, `Hob.Windows` and `Hob.Socket`: one process for each window, opened by name
-    and restarted if it dies. Native input arrives in `handle_info/2`; a click is always
-    `{:click, tag, info}`, with the keys held in `info`.
+    and restarted if it dies. The window stays on the screen meanwhile. Native input arrives in
+    `handle_info/2`; a click is always `{:click, tag, info}`, with the keys held in `info`.
+    `Hob.Native.GPUI` in `hob_native` shows them. What it can't do yet is refused by name. (#12)
+  - `on_click={tag}` and `on_change={tag}` in `~HOB`, with any term as the tag.
   - `Hob.Menu`: menus described in `menus/1`, checked, and completed with each system's
     standard items. A menu with a mistake in it is still shown, without what can't work.
   - `Hob.History`: back and forward for a window or each pane, with each system's shortcuts.

@@ -60,19 +60,19 @@ defmodule Examples.BeamControlRoom.View do
           <text class="text-sm text-slate-500">{runtime_identity(assigns)}</text>
         </div>
         <div class="flex items-center gap-3">
-          <text class="text-sm text-slate-500">Sampled {assigns.sampled_at}</text>
-          <UI.button id="toggle-pause" label={if(assigns.paused, do: "Resume", else: "Pause")} variant={if(assigns.paused, do: "primary", else: "default")} size="sm" phx-click="toggle-pause" />
+          <text class="text-sm text-slate-500">Sampled {@sampled_at}</text>
+          <UI.button id="toggle-pause" label={if(@paused, do: "Resume", else: "Pause")} variant={if(@paused, do: "primary", else: "default")} size="sm" phx-click="toggle-pause" />
         </div>
       </div>
 
       <div class="flex items-center gap-5 px-4 py-2 border-b border-slate-200">
-        {stat("Processes", length(assigns.processes))}
-        {stat("Memory", format_bytes(assigns.memory.total))}
-        {stat("Run queue", "#{assigns.run_queue} / #{assigns.schedulers}")}
-        {stat("ETS", length(assigns.tables))}
-        {stat("Ports", assigns.ports)}
+        {stat("Processes", length(@processes))}
+        {stat("Memory", format_bytes(@memory.total))}
+        {stat("Run queue", "#{@run_queue} / #{@schedulers}")}
+        {stat("ETS", length(@tables))}
+        {stat("Ports", @ports)}
         <div class="flex grow" />
-        <text class={if(assigns.paused, do: "text-sm text-amber-700", else: "text-sm text-green-700")}>{if(assigns.paused, do: "PAUSED", else: "LIVE")}</text>
+        <text class={if(@paused, do: "text-sm text-amber-700", else: "text-sm text-green-700")}>{if(@paused, do: "PAUSED", else: "LIVE")}</text>
       </div>
 
       <div class="flex grow min-h-0">
@@ -83,17 +83,17 @@ defmodule Examples.BeamControlRoom.View do
               <text class="text-sm text-slate-500">Memory, mailbox pressure, and current execution</text>
             </div>
             <div class="w-[320px]">
-              <UI.input id="process-filter" label="Filter processes" value={assigns.query} placeholder="PID, name, or function" cleanable={true} phx-change="filter_changed" />
+              <UI.input id="process-filter" label="Filter processes" value={@query} placeholder="PID, name, or function" cleanable={true} phx-change="filter_changed" />
             </div>
           </div>
-          {process_table(processes, assigns.selected_pid)}
+          {process_table(processes, @selected_pid)}
         </div>
 
         <scroll class="flex w-[340px] min-h-0 p-4 bg-slate-50">
           <div class="flex flex-col w-full gap-5">
             {process_inspector(selected)}
-            {memory_summary(assigns.memory)}
-            {ets_summary(assigns.tables)}
+            {memory_summary(@memory)}
+            {ets_summary(@tables)}
           </div>
         </scroll>
       </div>
@@ -102,10 +102,10 @@ defmodule Examples.BeamControlRoom.View do
         <UI.status_item id="control-room-status-left" side="left">
           <text class="text-sm text-slate-500">{length(processes)} visible processes</text>
           <UI.separator id="control-room-status-separator" orientation="vertical" />
-          <text class="text-sm text-slate-500">Largest mailbox: {largest_mailbox(assigns.processes)}</text>
+          <text class="text-sm text-slate-500">Largest mailbox: {largest_mailbox(@processes)}</text>
         </UI.status_item>
         <UI.status_item id="control-room-status-right" side="right">
-          <text class="text-sm text-slate-500">Largest ETS: {largest_table(assigns.tables)}</text>
+          <text class="text-sm text-slate-500">Largest ETS: {largest_table(@tables)}</text>
         </UI.status_item>
       </UI.status_bar>
     </div>
@@ -138,7 +138,7 @@ defmodule Examples.BeamControlRoom.View do
     assigns = %{label: label, value: value}
 
     ~HOB"""
-    <div class="flex items-baseline gap-2"><text class="text-sm text-slate-500">{assigns.label}</text><text class="font-semibold text-slate-900">{assigns.value}</text></div>
+    <div class="flex items-baseline gap-2"><text class="text-sm text-slate-500">{@label}</text><text class="font-semibold text-slate-900">{@value}</text></div>
     """
   end
 
@@ -194,7 +194,7 @@ defmodule Examples.BeamControlRoom.View do
     assigns = %{process: process}
 
     ~HOB"""
-    <div class="flex flex-col gap-3"><div class="flex flex-col"><text class="font-semibold text-slate-900">{assigns.process.pid}</text><text class="text-sm text-blue-600">{assigns.process.name}</text></div>{detail("Status", assigns.process.status)}{detail("Current function", assigns.process.current_function)}{detail("Initial call", assigns.process.initial_call)}{detail("Memory", format_bytes(assigns.process.memory))}{detail("Mailbox", assigns.process.message_queue_len)}</div>
+    <div class="flex flex-col gap-3"><div class="flex flex-col"><text class="font-semibold text-slate-900">{@process.pid}</text><text class="text-sm text-blue-600">{@process.name}</text></div>{detail("Status", @process.status)}{detail("Current function", @process.current_function)}{detail("Initial call", @process.initial_call)}{detail("Memory", format_bytes(@process.memory))}{detail("Mailbox", @process.message_queue_len)}</div>
     """
   end
 
@@ -202,7 +202,7 @@ defmodule Examples.BeamControlRoom.View do
     assigns = %{memory: memory}
 
     ~HOB"""
-    <div class="flex flex-col gap-2 border-t border-slate-200 pt-4"><text class="font-semibold text-slate-900">Memory</text>{detail("Processes", format_bytes(assigns.memory.processes))}{detail("Binary", format_bytes(assigns.memory.binary))}{detail("ETS", format_bytes(assigns.memory.ets))}{detail("Code", format_bytes(assigns.memory.code))}</div>
+    <div class="flex flex-col gap-2 border-t border-slate-200 pt-4"><text class="font-semibold text-slate-900">Memory</text>{detail("Processes", format_bytes(@memory.processes))}{detail("Binary", format_bytes(@memory.binary))}{detail("ETS", format_bytes(@memory.ets))}{detail("Code", format_bytes(@memory.code))}</div>
     """
   end
 
@@ -210,7 +210,7 @@ defmodule Examples.BeamControlRoom.View do
     assigns = %{tables: tables |> Enum.sort_by(& &1.memory, :desc) |> Enum.take(6)}
 
     ~HOB"""
-    <div class="flex flex-col gap-2 border-t border-slate-200 pt-4"><text class="font-semibold text-slate-900">ETS ownership</text>{Enum.map(assigns.tables, &ets_row/1)}</div>
+    <div class="flex flex-col gap-2 border-t border-slate-200 pt-4"><text class="font-semibold text-slate-900">ETS ownership</text>{Enum.map(@tables, &ets_row/1)}</div>
     """
   end
 
@@ -218,7 +218,7 @@ defmodule Examples.BeamControlRoom.View do
     assigns = %{table: table}
 
     ~HOB"""
-    <div class="flex flex-col py-1"><div class="flex justify-between gap-3"><text class="text-sm text-slate-900">{assigns.table.name}</text><text class="text-sm text-slate-500">{assigns.table.size} objects</text></div><text class="text-sm text-slate-500">Owner {assigns.table.owner} · {assigns.table.memory} words</text></div>
+    <div class="flex flex-col py-1"><div class="flex justify-between gap-3"><text class="text-sm text-slate-900">{@table.name}</text><text class="text-sm text-slate-500">{@table.size} objects</text></div><text class="text-sm text-slate-500">Owner {@table.owner} · {@table.memory} words</text></div>
     """
   end
 
@@ -226,7 +226,7 @@ defmodule Examples.BeamControlRoom.View do
     assigns = %{label: label, value: value}
 
     ~HOB"""
-    <div class="flex flex-col gap-1"><text class="text-sm text-slate-500">{assigns.label}</text><text class="text-sm text-slate-900">{assigns.value}</text></div>
+    <div class="flex flex-col gap-1"><text class="text-sm text-slate-500">{@label}</text><text class="text-sm text-slate-900">{@value}</text></div>
     """
   end
 

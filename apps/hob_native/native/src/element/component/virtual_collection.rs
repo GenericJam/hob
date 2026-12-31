@@ -267,9 +267,12 @@ pub(crate) fn render(
         crate::inspect::current_layer(),
         crate::inspect::current_generation(),
     );
+    // The window may have a newer tree by then: these items go with this one's count.
+    let acknowledged_events = context.acknowledged_events;
     let processor = context.cx.processor(move |root, index, window, cx| {
         crate::inspect::in_layer(layer, generation, || {
-            render_variable_item(root, &collection_id, &items[index], window, cx)
+            let item = &items[index];
+            render_variable_item(root, &collection_id, item, acknowledged_events, window, cx)
         })
     });
 
@@ -295,6 +298,7 @@ fn render_variable_item(
     root: &mut crate::ElixirRoot,
     collection_id: &str,
     item: &VariableItem,
+    acknowledged_events: u64,
     window: &mut gpui::Window,
     cx: &mut gpui::Context<'_, crate::ElixirRoot>,
 ) -> gpui::AnyElement {
@@ -304,7 +308,6 @@ fn render_variable_item(
 
     let runtime = root.runtime.clone();
     let window_id = root.window_id;
-    let acknowledged_events = root.window_state.acknowledged_events();
     let component = root
         .components
         .virtual_collection_mut(collection_id)

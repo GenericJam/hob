@@ -22,17 +22,18 @@ The plan and its order are in
 | --- | --- |
 | **Works today** | Windows, layout, text, controls, tables and trees, themes, accessibility, live video, an inspector agents can drive, recorded test flows |
 | **Works, tried on Linux only** | A database and settings (`Hob.Storage`, `Hob.Settings`) |
-| **Written in Elixir, not yet shown by anything native** | The new core: a process for each window (`Hob.Window`, `Hob.Windows`), menus described from its state, back and forward, plugins, and regions drawn by a Python program |
+| **Works, tried on Linux (X11) only** | The new window core: a process for each window (`Hob.Window`, `Hob.Windows`), with text fields, buttons and most other controls |
+| **Written in Elixir, not yet shown by anything native** | Menus described from a window's state, back and forward, plugins, and regions drawn by a Python program |
 | **Being built** | The native half of that, and the rest described below |
 
-The new window core has only met a stand-in for the native side, in hob's own tests. No window
-of it has been on a screen. Until it can be, apps use `Hob.Application`, `Hob.View` and
+To see windows of the new core: `mix run apps/hob/examples/two_windows/run.exs`. They have no
+menus, file dialogs or inspector yet, and hear of clicks and edits only, so apps still use `Hob.Application`, `Hob.View` and
 `Hob.Runtime`, which stay as they are.
 
 ## A window
 
-This is the goal, and it doesn't compile yet: `~HOB` and the imports are not in `Hob.Window`.
-What works in Elixir today is in
+This is the goal, and it doesn't compile yet: `assign`, `UI` and `item` need imports that
+aren't there. What works today, in the same shape but written out, is in
 [Windows and their processes](apps/hob/guides/concepts/processes.md).
 
 ```elixir

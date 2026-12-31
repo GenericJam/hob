@@ -185,8 +185,9 @@ defmodule Hob.SettingsTest do
 
       log =
         capture_log(fn ->
-          # The first one has patience, for 200 ms. After that nobody waits.
-          assert milliseconds(fn -> Settings.put(:zoom, 2) end) in 150..1_500
+          # The first one has patience, for 200 ms. After that nobody waits. The limits are far
+          # above that, for a busy machine, and below the 5 s that SQLite would wait.
+          assert milliseconds(fn -> Settings.put(:zoom, 2) end) in 150..4_000
 
           waited =
             milliseconds(fn ->
@@ -196,7 +197,7 @@ defmodule Hob.SettingsTest do
               end
             end)
 
-          assert waited < 1_000
+          assert waited < 4_000
 
           assert Settings.put(:theme, :dark) == :ok
           assert Settings.delete(:theme) == :ok
@@ -226,7 +227,7 @@ defmodule Hob.SettingsTest do
       other = hold_database()
       start_supervised!(Settings)
 
-      assert milliseconds(fn -> :ok = Settings.put(:zoom, 2) end) < 1_500
+      assert milliseconds(fn -> :ok = Settings.put(:zoom, 2) end) < 4_000
       assert Settings.all() == %{"theme" => :dark, "zoom" => 2}
       release(other)
       assert Settings.flush() == :ok

@@ -38,6 +38,7 @@ mod disabled;
 #[cfg(feature = "real-gpui")]
 use crash::test_crash_impl;
 mod event;
+mod event_queue;
 #[cfg(feature = "real-gpui")]
 use clock::clock_impl;
 #[cfg(feature = "real-gpui")]
@@ -120,10 +121,12 @@ mod window_codec;
 mod window_state;
 #[cfg(not(feature = "real-gpui"))]
 use disabled::*;
+#[cfg(feature = "real-gpui")]
+use event::push_event;
 #[cfg(feature = "components")]
 use event::push_event_sequenced;
 use event::{
-    decode_event_value, encode_native_event, push_event, EventValue, InputKind, NativeEvent,
+    decode_event_value, encode_native_event, queue_event, EventValue, InputKind, NativeEvent,
 };
 #[cfg(feature = "components")]
 use event::{TextCaretGeometry, TextRangeGeometry, TextRectangle, TextViewportGeometry};
@@ -179,6 +182,8 @@ mod element;
 mod nif;
 #[cfg(feature = "real-gpui")]
 mod window;
+#[cfg(feature = "real-gpui")]
+mod window_process;
 
 #[cfg(feature = "real-gpui")]
 use element::*;
@@ -187,6 +192,12 @@ use nif::*;
 use window::*;
 #[cfg(feature = "real-gpui")]
 use window_codec::*;
+#[cfg(feature = "real-gpui")]
+use window_process::{
+    window_process_close_impl, window_process_drain_impl, window_process_dropped_impl,
+    window_process_focus_impl, window_process_follow_focus_impl, window_process_keep_impl,
+    window_process_open_impl, window_process_runtime_impl, window_process_update_impl,
+};
 
 fn load(env: Env, _load_info: Term) -> bool {
     crash::install();

@@ -362,7 +362,7 @@ mod tests {
         });
 
         assert_eq!(
-            transfer_kinds(&runtime.events.lock().unwrap()),
+            transfer_kinds(&runtime.events.waiting()),
             vec!["enter", "leave"]
         );
     }
@@ -426,7 +426,7 @@ mod tests {
             }
         });
         assert_eq!(
-            transfer_kinds(&runtime.events.lock().unwrap()),
+            transfer_kinds(&runtime.events.waiting()),
             vec!["enter", "drop"]
         );
     }
@@ -464,7 +464,7 @@ mod tests {
             position: point(px(30.0), px(25.0)),
         });
 
-        let events = runtime.events.lock().unwrap();
+        let events = runtime.events.waiting();
         assert_eq!(transfer_kinds(&events), vec!["enter", "move", "drop"]);
         let ids = events
             .iter()
@@ -513,7 +513,7 @@ mod tests {
             position: point(px(30.0), px(25.0)),
         });
 
-        let events = runtime.events.lock().unwrap();
+        let events = runtime.events.waiting();
         assert_eq!(transfer_kinds(&events), vec!["enter", "move", "drop"]);
         let session_ids = events
             .iter()
@@ -551,7 +551,7 @@ mod tests {
         cx.simulate_event(FileDropEvent::Exited);
 
         assert_eq!(
-            transfer_kinds(&runtime.events.lock().unwrap()),
+            transfer_kinds(&runtime.events.waiting()),
             vec!["enter", "leave"]
         );
     }

@@ -21,7 +21,7 @@ defmodule Examples.ComponentGallery.Stories.Tabs do
     assigns = %{state: state}
 
     child = ~HOB"""
-    <div class="flex flex-col gap-5"><UI.tabs id="gallery-tabs" value={assigns.state.value} options={[{"Overview", "overview"}, {"Activity", "activity"}, {"Settings", "settings"}]} variant="underline" phx-change="story:tabs:changed" /><text class="text-slate-600">Selected section: {assigns.state.value}</text></div>
+    <div class="flex flex-col gap-5"><UI.tabs id="gallery-tabs" value={@state.value} options={[{"Overview", "overview"}, {"Activity", "activity"}, {"Settings", "settings"}]} variant="underline" phx-change="story:tabs:changed" /><text class="text-slate-600">Selected section: {@state.value}</text></div>
     """
 
     Components.canvas("Tabs", child)
@@ -54,7 +54,7 @@ defmodule Examples.ComponentGallery.Stories.Accordion do
     assigns = %{state: state}
 
     child = ~HOB"""
-    <UI.accordion id="gallery-accordion" expanded={assigns.state.expanded} multiple={true} phx-change="story:accordion:changed"><UI.accordion_item id="account" title="Account"><text>Identity, sessions, and connected devices.</text></UI.accordion_item><UI.accordion_item id="billing" title="Billing"><text>Invoices and usage thresholds.</text></UI.accordion_item><UI.accordion_item id="security" title="Security"><text>Passkeys and recovery settings.</text></UI.accordion_item></UI.accordion>
+    <UI.accordion id="gallery-accordion" expanded={@state.expanded} multiple={true} phx-change="story:accordion:changed"><UI.accordion_item id="account" title="Account"><text>Identity, sessions, and connected devices.</text></UI.accordion_item><UI.accordion_item id="billing" title="Billing"><text>Invoices and usage thresholds.</text></UI.accordion_item><UI.accordion_item id="security" title="Security"><text>Passkeys and recovery settings.</text></UI.accordion_item></UI.accordion>
     """
 
     Components.canvas("Accordion", child)

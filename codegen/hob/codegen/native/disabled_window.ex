@@ -201,4 +201,33 @@ defmodule Hob.Codegen.Native.DisabledWindow do
   @nif schedule: :dirty_io
   @spec os_accessibility(R.resource(RuntimeResource.t()), R.u64()) :: R.nif_result(term())
   defnif(os_accessibility(_runtime, _window_id), do: real_gpui_disabled())
+
+  @nif schedule: :dirty_io
+  @spec window_process_open(term()) :: R.nif_result(term())
+  defnif(window_process_open(_window), do: real_gpui_disabled())
+
+  @nif schedule: :dirty_cpu
+  @spec window_process_update(R.u64(), term()) :: R.nif_result(term())
+  defnif(window_process_update(_window_id, _tree), do: real_gpui_disabled())
+
+  @spec window_process_drain(R.u64()) :: R.nif_result(term())
+  defnif(window_process_drain(_window_id), do: real_gpui_disabled())
+
+  @spec window_process_focus(R.u64()) :: R.nif_result(term())
+  defnif(window_process_focus(_window_id), do: real_gpui_disabled())
+
+  @spec window_process_follow_focus(term()) :: R.nif_result(term())
+  defnif(window_process_follow_focus(_process), do: real_gpui_disabled())
+
+  @spec window_process_keep(R.u64()) :: R.nif_result(term())
+  defnif(window_process_keep(_window_id), do: real_gpui_disabled())
+
+  @spec window_process_close(R.u64()) :: R.nif_result(term())
+  defnif(window_process_close(_window_id), do: real_gpui_disabled())
+
+  @spec window_process_runtime(R.u64()) :: R.nif_result(term())
+  defnif(window_process_runtime(_window_id), do: real_gpui_disabled())
+
+  @spec window_process_dropped() :: R.nif_result(term())
+  defnif(window_process_dropped(), do: real_gpui_disabled())
 end

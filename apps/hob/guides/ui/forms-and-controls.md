@@ -10,7 +10,7 @@ pointer, and drag state across ordinary rerenders.
 <UI.input
   id="name"
   label="Name"
-  value={assigns.name}
+  value={@name}
   placeholder="Name"
   cleanable={true}
   phx-change="name_changed"
@@ -19,7 +19,7 @@ pointer, and drag state across ordinary rerenders.
 <UI.select
   id="language"
   label="Language"
-  value={assigns.language}
+  value={@language}
   options={[{"Rust", "rust"}, {"Elixir", "elixir"}]}
   phx-change="language_changed"
 />
@@ -27,8 +27,8 @@ pointer, and drag state across ordinary rerenders.
 <UI.combobox
   id="framework"
   label="Framework"
-  value={assigns.framework}
-  options={assigns.framework_options}
+  value={@framework}
+  options={@framework_options}
   search_placeholder="Search frameworks"
   phx-change="framework_changed"
   phx-search="framework_searched"
@@ -49,14 +49,14 @@ or error feedback:
   label="Display name"
   required={true}
   help="Used in workspace activity."
-  error={assigns.errors[:name]}
+  error={@errors[:name]}
   class="flex flex-col gap-2"
 >
   <UI.input
     id="display-name"
     label="Display name"
-    value={assigns.name}
-    focus_request={assigns.name_focus_request}
+    value={@name}
+    focus_request={@name_focus_request}
     phx-change="name_changed"
     phx-submit="save"
   />
@@ -80,7 +80,7 @@ spaces. It reads as a multi-line text field.
 <UI.input
   id="document-name"
   label="Name"
-  value={assigns.name}
+  value={@name}
   multiline={true}
   max_lines={3}
   phx-change="name_changed"
@@ -121,15 +121,15 @@ visible box as its bounds and click point.
 <UI.switch
   id="notifications"
   label="Notifications"
-  checked={assigns.notifications}
-  loading={assigns.loading}
+  checked={@notifications}
+  loading={@loading}
   phx-change="notifications_changed"
 />
 
 <UI.radio_group
   id="plan"
   label="Plan"
-  value={assigns.plan}
+  value={@plan}
   options={[
     {"Free", "free"},
     %{label: "Pro", value: "pro", disabled: true},
@@ -168,7 +168,7 @@ action. Every activation path emits the same controlled `phx-change` value.
 ```elixir
 <UI.tabs
   id="section"
-  value={assigns.section}
+  value={@section}
   options={[{"General", "general"}, {"Advanced", "advanced"}]}
   variant="underline"
   phx-change="section_changed"
@@ -176,7 +176,7 @@ action. Every activation path emits the same controlled `phx-change` value.
 
 <UI.accordion
   id="details"
-  expanded={assigns.expanded}
+  expanded={@expanded}
   multiple={true}
   phx-change="details_changed"
 >
@@ -188,7 +188,7 @@ action. Every activation path emits the same controlled `phx-change` value.
 <UI.slider
   id="volume"
   label="Volume"
-  value={assigns.volume}
+  value={@volume}
   min={0}
   max={100}
   step={5}
@@ -198,9 +198,9 @@ action. Every activation path emits the same controlled `phx-change` value.
 <UI.split
   id="workspace-split"
   orientation="horizontal"
-  sizes={assigns.split_sizes}
+  sizes={@split_sizes}
   min_sizes={[180, 320]}
-  resize_request={assigns.split_resize_request}
+  resize_request={@split_resize_request}
   phx-change="workspace_resized"
 >
   <div>Navigation</div>
@@ -230,7 +230,7 @@ controlled and must remain between zero and `max`; set `indeterminate={true}`
 when the amount of completed work is unknown.
 
 ```elixir
-<UI.progress id="import" label="Importing image" value={assigns.progress} max={100} />
+<UI.progress id="import" label="Importing image" value={@progress} max={100} />
 ```
 
 ## Button variants and sizes
@@ -252,7 +252,7 @@ application-controlled focus boolean:
 ```elixir
 <button
   id="search-trigger"
-  focus_request={assigns.trigger_focus_request}
+  focus_request={@trigger_focus_request}
   phx-focus="trigger-focused"
   phx-blur="trigger-blurred"
 >
@@ -281,6 +281,7 @@ surfaces should use `<text_surface>`. A view may leave its `value` alone and kee
 text elsewhere: what the user typed stays until the view renders another `value`. In a
 `<UI.input>` the same value again refuses the edit. Use that one for a field the view
 clears: a `<text_input>` that rendered `""` last may keep its text when the view renders
-`""` again. Give it an `id` so it keeps its focus and caret when elements above it come
-and go. It draws its placeholder in its text colour, faded, and aligns its text with
-`text-center` / `text-right`.
+`""` again. In a `Hob.Window` both refuse
+([Windows and their processes](../concepts/processes.md)). Give it an `id` so it keeps
+its focus and caret when elements above it come and go. It draws its placeholder in its
+text colour, faded, and aligns its text with `text-center` / `text-right`.
