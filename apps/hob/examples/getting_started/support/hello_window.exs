@@ -1,27 +1,13 @@
-defmodule GettingStarted.HelloWindow.View do
-  use Hob.View
+defmodule GettingStarted.HelloWindow do
+  @moduledoc false
+  use Hob.Window, title: "Hello", size: {420, 240}
 
-  @impl Hob.View
+  @impl true
   def render(_assigns) do
     ~HOB"""
-    <div class="flex grow items-center justify-center p-8">
-      <text class="text-2xl font-semibold">Hello, Hob</text>
+    <div class="flex w-full h-full items-center justify-center bg-white">
+      <text class="text-2xl font-semibold">Hello, hob</text>
     </div>
     """
-  end
-end
-
-defmodule GettingStarted.HelloWindow.App do
-  use Hob.Application
-
-  @impl Hob.Application
-  def mount(_args) do
-    {:ok,
-     [
-       window "Hello Hob" do
-         size(420, 240)
-         root(GettingStarted.HelloWindow.View)
-       end
-     ]}
   end
 end

@@ -1,66 +1,70 @@
-for example <- ~w(hello_window events focus_timer controlled_form multiple_windows)a do
-  Hob.TestSupport.Examples.load!(example)
-end
+examples = Path.expand("../../../../../hob/examples/getting_started", __DIR__)
+for file <- Path.wildcard(Path.join(examples, "support/*.exs")), do: Code.require_file(file)
 
 defmodule Hob.Examples.GettingStartedTest do
   use Hob.Test, async: true
 
-  test "window lesson renders one declarative view" do
-    runtime = start_runtime!(GettingStarted.HelloWindow.App)
+  @examples Path.wildcard(Path.join(examples, "*.exs"))
 
-    assert %{title: "Hello Hob", size: [420, 240]} = window_snapshot(runtime)
-    assert %{type: :text, children: ["Hello, Hob"]} = runtime |> tree() |> find!(type: :text)
+  test "every example opens a window that is there" do
+    assert length(@examples) == 5
+
+    for file <- @examples do
+      [_all, name] = Regex.run(~r/:main, (GettingStarted[\w.]+)\)/, File.read!(file))
+      assert %Hob.Test.Window{} = open_window!(Module.concat([name]))
+    end
   end
 
-  test "events lesson keeps counter state in Elixir" do
-    runtime = start_runtime!(GettingStarted.Events.App)
-
-    assert %{count: 0} = assigns(runtime)
-    click(runtime, "increment")
-    click(runtime, "increment")
-    click(runtime, "decrement")
-    assert %{count: 1} = assigns(runtime)
+  test "events: a click counts, and one with Shift ten times" do
+    window = open_window!(GettingStarted.Events)
+    window |> click({:add, 1}) |> click({:add, 1}, modifiers: [:shift]) |> click({:add, -1})
+    assert assigns(window).count == 10
   end
 
-  test "supervised updates lesson receives worker messages" do
-    runtime = start_runtime!(GettingStarted.FocusTimer.App, args: %{seconds: 2})
+  test "timer: runs, pauses and ends" do
+    window = open_window!(GettingStarted.Timer, %{seconds: 2})
+    click(window, :start)
+    tick(window)
+    assert %{left: 1, timer: {stopped, _ref}} = assigns(window)
 
-    ticker =
-      start_supervised!(
-        {GettingStarted.FocusTimer.Ticker, runtime: runtime, interval: :timer.hours(1)}
-      )
+    window |> click(:pause) |> send_view({:tick, stopped})
+    assert %{left: 1, timer: nil} = assigns(window)
 
-    click(runtime, "start")
-    send(ticker, :tick)
-    _ticker_state = :sys.get_state(ticker)
-    assert %{remaining: 1, status: :running} = assigns(runtime)
-
-    send_view(runtime, :tick)
-    assert %{remaining: 0, status: :complete} = assigns(runtime)
+    click(window, :start)
+    tick(window)
+    assert %{left: 0, timer: nil} = assigns(window)
+    assert find!(tree(window), id: "start").attrs.disabled
+    assert %{left: 2} = window |> click(:reset) |> assigns()
   end
 
-  test "controlled form owns values and validation" do
-    runtime = start_runtime!(GettingStarted.ControlledForm.App)
+  test "form: says what is missing, and saves" do
+    window = open_window!(GettingStarted.Form)
+    window |> change(:name, " ") |> click(:save)
+    assert text(window) =~ "Enter a display name."
 
-    change(runtime, "name_changed", "")
-    click(runtime, "save")
-    assert %{error: "Enter a display name.", status: "Not saved"} = assigns(runtime)
-
-    change(runtime, "name_changed", "Grace Hopper")
-    change(runtime, "notifications_changed", false)
-    click(runtime, "save")
-
-    assert %{name: "Grace Hopper", notifications: false, error: nil, status: "Saved"} =
-             assigns(runtime)
+    window |> change(:name, "Grace") |> change(:notify, false)
+    assert text(window) =~ "Not saved yet"
+    dispatch(window, {:submit, :save, "Grace"})
+    assert %{name: "Grace", notify: false, error: nil, status: "Saved"} = assigns(window)
   end
 
-  test "multiple-window lesson changes declarative topology" do
-    runtime = start_runtime!(GettingStarted.MultipleWindows.App)
+  test "windows: opens one for each note, and a note with text asks before it closes" do
+    main = open_window!(GettingStarted.Windows.Main)
+    note = main |> click({:open, "Ideas"}) |> window!({:note, "Ideas"})
+    change(note, :text, "A boat")
 
-    assert [%{key: "main"}] = snapshot(runtime).windows
-    click(runtime, "toggle_details")
-    assert [%{key: "main"}, %{key: "details"}] = snapshot(runtime).windows
-    click(runtime, "toggle_details", window_id: 1)
-    assert [%{key: "main"}] = snapshot(runtime).windows
+    assert note == main |> click({:open, "Ideas"}) |> window!({:note, "Ideas"})
+    assert assigns(note).text == "A boat"
+
+    assert close_window(note) == :open
+    assert text(note) =~ "lose the text"
+    assert close_window(note) == :closed
+  end
+
+  # The second is over at once here.
+  defp tick(window) do
+    %{timer: {timer, ref}} = assigns(window)
+    Process.cancel_timer(ref)
+    send_view(window, {:tick, timer})
   end
 end

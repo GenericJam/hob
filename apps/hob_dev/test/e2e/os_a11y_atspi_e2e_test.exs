@@ -47,7 +47,7 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
   @moduletag skip: @skip_reason
 
   @root Path.expand("../../../..", __DIR__)
-  @form "mix run --no-halt apps/hob/examples/getting_started/04_controlled_form.exs"
+  @form "mix run --no-halt apps/hob/examples/with_views/controlled_form.exs"
   @dialog "mix run --no-halt apps/hob_native/test/support/desktop/dialog_app.exs"
 
   # The heading, the field's label and the status line are AT-SPI labels named by their
