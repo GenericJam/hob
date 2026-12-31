@@ -1,6 +1,8 @@
 defmodule Hob.Maintainer.Release.GlibcTest do
   use ExUnit.Case, async: true
 
+  alias Hob.TestSupport.FakeTool
+
   test "parses and compares multi-digit GLIBC versions as integer tuples" do
     output = "GLIBC_2.9 GLIBC_2.35 GLIBC_2.36 GLIBC_3.0 GLIBC_2.9"
 
@@ -19,20 +21,18 @@ defmodule Hob.Maintainer.Release.GlibcTest do
     archive = archive!("libdemo.so")
     on_exit(fn -> File.rm_rf!(Path.dirname(archive)) end)
 
-    script =
-      executable!("""
-      #!/bin/sh
-      echo '000 GLIBC_2.9'
-      echo '000 GLIBC_2.35'
-      """)
+    supported = FakeTool.create!("objdump", "000 GLIBC_2.9\n000 GLIBC_2.35\n")
 
     assert :ok =
-             Hob.Maintainer.Release.Glibc.check_archive!(archive, max: {2, 35}, objdump: script)
+             Hob.Maintainer.Release.Glibc.check_archive!(archive,
+               max: {2, 35},
+               objdump: supported
+             )
 
-    File.write!(script, "#!/bin/sh\necho '000 GLIBC_2.36'\n")
+    newer = FakeTool.create!("objdump", "000 GLIBC_2.36\n")
 
     assert_raise Mix.Error, ~r/requires GLIBC_2.36, exceeding supported GLIBC_2.35/, fn ->
-      Hob.Maintainer.Release.Glibc.check_archive!(archive, max: "2.35", objdump: script)
+      Hob.Maintainer.Release.Glibc.check_archive!(archive, max: "2.35", objdump: newer)
     end
   end
 
@@ -50,17 +50,15 @@ defmodule Hob.Maintainer.Release.GlibcTest do
     input = Path.join(directory, name)
     File.write!(input, "native")
     archive = Path.join(directory, "native.tar.gz")
-    :ok = :erl_tar.create(String.to_charlist(archive), [String.to_charlist(input)], [:compressed])
-    archive
-  end
 
-  defp executable!(contents) do
-    directory = temp_dir!("objdump")
-    path = Path.join(directory, "objdump")
-    File.write!(path, contents)
-    File.chmod!(path, 0o755)
-    on_exit(fn -> File.rm_rf!(directory) end)
-    path
+    :ok =
+      :erl_tar.create(
+        String.to_charlist(archive),
+        [{String.to_charlist(name), String.to_charlist(input)}],
+        [:compressed]
+      )
+
+    archive
   end
 
   defp temp_dir!(name) do
