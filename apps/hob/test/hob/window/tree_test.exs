@@ -3,7 +3,6 @@ defmodule Hob.Window.TreeTest do
 
   import Hob.Template, only: [sigil_HOB: 2]
 
-  alias Hob.Element
   alias Hob.Element.RefusedError
   alias Hob.Event.Tag
   alias Hob.Window.Tree
@@ -32,21 +31,27 @@ defmodule Hob.Window.TreeTest do
     assert %{type: :div} = Tree.encode(~HOB"<div phx-scroll={nil}></div>")
   end
 
-  test "an image by reference is refused, and its ID isn't told" do
-    image = %Element{type: :img, attrs: [raster: Hob.ResourceRef.new("secret", :raster)]}
-
-    error =
-      assert_raise RefusedError, fn -> Tree.encode(%Element{type: :div, children: [image]}) end
-
-    assert error.message =~ "raster on a img"
-    refute error.message =~ "secret"
-  end
-
   test "something that could be dragged, but dropped nowhere, is refused" do
     assert_raise RefusedError, ~r/drag_id on a div: .*phx-item-drop/, fn ->
       Tree.encode(~HOB"""
       <div id="row" drag_id="row"></div>
       """)
+    end
+  end
+
+  test "a picture goes by its handle, and may be missing yet" do
+    picture = %Hob.Picture{width: 2, height: 1, handle: make_ref()}
+    assigns = %{page: picture}
+    element = ~HOB|<div id="row" drag_image={assigns.page}><img raster={assigns.page} /></div>|
+
+    assert %{attrs: %{drag_image: shown}, children: [%{attrs: %{raster: shown}}]} =
+             Tree.encode(element)
+
+    assert shown == %{__type__: :picture, handle: picture.handle, name: "#Hob.Picture<2x1>"}
+    assert %{type: :img} = Tree.encode(~HOB"<img raster={nil} />")
+
+    assert_raise ArgumentError, ~r/drag_image/, fn ->
+      Tree.encode(~HOB|<div id="row" drag_image={7}></div>|)
     end
   end
 end

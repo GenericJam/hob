@@ -69,7 +69,7 @@ defmodule Hob.Schema.Core do
         motion_from_y: {:default, :number, 0.0},
         drag_id: :string,
         drag_label: :string,
-        drag_image: :string,
+        drag_image: :resource_or_id,
         drop_axis: {:default, {:enum, ["horizontal", "vertical"]}, "horizontal"}
       ],
       children: false,

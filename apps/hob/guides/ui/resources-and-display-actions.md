@@ -231,6 +231,48 @@ Applications should not branch their window or element topology based on where
 the display runs. Provide an ordinary controlled fallback when a display cannot
 perform an optional platform action.
 
+## Pictures in a `Hob.Window`
+
+A picture is a value, `Hob.Picture`. Make one in any process, keep it where you keep other values,
+and show it in any window:
+
+```elixir
+def mount(%{path: path}, _session, socket) do
+  {:ok, socket |> assign(:page, nil) |> start_async(:page, fn -> load(path) end)}
+end
+
+def handle_async(:page, {:ok, {:ok, page}}, socket), do: {:noreply, assign(socket, :page, page)}
+
+defp load(path) do
+  with {:ok, bytes} <- File.read(path), do: Hob.Picture.decode(bytes, fit: {1600, 2400})
+end
+```
+
+```elixir
+<img raster={@page} label="Page 1" class="w-[400px] h-[600px]" />
+```
+
+`page.width` and `page.height` are its size in pixels. While `@page` is `nil` the `img` keeps its
+place and draws nothing.
+
+- **To replace a picture, assign another one.** Other windows that show the old one go on with it.
+- **To free it, drop it.** Take it out of the assigns, the map or the cache it is in. It goes once
+  no process holds it and no window shows it.
+- **Two windows share one** by a message, or by a cache process that both ask. It isn't copied.
+- **Icons that every window uses** can sit in `:persistent_term`, put there as the app starts.
+- **Pixels you compute** (a chart, a QR code) go through `Hob.Raster.new/4` and `Hob.Picture.new/1`.
+
+Decode in a task, as above, because the calling process waits: 400 ms for a photo of 25 megapixels.
+Use `:fit` for the largest size it is shown at, times two for sharp screens. A picture takes about 5
+bytes a pixel, 130 MB for that photo.
+
+`Hob.Native.GPUI.pictures/0` says how many there are and how many bytes they take.
+
+A picture can't leave the VM. From another node, or read back from a file, it is drawn as a grey box
+and the log says why. Send the file's bytes.
+
+`put_resource/3` and names, below, are for `Hob.View`.
+
 ## Images and raster resources
 
 `Hob.Image.decode/1` converts common encoded image bytes into a validated

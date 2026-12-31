@@ -37,7 +37,7 @@ pub(crate) enum FrameFormat {
 }
 
 impl FrameFormat {
-    fn parse(name: &str) -> Option<Self> {
+    pub(crate) fn parse(name: &str) -> Option<Self> {
         Some(match name {
             "rgba" => Self::Rgba,
             "bgra" => Self::Bgra,
@@ -553,7 +553,7 @@ impl Stream {
     }
 }
 
-fn render_image(width: u32, height: u32, bgra: Vec<u8>) -> Arc<gpui::RenderImage> {
+pub(crate) fn render_image(width: u32, height: u32, bgra: Vec<u8>) -> Arc<gpui::RenderImage> {
     let image = image::RgbaImage::from_raw(width, height, bgra)
         .unwrap_or_else(|| image::RgbaImage::new(1, 1));
     Arc::new(gpui::RenderImage::new(vec![image::Frame::new(image)]))

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- `Hob.Picture`: a picture as a value, for `img` in a `Hob.Window`. Any process makes one, any window
+  shows it, and it is freed when nobody holds or shows it. (#64)
+
 ### Removed
 
 - `compiled?/0` of `Hob.Native`, deprecated: use `Hob.Native.available?/0`.

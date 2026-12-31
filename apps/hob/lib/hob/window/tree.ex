@@ -26,7 +26,6 @@ defmodule Hob.Window.Tree do
   def encode(tree), do: tree
 
   defp name_events(%Element{type: type, attrs: attrs, children: children} = element) do
-    refuse_picture!(element)
     for {name, value} when value != nil <- attrs, do: check_event!(name, type)
     refuse_dead!(element)
 
@@ -94,14 +93,5 @@ defmodule Hob.Window.Tree do
   defp dead_enter?(attrs) do
     attrs[:multiline] == true and attrs[:newlines] != false and
       attrs[:submit_policy] != "newline"
-  end
-
-  # ── Pictures ──────────────────────────────────────────────────────────────
-
-  defp refuse_picture!(%Element{type: type, attrs: attrs}) do
-    for {name, %Hob.ResourceRef{}} <- attrs do
-      raise RefusedError,
-            "#{name} on a #{type}: a Hob.Window can't show a Hob.ResourceRef yet, only a Hob.Raster"
-    end
   end
 end

@@ -30,6 +30,7 @@ defmodule Hob.Window.Server do
   alias Hob.Socket
   alias Hob.Window.Async
   alias Hob.Window.CrashReport
+  alias Hob.Window.Pictures
   alias Hob.Window.Tree
 
   defstruct [
@@ -57,8 +58,15 @@ defmodule Hob.Window.Server do
     # The problems with the menus that were logged.
     menu_problems: MapSet.new(),
     open?: false,
-    tasks: %{}
+    tasks: %{},
+    # The pictures in `frame`, and whether the garbage of one that has gone is to be collected.
+    pictures: MapSet.new(),
+    collect_due?: false
   ]
+
+  # A process that waits this long collects its garbage and hibernates. That also lets go of
+  # pictures it dropped without ever showing them (`Hob.Window.Pictures`).
+  @hibernate_after_ms 1_000
 
   # How long to wait before each new try of an update that failed.
   @retry_delays_ms [50, 100, 200, 400, 800, 1_600]
@@ -76,7 +84,8 @@ defmodule Hob.Window.Server do
     * `{:hob_window_crashed, id, pid, reason}` before its `terminate/2` runs after a crash.
   """
   @spec start_link(keyword()) :: GenServer.on_start()
-  def start_link(opts), do: GenServer.start_link(__MODULE__, opts)
+  def start_link(opts),
+    do: GenServer.start_link(__MODULE__, opts, hibernate_after: @hibernate_after_ms)
 
   @doc """
   Asks for the window's assigns, tree, menus and number of running tasks. The answer comes
@@ -193,6 +202,11 @@ defmodule Hob.Window.Server do
     kind, reason -> CrashReport.reraise(kind, reason, __STACKTRACE__)
   end
 
+  def handle_info(:hob_collect, state) do
+    :erlang.garbage_collect()
+    {:noreply, %{state | collect_due?: false}}
+  end
+
   def handle_info(message, state) do
     case Async.handle_message(message, state.tasks) do
       :unknown -> handle_message(message, state)
@@ -263,7 +277,7 @@ defmodule Hob.Window.Server do
 
     with :ok <- state.native.open(state.window_id, options, frame, self()) do
       state = warn_of_menus(%{state | menus_read: menus_read})
-      {:ok, requests, %{state | open?: true, frame: frame}}
+      {:ok, requests, %{state | open?: true, frame: frame, pictures: Pictures.shown(frame.tree)}}
     end
   end
 
@@ -363,7 +377,13 @@ defmodule Hob.Window.Server do
 
   # A window that is gone stops at once: what is still in its mailbox would run for nothing.
   defp shown(%{gone?: true} = state), do: {:stop, {:update_failed, :unknown_window}, state}
-  defp shown(state), do: {:noreply, state}
+  defp shown(state), do: {:noreply, let_go_of_pictures(state)}
+
+  defp let_go_of_pictures(state) do
+    shown = Pictures.shown(state.frame.tree)
+    due? = state.collect_due? or Pictures.collect_later?(state.pictures, shown)
+    %{state | pictures: shown, collect_due?: due?}
+  end
 
   defp edit?({:change, _tag, _value}), do: true
   defp edit?(_event), do: false

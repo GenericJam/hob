@@ -194,6 +194,7 @@ defmodule Hob.MixProject do
         Elements: [
           Hob.Element,
           Hob.Event,
+          Hob.Picture,
           Hob.Raster,
           Hob.ResourceRef,
           Hob.Stream,
@@ -316,6 +317,7 @@ defmodule Hob.MixProject do
       Hob.Color,
       Hob.Element,
       Hob.Event,
+      Hob.Picture,
       Hob.Raster,
       Hob.ResourceRef,
       Hob.Stream,

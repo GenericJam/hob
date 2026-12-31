@@ -260,6 +260,20 @@ defmodule Hob.Native.Backend do
   @doc "Drops a renderer resource from a native runtime."
   def drop_resource(runtime, resource_id), do: call(:drop_resource, [runtime, resource_id])
 
+  @doc """
+  Makes a picture (`Hob.Picture`) of pixels: `format` is `"rgba"` or `"bgra"`, `stride` the bytes
+  from one row to the next (`0`: unpadded).
+  """
+  def picture_new(data, format, width, height, stride),
+    do: call(:picture_new, [data, format, width, height, stride])
+
+  @doc "Makes a picture of an image file's bytes, shrunk to fit a box."
+  def picture_decode(bytes, max_width, max_height),
+    do: call(:picture_decode, [bytes, max_width, max_height])
+
+  @doc "How many pictures there are, held by a process or shown by a window, and their bytes."
+  def picture_memory, do: call(:picture_memory, [])
+
   @doc "Opens a streamed image resource in a native runtime; returns its handle."
   def stream_open(runtime, stream_id), do: call(:stream_open, [runtime, stream_id])
 

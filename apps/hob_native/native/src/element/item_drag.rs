@@ -20,8 +20,8 @@ pub(crate) struct ItemDragHover {
 pub(crate) struct ItemDragSource {
     pub(crate) drag_id: String,
     pub(crate) label: Option<String>,
-    /// Raster resource shown in the preview above the label (e.g. a page thumbnail).
-    pub(crate) image: Option<String>,
+    /// Shown in the preview above the label (e.g. a page thumbnail).
+    pub(crate) image: ImageData,
     pub(crate) start_event: Option<String>,
     pub(crate) end_event: Option<String>,
 }
@@ -200,13 +200,7 @@ pub(crate) fn apply_item_drag_source(
                 vec![drag.drag_id.clone()],
             );
         }
-        let image = image.as_ref().and_then(|id| {
-            runtime
-                .resources
-                .lock()
-                .ok()
-                .and_then(|resources| resources.get(id).cloned())
-        });
+        let image = image.still(&runtime);
         cx.new(|_cx| ItemDragPreview {
             label: label.clone().unwrap_or_else(|| drag_id.clone()),
             image,

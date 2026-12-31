@@ -39,6 +39,33 @@ fn drop_resource<'a>(
 ) -> NifResult<Term<'a>> {
     drop_resource_impl(env, runtime, drop_request(resource_id))
 }
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(unused_variables)]
+fn picture_new<'a>(
+    env: Env<'a>,
+    data: Binary<'a>,
+    format: String,
+    width: u32,
+    height: u32,
+    stride: u32,
+) -> NifResult<Term<'a>> {
+    picture_new_impl(env, data, format, width, height, stride)
+}
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(unused_variables)]
+fn picture_decode<'a>(
+    env: Env<'a>,
+    bytes: Binary<'a>,
+    max_width: u32,
+    max_height: u32,
+) -> NifResult<Term<'a>> {
+    picture_decode_impl(env, bytes, max_width, max_height)
+}
+#[rustler::nif]
+#[allow(unused_variables)]
+fn picture_memory<'a>(env: Env<'a>) -> NifResult<Term<'a>> {
+    picture_memory_impl(env)
+}
 #[rustler::nif]
 #[allow(unused_variables)]
 fn stream_open<'a>(

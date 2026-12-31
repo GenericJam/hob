@@ -1,0 +1,101 @@
+defmodule Hob.Picture do
+  @moduledoc """
+  A picture for an `img`: a page, a photo, a thumbnail, an icon.
+
+  It is a value like any other. Any process makes one and any window of `Hob.Windows` shows it:
+
+      def mount(%{path: path}, _session, socket) do
+        socket = socket |> assign(:page, nil) |> start_async(:page, fn -> load(path) end)
+        {:ok, socket}
+      end
+
+      def handle_async(:page, {:ok, {:ok, page}}, socket), do: {:noreply, assign(socket, :page, page)}
+
+      defp load(path) do
+        with {:ok, bytes} <- File.read(path), do: Hob.Picture.decode(bytes, fit: {1600, 2400})
+      end
+
+      # In render/1. An img whose raster is nil draws nothing, and keeps the size of its class.
+      <img raster={@page} label="Page 1" class="w-[400px] h-[600px]" />
+
+  Send it, keep it in assigns, in a cache process or in `:persistent_term`; it isn't copied. There
+  is nothing to name and nothing to free: a picture goes once no process holds it and no window
+  shows it. To replace it, assign another one. A window that shows the old one goes on with it until
+  you give it the new one.
+
+  What may surprise you:
+
+    * **Making one takes a while,** 400 ms for a photo of 25 megapixels, and the calling process
+      waits. In a window use `Hob.Socket.start_async/3`, as above, and it answers meanwhile. The
+      thread that draws never waits for it.
+    * **Make it no larger than it is ever shown,** with `:fit`. A picture takes 5 bytes a pixel,
+      however small its file is: that photo is 130 MB. Shown small it is as fast as a small one. Shown
+      at its full size, all windows wait 200 ms, once, until the graphics card has it.
+    * **It can't leave the VM.** Sent to another node, or written to a file and read again, it is
+      drawn as a grey box, and the log says so. Send the file's bytes.
+    * **A process that dropped a picture** lets go of it at its next garbage collection. A window sees
+      to that itself, soon after. Start a cache that is often idle with the option
+      `:hibernate_after` of `GenServer.start_link/3`, or it may hold a large one for hours.
+    * **One in the arguments of a window** (`Hob.Windows.open/5`) stays as long as the window: they
+      are kept to start its process again. Give it a path, or send it the picture.
+
+  `Hob.Raster` is for pixels you compute or change; `new/1` makes a picture of them. For what changes
+  many times a second, as a camera, there is `Hob.Stream`.
+  """
+
+  alias Hob.Native.Backend
+  alias Hob.Raster
+
+  @enforce_keys [:width, :height, :handle]
+  defstruct [:width, :height, :handle]
+
+  @typedoc "`width` and `height` are in pixels. `handle` is private."
+  @type t :: %__MODULE__{
+          width: pos_integer(),
+          height: pos_integer(),
+          handle: reference()
+        }
+
+  # As large as a texture can be.
+  @largest 16_384
+
+  @doc """
+  Makes a picture of an image file's bytes: PNG, JPEG, WebP, GIF (its first frame), TIFF, BMP or ICO.
+
+  A photo comes out upright, as its file says it was taken (EXIF). `fit: {width, height}` shrinks it
+  to fit in that box, in pixels, keeping its shape; it never enlarges. The limits are those of
+  `Hob.Image`.
+  """
+  @spec decode(binary(), fit: {pos_integer(), pos_integer()}) ::
+          {:ok, t()} | {:error, :invalid_image | :native_backend_unavailable}
+  def decode(bytes, opts \\ []) when is_binary(bytes) do
+    {width, height} = opts |> Keyword.validate!(fit: {@largest, @largest}) |> Keyword.fetch!(:fit)
+    made(Backend.picture_decode(bytes, min(width, @largest), min(height, @largest)))
+  end
+
+  @doc "Makes a picture of pixels. Neither side may be longer than #{@largest}."
+  @spec new(Raster.t()) :: {:ok, t()} | {:error, :too_large | :native_backend_unavailable}
+  def new(%Raster{} = raster) do
+    %Raster{width: width, height: height} = Raster.validate!(raster)
+    format = if raster.format == :bgra8, do: "bgra", else: "rgba"
+
+    if max(width, height) > @largest,
+      do: {:error, :too_large},
+      else: made(Backend.picture_new(raster.data, format, width, height, raster.stride || 0))
+  end
+
+  defp made({:ok, {width, height, handle}}),
+    do: {:ok, %__MODULE__{width: width, height: height, handle: handle}}
+
+  defp made({:error, "invalid_image"}), do: {:error, :invalid_image}
+  defp made({:error, reason}), do: {:error, reason}
+
+  @doc false
+  @spec to_payload(t()) :: map()
+  def to_payload(%__MODULE__{handle: handle} = picture),
+    do: %{__type__: :picture, handle: handle, name: inspect(picture)}
+end
+
+defimpl Inspect, for: Hob.Picture do
+  def inspect(%{width: width, height: height}, _opts), do: "#Hob.Picture<#{width}x#{height}>"
+end

@@ -6,6 +6,8 @@ defmodule Hob.Native.GPUI.Events do
   place that knows both.
   """
 
+  require Logger
+
   alias Hob.Event.Tag
   alias Hob.Native.GPUI.Gaps
 
@@ -25,11 +27,29 @@ defmodule Hob.Native.GPUI.Events do
 
   defp event(%{type: :window_close_request}), do: [{:window, :close_request}]
 
+  # ── Pictures ──────────────────────────────────────────────────────────────
+
+  # The native side says it once for each window and name.
+  defp event(%{type: :missing_resource, id: id}) do
+    Logger.warning("[hob] window #{inspect(self())} shows a grey box: " <> missing(id))
+    []
+  end
+
   # ── Any other ─────────────────────────────────────────────────────────────
 
   # A tree that asks for another is refused (`Hob.Window.Tree`), so none should come.
   defp event(%{type: type}) do
     Gaps.warn_of_event(type)
     []
+  end
+
+  defp missing("#Hob.Picture<" <> _size = picture) do
+    "the pixels of #{picture} aren't in this VM. A picture can't be sent to another node, or " <>
+      "stored; send the file it was made of"
+  end
+
+  defp missing(name) do
+    "nothing is called #{inspect(name)}. A Hob.ResourceRef names a stream; for a picture, show " <>
+      "the Hob.Picture itself"
   end
 end

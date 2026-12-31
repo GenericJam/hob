@@ -73,6 +73,10 @@ mod os_accessibility;
 #[cfg(feature = "real-gpui")]
 use os_accessibility::os_accessibility_impl;
 #[cfg(feature = "real-gpui")]
+mod picture;
+#[cfg(feature = "real-gpui")]
+use picture::{picture_decode_impl, picture_memory_impl, picture_new_impl};
+#[cfg(feature = "real-gpui")]
 mod perf;
 #[cfg(feature = "real-gpui")]
 use perf::frame_times_impl;
@@ -135,7 +139,7 @@ use event::{TransferEventValue, TransferPayload};
 #[cfg(feature = "real-gpui")]
 use input::{bind_input_keys, NativeTextInput};
 #[cfg(feature = "real-gpui")]
-use resource::{decode_raster_resource, decode_resource_ref, ImageData};
+use resource::{decode_picture_attr, decode_raster_resource, ImageData, Shown};
 use runtime::{RuntimeResource, SharedRuntime};
 #[cfg(feature = "components")]
 use text_buffer::{

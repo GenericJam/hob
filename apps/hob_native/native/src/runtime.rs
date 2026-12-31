@@ -34,6 +34,10 @@ pub(crate) struct RuntimeState {
     component_host: OnceLock<hob_components::host::ComponentHost>,
     #[cfg(feature = "real-gpui")]
     pub(crate) resources: Mutex<HashMap<String, Arc<crate::gpui::RenderImage>>>,
+    /// The pictures a window with a process of its own had nothing to show for, by name: each is
+    /// told once (`crate::resource`).
+    #[cfg(feature = "real-gpui")]
+    missing: Mutex<std::collections::HashSet<String>>,
     /// Open streamed image resources (`Hob.Stream`), by resource id.
     #[cfg(feature = "real-gpui")]
     pub(crate) streams: Mutex<HashMap<String, Arc<crate::stream::Stream>>>,
@@ -98,6 +102,8 @@ impl RuntimeState {
             #[cfg(feature = "real-gpui")]
             resources: Mutex::new(HashMap::new()),
             #[cfg(feature = "real-gpui")]
+            missing: Mutex::default(),
+            #[cfg(feature = "real-gpui")]
             streams: Mutex::new(HashMap::new()),
             #[cfg(feature = "real-gpui")]
             input_values: Mutex::new(HashMap::new()),
@@ -154,6 +160,25 @@ impl RuntimeState {
     #[cfg(feature = "real-gpui")]
     pub(crate) fn set_ui_scale(&self, scale: f32) {
         self.ui_scale.store(scale.to_bits(), Ordering::Relaxed);
+    }
+
+    /// Whether to tell that there is no picture `name`: each time for `Hob.Runtime`, which keeps
+    /// the last events, and once for a window with a process of its own.
+    #[cfg(feature = "real-gpui")]
+    pub(crate) fn is_first_miss(&self, name: &str) -> bool {
+        self.own_window.is_none()
+            || self
+                .missing
+                .lock()
+                .is_ok_and(|mut missing| missing.insert(name.to_string()))
+    }
+
+    /// There is a picture `name`. If it goes, that is told again.
+    #[cfg(feature = "real-gpui")]
+    pub(crate) fn found(&self, name: &str) {
+        if let Ok(mut missing) = self.missing.lock() {
+            missing.remove(name);
+        }
     }
 }
 

@@ -37,6 +37,7 @@ defmodule Hob.Schema.Component do
           | :select_options
           | :radio_options
           | :resource
+          | :resource_or_id
           | :text_buffer
           | :text_ranges
           | :text_position

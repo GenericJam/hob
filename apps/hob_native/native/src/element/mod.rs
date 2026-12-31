@@ -455,7 +455,7 @@ impl ContainerNode {
             window_control: None,
             drag_id: None,
             drag_label: None,
-            drag_image: None,
+            drag_image: ImageData::Nothing,
             drop_axis: "horizontal".to_string(),
             item_drag_start: None,
             item_drag_end: None,
@@ -797,6 +797,13 @@ fn accessible_text(text: &gpui::SharedString, said: Option<&str>) -> Option<gpui
     (!said.is_some_and(|said| said.contains(value.as_ref()))).then_some(value)
 }
 
+/// The box drawn for a picture that is missing: its least side, in template points, where the
+/// element has no size, and a grey that shows on light and dark.
+#[cfg(feature = "real-gpui")]
+const MISSING_SIDE: f32 = 24.0;
+#[cfg(feature = "real-gpui")]
+const MISSING_COLOR: u32 = 0x8080_8066;
+
 #[cfg(feature = "real-gpui")]
 pub(crate) fn render_image_primitive(
     image: ImageData,
@@ -850,46 +857,24 @@ pub(crate) fn render_image_primitive(
         fit_sized(image, size)
     };
 
-    let image = match image {
-        ImageData::Raster(raster) => {
-            let render_image = raster.into_render_image();
+    let image = match image.image(runtime, window_id, context.window, context.cx) {
+        Shown::Picture(picture) => {
+            crate::picture::element(picture, (width, height), radius, ui_scale)
+        }
+        Shown::Image(render_image) => {
             let size = render_image.size(0);
             fit(img(render_image), size).into_any_element()
         }
-        ImageData::Ref(resource_id) => {
-            // A stream's latest frame; before its first, an installed resource of the same
-            // id (a still), else nothing: also before the stream opens or after it closes,
-            // so a view may show a stream's picture before the stream exists.
-            let streamed = crate::stream::frame_for_window(
-                runtime,
-                &resource_id,
-                window_id,
-                context.window,
-                context.cx,
-            );
-            let streaming = streamed.is_some();
-            if let Some(render_image) = streamed.flatten().or_else(|| {
-                runtime
-                    .resources
-                    .lock()
-                    .ok()
-                    .and_then(|resources| resources.get(&resource_id).cloned())
-            }) {
-                let size = render_image.size(0);
-                fit(img(render_image), size).into_any_element()
-            } else {
-                if !streaming {
-                    let _ = push_event(
-                        runtime,
-                        NativeEvent::MissingResource {
-                            window_id,
-                            id: resource_id,
-                        },
-                    );
-                }
-                div().into_any_element()
-            }
-        }
+        // Only a window with a process of its own shows that something is missing: a view of
+        // `Hob.Runtime` may name a picture before it is there.
+        Shown::Missing if runtime.own_window.is_some() => div()
+            .size_full()
+            .min_w(gpui::px(MISSING_SIDE * ui_scale))
+            .min_h(gpui::px(MISSING_SIDE * ui_scale))
+            .rounded(gpui::px(radius.unwrap_or_default()))
+            .bg(gpui::rgba(MISSING_COLOR))
+            .into_any_element(),
+        Shown::Missing | Shown::Nothing => div().into_any_element(),
     };
 
     let centred = points(width).is_some() && points(height).is_some();
@@ -906,7 +891,7 @@ pub(crate) fn render_image_primitive(
 }
 
 #[cfg(feature = "real-gpui")]
-fn points(length: Option<gpui::DefiniteLength>) -> Option<f32> {
+pub(crate) fn points(length: Option<gpui::DefiniteLength>) -> Option<f32> {
     match length {
         Some(gpui::DefiniteLength::Absolute(gpui::AbsoluteLength::Pixels(p))) => Some(f32::from(p)),
         _ => None,

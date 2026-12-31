@@ -5,7 +5,7 @@ defmodule Hob.Codegen.Native.ResourceBoundary do
     otp_app: :hob_native,
     build: false,
     load: false,
-    rust_sources: ["apps/hob_native/native/src/nif.rs"]
+    rust_sources: ["apps/hob_native/native/src/nif.rs", "apps/hob_native/native/src/picture.rs"]
 
   alias RustQ.Type, as: R
 
@@ -43,6 +43,25 @@ defmodule Hob.Codegen.Native.ResourceBoundary do
   defnif drop_resource(runtime, resource_id) do
     drop_resource_impl(nif_env(), runtime, drop_request(resource_id))
   end
+
+  # Makes a picture (`Hob.Picture`) of pixels: `format` is "rgba" or "bgra", `stride` the bytes
+  # from one row to the next (0: unpadded). Returns `{width, height, handle}`.
+  @nif schedule: :dirty_cpu
+  @spec picture_new(binary(), String.t(), R.u32(), R.u32(), R.u32()) :: R.nif_result(term())
+  defnif picture_new(data, format, width, height, stride) do
+    picture_new_impl(nif_env(), data, format, width, height, stride)
+  end
+
+  # The same of an image file's bytes, shrunk to fit `max_width` by `max_height`.
+  @nif schedule: :dirty_cpu
+  @spec picture_decode(binary(), R.u32(), R.u32()) :: R.nif_result(term())
+  defnif picture_decode(bytes, max_width, max_height) do
+    picture_decode_impl(nif_env(), bytes, max_width, max_height)
+  end
+
+  # How many pictures there are, held by a process or shown by a window, and their bytes.
+  @spec picture_memory() :: R.nif_result(term())
+  defnif(picture_memory(), do: picture_memory_impl(nif_env()))
 
   # Opens a streamed image resource (`Hob.Stream`): returns its handle, which closes it
   # when collected. Replaces an open stream of the same id.

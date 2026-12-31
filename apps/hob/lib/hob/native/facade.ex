@@ -245,6 +245,24 @@ defmodule Hob.Native.Facade do
         apply(Hob.Native.Backend.module(), :drop_resource, [_runtime, _resource_id])
       end
 
+      def picture_new(_data, _format, _width, _height, _stride) do
+        apply(Hob.Native.Backend.module(), :picture_new, [
+          _data,
+          _format,
+          _width,
+          _height,
+          _stride
+        ])
+      end
+
+      def picture_decode(_bytes, _max_width, _max_height) do
+        apply(Hob.Native.Backend.module(), :picture_decode, [_bytes, _max_width, _max_height])
+      end
+
+      def picture_memory() do
+        apply(Hob.Native.Backend.module(), :picture_memory, [])
+      end
+
       def stream_open(_runtime, _stream_id) do
         apply(Hob.Native.Backend.module(), :stream_open, [_runtime, _stream_id])
       end

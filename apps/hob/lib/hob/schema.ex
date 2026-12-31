@@ -730,7 +730,11 @@ defmodule Hob.Schema do
        when type in [:select_options, :radio_options] and is_list(value),
        do: :ok
 
-  defp validate_attr!(_tag, _name, :resource, value) when is_map(value), do: :ok
+  defp validate_attr!(_tag, _name, type, value)
+       when type in [:resource, :resource_or_id] and is_map(value),
+       do: :ok
+
+  defp validate_attr!(_tag, _name, :resource_or_id, value) when is_binary(value), do: :ok
 
   defp validate_attr!(_tag, _name, :text_buffer, %{__struct__: Hob.Text.Buffer, ref: ref})
        when is_reference(ref),
@@ -908,7 +912,8 @@ defmodule Hob.Schema do
   defp expected_attr_type(type) when type in [:select_options, :radio_options],
     do: "an options list"
 
-  defp expected_attr_type(:resource), do: "a resource map"
+  defp expected_attr_type(:resource), do: "a Hob.Picture, Hob.Raster or Hob.ResourceRef"
+  defp expected_attr_type(:resource_or_id), do: "a Hob.Picture or the ID of a resource"
   defp expected_attr_type(:text_buffer), do: "a Hob.Text.Buffer"
 
   defp expected_attr_type(:text_ranges),

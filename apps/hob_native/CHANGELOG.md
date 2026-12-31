@@ -32,6 +32,11 @@
   of the processor time they need under `Hob.Runtime`. Its docs list what is still missing there.
   (GenericJam/hob#12)
 
+- The windows of `Hob.Native.GPUI` show pictures (`Hob.Picture`). `Hob.Native.GPUI.pictures/0` says
+  how many there are and how much memory they take. (GenericJam/hob#64)
+- `<img raster={...}>` with a `Hob.Raster` makes the image once for each tree. It made it again for
+  each frame drawn, on the thread that draws.
+
 - `HOB_DISPLAY=2` opens the windows of a development build on the second display.
 - macOS no longer slows the Erlang VM down while the app's windows are covered or hidden
   (App Nap): a process that wakes up every second was up to 28 seconds late. The Mac still

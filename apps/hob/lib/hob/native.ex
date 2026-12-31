@@ -44,6 +44,14 @@ defmodule Hob.Native do
     * `{:window, :close_request}` - the user asked to close the window: its close button, the menu
       item Close or its shortcut, or the system's own way. The window stays until `c:close/1`.
 
+  ## Pictures
+
+  In a tree, a `Hob.Picture` is the handle of pixels that are native already. A tree holds the
+  pictures it shows for as long as it is on the screen, also after its process has died. What a
+  window has nothing to show for is a grey box, and the native side says it once for each window and
+  name: a `Hob.ResourceRef` that names nothing, or a picture whose pixels aren't in this VM. Making a
+  picture and showing it never wait for the UI thread.
+
   ## Menu items with an `os_action`
 
   The native side does what a menu item's `os_action` says (`t:Hob.Menu.os_action/0`). An editing

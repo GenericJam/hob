@@ -26,8 +26,9 @@ defmodule Hob.Native.GPUI do
 
   ### Pictures
 
-  Images by `Hob.ResourceRef`, and with them streams. A tree with one fails to render;
-  `Hob.Raster` works. The UI scale of `Hob.Display.Native` is for its own windows only.
+  An `img` shows a `Hob.Picture` or a `Hob.Raster`. There are no streams yet: a `Hob.ResourceRef`
+  names nothing here, and is drawn as a grey box, with a warning. The UI scale of
+  `Hob.Display.Native` is for its own windows only.
 
   ### Menus and dialogs
 
@@ -123,6 +124,16 @@ defmodule Hob.Native.GPUI do
   def dropped_events do
     {:ok, dropped} = Backend.window_process_dropped()
     dropped
+  end
+
+  @doc """
+  How many pictures there are in this VM, and their bytes: those a process holds or a window shows
+  (`Hob.Picture`). A number that only grows says that something keeps them.
+  """
+  @spec pictures() :: %{count: non_neg_integer(), bytes: non_neg_integer()}
+  def pictures do
+    {:ok, {count, bytes}} = Backend.picture_memory()
+    %{count: count, bytes: bytes}
   end
 
   @doc """
