@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- The inspector sees and drives the windows of `Hob.Native.GPUI`, screenshots included.
+  (GenericJam/hob#66)
+
 ### Changed
 
 - The default host is `:gpui_component`, which draws the controls of `hob_components`. It was
@@ -58,8 +63,6 @@
   and its process is told when events wait: hob polls nothing. Two idle windows need about a seventh
   of the processor time they need under `Hob.Runtime`. Its docs list what is still missing there.
   (GenericJam/hob#12)
-- The inspector sees and drives the windows of `Hob.Native.GPUI`, screenshots included.
-  (GenericJam/hob#66)
 
 - `HOB_DISPLAY=2` opens the windows of a development build on the second display.
 - macOS no longer slows the Erlang VM down while the app's windows are covered or hidden

@@ -24,6 +24,21 @@
 - `os_a11y` no longer reports a control the inspector knows and leaves out because it is scrolled out
   of view, or an unnamed region. (#33)
 
+### Added
+
+- `Hob.Test.open_window!/3` opens a window in a test, without a screen or drawn by GPUI. `click/3`,
+  `change/4`, `assigns/2`, `tree/2` and others take it, and a callback that raises fails the
+  test. `Hob.Windows.observe/2` tells a tool what the windows handle. (#66)
+- `Hob.Inspector`, `mix hob.inspect`, the MCP server, flows and traces take a `Hob.Windows` as they
+  take a `Hob.Runtime`. Windows are found by name too, a busy one says so and holds up no other, and
+  `Hob.Native` has two optional functions for it, `tools/0` and `tool/3`. (#66)
+
+### Changed
+
+- `use Hob.Test` without `native:` no longer imports the helpers that only a native UI has: `press`,
+  `type`, `hover`, `focus`, `scroll`, `drag`, `resize`, `bounds`, `settle`, `advance`, `accessible` and
+  `aria_snapshot`. They clashed with a test's own helpers of these names. (#83)
+
 ## 0.1.0-rc.1 - 2026-12-31
 
 ### Removed
@@ -88,9 +103,6 @@
 
 ### Changed
 
-- `use Hob.Test` without `native:` no longer imports the helpers that only a native UI has: `press`,
-  `type`, `hover`, `focus`, `scroll`, `drag`, `resize`, `bounds`, `settle`, `advance`, `accessible` and
-  `aria_snapshot`. They clashed with a test's own helpers of these names. (#83)
 - `on_click` and `on_change` on an element of a `Hob.View` raise when it is rendered. They are for
   a `Hob.Window`; a view got an event it couldn't read, or none.
 - A control given without an event it needs, or with one it doesn't have, raises
@@ -111,12 +123,6 @@
   - `on_click={tag}` in `~HOB`, with any term as the tag, arrives as `{:click, tag, info}`, and so does
     every event of every element, each under its own name: `on_change`, `on_submit`, `on_range`,
     `on_drop`, `on_transaction` and the others. The guide "Events of a window" has the table. (#63)
-  - `Hob.Test.open_window!/3` opens a window in a test, without a screen or drawn by GPUI. `click/3`,
-    `change/4`, `assigns/2`, `tree/2` and others take it, and a callback that raises fails the
-    test. `Hob.Windows.observe/2` tells a tool what the windows handle. (#66)
-  - `Hob.Inspector`, `mix hob.inspect`, the MCP server, flows and traces take a `Hob.Windows` as they
-    take a `Hob.Runtime`. Windows are found by name too, a busy one says so and holds up no other, and
-    `Hob.Native` has two optional functions for it, `tools/0` and `tool/3`. (#66)
   - `Hob.Menu`: menus described in `menus/1`, checked, and completed with each system's
     standard items. A menu with a mistake in it is still shown, without what can't work.
   - `Hob.History`: back and forward for a window or each pane, with each system's shortcuts.
