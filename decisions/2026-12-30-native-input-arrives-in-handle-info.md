@@ -1,8 +1,8 @@
 # Native input arrives in handle_info/2
 
 - Date: 2026-12-30
-- Status: accepted; built. What the controls send and close requests come from native code
-  (`Hob.Native.GPUI`), menu commands and file drops not yet. The names of the events:
+- Status: accepted; built. What the controls send, file drops and close requests come from
+  native code (`Hob.Native.GPUI`), menu commands not yet. The names of the events:
   `2026-12-31-on-and-the-event-name-its-message.md`
 - Source: GenericJam/gpui#150, "Decided" 6; GenericJam/mob#322
 

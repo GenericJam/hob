@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Added
+
+- Every event of every element reaches a `Hob.Window`, each under its own name: `on_submit={tag}` arrives as
+  `{:submit, tag, text}`, and so do `on_range`, `on_drop`, `on_transaction` and the others. The guide
+  "Events of a window" has the table. (#63)
+- `<list>` and `<item>` can be dragged and take a drop, as a `<div>` can: `drag_id`, `on_drop` and the
+  others, or `phx-item-drop` in a `Hob.View`. (#63)
+
+### Changed
+
+- A text that is shown may hold any bytes, as the name of a file does: `\uFFFD` is drawn for what isn't
+  UTF-8. That goes for texts, labels, names for screen readers, values of fields and titles of windows. It
+  ended a `Hob.View`'s app. An ID or an event's name that isn't UTF-8 raises
+  `Hob.Element.RefusedError`, which names the attribute. (#63)
+- Dropped files come however many there are, and their paths are binaries that needn't be UTF-8. More than
+  64, or one such path, was refused without a word. A drop or a paste of more than 16 MiB isn't given, and
+  `Hob.Transfer.Payload` says so in `refused`; a paste of more than 1 MiB looked like an empty
+  clipboard. Copied files are in `external_paths` of a paste on macOS and Windows. (#63)
+- The `name` of a file picked with `phx-file-read` is the system's own bytes, and needn't be UTF-8 on
+  Linux. What wasn't came as `\uFFFD`, so it wasn't the file's name. (#63)
+
 ### Fixed
 
 - A secret given to a flow (`secrets:`, `--secret`) is also masked where `inspect/1` or JSON quotes it,
@@ -92,10 +113,6 @@
   a `Hob.Window`; a view got an event it couldn't read, or none.
 - A control given without an event it needs, or with one it doesn't have, raises
   `Hob.Element.RefusedError`, which names both. It was an `ArgumentError`.
-- Dropped files come however many there are, and their paths are binaries that needn't be UTF-8. More than
-  64, or one such path, was refused without a word. A drop or a paste of more than 16 MiB isn't given, and
-  `Hob.Transfer.Payload` says so in `refused`; a paste of more than 1 MiB looked like an empty
-  clipboard. Copied files are in `external_paths` of a paste on macOS and Windows. (#63)
 
 ### Added
 
@@ -105,9 +122,7 @@
     and restarted if it dies. The window stays on the screen meanwhile. Native input arrives in
     `handle_info/2`; a click is always `{:click, tag, info}`, with the keys held in `info`.
     `Hob.Native.GPUI` in `hob_native` shows them. What it can't do yet is refused by name. (#12)
-  - `on_click={tag}` in `~HOB`, with any term as the tag, arrives as `{:click, tag, info}`, and so does
-    every event of every element, each under its own name: `on_change`, `on_submit`, `on_range`,
-    `on_drop`, `on_transaction` and the others. The guide "Events of a window" has the table. (#63)
+  - `on_click={tag}` and `on_change={tag}` in `~HOB`, with any term as the tag.
   - `Hob.Menu`: menus described in `menus/1`, checked, and completed with each system's
     standard items. A menu with a mistake in it is still shown, without what can't work.
   - `Hob.History`: back and forward for a window or each pane, with each system's shortcuts.

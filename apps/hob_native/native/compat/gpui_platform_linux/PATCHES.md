@@ -56,13 +56,16 @@ The published crate `gpui_platform_linux` 0.3.0 from crates.io, substituted thro
   an Expose would draw. `hob_nif`'s `covered.rs` calls it so the inspector reads a covered
   window. Only a window the Composite extension doesn't redirect is ever reported obscured
   (`Xvfb -extension Composite`).
-- **All dropped files on X11** (`src/linux/x11/client.rs`, `INCR` in `window.rs`): upstream reads the
-  first 4 KB of the list of files a drag brings, asks for the list again at each move until it is
-  there, takes nothing from a source that sends it in pieces (INCR), and forgets a drop that comes before
-  the list. `Xdnd` keeps track of the one request, `xdnd_take_property` reads all of a piece and
-  `xdnd_files_arrived` tells the window. `uri_list_paths` keeps bytes that aren't UTF-8. The list of
-  files is taken from a source that offers a text first. Tested by `file_drop_test.exs` and
-  `windows/transfers_test.exs` with a drag through the X server, and in the file.
+- **Files dragged over X11** (`src/linux/x11/xdnd.rs`, which is wholly ours; `client.rs`; `INCR` in
+  `window.rs`): upstream reads the first 4 KB of the list of files a drag brings, asks for the list again at
+  each move until it is there, takes nothing from a source that sends it in pieces (INCR), forgets a drop
+  that comes before the list, and believes any message of any program. `xdnd::Drag` is a state machine for
+  one drag over one window: idle, requested, receiving, done. It says what counts as an answer and stops
+  at 16 MiB; the `xdnd_` functions of the client do what it says, with a window for each request and a
+  timer of 10 seconds while one runs. A refused or failed drop is told to the source (`XdndFinished`),
+  and a source that dies ends its drag. `uri_list_paths` keeps bytes that aren't UTF-8. Tested in the file,
+  by `file_drop_test.exs` and by `windows/transfers_test.exs`, whose driver plays well-behaved and
+  hostile sources through the X server.
 - **Window geometry follows the client inset** (`src/linux/wayland/window.rs`,
   `set_client_inset`): a toplevel's geometry is set again when the inset changes. Upstream
   sets it only at the next configure; until then the shadow counts as part of the window, and
@@ -97,8 +100,10 @@ No patch was dropped: 0.3.0 has none of them.
 
 ## Tests
 
-The unit tests are in `src/linux/x11/client.rs` (coalescing, held keys, KeymapNotify) and
-`src/linux/x11/window.rs` (the window manager check and opening focus, on an Xvfb of the
-test's own). This crate is no workspace member: copy it into a scratch workspace to run them.
+The unit tests are in `src/linux/x11/client.rs` (coalescing, held keys, KeymapNotify),
+`src/linux/x11/xdnd.rs` (dragged files) and `src/linux/x11/window.rs` (the window manager check and
+opening focus, on an Xvfb of the test's own). On Linux `mix rust.test`, a part of `mix ci`, runs them and
+upstream's with the workspace's. The crate is no member, so alone it needs hob's own beside it:
+`cargo test -p hob_nif -p gpui_platform_linux --all-features --lib`.
 The E2E suite covers the rest in real windows; `covered_window_test.exs` needs
 `xvfb-run -s "-screen 0 1280x1024x24 -extension Composite"`.
