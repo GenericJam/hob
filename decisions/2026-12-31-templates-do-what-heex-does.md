@@ -27,7 +27,9 @@ What failed in silence cost the most. A compile error was put right at once.
 - **The checks of an attribute name the kind of its value, never the value.** A `Hob.View`'s errors go to the
   log as they are. Some older messages of `Hob.UI` still have the value.
 - **White space follows HTML's rule,** worked out in one place (`Hob.Template.Text`). A space joins the text
-  before it, because a child of its own would take a gap in a flex row.
+  before it, because a child of its own would take a gap in a flex row. Beside an element it is dropped,
+  as a browser does at the edge of a flex item, so layouts stay as they were. `<text>` and `<span>`
+  keep it, because words run on there.
 - **`false` between the tags is "false",** as in HEEx. We could have left it out, as `class` does, but the
   same template would then mean two things.
 - **`<.name>` is an ordinary Elixir call,** as in HEEx. So Elixir decides which function is meant. If a

@@ -64,7 +64,7 @@ defmodule Hob.Inspector.Locator do
           "a selector needs more than nth/exact/position: #{inspect(selector)}"
         )
 
-    {:selector, selector}
+    {:selector, Map.replace_lazy(selector, :test_id, &Hob.Schema.id_text/1)}
   end
 
   def parse({:point, _} = parsed), do: parsed

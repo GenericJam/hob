@@ -1113,29 +1113,36 @@ defmodule Hob.UI do
     text = Text.join(texts)
     label? = Map.get(assigns, :label) not in [nil, ""]
 
+    problem =
+      Enum.find_value(elements, &not_an_element/1) ||
+        if(label?, do: two_labels(text), else: no_label(text, texts, elements))
+
     cond do
-      label? and text != "" ->
-        raise ArgumentError,
-              "#{public_component_name(type)} has a label and text between its tags, and would " <>
-                "show both; give it one of them"
-
-      label? or (texts == [] and elements == []) ->
-        Map.put(assigns, :children, elements)
-
-      elements != [] ->
-        raise ArgumentError,
-              "#{public_component_name(type)} takes its label from plain text between its tags. " <>
-                "It has an element there, such as a <text> with a class; write label= and put a " <>
-                "class on the control itself"
-
-      text == "" ->
-        raise ArgumentError,
-              "#{public_component_name(type)} has empty text between its tags, and needs a label"
-
-      true ->
-        Map.merge(assigns, %{label: text, children: []})
+      problem -> raise ArgumentError, "#{public_component_name(type)} #{problem}"
+      text == "" -> Map.put(assigns, :children, elements)
+      true -> Map.merge(assigns, %{label: text, children: []})
     end
   end
+
+  defp not_an_element(%Element{}), do: nil
+
+  defp not_an_element(other),
+    do: "takes text between its tags; it has #{Hob.ValueKind.name(other)}"
+
+  defp two_labels(""), do: nil
+
+  defp two_labels(_text),
+    do: "has a label and text between its tags, and would show both; give it one of them"
+
+  defp no_label(_text, _texts, [_element | _elements]) do
+    "takes its label from plain text between its tags. It has an element there, such as a <text> " <>
+      "with a class; write label= and put a class on the control itself"
+  end
+
+  defp no_label("", [_empty | _texts], []),
+    do: "has empty text between its tags, and needs a label"
+
+  defp no_label(_text, _texts, []), do: nil
 
   # A bare `<text>` is text. One with a class is drawn beside the label, as any element.
   defp text?(%Element{type: :text, attrs: [], children: children}),

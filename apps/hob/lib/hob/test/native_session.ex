@@ -258,7 +258,7 @@ defmodule Hob.Test.NativeSession do
     end
   end
 
-  defp target!(target) when is_integer(target), do: Hob.Schema.id_text(target)
+  defp target!(target) when is_integer(target), do: target |> Hob.Schema.id_text() |> target!()
 
   defp target!(target) when is_binary(target) do
     if target != "" and byte_size(target) <= @max_target_bytes and String.valid?(target) do

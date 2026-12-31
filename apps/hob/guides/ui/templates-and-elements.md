@@ -89,8 +89,9 @@ Between the tags go elements, text, numbers and atoms. Turn anything else into t
 
 - Only `nil` and `""` show nothing. `false` shows "false", as in HEEx, so write `:if` and not `&&`:
   `<text :if={@new}>New</text>`.
-- White space in the template follows the rule of HTML. Between two parts it is one space, a line
-  break too, and at the ends it is nothing. So a long text can go over several lines. Text from an
+- White space in the template follows the rule of HTML. Between two texts it is one space, a line
+  break too, and at the ends it is nothing. So a long text can go over several lines. Beside an element
+  it is a space only in a `<text>` or a `<span>`; other tags and components lay their children out. Text from an
   expression stays as it is: `{"  indented"}`.
 - `&lt;`, `&gt;`, `&amp;`, `&quot;`, `&#39;`, `&apos;` and `&nbsp;` are the characters they stand for, in the
   text of the template and in quoted attributes. Any other `&name;` stays as written, and so does all

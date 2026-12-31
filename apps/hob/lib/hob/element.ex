@@ -218,14 +218,28 @@ defmodule Hob.Element do
   """
   @spec merge_styles(keyword(), keyword() | map() | nil) :: keyword()
   def merge_styles(class_style, nil), do: class_style
-  def merge_styles(class_style, style) when is_list(style), do: Keyword.merge(class_style, style)
 
-  def merge_styles(class_style, style) when is_map(style),
-    do: Keyword.merge(class_style, Map.to_list(style))
+  def merge_styles(class_style, style) do
+    :ok = check_style!(style, "style")
+    Keyword.merge(class_style, Enum.to_list(style))
+  end
 
-  def merge_styles(_class_style, style) do
-    raise ArgumentError,
-          "style must be a keyword list or a map; it is #{Hob.ValueKind.name(style)}"
+  @doc false
+  # A style is a keyword list, or a map with atoms as its keys.
+  @spec check_style!(term(), String.t()) :: :ok
+  def check_style!(style, owner) do
+    keyword? =
+      if is_map(style) and not is_struct(style),
+        do: Enum.all?(Map.keys(style), &is_atom/1),
+        else: Keyword.keyword?(style)
+
+    unless keyword? do
+      raise ArgumentError,
+            "#{owner} must be a keyword list or a map with atoms as keys; " <>
+              "it is #{Hob.ValueKind.name(style)}"
+    end
+
+    :ok
   end
 
   defp put_attr(attrs, _key, _value, false), do: attrs

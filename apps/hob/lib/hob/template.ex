@@ -72,7 +72,7 @@ defmodule Hob.Template do
         strip_eex_comments: true
       )
 
-    nodes = prepare(nodes, :trim)
+    nodes = prepare(nodes, :trim, :nothing)
 
     ast =
       case nodes do
@@ -374,15 +374,22 @@ defmodule Hob.Template do
     [ast] = compile_children([node], caller)
 
     if spaces?([node]),
-      do: quote(do: Hob.Template.Text.resolve(List.flatten(unquote(ast)))),
+      do: quote(do: Hob.Template.Text.resolve(List.flatten(unquote(ast)), :nothing)),
       else: ast
   end
 
-  # Children in one list, for the parent to hold.
-  defp flat_children(nodes, caller) do
+  # Children in one list, for the parent to hold. `beside` is what white space beside an element is.
+  defp flat_children(nodes, beside, caller) do
     children = quote(do: List.flatten(unquote(compile_children(nodes, caller))))
-    if spaces?(nodes), do: quote(do: Hob.Template.Text.resolve(unquote(children))), else: children
+
+    if spaces?(nodes),
+      do: quote(do: Hob.Template.Text.resolve(unquote(children), unquote(beside))),
+      else: children
   end
+
+  # Words run on in these two. A component may well be a row, and a label is all text.
+  defp beside_elements(:tag, name) when name in ["text", "span"], do: :space
+  defp beside_elements(_type, _name), do: :nothing
 
   defp spaces?(nodes) do
     Enum.any?(nodes, fn
@@ -394,12 +401,12 @@ defmodule Hob.Template do
 
   # Every node of the template with its white space as `Hob.Template.Text` has it. A `<template>`
   # is no element, so spaces at its ends are between its content and what is around it.
-  defp prepare(nodes, ends) do
+  defp prepare(nodes, ends, beside) do
     nodes
     |> drop_comments(false)
     |> join_texts()
-    |> Enum.flat_map(&prepare_node/1)
-    |> drop_spaces(ends)
+    |> Enum.flat_map(&prepare_node(&1, beside))
+    |> drop_spaces(ends, beside)
   end
 
   # What stands in a comment is text to the parser, or EEx.
@@ -412,20 +419,24 @@ defmodule Hob.Template do
   defp drop_comments([node | rest], false), do: [node | drop_comments(rest, false)]
   defp drop_comments([], _comment?), do: []
 
-  defp prepare_node({:text, text, meta}) do
+  defp prepare_node({:text, text, meta}, _beside) do
     for part <- Text.split(text),
         do: if(part == Text.space(), do: :space, else: {:text, part, meta})
   end
 
-  defp prepare_node({:block, type, name, attrs, children, open, close}) do
-    ends = if name == "template", do: :keep, else: :trim
-    [{:block, type, name, decode(attrs), prepare(children, ends), open, close}]
+  defp prepare_node({:block, type, name, attrs, children, open, close}, beside) do
+    children =
+      if name == "template",
+        do: prepare(children, :keep, beside),
+        else: prepare(children, :trim, beside_elements(type, name))
+
+    [{:block, type, name, decode(attrs), children, open, close}]
   end
 
-  defp prepare_node({:self_close, type, name, attrs, meta}),
+  defp prepare_node({:self_close, type, name, attrs, meta}, _beside),
     do: [{:self_close, type, name, decode(attrs), meta}]
 
-  defp prepare_node(node), do: [node]
+  defp prepare_node(node, _beside), do: [node]
 
   defp decode(attrs) do
     Enum.map(attrs, fn
@@ -438,22 +449,26 @@ defmodule Hob.Template do
   end
 
   # Leaves out the spaces of which it is known now that they are none.
-  defp drop_spaces([:space | rest], :trim), do: drop_spaces(rest, :trim)
-  defp drop_spaces(nodes, ends), do: drop_spaces(nodes, nil, ends)
+  defp drop_spaces([:space | rest], :trim, beside), do: drop_spaces(rest, :trim, beside)
+  defp drop_spaces(nodes, ends, beside), do: drop_spaces(nodes, nil, ends, beside)
 
-  defp drop_spaces([:space, :space | rest], left, ends),
-    do: drop_spaces([:space | rest], left, ends)
+  defp drop_spaces([:space, :space | rest], left, ends, beside),
+    do: drop_spaces([:space | rest], left, ends, beside)
 
-  defp drop_spaces([:space], _left, :trim), do: []
+  defp drop_spaces([:space], _left, :trim, _beside), do: []
 
-  defp drop_spaces([:space, right | rest], left, ends) do
-    if (element?(left) and element?(right)) or else?(right),
-      do: drop_spaces([right | rest], left, ends),
-      else: [:space | drop_spaces([right | rest], :space, ends)]
+  defp drop_spaces([:space, right | rest], left, ends, beside) do
+    elements = Enum.count([left, right], &element?/1)
+
+    if elements == 2 or (elements == 1 and beside == :nothing) or else?(right),
+      do: drop_spaces([right | rest], left, ends, beside),
+      else: [:space | drop_spaces([right | rest], :space, ends, beside)]
   end
 
-  defp drop_spaces([node | rest], _left, ends), do: [node | drop_spaces(rest, node, ends)]
-  defp drop_spaces([], _left, _ends), do: []
+  defp drop_spaces([node | rest], _left, ends, beside),
+    do: [node | drop_spaces(rest, node, ends, beside)]
+
+  defp drop_spaces([], _left, _ends, _beside), do: []
 
   defp element?({:block, _type, name, _attrs, _children, _open, _close}), do: name != "template"
   defp element?({:self_close, _type, _name, _attrs, _meta}), do: true
@@ -564,7 +579,7 @@ defmodule Hob.Template do
       %Element{
         type: unquote(tag_atom(name, caller, open_meta)),
         attrs: unquote(attrs),
-        children: unquote(flat_children(children, caller))
+        children: unquote(flat_children(children, beside_elements(:tag, name), caller))
       }
     end
   end
@@ -583,7 +598,7 @@ defmodule Hob.Template do
 
   defp compile_element({:block, component_type, name, attrs, children, meta, _close}, caller) do
     {slots, children} = Enum.split_with(children, &slot_node?/1)
-    children = children |> drop_spaces(:trim) |> flat_children(caller)
+    children = children |> drop_spaces(:trim, :nothing) |> flat_children(:nothing, caller)
     slots = compile_slots(slots, caller)
     component_call({component_type, name, meta}, attrs, children, slots, caller)
   end
@@ -890,7 +905,7 @@ defmodule Hob.Template do
             {unquote(compile_time_atom(name)),
              %Hob.Template.Component.Slot{
                attrs: unquote(compile_attrs(attrs, caller)),
-               children: unquote(flat_children(children, caller))
+               children: unquote(flat_children(children, :nothing, caller))
              }}
           end
 

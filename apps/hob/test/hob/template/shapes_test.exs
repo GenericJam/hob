@@ -7,6 +7,10 @@ defmodule Hob.Template.ShapesTest do
 
   alias Hob.Element
 
+  defmodule Row do
+    def row(assigns), do: ~HOB(<div>{@children}</div>)
+  end
+
   describe "class" do
     test "takes a list, nested, and leaves out nil and false" do
       assigns = %{on: true, off: false, none: nil}
@@ -66,8 +70,21 @@ defmodule Hob.Template.ShapesTest do
       assert %{style: [padding: [:px, 99.0]]} =
                Element.to_payload(~HOB(<div class="p-4" style={[padding: {:px, 99.0}]} />)).attrs
 
-      assert_raise ArgumentError, ~r/style must be a keyword list or a map; it is text/, fn ->
-        ~HOB(<div class="p-4" style="p-4" />)
+      for {style, kind} <- [
+            {"secret", "text"},
+            {[1, "secret"], "a list"},
+            {[{"padding", "secret"}], "a list"},
+            {[:a | "secret"], "a list"},
+            {%{"padding" => "secret"}, "a map"}
+          ],
+          build <- [
+            fn style -> ~HOB(<div class="p-4" style={style} />) end,
+            fn style -> ~HOB(<div style={style} />) end
+          ] do
+        error = assert_raise ArgumentError, fn -> style |> build.() |> Element.to_payload() end
+
+        assert error.message =~
+                 "style must be a keyword list or a map with atoms as keys; it is #{kind}"
       end
     end
 
@@ -108,7 +125,8 @@ defmodule Hob.Template.ShapesTest do
         {[id: {:row, 5}], ~r/div :id must be a non-empty string or an integer/},
         {[title: :save], ~r/div :title must be a string; it is an atom/},
         {["phx-click": :save], ~r/div :phx-click must be a non-empty string; it is an atom/},
-        {[style: "p-4"], ~r/div :style must be a keyword list or a map; it is text/},
+        {[style: "p-4"],
+         ~r/div :style must be a keyword list or a map with atoms as keys; it is text/},
         {[drop_axis: "up"], ~r/div :drop_axis must be one of/}
       ]
 
@@ -141,6 +159,7 @@ defmodule Hob.Template.ShapesTest do
          "a <text> has no on_click. It is on: <button>, <div>, "},
         {~S|<div data-testid="a" />|, "A test finds an element by its id"},
         {~S|<div aria-label="Close" />|, "In place of aria-* there are accessibility_role, "},
+        {~S|<div phx-value-item-id={5} />|, "on_click={{:open, @item_id}}"},
         {~S|<div phx-value-id={5} />|,
          ~S|on_click={{:open, @id}} in a Hob.Window, phx-click={"open:#{@id}"}|}
       ]
@@ -255,14 +274,37 @@ defmodule Hob.Template.ShapesTest do
       assert ~HOB(<text>{@first}{@last}</text>).children == ["Ada", "Lovelace"]
     end
 
-    test "is no child of its own, and nothing between two elements" do
-      assigns = %{icon: %Element{type: :img}, name: "Ada"}
+    test "beside an element is nothing, but in a <text> and a <span>" do
+      assigns = %{a: "Ada", icon: %Element{type: :img}, items: [1, 2], none: nil}
 
-      assert [%{type: :text}, %{type: :img}, " Ada"] =
-               ~HOB(<div><text>a</text> {@icon} {@name} </div>).children
+      for element <- [
+            ~HOB(<div>{@a} <img /> {@a}</div>),
+            ~HOB(<div>{@a} {@icon} {@a}</div>),
+            ~HOB(<div>Ada <img /> Ada</div>),
+            ~HOB(<Hob.Template.ShapesTest.Row.row>{@a} {@icon} {@a}</Hob.Template.ShapesTest.Row.row>),
+            ~HOB(<scroll>{@a} <template><img /> </template>{@a}</scroll>),
+            ~HOB"""
+            <div>
+              {@a}
+              {@none}
+              <img />
+              {@a}
+            </div>
+            """
+          ] do
+        assert ["Ada", %Element{type: :img}, "Ada"] = element.children
+      end
 
-      assert ["Ada ", %{type: :img}, " and", %{type: :div}] =
-               ~HOB(<div>{@name} {@icon} and<div /> </div>).children
+      assert ["Ada ", %Element{}, " Ada"] = ~HOB(<text>{@a} {@icon} {@a}</text>).children
+      assert ["Ada ", %Element{}, " and"] = ~HOB(<span>Ada <span>b</span> and</span>).children
+
+      assert [%Element{}, %Element{}] =
+               ~HOB(<div> <text :for={_item <- @items}>a</text> </div>).children
+    end
+
+    test "is no child of its own" do
+      assigns = %{first: "Ada", last: "Lovelace"}
+      assert ~HOB(<div>{@first} {@last}</div>).children == ["Ada ", "Lovelace"]
     end
 
     test "that an expression gives stays as it is" do

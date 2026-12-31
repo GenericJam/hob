@@ -2,9 +2,10 @@ defmodule Hob.Template.Text do
   @moduledoc """
   White space in the text of a template, by the rule of HTML.
 
-  White space that the template has between two parts is one space, a line break too. At the ends it is
+  White space that the template has between two texts is one space, a line break too. At the ends it is
   nothing. It joins the text before it, so it never becomes a child of its own, which would take a
-  gap in a flex row. Between two elements it is only layout of the source. Text that comes from an
+  gap in a flex row. Beside an element it is a space only in a `<text>` or a `<span>`, where words run
+  on. Everything else lays its children out, and a browser drops it there too. Text that comes from an
   expression stays as it is, and `nil` and `""` are nothing: a space on either side of them is one.
 
   A comment (`<!-- -->`) is nothing, and `&lt;`, `&gt;`, `&amp;`, `&quot;`, `&#39;`, `&apos;` and
@@ -77,26 +78,33 @@ defmodule Hob.Template.Text do
     before ++ [words | behind]
   end
 
+  @typedoc "Whether white space beside an element is a space."
+  @type beside_elements :: :space | :nothing
+
   @doc "The children with each space where it belongs."
-  @spec resolve([term()]) :: [term()]
-  def resolve(children), do: resolve(children, [], false)
+  @spec resolve([term()], beside_elements()) :: [term()]
+  def resolve(children, beside), do: resolve(children, beside, [], false)
 
-  defp resolve([@space | rest], done, _space?), do: resolve(rest, done, true)
+  defp resolve([@space | rest], beside, done, _space?), do: resolve(rest, beside, done, true)
 
-  defp resolve([nothing | rest], done, space?) when nothing in [nil, ""],
-    do: resolve(rest, done, space?)
+  defp resolve([nothing | rest], beside, done, space?) when nothing in [nil, ""],
+    do: resolve(rest, beside, done, space?)
 
-  defp resolve([child | rest], done, true), do: resolve(rest, spaced(child, done), false)
-  defp resolve([child | rest], done, false), do: resolve(rest, [child | done], false)
-  defp resolve([], done, _space?), do: Enum.reverse(done)
+  defp resolve([child | rest], beside, [left | done], true),
+    do: resolve(rest, beside, spaced(left, child, beside) ++ done, false)
 
-  defp spaced(child, []), do: [child]
+  defp resolve([child | rest], beside, done, _space?),
+    do: resolve(rest, beside, [child | done], false)
 
-  defp spaced(child, [left | done]) do
-    cond do
-      text?(left) -> [child, "#{left} " | done]
-      text?(child) -> [" #{child}", left | done]
-      true -> [child, left | done]
+  defp resolve([], _beside, done, _space?), do: Enum.reverse(done)
+
+  # The two in reverse, as `done` is.
+  defp spaced(left, right, beside) do
+    case {text?(left), text?(right), beside} do
+      {true, true, _beside} -> [right, "#{left} "]
+      {true, false, :space} -> [right, "#{left} "]
+      {false, true, :space} -> [" #{right}", left]
+      _beside_an_element -> [right, left]
     end
   end
 
@@ -106,7 +114,7 @@ defmodule Hob.Template.Text do
   """
   @spec join([Element.child()]) :: String.t()
   def join(children),
-    do: children |> parts() |> List.flatten() |> resolve() |> Enum.join() |> trim()
+    do: children |> parts() |> List.flatten() |> resolve(:space) |> Enum.join() |> trim()
 
   # Not `String.trim/1`, which takes a non-breaking space too.
   defp trim(text), do: String.replace(text, ~r/\A[ \t\r\n\f]+|[ \t\r\n\f]+\z/, "")

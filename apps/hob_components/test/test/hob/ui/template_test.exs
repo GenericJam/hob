@@ -69,6 +69,12 @@ defmodule Hob.UI.TemplateTest do
         ~HOB(<UI.button id="a"><text class="font-bold">Save</text></UI.button>)
       end
 
+      assert_raise ArgumentError,
+                   "Hob.UI.button/1 takes text between its tags; it has a tuple",
+                   fn ->
+                     ~HOB(<UI.button id="a">{{"secret"}}</UI.button>)
+                   end
+
       # `label=""` is no label.
       assert %{attrs: %{label: "Text"}} =
                Element.to_payload(~HOB(<UI.separator id="s" label="">Text</UI.separator>))

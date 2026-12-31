@@ -35,8 +35,9 @@
 - `<.name>` finds an imported function, so `<.button>` works after `import Hob.UI`, and a private one of the
   module. It looked for a public function of the module only. When there is none, the compile error names
   the module that has it, or the nearest name. (#83)
-- White space in the text of a template follows the rule of HTML: between two parts it is one space, a line
-  break too, and at the ends it is nothing. `{@first} {@last}` had no space.
+- White space in the text of a template follows the rule of HTML: between two texts it is one space, a line
+  break too, and at the ends and beside an element it is nothing. In a `<text>` and a `<span>` it is a space
+  beside an element too. `{@first} {@last}` had no space.
 
   **What an app may notice:** a text written over several lines is one line now. Put a line break
   that should be drawn into an expression, as in `{"one\ntwo"}`.

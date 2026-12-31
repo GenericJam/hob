@@ -540,17 +540,12 @@ defmodule Hob.Schema do
   defp validate_primitive!(types, tag, name, value) do
     case types do
       %{^name => :class} -> :ok
-      %{^name => :style} -> validate_style!(tag, value)
+      %{^name => :style} -> Hob.Element.check_style!(value, "#{tag} :style")
       %{^name => :event} -> validate_event!(tag, name, value)
       %{^name => type} -> validate_attr!(tag, name, type, value)
       _unknown -> unknown_attr!(tag, name)
     end
   end
-
-  defp validate_style!(_tag, style) when is_list(style) or is_map(style), do: :ok
-
-  defp validate_style!(tag, style),
-    do: invalid_attr!(tag, :style, "a keyword list or a map", style)
 
   defp validate_event!(_tag, _name, event) when is_binary(event) and event != "", do: :ok
 
@@ -595,8 +590,10 @@ defmodule Hob.Schema do
   end
 
   defp no_attribute(_tag, "phx-value-" <> rest = name) do
-    "hob has no #{name}. Put the value in the event: on_click={{:open, @#{rest}}} in a " <>
-      ~s(Hob.Window, phx-click={"open:\#{@#{rest}}"} in a Hob.View)
+    assign = String.replace(rest, "-", "_")
+
+    "hob has no #{name}. Put the value in the event: on_click={{:open, @#{assign}}} in a " <>
+      ~s(Hob.Window, phx-click={"open:\#{@#{assign}}"} in a Hob.View)
   end
 
   defp no_attribute(tag, name) do
