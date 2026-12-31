@@ -1020,6 +1020,7 @@ pub(crate) fn render_input_primitive(
     } = input_node;
     let runtime = context.runtime.clone();
     let window_id = context.window_id;
+    let acknowledged = context.acknowledged_events;
     // An input with an id is keyed by it, as `UI.input` is: element numbers shift when the
     // tree above changes (a banner, an error line), which would replace the input and drop
     // its focus, selection and pending edits.
@@ -1043,7 +1044,12 @@ pub(crate) fn render_input_primitive(
     context.active_input_ids.insert(input_id.clone());
     let input = if let Some(input) = context.input_entities.get(&input_id).cloned() {
         context.cx.update_entity(&input, |input, _cx| {
-            input.update_props(value.clone(), placeholder.clone(), change.clone());
+            input.update_props(
+                value.clone(),
+                placeholder.clone(),
+                change.clone(),
+                acknowledged,
+            );
         });
         input
     } else {
