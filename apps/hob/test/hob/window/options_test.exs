@@ -25,7 +25,7 @@ defmodule Hob.Window.OptionsTest do
         resizable: boolean(),
         chrome: member_of([:system, :content]),
         place: constant(%Hob.WindowPlacement{x: -5, y: 0.5, width: 10, height: 10}),
-        remember: member_of([nil, :main, "main window"])
+        remember: member_of([nil, :main, "main window", {:note, 7}])
       })
 
     check all(options <- valid, names <- list_of(member_of(Map.keys(@defaults)))) do
@@ -51,8 +51,8 @@ defmodule Hob.Window.OptionsTest do
       place: %Hob.WindowPlacement{x: "1", y: 1, width: 1, height: 1},
       remember: true,
       remember: "",
-      remember: {:secret, 1},
-      remember: "secret" <> <<255>>
+      remember: 1,
+      remember: {:secret, self()}
     ]
 
     for {name, value} <- wrong do

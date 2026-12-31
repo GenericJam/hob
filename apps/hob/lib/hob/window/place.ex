@@ -13,7 +13,7 @@ defmodule Hob.Window.Place do
   defstruct [:name, :placement, saving?: false]
 
   @type t :: %__MODULE__{
-          name: atom() | String.t(),
+          name: term(),
           placement: WindowPlacement.t() | nil,
           saving?: boolean()
         }

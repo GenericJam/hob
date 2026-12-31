@@ -21,7 +21,8 @@ defmodule Hob.Window.Options do
       native side chooses.
     * `:min_size` - the smallest size the user can make it, in the same way. None by default.
     * `:resizable` - `true` by default.
-    * `:remember` - a name under which the window's size and place are kept, an atom or a string.
+    * `:remember` - a name under which the window's size and place are kept, any term that can name
+      a window, as `{:note, 7}` (`Hob.WindowPlacement` has the exceptions).
       It opens where it was when it was last closed, on the displays there are now
       (`Hob.WindowPlacement`). The first time it has the `:size`. Two windows need two names.
     * `:place` - a `Hob.WindowPlacement` to open at, for an app that keeps places itself. Its size
@@ -83,9 +84,10 @@ defmodule Hob.Window.Options do
     Enum.all?(numbers, &is_number/1) and is_boolean(place.maximized)
   end
 
-  defp valid?(:remember, name) when is_atom(name), do: not is_boolean(name)
-
-  defp valid?(:remember, name), do: is_binary(name) and name != "" and String.valid?(name)
+  defp valid?(:remember, nil), do: true
+  # Not a name: whoever writes `remember: true` means something else.
+  defp valid?(:remember, name) when is_boolean(name), do: false
+  defp valid?(:remember, name), do: Hob.WindowPlacement.valid_name?(name)
 
   defp valid?(:resizable, resizable), do: is_boolean(resizable)
   defp valid?(:chrome, chrome), do: chrome in [:system, :content]
@@ -94,7 +96,10 @@ defmodule Hob.Window.Options do
   defp expected(:title), do: "valid UTF-8 text of at most #{@max_title_bytes} bytes"
   defp expected(:resizable), do: "a boolean"
   defp expected(:place), do: "a Hob.WindowPlacement with numbers for its place and size"
-  defp expected(:remember), do: "a name, an atom or a string that isn't empty"
+
+  defp expected(:remember),
+    do: "a name, any term a window's name can be, without a process or function in it"
+
   defp expected(:chrome), do: ":system or :content"
   defp expected(_size), do: "{width, height}, both positive integers"
 end

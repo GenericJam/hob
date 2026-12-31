@@ -92,7 +92,8 @@
   - `shortcuts/1`: a window's shortcuts described from its assigns. Each sends a click with its
     tag, and so does the shortcut of a menu item. (#62)
   - A window is told when the system goes dark, when it is minimized, maximized or fullscreen, and
-    where it is. Opened with `remember: :main` it comes back where it was. (#17, #62)
+    where it is. Opened with `remember: :main` it comes back where it was; the name can be any
+    term a window's name can be. (#17, #62)
   - A focused text field keeps all its editing keys, word movement too, whatever shortcut or command
     has them. On a dark Linux desktop the first window is dark from the start.
   - `Hob.Menu`: menus described in `menus/1`, checked, and completed with each system's

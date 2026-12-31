@@ -17,6 +17,9 @@ defmodule Hob.WindowPlacement do
       bar under the menu bar can't be reached.
     * For a maximised window the rectangle is the one it returns to, not the whole screen.
     * The display's ID has to be one that stays the same over restarts.
+    * A name can be any term a window's name can be, as `{:note, 7}`, but for one with a process, a
+      reference, a port or a function in it: the next start makes others. `:main` and `"main"` are
+      one name here.
   """
 
   alias Hob.Settings
@@ -50,13 +53,18 @@ defmodule Hob.WindowPlacement do
           maximized: boolean()
         }
 
+  @doc "Whether a placement can be kept under `name`."
+  @spec valid_name?(term()) :: boolean()
+  def valid_name?(name),
+    do: name not in [nil, :self, ""] and not is_integer(name) and lasting?(name)
+
   @doc "Saves the placement of the window named `name`."
-  @spec save(atom() | String.t(), t()) :: :ok | {:error, term()}
+  @spec save(term(), t()) :: :ok | {:error, term()}
   def save(name, %__MODULE__{} = placement),
     do: Settings.put(key(name), Map.from_struct(placement))
 
   @doc "The placement saved for the window named `name`, as it was. See `restore/2`."
-  @spec load(atom() | String.t()) :: {:ok, t()} | :not_found
+  @spec load(term()) :: {:ok, t()} | :not_found
   def load(name) do
     name = key(name)
     # A window opens somewhere, also when the database can't be used.
@@ -132,11 +140,34 @@ defmodule Hob.WindowPlacement do
 
   defp rectangle?(_other), do: false
 
-  defp key(name) when is_atom(name) and not is_nil(name), do: name |> Atom.to_string() |> key()
-  defp key(name) when is_binary(name) and name != "", do: "hob.window_placement." <> name
-
+  # The message doesn't quote the name: it can be the path of somebody's file.
   defp key(name) do
-    raise ArgumentError,
-          "expected a window's name, an atom or a string that isn't empty, got: #{inspect(name)}"
+    unless valid_name?(name) do
+      raise ArgumentError,
+            "expected a window's name: any term but nil, :self, an empty string and an integer, " <>
+              "with no process, reference, port or function in it"
+    end
+
+    "hob.window_placement." <> written(name)
   end
+
+  defp written(name) when is_atom(name), do: Atom.to_string(name)
+
+  defp written(name) do
+    if is_binary(name) and String.valid?(name),
+      do: name,
+      else: "term:" <> (name |> hash() |> Base.encode16(case: :lower))
+  end
+
+  # Of the same bytes in every run. A new major version of OTP may write a map in another order: then
+  # such a window opens once as if for the first time.
+  defp hash(name),
+    do: :crypto.hash(:sha256, :erlang.term_to_binary(name, [:deterministic, minor_version: 2]))
+
+  defp lasting?(name) when is_tuple(name), do: name |> Tuple.to_list() |> lasting?()
+  defp lasting?(name) when is_map(name), do: name |> :maps.to_list() |> lasting?()
+  defp lasting?([first | rest]), do: lasting?(first) and lasting?(rest)
+
+  defp lasting?(name),
+    do: not (is_pid(name) or is_reference(name) or is_port(name) or is_function(name))
 end

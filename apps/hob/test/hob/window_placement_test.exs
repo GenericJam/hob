@@ -126,10 +126,49 @@ defmodule Hob.WindowPlacementTest do
       end
     end
 
-    test "names are atoms or strings that aren't empty" do
-      for name <- ["", nil, 1] do
-        assert_raise ArgumentError, fn -> WindowPlacement.load(name) end
-        assert_raise ArgumentError, fn -> WindowPlacement.save(name, @window) end
+    test "a name is any term that names a window, and each has its own placement" do
+      names = [
+        {:note, 7},
+        {:note, 7.0},
+        {:note, "7"},
+        [:note, 7],
+        %{note: 7},
+        <<255>>,
+        {:file, <<"caf", 233>>},
+        [:improper | 1]
+      ]
+
+      for {name, x} <- Enum.with_index(names),
+          do: assert(WindowPlacement.save(name, %{@window | x: x}) == :ok)
+
+      for {name, x} <- Enum.with_index(names),
+          do: assert({:ok, %{x: ^x}} = WindowPlacement.load(name))
+    end
+
+    test "a name is kept under the same key in every run, and can't be read from it" do
+      :ok = WindowPlacement.save({:note, 7}, @window)
+
+      assert %{x: 1540} =
+               Settings.get(
+                 "hob.window_placement.term:111a14c2bfd4792032b96ade328e6f70e13033aa8744885fab8b6efb9f644ab7"
+               )
+    end
+
+    test "what names no window, or another thing after a restart, raises and isn't quoted" do
+      secret = "secret"
+
+      for name <- [
+            "",
+            nil,
+            :self,
+            1,
+            {secret, self()},
+            %{secret => [make_ref()]},
+            [secret | fn -> secret end]
+          ],
+          call <- [&WindowPlacement.load/1, &WindowPlacement.save(&1, @window)] do
+        error = assert_raise ArgumentError, fn -> call.(name) end
+        refute error.message =~ secret
       end
     end
 
