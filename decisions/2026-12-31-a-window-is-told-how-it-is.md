@@ -38,6 +38,8 @@ and don't have title bars.
 
 ## Consequences
 
+- On Linux the desktop answers in the background whether it is dark. A window that opens before that
+  hears `:light` first, and `:dark` a moment later.
 - On Wayland the system places windows. Only the size and whether it was maximized are of use.
 - On X11 GPUI knows one display, the whole screen, whatever is plugged in. A window on a second
   monitor comes back there while the screen as a whole has room for it, and is not moved if that

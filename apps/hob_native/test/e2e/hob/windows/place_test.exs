@@ -47,8 +47,8 @@ defmodule Hob.Windows.PlaceE2ETest do
     windows: windows
   } do
     {_id, pid} = shows(windows, :told, [])
-    assert_receive {:told, ^pid, {:window, :appearance, appearance}}, 5_000
-    assert appearance in [:light, :dark]
+    assert_receive {:told, ^pid, {:window, :appearance, first}}, 5_000
+    assert first in [:light, :dark]
     assert_receive {:told, ^pid, {:window, :state, state}}, 5_000
     assert %{minimized: false, maximized: false, fullscreen: false, scale: 1.0} = state
     assert %WindowPlacement{maximized: false} = at = last_told(pid, :place)
@@ -64,6 +64,8 @@ defmodule Hob.Windows.PlaceE2ETest do
     assert place(last_told(pid, :place)) == {130, 70, 510, 290}
     assert on_screen("told") == {130, 70, 510, 290}
 
+    # The desktop's own setting may come a moment after the window.
+    appearance = last_told(pid, :appearance, first)
     Process.exit(pid, :kill)
     assert_receive {:told, next, {:window, :appearance, ^appearance}} when next != pid, 5_000
     assert_receive {:told, ^next, {:window, :state, ^state}}, 5_000
