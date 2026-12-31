@@ -456,7 +456,7 @@ defmodule Hob.Storage.Files do
 
   defp no_room?(folder) do
     path = Path.join(folder, "hob-room-#{System.unique_integer([:positive])}")
-    result = File.write(path, :binary.copy(<<0>>, @room))
+    result = File.write(path, :binary.copy(<<0>>, @room), [:raw])
     File.rm(path)
     # The last one is a limit on the size of a file.
     result in [{:error, :enospc}, {:error, :edquot}, {:error, :efbig}]
