@@ -228,12 +228,7 @@ defmodule Hob.TestSupport.FakeNative do
         {:reply, {:error, :unknown_window}, state}
 
       %{open?: true} = window ->
-        request =
-          case request do
-            :close -> {:close, closed_by(caller, window)}
-            :keep -> {:keep, caller}
-            other -> other
-          end
+        request = with_caller(request, caller, window)
 
         case failure(request, window) do
           nil ->
@@ -314,6 +309,10 @@ defmodule Hob.TestSupport.FakeNative do
     if state.follower, do: send(state.follower, {:hob_focus, id})
     %{state | focused: id}
   end
+
+  defp with_caller(:close, caller, window), do: {:close, closed_by(caller, window)}
+  defp with_caller(:keep, caller, _window), do: {:keep, caller}
+  defp with_caller(request, _caller, _window), do: request
 
   defp close_left_behind(state) do
     left_behind =
