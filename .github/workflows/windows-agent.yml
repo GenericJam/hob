@@ -87,6 +87,7 @@ jobs:
       - name: Drive the controlled form example
         run: |
           set -euo pipefail
+          trap 'mix hob.inspect eval "System.stop()" > /dev/null 2>&1 || true' EXIT
           mkdir -p artifacts
           HOB_INSPECT=1 mix run --no-halt apps/hob/examples/getting_started/04_controlled_form.exs \
             > artifacts/app.log 2>&1 &
@@ -100,7 +101,7 @@ jobs:
 
           inspect windows
           # The tests run inside erl.exe, which says nothing about DPI: the library must.
-          handle=$(mix hob.inspect windows | grep -o '"handle": *"0x[0-9A-F]*"' | grep -o '0x[0-9A-F]*' | head -1)
+          handle=$(mix hob.inspect windows | jq -r '.[0].handle' | tr -d '\r')
           powershell -NoProfile -ExecutionPolicy Bypass -File .github/scripts/window-dpi-awareness.ps1 "$handle"
           inspect capabilities
           inspect aria_snapshot
@@ -117,12 +118,14 @@ jobs:
           test -s artifacts/trace/index.html
           inspect screenshot "$PWD/artifacts/form.png"
           inspect resize 640 480
+          mix hob.inspect windows | jq -e '.[0].size == [640, 480]'
           inspect screenshot "$PWD/artifacts/form-640.png"
           inspect health
           inspect close
       - name: Drive it headless (HOB_HEADLESS=1)
         run: |
           set -euo pipefail
+          trap 'mix hob.inspect eval "System.stop()" > /dev/null 2>&1 || true' EXIT
           HOB_HEADLESS=1 HOB_INSPECT=1 mix run --no-halt \
             apps/hob/examples/getting_started/04_controlled_form.exs \
             > artifacts/headless-app.log 2>&1 &
@@ -145,17 +148,19 @@ jobs:
           inspect expect Saved visible
           inspect activate
           inspect resize 640 480
+          mix hob.inspect windows | jq -e '.[0].size == [640, 480]'
           inspect screenshot "$PWD/artifacts/headless-form-640.png"
           # A process whose windows are all hidden has no main window.
           beam=$(mix hob.inspect eval 'System.pid()' | grep -o '[0-9][0-9]*' | head -1)
           powershell -NoProfile -Command "\$h = (Get-Process -Id $beam).MainWindowHandle; Write-Output \"main window handle: \$h\"; if (\$h -ne 0) { exit 1 }"
-          handle=$(mix hob.inspect windows | grep -o '"handle": *"0x[0-9A-F]*"' | grep -o '0x[0-9A-F]*' | head -1)
+          handle=$(mix hob.inspect windows | jq -r '.[0].handle' | tr -d '\r')
           powershell -NoProfile -ExecutionPolicy Bypass -File .github/scripts/window-dpi-awareness.ps1 "$handle"
           inspect close
       - name: Drive it on a display at 150 %
         if: always()
         run: |
           set -euo pipefail
+          trap 'mix hob.inspect eval "System.stop()" > /dev/null 2>&1 || true' EXIT
           # A small display has no 150 %.
           powershell -NoProfile -Command "Set-DisplayResolution -Width 1920 -Height 1080 -Force; Get-DisplayResolution"
           scale() { powershell -NoProfile -ExecutionPolicy Bypass -File .github/scripts/display-scale.ps1 "$1"; }
@@ -170,24 +175,31 @@ jobs:
             sleep 2
           done
 
-          # The window draws at the display's scale and follows it, keeping its size.
+          # The window draws at the display's scale and follows it, keeping its size to within
+          # the points Windows rounds away.
           drawn_at() {
+            drawn=".[0] | .dpi == $1 and .scale == $1 / 96
+              and (.size[0] - 560 | fabs) <= 2 and (.size[1] - 420 | fabs) <= 2"
             for _ in $(seq 1 20); do
               mix hob.inspect windows > artifacts/scaled-windows.json
-              if grep -q "\"dpi\": $1," artifacts/scaled-windows.json; then break; fi
+              if jq -e "$drawn" artifacts/scaled-windows.json; then return; fi
               sleep 1
             done
             cat artifacts/scaled-windows.json
-            grep -q "\"dpi\": $1," artifacts/scaled-windows.json
+            return 1
           }
 
           drawn_at 144
           inspect screenshot "$PWD/artifacts/form-150-percent.png"
+          inspect expect assigns notifications true
           inspect click notifications
+          inspect expect assigns notifications false
+          inspect expect assigns status Unsaved
           scale 100
           drawn_at 96
           inspect screenshot "$PWD/artifacts/form-100-percent.png"
           inspect click save
+          inspect expect assigns status Saved
           inspect close
       - name: Replay the recorded flow with mix hob.smoke (headless)
         run: |
