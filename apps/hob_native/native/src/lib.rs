@@ -18,6 +18,8 @@ use std::{
 mod app_icon;
 #[cfg(feature = "real-gpui")]
 mod app_identity;
+#[cfg(all(target_os = "macos", feature = "real-gpui"))]
+mod app_nap;
 #[cfg(feature = "components")]
 mod component_host;
 #[cfg(feature = "components")]

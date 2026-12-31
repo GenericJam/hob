@@ -968,6 +968,7 @@ measured in a capture of the window (`source: "pixels"`, development builds): th
 commonest color in the text's box is its background, the color contrasting most with it
 the text's. What neither can measure is listed under `contrast.unchecked`. A text run's
 own background (`<text class="bg-black text-white">`) counts as what it is drawn on.
+An empty input without a placeholder has no text and is left out.
 Disabled controls and the text inside them are exempt, as WCAG exempts inactive
 components. Opacity applied to a whole element is not taken into account.
 

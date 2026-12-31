@@ -320,8 +320,8 @@ impl WindowState {
         true
     }
 
-    /// Takes the dialog this is the content of out of the window's tree: closed, it is still
-    /// drawn while it fades, and the inspector leaves out what is of no current generation.
+    /// Takes the dialog this is the content of out of the window's tree: the frame that closes
+    /// it still draws it, and the inspector leaves out what is of no current generation.
     #[cfg(feature = "components")]
     pub(crate) fn retire(&self) {
         self.tree_generation
@@ -1552,6 +1552,11 @@ pub(crate) fn run_gpui(
     ready: std::sync::mpsc::SyncSender<Result<(), &'static str>>,
 ) {
     use gpui::App;
+
+    #[cfg(target_os = "macos")]
+    if !crate::app_nap::allowed() {
+        crate::app_nap::prevent();
+    }
 
     let platform = native_platform();
     let platform = if crate::headless::enabled() {
