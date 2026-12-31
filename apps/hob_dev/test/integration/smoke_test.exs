@@ -232,18 +232,28 @@ defmodule Mix.Tasks.Hob.SmokeTest do
     refute out =~ "hunter"
     refute out =~ "second"
 
+    # Its second line is the first of the last 30, with an empty one and how the app exited, or
+    # of the last 40 of an app that still runs.
+    print = ~S|IO.puts("bad password hunter\nsecond \"line\"\n" <> |
     dies = Path.join(tmp, "dies.exs")
-    File.write!(dies, ~S|IO.puts("bad password hunter2"); System.halt(1)|)
+    File.write!(dies, print <> ~S|String.duplicate("more\n", 27)); System.halt(1)|)
+    hangs = Path.join(tmp, "hangs.exs")
+    File.write!(hangs, print <> ~S|String.duplicate("more\n", 38)); Process.sleep(:infinity)|)
 
-    for jobs <- [[], ["--jobs", "2"]] do
-      args = ["--command", "elixir #{dies}", "--artifacts-dir", Path.join(tmp, "artifacts")]
+    for {script, how} <- [
+          {dies, []},
+          {dies, ["--jobs", "2"]},
+          {hangs, ["--timeout", "4000"]}
+        ] do
+      args = ["--command", "elixir #{script}", "--artifacts-dir", Path.join(tmp, "artifacts")]
 
       error =
         assert_raise Mix.Error, fn ->
-          Mix.Tasks.Hob.Smoke.run(args ++ jobs ++ ["--secret", "password=hunter2", flows])
+          Mix.Tasks.Hob.Smoke.run(args ++ how ++ secret ++ [flows])
         end
 
-      assert error.message =~ "bad password [masked]"
+      assert error.message =~ "bad password [masked]\nmore"
+      refute error.message =~ "second"
     end
   end
 

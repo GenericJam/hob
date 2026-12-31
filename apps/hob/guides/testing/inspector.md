@@ -1271,7 +1271,8 @@ limits:
 
 - **Short secrets.** There is no shortest one: with the secret `a`, every `a` in a value or a
   message is masked, and the report is hard to read. Use a long test secret that appears nowhere
-  else.
+  else. Before a cut, even one letter or number is masked if the secret can start with it:
+  `step 1...` can become `step [masked]...`.
 - **Changed secrets.** One your application changed is not found: in base64, as a hash, in upper
   case, as a number instead of a text, or only its middle or end.
 - **Pictures.** A screenshot or video shows what the window shows.

@@ -200,17 +200,20 @@ defmodule Hob.Inspector.Trace do
   end
 
   # What the application or the flow wrote. The rest are the trace's own words, which its reader
-  # needs as they are.
+  # needs as they are. A verdict can name an element.
   defp scrub(record, secrets) do
-    record
-    |> Map.replace_lazy(:args, &Flow.scrub_args(&1, secrets))
-    |> Map.replace_lazy(:steady, &Flow.scrub_args(&1, secrets))
-    |> Map.merge(
+    scrubber = Flow.scrubber(secrets)
+    names_kept = record |> Map.take([:args, :steady]) |> Map.new(&scrub_args(&1, scrubber))
+
+    written =
       record
-      |> Map.take([:window, :logs, :result, :error, :aria_snapshot])
-      |> Flow.scrub_values(secrets)
-    )
+      |> Map.take([:window, :logs, :result, :verdict, :error, :aria_snapshot])
+      |> scrubber.()
+
+    record |> Map.merge(names_kept) |> Map.merge(written)
   end
+
+  defp scrub_args({field, args}, scrubber), do: {field, Flow.scrub_args(args, scrubber)}
 
   # Decides argument redaction AFTER the step ran, from what the action actually resolved
   # (or a post-step lookup for `expect` and failed steps), and redacts any `"secrets"` maps

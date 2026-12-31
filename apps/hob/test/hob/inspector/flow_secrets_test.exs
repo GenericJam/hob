@@ -49,7 +49,32 @@ defmodule Hob.Inspector.FlowSecretsTest do
   test "a secret is masked as a key of a map, but not in the name of an argument" do
     term = %{"text" => %{"my text" => "text"}, text: 1}
     assert scrub(term, "text") == %{"[masked]" => %{"my [masked]" => "[masked]"}, text: 1}
-    assert Flow.scrub_args(%{"text" => "my text"}, ["text", ""]) == %{"text" => "my [masked]"}
+
+    assert Flow.scrub_args(%{"text" => "my text"}, Flow.scrubber(["text", ""])) == %{
+             "text" => "my [masked]"
+           }
+  end
+
+  test "a secret is masked as Erlang's logger quotes it" do
+    for secret <- ["hunter2\"x" <> <<255>>, "a\tb\\c" <> <<0xE9>>, "é\"x", "a\#{b"],
+        format <- ["~p", "~tp"] do
+      text = IO.chardata_to_string(:io_lib.format("bad: " <> format, [secret]))
+      assert scrub(text, secret) in [~S(bad: <<"[masked]">>), ~S(bad: <<"[masked]"/utf8>>)]
+    end
+  end
+
+  test "the work grows with the text and the secret, not with one times the other" do
+    work = fn times ->
+      text = String.duplicate("hunter ..., x...", 100 * times)
+      secret = String.duplicate(~S(hunter2"x\y), 5 * times)
+      scrub(text, secret)
+      {:reductions, before} = Process.info(self(), :reductions)
+      scrub(text, secret)
+      {:reductions, done} = Process.info(self(), :reductions)
+      done - before
+    end
+
+    assert work.(8) < 16 * work.(1)
   end
 
   test "secrets that overlap leave nothing of each other" do
