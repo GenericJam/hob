@@ -47,6 +47,7 @@ defmodule Hob.Image do
   @doc "Reads and decodes an image file. Call from a supervised task when used by UI code."
   @spec load(Path.t()) :: {:ok, Raster.t()} | {:error, load_error()}
   def load(path) when is_binary(path) do
-    with {:ok, bytes} <- File.read(path), do: decode(bytes)
+    # Raw, or a file that doesn't answer would stop all file access of the VM (`processes.md`).
+    with {:ok, bytes} <- File.read(path, [:raw]), do: decode(bytes)
   end
 end

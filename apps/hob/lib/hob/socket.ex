@@ -9,11 +9,17 @@ defmodule Hob.Socket do
   raises, or whose result can't be rendered, therefore leaves nothing behind: no task, no
   window and no state. Only one that closes its own window is not rendered, as there is
   nothing left to show. The tasks it starts are not started.
+
+  `use Hob.Window` imports all of this but `new/2`.
   """
 
   alias Hob.Window.Options
 
-  @type window_name :: atom() | String.t()
+  @typedoc """
+  Any term, as a tag is: `:main`, `"notes"`, `{:details, id}`. But not `nil`, `:self`, an empty string
+  or an integer, which is a window's ID.
+  """
+  @type window_name :: term()
   @type target :: :self | window_name() | Hob.Native.window_id()
   @type request ::
           {:open_window, window_name(), module(), map(), Hob.Native.options()}
@@ -109,19 +115,22 @@ defmodule Hob.Socket do
   @doc """
   Asks for a window named `name`, showing `module` mounted with `args`.
 
-  `opts` are those of `Hob.Window.Options`. If one is open it is focused and keeps its state and its own arguments. To replace it,
-  close it first: `socket |> close_window(name) |> open_window(name, module, args)`.
+  `args` are a map. `opts` are those of `Hob.Window.Options`, and win over what follows the module's
+  `use Hob.Window`. If one is open it is focused and keeps its state and its own arguments. To
+  replace it, close it first: `socket |> close_window(name) |> open_window(name, module, args)`.
   """
   @spec open_window(t(), window_name(), module(), map(), keyword()) :: t()
   def open_window(%__MODULE__{} = socket, name, module, args \\ %{}, opts \\ [])
-      when is_atom(module) and is_map(args) do
+      when is_atom(module) do
+    :ok = Options.check_args!(args)
+
     unless valid_name?(name) do
       raise ArgumentError,
-            "expected a window name, an atom other than nil and :self or a non-empty string, " <>
-              "got: #{inspect(name)}"
+            "expected a window name, any term but nil, :self, an empty string and an integer, " <>
+              "which is a window's ID, got: #{inspect(name)}"
     end
 
-    request(socket, {:open_window, name, module, args, Options.new!(opts)})
+    request(socket, {:open_window, name, module, args, Options.new!(module, opts)})
   end
 
   @doc "Asks for the window with this name or ID, or `:self`, to be focused."
@@ -147,11 +156,10 @@ defmodule Hob.Socket do
     {Enum.reverse(hob.requests), %{socket | __hob__: %{hob | requests: []}}}
   end
 
-  # `:self` is a target, so no window can have it as its name.
+  # `:self` and an ID are targets, so no window can have one as its name.
   @doc false
   @spec valid_name?(term()) :: boolean()
-  def valid_name?(name) when is_atom(name), do: name not in [nil, :self]
-  def valid_name?(name), do: is_binary(name) and name != ""
+  def valid_name?(name), do: not is_integer(name) and name not in [nil, :self, ""]
 
   defp request(%__MODULE__{__hob__: hob} = socket, request) do
     %{socket | __hob__: %{hob | requests: [request | hob.requests]}}

@@ -110,8 +110,9 @@ defmodule Hob.WindowsTest do
       assert Windows.open(windows, nil, Scripted) == {:error, :invalid_name}
       assert Windows.open(windows, :self, Scripted) == {:error, :invalid_name}
       assert Windows.open(windows, "", Scripted) == {:error, :invalid_name}
+      # It would be taken for a window's ID.
+      assert Windows.open(windows, 7, Scripted) == {:error, :invalid_name}
       assert Windows.open(windows, :a, "Scripted") == {:error, :invalid_module}
-      assert Windows.open(windows, :a, Scripted, [:no]) == {:error, :invalid_args}
 
       for opts <- [[:no], [size: {0, 1}], [commands: []]] do
         assert_raise ArgumentError, fn -> Windows.open(windows, :a, Scripted, %{}, opts) end
@@ -722,7 +723,7 @@ defmodule Hob.WindowsTest do
 
     test "a crash leaves the other windows alone, and the window comes back as it was opened",
          %{windows: windows} do
-      {:ok, a, a_pid} = Windows.open(windows, :a, Scripted, [count: 7], title: "A", size: {8, 9})
+      {:ok, a, a_pid} = Windows.open(windows, :a, Scripted, %{count: 7}, title: "A", size: {8, 9})
       {:ok, _id, b_pid} = Windows.open(windows, :b, Scripted, %{count: 0})
       Fake.click(a, &count/1)
       assert_receive {:hob_fake, :update, ^a, %{tree: %{count: 8}}, 1}
@@ -1436,7 +1437,8 @@ defmodule Hob.WindowsTest do
     :ok = stop_supervised(Windows)
 
     for fail <- [call, message] do
-      {:ok, windows} = GenServer.start(Windows, native: Fake, session: %{token: secret})
+      options = [native: Fake, session: %{token: secret}, dev_warnings: false]
+      {:ok, windows} = GenServer.start(Windows, options)
       {:ok, id, _pid} = Windows.open(windows, :a, Scripted, %{secret: secret})
       monitor = Process.monitor(windows)
       :sys.replace_state(windows, &put_in(%{&1 | wanted: broken}.windows[id].status, :opening))
