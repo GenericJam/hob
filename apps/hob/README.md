@@ -173,9 +173,10 @@ end
 ```
 
 `hob_native` downloads its library ready-made for macOS on Apple silicon, for Linux on x86-64
-with glibc 2.35 or newer, and for Windows on x86-64. Elsewhere it is built from source, which
-needs Rust 1.100 and the system's build tools and takes several minutes the first time;
-`mix hob.doctor` says what is missing.
+with glibc, and for Windows on x86-64. Elsewhere it is built from source, which needs Rust
+1.100 and the system's build tools and takes several minutes the first time; `mix hob.doctor`
+says what is missing. The library for Linux needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12).
+With an older one it doesn't load: set `HOB_BUILD_FROM_SOURCE=1` before you compile.
 A renderer-independent application or remote server needs only `:hob`, and no Rust.
 
 Select the `gpui-component` host when component elements are used:

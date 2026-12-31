@@ -8,8 +8,9 @@ The first release of hob on Hex, to try out. Names and behaviour can still chang
 
 - Apps draw through `Hob.Application`, `Hob.View` and `Hob.Runtime`. The new window core,
   `Hob.Window`, is in the package and isn't connected to real windows yet.
-- An app downloads its native library for macOS on Apple silicon, Linux on x86-64 (glibc 2.35 or
-  newer) and Windows on x86-64. Elsewhere it is built from source.
+- An app downloads its native library for macOS on Apple silicon, Linux on x86-64 with glibc and
+  Windows on x86-64. Elsewhere it is built from source. The one for Linux needs glibc 2.35; with
+  an older one, set `HOB_BUILD_FROM_SOURCE=1`.
 - Not tried by a person yet: a scaled display on Windows, and Wayland. Typing, VoiceOver and two
   displays were tried by hand on a Mac before the move to the official GPUI crates; since then
   only the automatic tests have, with real windows.
