@@ -68,6 +68,8 @@
 - `Hob.Storage` says `:busy` when another program has the database locked and it isn't in WAL mode yet.
   It said that the update didn't work with the person's data. If the connection fails for another
   reason, that is in the problem's `:detail`. (#90)
+- The text for `:busy` says that another program can have the file open too, and which file. Its title was
+  "The app is running a second time" and is "Your data is in use". (#90)
 - If another program has the copy locked that `:restore` would use, `Hob.Storage` still offers it and says
   `:busy`. It offered to start empty instead. (#90)
 - `Hob.Storage.solve/4` replaces no database another program is writing to. That program lost what it was

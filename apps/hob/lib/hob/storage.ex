@@ -182,7 +182,7 @@ defmodule Hob.Storage do
     else
       false -> :ok
       # What is wrong with the copy shows again, and with it what else can be done.
-      {:error, reason} -> if Files.busy?(reason), do: {:error, {:busy, reason}}, else: :ok
+      {:error, reason} -> if Files.busy?(reason), do: {:error, {:busy, reason, copy}}, else: :ok
     end
   end
 

@@ -13,10 +13,12 @@ defmodule Hob.Storage.Problem do
       * `:unreadable` - the file can't be read now, for example because its disk is gone.
       * `:not_writable` - the app may not write to the file or its folder.
       * `:disk_full` - there is no room, for the copy or for the update.
-      * `:busy` - another copy of the app is updating the data or using it.
+      * `:busy` - another copy of the app is updating the data or using it, or another program has the
+        file locked.
     * `database` - the path of the database.
     * `file` - the file that is in the way: the database, or `app.db.migrate.lock` beside it, by which
       copies of the app know of each other. For `:unreadable` and `:not_writable`.
+      For `:busy` it is the database, or the copy if that is what is locked.
     * `copy` - the copy that `:restore` would put in its place, or `nil`.
     * `backups` - the folder with the copies, and with what a choice replaces.
     * `detail` - what went wrong, for the app's author. For a migration it is the error with its
@@ -160,11 +162,15 @@ defmodule Hob.Storage.Problem do
      """}
   end
 
-  defp words(:busy, _facts) do
-    {"The app is running a second time",
+  defp words(:busy, facts) do
+    {"Your data is in use",
      """
-     The other one is using your data, perhaps to update it. Wait until it has finished, or close \
-     it, and try again. If you can't find it, restart the computer.\
+     This app is probably open already, perhaps in the background. Another program may also have the \
+     file open, such as a backup or a database tool:
+     #{facts.file}
+
+     Your data is as it was. Close the other one and try again. If you can't find it, restart the \
+     computer.\
      """}
   end
 

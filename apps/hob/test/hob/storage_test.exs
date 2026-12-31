@@ -1021,9 +1021,11 @@ defmodule Hob.StorageTest do
       {:ok, other} = Sqlite3.open(context.copy)
       :ok = Sqlite3.execute(other, "BEGIN EXCLUSIVE")
 
-      assert {:error, %Problem{kind: :busy}} =
+      assert {:error, %Problem{kind: :busy} = busy} =
                solve(context.migrations, context.problem, :restore)
 
+      # The file to look for is the copy.
+      assert busy.text =~ context.copy
       assert {:error, %Problem{kind: :newer_database} = problem} = migrate(context.migrations)
       assert problem.copy.path == context.copy
       assert Keyword.keys(problem.choices) == [:restore]
@@ -1086,6 +1088,7 @@ defmodule Hob.StorageTest do
       if choice != :retry, do: assert(problem.text =~ "/data/backups")
       # The other one may have no window that could be closed.
       if kind == :busy, do: assert(problem.text =~ "restart the computer")
+      if kind == :busy, do: assert(problem.text =~ "/data/app.db")
     end
   end
 
