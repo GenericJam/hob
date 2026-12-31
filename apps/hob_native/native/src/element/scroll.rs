@@ -418,7 +418,7 @@ pub(crate) fn overlay(overlay: Overlay) -> gpui::AnyElement {
 
 /// Draws the window again once this frame is done: a refresh while it is drawn does
 /// nothing.
-fn redraw_after_frame(window: &mut gpui::Window, cx: &mut gpui::App) {
+pub(crate) fn redraw_after_frame(window: &mut gpui::Window, cx: &mut gpui::App) {
     window.defer(cx, |window, _cx| window.refresh());
 }
 

@@ -86,6 +86,7 @@ defmodule Hob.Inspector do
   alias Hob.Runtime
 
   @settle_ms 60
+  @same_frame_reads 5
   @timeout 5_000
 
   # How long to look for whether a step's text belongs to a masked input. Unanswered
@@ -700,25 +701,37 @@ defmodule Hob.Inspector do
   @spec os_a11y(GenServer.server(), keyword()) :: map()
   def os_a11y(runtime, opts \\ []) do
     window_id = window_id(runtime, opts)
-
-    os =
-      case Runtime.os_accessibility(runtime, window_id) do
-        {:ok, read} ->
-          OSA11y.read(read)
-
-        {:error, {:unsupported, reason}} ->
-          raise ArgumentError, "os_a11y: #{reason}"
-
-        {:error, :unsupported} ->
-          raise ArgumentError, "os_a11y: this display has no operating system window to read"
-
-        {:error, reason} ->
-          raise ArgumentError, "os_a11y: #{inspect(reason)}"
-      end
-
-    model = model(runtime, window_id)
+    {os, model} = same_frame(runtime, window_id, model(runtime, window_id), @same_frame_reads)
     nodes = Model.aria(model, 0, include_live_regions: true)
     OSA11y.report(os, nodes, opts)
+  end
+
+  # The system's tree and the layout can't be read at once. A frame drawn between them would
+  # show up as differences, so they are read again; a window that never stops drawing gets the
+  # last pair.
+  defp same_frame(runtime, window_id, before, reads) do
+    os = os_tree!(runtime, window_id)
+    model = model(runtime, window_id)
+
+    if model.frame == before.frame or reads == 1,
+      do: {os, model},
+      else: same_frame(runtime, window_id, model, reads - 1)
+  end
+
+  defp os_tree!(runtime, window_id) do
+    case Runtime.os_accessibility(runtime, window_id) do
+      {:ok, read} ->
+        OSA11y.read(read)
+
+      {:error, {:unsupported, reason}} ->
+        raise ArgumentError, "os_a11y: #{reason}"
+
+      {:error, :unsupported} ->
+        raise ArgumentError, "os_a11y: this display has no operating system window to read"
+
+      {:error, reason} ->
+        raise ArgumentError, "os_a11y: #{inspect(reason)}"
+    end
   end
 
   @doc """
