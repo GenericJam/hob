@@ -46,7 +46,9 @@ defmodule Hob.MixProject do
       name: "hob",
       licenses: ["MIT"],
       links: %{"GitHub" => @source_url},
-      files: ~w(lib priv native guides examples mix.exs README.md CHANGELOG.md LICENSE),
+      files:
+        ~w(lib priv native guides examples mix.exs README.md CHANGELOG.md LICENSE) ++
+          ~w(THIRD_PARTY_NOTICES.md),
       exclude_patterns: [~r{^native/target(?:/|$)}]
     ]
   end

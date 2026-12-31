@@ -274,14 +274,16 @@ defmodule Hob.Native.Precompiled do
   `workspace/<file>`: the Cargo lockfile, the workspace manifest, `.cargo/config.toml`
   and `rust-toolchain.toml`. In the repository or a git dependency (hob_native in an
   `apps` directory) they are the workspace root's; a Hex package has the lockfile in
-  `native/` and copies of the others in `build-inputs/`. `target` directories, and the
-  examples, tests and lockfiles of the crates in `compat/`, are left out.
+  `native/` and copies of the others in `build-inputs/`. `target` directories, the
+  examples, tests and lockfiles of the crates in `compat/`, and the second copy of
+  `rust-toolchain.toml` that a package has in `native/`, are left out.
   """
   @spec source_files(Path.t()) :: [{String.t(), Path.t()}]
   def source_files(root) do
     root = Path.expand(root)
     apps = Path.dirname(root)
     package_lock = Path.join(root, "native/Cargo.lock")
+    copies = [package_lock, Path.join(root, "native/rust-toolchain.toml")]
 
     inputs =
       if Path.basename(apps) == "apps" do
@@ -297,7 +299,7 @@ defmodule Hob.Native.Precompiled do
     sources =
       for dir <- @source_dirs,
           file <- files_under(Path.expand(dir, root)),
-          file != package_lock,
+          file not in copies,
           name = Path.relative_to(file, apps),
           not Regex.match?(@vendored_development, name),
           do: {name, file}
