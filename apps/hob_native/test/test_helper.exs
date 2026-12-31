@@ -10,6 +10,7 @@ if Mix.env() == :e2e do
   Code.require_file(Path.join(project_root, "test/support/desktop/headless_process.ex"))
   Code.require_file(Path.join(project_root, "test/support/desktop/own_vm.ex"))
   Code.require_file(Path.join(project_root, "test/support/desktop/window_case.ex"))
+  Code.require_file(Path.join(project_root, "test/support/desktop/event_case.ex"))
 end
 
 ExUnit.start(exclude: [:e2e])

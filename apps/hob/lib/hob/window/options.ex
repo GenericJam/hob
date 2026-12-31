@@ -17,7 +17,7 @@ defmodule Hob.Window.Options do
   Checks the app's options and adds the defaults.
 
     * `:title` - text for the title bar and the system's window lists, at most 512 bytes. Empty
-      by default.
+      by default. What isn't UTF-8 in it is shown as `\uFFFD`.
     * `:size` - `{width, height}`, whole numbers of points before the UI scale. By default the
       native side chooses.
     * `:min_size` - the smallest size the user can make it, in the same way. None by default.
@@ -39,7 +39,7 @@ defmodule Hob.Window.Options do
   @spec new!(keyword()) :: map()
   def new!(opts) do
     :ok = check_names!(opts, Keyword.keys(@defaults))
-    options = Map.new(@defaults ++ opts)
+    options = shown_title(Map.new(@defaults ++ opts))
 
     for {name, value} <- options, not valid?(name, value) do
       raise ArgumentError, "the window option #{inspect(name)} must be #{expected(name)}"
@@ -47,6 +47,11 @@ defmodule Hob.Window.Options do
 
     options
   end
+
+  defp shown_title(%{title: title} = options) when is_binary(title),
+    do: %{options | title: String.replace_invalid(title)}
+
+  defp shown_title(options), do: options
 
   @doc "As `new!/1`, with the options after `module`'s `use Hob.Window` for defaults."
   @spec new!(module(), keyword()) :: Hob.Native.options()
@@ -107,7 +112,7 @@ defmodule Hob.Window.Options do
   end
 
   defp valid?(:title, title),
-    do: is_binary(title) and byte_size(title) <= @max_title_bytes and String.valid?(title)
+    do: is_binary(title) and byte_size(title) <= @max_title_bytes
 
   defp valid?(name, nil) when name in [:size, :min_size], do: true
 
@@ -130,7 +135,7 @@ defmodule Hob.Window.Options do
   defp valid?(:chrome, chrome), do: chrome in [:system, :content]
   defp valid?(_name, _value), do: false
 
-  defp expected(:title), do: "valid UTF-8 text of at most #{@max_title_bytes} bytes"
+  defp expected(:title), do: "text of at most #{@max_title_bytes} bytes"
   defp expected(:resizable), do: "a boolean"
   defp expected(:place), do: "a Hob.WindowPlacement with numbers for its place and size"
 

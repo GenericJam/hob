@@ -569,6 +569,7 @@ defmodule Hob.Display.Native do
   def handle_call(:drain_events, _from, state) do
     case Hob.Native.Backend.drain_events(state.runtime) do
       {:ok, events} ->
+        Enum.each(events, &Hob.Native.RefusedTransfer.log/1)
         state = forget_closed_windows(state, events)
         native_ui = state.native_ui && NativeUI.note_events(state.native_ui, events)
         # Changes of the UI scale since the last drain, for the windows' root views.

@@ -14,12 +14,12 @@ defmodule Hob.Text.InlineProjection do
   @type rgb :: 0x000000..0xFFFFFF
   @type t :: %__MODULE__{position: Position.t(), text: String.t(), color: rgb()}
 
-  @doc "Creates a bounded inline projection at a logical position."
+  @doc "Creates a bounded inline projection at a logical position. What isn't UTF-8 is shown as `\\uFFFD`."
   @spec new(Position.t(), String.t(), keyword()) :: t()
   def new(%Position{} = position, text, opts \\ []) when is_binary(text) do
     color = Keyword.get(opts, :color, 0x94A3B8)
 
-    projection = %__MODULE__{position: position, text: text, color: color}
+    projection = %__MODULE__{position: position, text: String.replace_invalid(text), color: color}
     validate!(projection)
   end
 

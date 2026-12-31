@@ -19,7 +19,7 @@ defmodule Hob.Native.GPUI.Shortcuts do
           do: %{key: key, tag: tag, priority: :control, repeat: repeat?(key)}
 
     for %{key: key, tag: tag, priority: priority, repeat: repeat} <- items ++ shortcuts,
-        do: {Tag.encode(tag), key, priority == :window, repeat}
+        do: {Tag.encode(:click, tag), key, priority == :window, repeat}
   end
 
   defp repeat?(key), do: Hob.Command.repeat?(%Hob.Command{id: "", shortcut: key})

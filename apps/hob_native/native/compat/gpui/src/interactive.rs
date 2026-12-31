@@ -710,11 +710,25 @@ impl Deref for MouseExitEvent {
     }
 }
 
+/// HOB PATCH: no path has a zero in it.
+const TOO_LARGE: &str = "\0too large";
+
 /// A collection of paths from the platform, such as from a file drop.
 #[derive(Debug, Clone, Default, Eq, PartialEq)]
 pub struct ExternalPaths(pub SmallVec<[PathBuf; 2]>);
 
 impl ExternalPaths {
+    /// HOB PATCH: stands for files whose list was longer than the platform takes. Who takes drops
+    /// is told of the drop and can say so; without it nothing would happen.
+    pub fn too_large() -> Self {
+        Self(SmallVec::from_iter([PathBuf::from(TOO_LARGE)]))
+    }
+
+    /// HOB PATCH: whether these are no paths, but the word that there were too many.
+    pub fn is_too_large(&self) -> bool {
+        matches!(self.paths(), [path] if path.as_os_str() == TOO_LARGE)
+    }
+
     /// Convert this collection of paths into a slice.
     pub fn paths(&self) -> &[PathBuf] {
         &self.0

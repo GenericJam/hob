@@ -71,7 +71,7 @@ defmodule Hob.Remote.ProtocolTest do
                type: :clipboard,
                window_id: 1,
                event: "clipboard-read",
-               value: %{text: :binary.copy("x", 1_048_577), external_paths: []}
+               value: %{text: :binary.copy("x", 16 * 1_024 * 1_024 + 1), external_paths: []}
              })
   end
 
