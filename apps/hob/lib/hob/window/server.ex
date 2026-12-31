@@ -224,8 +224,7 @@ defmodule Hob.Window.Server do
     # Before the app cleans up, or a task could still write what terminate/2 is saving.
     Async.stop_all(state.tasks)
     if state.frame, do: run_terminate(CrashReport.reason(reason), state)
-    # That may have taken long enough for the coordinator to go.
-    unless Process.alive?(state.coordinator), do: close_native(state)
+    if state.open?, do: close_if_alone(state)
     CrashReport.scrub_process()
   end
 
@@ -293,6 +292,23 @@ defmodule Hob.Window.Server do
           CrashReport.format(reason)
       )
     end
+  end
+
+  # The coordinator may go while this process ends. The next one closes the windows without a
+  # process, but this one still has its own then. So somebody looks once it has none: if the
+  # coordinator is gone by then nobody else will close it, and if it goes later, the next one does.
+  defp close_if_alone(state) do
+    window = Map.take(state, [:native, :window_id, :name])
+    {process, coordinator} = {self(), state.coordinator}
+
+    spawn(fn ->
+      monitor = Process.monitor(process)
+
+      receive do
+        {:DOWN, ^monitor, :process, ^process, _reason} ->
+          unless Process.alive?(coordinator), do: close_native(window)
+      end
+    end)
   end
 
   defp run_terminate(reason, state) do

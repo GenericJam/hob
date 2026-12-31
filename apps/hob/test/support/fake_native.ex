@@ -180,8 +180,11 @@ defmodule Hob.TestSupport.FakeNative do
     {:reply, :ok, %{state | windows: %{}, focus: [], focused: nil, follower: nil}}
   end
 
-  def handle_call({:follow_focus, pid}, _from, state),
-    do: {:reply, :ok, %{close_left_behind(state) | follower: pid}}
+  def handle_call({:follow_focus, pid}, _from, state) do
+    if state.follower not in [nil, pid] and Process.alive?(state.follower),
+      do: {:reply, {:error, :already_followed}, state},
+      else: {:reply, :ok, %{close_left_behind(state) | follower: pid}}
+  end
 
   def handle_call({:exit_after_next_open, reason}, _from, state),
     do: {:reply, :ok, %{state | exit_after_open: {:exit, reason}}}

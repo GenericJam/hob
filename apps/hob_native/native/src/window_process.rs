@@ -428,12 +428,23 @@ static FOLLOWER: Mutex<Follower> = Mutex::new(Follower {
 });
 
 /// From now on `process` is told which window has the focus. It starts without windows: those
-/// without a process that an earlier one left behind are closed, or nobody ever could.
+/// without a process that an earlier one left behind are closed, or nobody ever could. Refused
+/// while that one lives.
 pub(crate) fn window_process_follow_focus_impl<'a>(
     env: Env<'a>,
     process: Term<'a>,
 ) -> NifResult<Term<'a>> {
-    lock(&FOLLOWER).process = Some(process.decode::<LocalPid>()?);
+    let process = process.decode::<LocalPid>()?;
+    {
+        let mut follower = lock(&FOLLOWER);
+        if follower
+            .process
+            .is_some_and(|before| before != process && before.is_alive(env))
+        {
+            return Ok((atoms::error(), atoms::already_followed()).encode(env));
+        }
+        follower.process = Some(process);
+    }
     let left_behind = with_windows(|windows| {
         let left = |window: &Arc<ProcessWindow>| {
             !window.process.is_some_and(|process| process.is_alive(env))

@@ -34,6 +34,8 @@ stay, and so does what is native in it, as the caret in a text field.
 - One that dies while it is asked to close still stays closed
   (`2026-12-30-a-window-that-dies-being-closed-stays-closed.md`).
 - A new `Hob.Windows` closes what an earlier one left behind without a process. Nobody else could.
+  A process that is still ending then has its window yet. So each one leaves somebody to look once
+  it has ended, who closes the window if `Hob.Windows` is gone by then.
 
 Turned down:
 

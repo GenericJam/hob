@@ -852,6 +852,7 @@ defmodule Hob.WindowsTest do
     end
 
     test "waits for terminate/2, though not for ever", %{windows: _windows} do
+      :ok = stop_supervised(Windows)
       windows = start_supervised!({Windows, native: Fake, close_timeout: 50}, id: :short)
       test = self()
       terminate = fn _reason, socket -> block(test, socket) end
@@ -914,6 +915,7 @@ defmodule Hob.WindowsTest do
 
     test "leaves no window behind when the coordinator is killed during terminate/2" do
       test = self()
+      :ok = stop_supervised(Windows)
       {:ok, windows} = GenServer.start(Windows, native: Fake)
       terminate = fn _reason, socket -> block(test, socket) end
       {:ok, id, pid} = Windows.open(windows, :a, Scripted, %{terminate: terminate})
@@ -926,7 +928,42 @@ defmodule Hob.WindowsTest do
       Process.exit(windows, :kill)
       send(pid, :go)
       assert_receive {:DOWN, ^monitor, :process, ^pid, _reason}
-      refute Fake.windows()[id].open?
+      await(fn -> not Fake.windows()[id].open? end)
+    end
+
+    test "is for one coordinator: a second one isn't started, and the first goes on", %{
+      windows: windows
+    } do
+      Process.flag(:trap_exit, true)
+      {:ok, id, _pid} = Windows.open(windows, :a, Scripted)
+      assert Windows.start_link(native: Fake) == {:error, :already_followed}
+      assert Fake.windows()[id].open?
+      Fake.user_leaves()
+      Fake.user_focus(id)
+      assert focused(windows) == :a
+    end
+
+    test "leaves no window behind when the next coordinator starts during terminate/2" do
+      test = self()
+      :ok = stop_supervised(Windows)
+      {:ok, windows} = GenServer.start(Windows, native: Fake)
+      terminate = fn _reason, socket -> block(test, socket) end
+      {:ok, id, pid} = Windows.open(windows, :a, Scripted, %{terminate: terminate})
+      Fake.fail_next(id, :drain, :lock_failed)
+      Fake.click(id, :any)
+      assert_receive {:blocked, ^pid}
+
+      monitor = Process.monitor(windows)
+      Process.exit(windows, :kill)
+      assert_receive {:DOWN, ^monitor, :process, ^windows, :killed}
+      next = start_supervised!({Windows, native: Fake}, id: :next)
+      # It has a process yet.
+      assert Fake.windows()[id].open?
+      {:ok, own, _pid} = Windows.open(next, :a, Scripted)
+
+      send(pid, :go)
+      await(fn -> not Fake.windows()[id].open? end)
+      assert Fake.windows()[own].open?
     end
 
     test "survives a native side that fails to keep and to close the window", %{
@@ -1009,6 +1046,7 @@ defmodule Hob.WindowsTest do
     end
 
     test "by force gives the window all the time it was given" do
+      :ok = stop_supervised(Windows)
       windows = start_supervised!({Windows, native: Fake, close_timeout: 20}, id: :short)
       test = self()
       terminate = fn _reason, socket -> block(test, socket) && send(test, :saved) end
@@ -1227,6 +1265,7 @@ defmodule Hob.WindowsTest do
   end
 
   test "a window that closes itself is killed if its terminate/2 never ends" do
+    :ok = stop_supervised(Windows)
     windows = start_supervised!({Windows, native: Fake, close_timeout: 50}, id: :short)
     {:ok, id, pid} = Windows.open(windows, :a, Scripted, %{terminate: fn _, _ -> hang() end})
     monitor = Process.monitor(pid)
@@ -1344,6 +1383,7 @@ defmodule Hob.WindowsTest do
     end
 
     test "kills a window that is stuck, and closes it" do
+      :ok = stop_supervised(Windows)
       windows = start_supervised!({Windows, native: Fake, close_timeout: 50}, id: :short)
       {:ok, id, pid} = Windows.open(windows, :a, Scripted)
       test = self()
@@ -1371,6 +1411,7 @@ defmodule Hob.WindowsTest do
 
     test "waits for ever if that is what it was told" do
       options = [native: Fake, close_timeout: :infinity]
+      :ok = stop_supervised(Windows)
       windows = start_supervised!({Windows, options}, id: :patient)
       test = self()
       terminate = fn _reason, socket -> block(test, socket) end
@@ -1392,6 +1433,8 @@ defmodule Hob.WindowsTest do
     call = fn windows -> assert catch_exit(Windows.focus(windows, :a)) end
     message = fn windows -> send(windows, {:hob_window_request, {:focus_window, :a}}) end
 
+    :ok = stop_supervised(Windows)
+
     for fail <- [call, message] do
       {:ok, windows} = GenServer.start(Windows, native: Fake, session: %{token: secret})
       {:ok, id, _pid} = Windows.open(windows, :a, Scripted, %{secret: secret})
@@ -1412,6 +1455,7 @@ defmodule Hob.WindowsTest do
   test "what OTP prints of the coordinator holds no arguments and no session" do
     secret = "SECRET-ARGUMENT"
     options = [native: Fake, session: %{token: secret}]
+    :ok = stop_supervised(Windows)
     windows = start_supervised!({Windows, options}, id: :secretive)
     {:ok, _id, _pid} = Windows.open(windows, :a, Scripted, %{secret: secret}, title: secret)
 

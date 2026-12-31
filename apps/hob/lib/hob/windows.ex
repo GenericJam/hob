@@ -97,7 +97,8 @@ defmodule Hob.Windows do
         }
 
   @doc """
-  Starts the coordinator.
+  Starts the coordinator. The screen has one: while it runs, a second one with the same `:native`
+  gets `{:error, :already_followed}`.
 
     * `:native` - the module implementing `Hob.Native`: `Hob.Native.GPUI`, or a stand-in in a
       test. Required.
@@ -300,18 +301,23 @@ defmodule Hob.Windows do
   def init(opts) do
     Process.flag(:trap_exit, true)
     native = Keyword.fetch!(opts, :native)
-    :ok = native.follow_focus(self())
 
-    {:ok,
-     %__MODULE__{
-       native: native,
-       session: Keyword.get(opts, :session, %{}),
-       max_restarts: Keyword.get(opts, :max_restarts, @default_max_restarts),
-       restart_window_ms: Keyword.get(opts, :restart_window_ms, @default_restart_window_ms),
-       close_timeout: Keyword.get(opts, :close_timeout, @default_close_timeout_ms),
-       read_menus: Keyword.get(opts, :read_menus, menu_reader(opts)),
-       dev_warnings: Keyword.get_lazy(opts, :dev_warnings, &dev_warnings?/0)
-     }}
+    case native.follow_focus(self()) do
+      :ok -> {:ok, new(native, opts)}
+      {:error, reason} -> {:stop, reason}
+    end
+  end
+
+  defp new(native, opts) do
+    %__MODULE__{
+      native: native,
+      session: Keyword.get(opts, :session, %{}),
+      max_restarts: Keyword.get(opts, :max_restarts, @default_max_restarts),
+      restart_window_ms: Keyword.get(opts, :restart_window_ms, @default_restart_window_ms),
+      close_timeout: Keyword.get(opts, :close_timeout, @default_close_timeout_ms),
+      read_menus: Keyword.get(opts, :read_menus, menu_reader(opts)),
+      dev_warnings: Keyword.get_lazy(opts, :dev_warnings, &dev_warnings?/0)
+    }
   end
 
   defp menu_reader(opts) do

@@ -112,7 +112,9 @@ defmodule Hob.Native do
     * All of these run on threads of the BEAM. Only `c:open/4` may wait for the UI thread. The
       others take a lock at most, and hand the UI thread a command: `Hob.Windows` waiting would
       hold up every window. As NIFs, `c:open/4` belongs on a dirty IO scheduler, and
-      `c:update/2`, which decodes a whole tree, on a dirty CPU one.
+      `c:update/2`, which decodes a whole tree, on a dirty CPU one. `c:drain/1` also copies what
+      waited, and each edit is the field's whole text. That is far below a millisecond, but for a
+      window that is slow over a very long text: 300 edits of 216 KB took 31 ms of a scheduler.
     * **The UI thread** carries out commands in the order they were given, over all windows. It
       queues the events and sends the messages. It never waits for the BEAM. A window has at most
       one frame waiting for it, the newest, so one that updates in a tight loop doesn't bury it.
@@ -231,13 +233,13 @@ defmodule Hob.Native do
   @callback focus(window_id()) :: :ok | error()
 
   @doc """
-  From now on `pid` is told which window gets the focus, instead of any process before it. Which
-  one has it already is not told.
+  From now on `pid` is told which window gets the focus. Which one has it already is not told.
 
   It is a new `Hob.Windows` that calls this. Windows that an earlier one left behind without a
-  process are closed: nobody else could.
+  process are closed: nobody else could. While that earlier one lives this is refused with
+  `{:error, :already_followed}`, for the two would take the focus and the windows from each other.
   """
-  @callback follow_focus(pid()) :: :ok
+  @callback follow_focus(pid()) :: :ok | error()
 
   @doc """
   Closes the window. Its queued events are dropped and counted, and so are those that still come for
