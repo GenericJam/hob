@@ -175,6 +175,8 @@ include!("generated/vanilla_schema.rs");
 mod decode;
 #[cfg(feature = "real-gpui")]
 use decode::decode_tree;
+#[cfg(all(target_os = "windows", feature = "real-gpui"))]
+mod dpi;
 #[cfg(feature = "real-gpui")]
 mod element;
 mod nif;

@@ -39,6 +39,9 @@ pub(crate) enum WindowOp {
     Place {
         x: f32,
         y: f32,
+        /// The display they are on, when it was named: displays of different scales can
+        /// have the same points on Windows.
+        display: Option<u64>,
     },
     /// Every display's scale factor as the app sees it; `None`: the platform's again.
     DisplayScale(Option<f32>),
@@ -119,7 +122,7 @@ pub(crate) fn apply(
                 platform::toggle_fullscreen(window);
             }
         }
-        WindowOp::Place { x, y } => platform::place(window, cx, x, y)?,
+        WindowOp::Place { x, y, display } => platform::place(window, cx, (x, y), display)?,
         WindowOp::DisplayScale(scale) => simulate_scale(cx, scale)?,
     }
     Ok(())
@@ -365,8 +368,8 @@ mod platform {
     pub(super) fn place(
         window: &gpui::Window,
         cx: &mut gpui::App,
-        x: f32,
-        y: f32,
+        (x, y): (f32, f32),
+        _display: Option<u64>,
     ) -> Result<(), String> {
         // SAFETY: as `restore`; the primary screen is the first of `screens`.
         later(window, cx, move |ns_window| unsafe {
@@ -529,14 +532,35 @@ mod platform {
         Ok(())
     }
 
-    /// GPUI's screen points on Windows are device pixels over the window's scale factor.
+    /// The scale of the display that has the point `(x, y)`: its points are device pixels
+    /// over its own scale. The window's display comes first: another one can have the same
+    /// point.
+    fn scale_at(window: &gpui::Window, cx: &gpui::App, (x, y): (f32, f32)) -> Option<f32> {
+        let at = gpui::point(gpui::px(x), gpui::px(y));
+        let others = cx.displays();
+        window
+            .display(cx)
+            .iter()
+            .chain(&others)
+            .find(|display| display.bounds().contains(&at))
+            .and_then(|display| crate::dpi::display_scale(u64::from(display.id())))
+    }
+
     pub(super) fn place(
         window: &gpui::Window,
         cx: &mut gpui::App,
-        x: f32,
-        y: f32,
+        (x, y): (f32, f32),
+        display: Option<u64>,
     ) -> Result<(), String> {
-        let scale = window.scale_factor();
+        let scale = match super::simulated_scale() {
+            // The window has it on every display.
+            Some(_) => None,
+            None => match display {
+                Some(id) => crate::dpi::display_scale(id),
+                None => scale_at(window, cx, (x, y)),
+            },
+        }
+        .unwrap_or_else(|| window.scale_factor());
         later(window, cx, move |hwnd| unsafe {
             let _ = SetWindowPos(
                 hwnd,
@@ -709,8 +733,8 @@ mod platform {
     pub(super) fn place(
         window: &gpui::Window,
         _cx: &mut gpui::App,
-        x: f32,
-        y: f32,
+        (x, y): (f32, f32),
+        _display: Option<u64>,
     ) -> Result<(), String> {
         if is_wayland(window) {
             return Err(
@@ -775,8 +799,8 @@ mod platform {
     pub(super) fn place(
         _window: &gpui::Window,
         _cx: &mut gpui::App,
-        _x: f32,
-        _y: f32,
+        _at: (f32, f32),
+        _display: Option<u64>,
     ) -> Result<(), String> {
         Err("move_unsupported: this platform has no way to move a window".to_string())
     }
