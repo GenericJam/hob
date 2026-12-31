@@ -1,7 +1,8 @@
 # Native input arrives in handle_info/2
 
 - Date: 2026-12-30
-- Status: accepted; built in Elixir, no native code sends these events yet
+- Status: accepted; built. Clicks, edits and close requests come from native code
+  (`Hob.Native.GPUI`), menu commands and file drops not yet
 - Source: GenericJam/gpui#150, "Decided" 6; GenericJam/mob#322
 
 ## Context

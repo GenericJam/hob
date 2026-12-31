@@ -1,7 +1,8 @@
 # A native event queue per window
 
 - Date: 2026-12-30
-- Status: proposed. Read in the code only; it must be prototyped first
+- Status: superseded by `2026-12-30-a-native-event-queue-per-window-works.md`. It was a proposal, and
+  the prototype it asks for confirmed it
 - Source: GenericJam/gpui#150, "Decided" 16; GenericJam/gpui#147, sections 3 and 4
 
 ## Context

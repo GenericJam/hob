@@ -1,8 +1,12 @@
 # Windows and their processes
 
-This is hob's new window core. It has only met a stand-in for the native side, in hob's own tests:
-to show a window today, use `Hob.Application` and `Hob.Runtime`
-([Your first application](first-application.md)).
+This is hob's new window core. Its windows are on the screen since 30 December 2026, tried on Linux
+(X11) only. Text fields, buttons and the other controls work in them; menus, shortcuts, images by
+reference, file dialogs and the inspector don't yet. `Hob.Native.GPUI` has the whole list. An app
+that needs those uses `Hob.Application` and `Hob.Runtime`
+([Your first application](first-application.md)), which stay as they are.
+
+To see one: `mix run apps/hob/examples/two_windows/run.exs`.
 
 Every window runs in a process of its own. Inside a window's callbacks `self()` is that
 process, so a message, a timer or a subscription started there comes back to that window. A
@@ -41,9 +45,15 @@ defmodule MyApp.Note do
     {:ok, Socket.assign(socket, path: path, text: File.read!(path), saved: true)}
   end
 
-  # Any term for now. The ~HOB language comes later.
   @impl Hob.Window
-  def render(assigns), do: {:editor, assigns.text}
+  def render(assigns) do
+    ~HOB"""
+    <div class="flex flex-col gap-4 p-4">
+      <Hob.UI.input id="text" label="Note" value={assigns.text} on_change={:text} />
+      <Hob.UI.button id="save" label="Save" on_click={:save} />
+    </div>
+    """
+  end
 
   @impl Hob.Window
   def handle_info({:change, :text, text}, socket) do
@@ -73,10 +83,10 @@ defmodule MyApp.Note do
 end
 ```
 
-Start one `Hob.Windows` under your supervisor, after the native side, and open windows by name:
+Start one `Hob.Windows` under your supervisor and open windows by name:
 
 ```elixir
-{:ok, windows} = Hob.Windows.start_link(native: MyApp.Native, app_name: "Notes")
+{:ok, windows} = Hob.Windows.start_link(native: Hob.Native.GPUI, app_name: "Notes")
 {:ok, _id, _pid} = Hob.Windows.open(windows, :note, MyApp.Note, %{path: "note.txt"}, title: "Note", size: {600, 400})
 ```
 
@@ -92,6 +102,10 @@ Start one `Hob.Windows` under your supervisor, after the native side, and open w
   `handle_info({:click, :row, %{modifiers: [:shift]}}, socket)`. A plain click has `[]`.
 - **To refuse an edit, change nothing.** After a `{:change, tag, value}` the tree is sent even
   if it is the same, and the field goes back to it.
+- **A tag is any term,** and comes back as it was: `on_click={{:open, path}}`. `on_click={nil}` is
+  no click at all.
+- **A slow window gets every edit, late.** The field shows what is typed at once. The window's
+  process handles the edits one by one, so at 200 ms each it needs 200 seconds for 1,000 letters.
 - **A mistyped tag warns** in development, and does nothing in a release. A problem with the
   menus is logged once, in development too, by its place and kind.
 - **The system decides about the focus.** `focus_window` asks for it, and the window that gets it
@@ -108,7 +122,7 @@ Start one `Hob.Windows` under your supervisor, after the native side, and open w
 | `render/1` or `menus/1` raises | It goes back to the newest state that can be drawn, and forgets what later events changed and asked for |
 | `handle_close/1` raises | The window stays open |
 | `mount/3` raises or returns `{:error, reason}` | `Hob.Windows.open/5` returns an error. After a crash, the window is given up on |
-| The process dies | The window is opened again with its name, ID and arguments. **Its assigns are lost.** If it was being asked to close, it stays closed |
+| The process dies | The window is opened again with its name, ID and arguments. **Its assigns are lost.** What is typed until it is back goes to no window of it. If it was being asked to close, it stays closed |
 | The native side doesn't take a tree | The newest one is sent again, six times over about 3 seconds. Then one error is logged, and the window shows an old state until its next change |
 | It dies again and again | After 5 restarts in 10 seconds it is closed for good, and the log says so |
 

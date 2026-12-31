@@ -63,11 +63,13 @@
 
 ### Added
 
-- The Elixir half of hob's new core. Nothing native shows it yet: it has only met a stand-in
-  in hob's tests, and what an app uses today is unchanged.
+- hob's new core. What an app uses today is unchanged. Its windows are on the screen; menus,
+  plugins and surfaces have nothing native yet.
   - `Hob.Window`, `Hob.Windows` and `Hob.Socket`: one process for each window, opened by name
     and restarted if it dies. Native input arrives in `handle_info/2`; a click is always
-    `{:click, tag, info}`, with the keys held in `info`.
+    `{:click, tag, info}`, with the keys held in `info`. `Hob.Native.GPUI` in `hob_native` shows
+    them. (#12)
+  - `on_click={tag}` and `on_change={tag}` in `~HOB`, with any term as the tag.
   - `Hob.Menu`: menus described in `menus/1`, checked, and completed with each system's
     standard items. A menu with a mistake in it is still shown, without what can't work.
   - `Hob.History`: back and forward for a window or each pane, with each system's shortcuts.

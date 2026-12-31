@@ -2,11 +2,14 @@ defmodule Hob.Native do
   @moduledoc """
   The one seam between the window core (`Hob.Window`, `Hob.Windows`) and the native side.
 
-  Nothing native implements this behaviour yet: the window core has only met a stand-in in hob's
-  tests. `Hob.Runtime`, `Hob.Display.Native` and the rest of what draws today use an older native
-  backend with functions of its own, and `available?/0` is about that one.
+  `Hob.Native.GPUI`, in the package `hob_native`, is the one that shows windows. hob's tests have a
+  stand-in. `Hob.Runtime` and `Hob.Display.Native` use functions of their own in the same native
+  library, and don't go through this behaviour.
 
   ## Trees and events
+
+  A tree is what `Hob.Element.to_payload/1` makes. What waits for a click or an edit has its tag in
+  it (`Hob.Event.Tag`): any term, which comes back as it was.
 
   Each window has a queue of its own, and a count of the events drained from it. A frame given
   to `c:update/2` counts as drawn after every event drained up to that call: the native side
@@ -17,6 +20,10 @@ defmodule Hob.Native do
   shows the frame's value once the frame counts the edit's event. After an edit a frame always
   comes, even an unchanged one: that is how an app refuses the edit. Only controls that report
   with `{:change, tag, value}` may hold anything back. No other event is sure to be answered.
+
+  A queue has no limit. A click or an edit that was left out would be lost without a word, so a
+  window that is slow gets every one of them, late. Only a move may take the place of an older one
+  that is still waiting, as of a pointer or something dragged; none of the events below is one.
 
   ## Events in the queue
 
@@ -29,8 +36,8 @@ defmodule Hob.Native do
     * `{:change, tag, value}` - the user edited a control. `value` is the new value. A dialog's
       open state is a value like any other: closing one is `{:change, tag, false}`, and it waits
       for the answer.
-    * `{:window, :close_request}` - the user asked to close the window: its close button, or
-      the system's own way. The window stays until `c:close/1`.
+    * `{:window, :close_request}` - the user asked to close the window: its close button, the menu
+      item Close or its shortcut, or the system's own way. The window stays until `c:close/1`.
 
   ## Menu items with an `os_action`
 
@@ -38,8 +45,16 @@ defmodule Hob.Native do
   action goes to the text field that has the focus, and `{:click, tag, info}` is queued only if no
   field took it. Items without one, such as About and Settings, are only clicks.
 
-  Not decided yet: whether `:close_window` arrives as `{:window, :close_request}`, whether `:quit`
-  asks every window first, and whether the window hears of the others at all.
+  Two of them are questions to the app, and no click:
+
+    * **Close** (`:close_window`) is the same as the close button. The window that has the focus
+      gets `{:window, :close_request}`, and decides.
+    * **Quit** (`:quit`) asks every window in turn, the same way. One that stays open, for a note
+      that isn't saved, stops it: the windows after it aren't asked. When the system shuts down it
+      asks the same way, in the time the system gives. An app that doesn't answer isn't waited for
+      for ever.
+
+  `Hob.Native.GPUI` doesn't show menus yet, so nothing sends either.
 
   ## The notice
 
@@ -50,14 +65,18 @@ defmodule Hob.Native do
   window has closed. A notice that finds nothing to drain does no harm. A missing one leaves the
   window deaf.
 
+  A window the system took away, without asking, is unknown from then on. One more notice makes its
+  process look: `c:drain/1` answers `{:error, :unknown_window}`.
+
   ## The focus
 
   It isn't an event in a window's queue: a busy window would tell of it too late, and one that
   dies never. The process given to `c:follow_focus/1` is sent `{:hob_focus, window_id}` each time
   another window gets the focus, whatever the cause: the user, `c:focus/1`, or the system, as when
   the window that had it closed. When none of the app's windows has it any more, because the user
-  went to another app or the last one closed, it is sent `{:hob_focus, nil}`. The messages come in
-  the order it happened.
+  went to another app or the last one closed, it is sent `{:hob_focus, nil}`. That one comes a
+  moment late: between two windows there is a time when none has it, which isn't told. The messages
+  come in the order it happened.
 
   `c:open/4` doesn't ask for the focus. On Linux the window manager may give it to a new window all
   the same, and then that is told like any other.
@@ -65,7 +84,8 @@ defmodule Hob.Native do
   ## Who calls what, on which thread
 
     * **The window's own process**, which is its `notify`, calls `c:open/4`, `c:update/2` and
-      `c:drain/1`, one at a time, and may call `c:close/1`.
+      `c:drain/1`, one at a time, and may call `c:close/1`. None of these may raise for a tree it
+      can't show: that would cost the window its state.
     * **`Hob.Windows`** calls `c:follow_focus/1` once, `c:focus/1`, and `c:close/1` for a window
       whose process has died or failed to open it. Those can come in beside a call from the
       window's process.
@@ -74,7 +94,8 @@ defmodule Hob.Native do
       hold up every window. As NIFs, `c:open/4` belongs on a dirty IO scheduler, and
       `c:update/2`, which decodes a whole tree, on a dirty CPU one.
     * **The UI thread** carries out commands in the order they were given, over all windows. It
-      queues the events and sends the messages. It never waits for the BEAM.
+      queues the events and sends the messages. It never waits for the BEAM. A window has at most
+      one frame waiting for it, the newest, so one that updates in a tight loop doesn't bury it.
     * In Rust, the UI thread sends with `OwnedEnv::send_and_clear`, which panics on a thread of
       the BEAM. A NIF that queues an event sends with its own `Env::send`.
 
@@ -89,7 +110,8 @@ defmodule Hob.Native do
       window.
     * `c:close/1` also ends an `c:open/4` that is still under way for the ID.
     * `c:update/2` and `c:drain/1` are only for the process that is the window's `notify` now. For
-      any other the window is unknown.
+      any other the window is unknown. An update that was still decoding its tree when the window
+      closed is dropped with it.
   """
 
   alias Hob.Native.Backend
@@ -126,10 +148,10 @@ defmodule Hob.Native do
   @type error :: {:error, :unknown_window | term()}
 
   @doc """
-  Whether the native backend that `Hob.Runtime`, `Hob.Image` and `Hob.Text.Buffer` use was loaded.
+  Whether the native library was loaded.
 
-  It comes with the `hob_native` package. Without it they return
-  `{:error, :native_backend_unavailable}`.
+  It comes with the `hob_native` package. Without it `Hob.Native.GPUI`, `Hob.Runtime`, `Hob.Image`
+  and `Hob.Text.Buffer` return `{:error, :native_backend_unavailable}`.
   """
   @spec available?() :: boolean()
   def available?, do: Backend.available?()
@@ -179,7 +201,8 @@ defmodule Hob.Native do
   @callback follow_focus(pid()) :: :ok
 
   @doc """
-  Closes the window and drops its queued events.
+  Closes the window. Its queued events are dropped and counted, and so are those that still come for
+  it: a window that is opened again with the same ID never gets them.
 
   From the moment it returns the ID is unknown and can be opened again. The window itself may take
   a little longer to disappear. An error is logged, except `:unknown_window`: the window may have

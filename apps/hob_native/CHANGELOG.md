@@ -27,6 +27,11 @@
 
 ### Added
 
+- `Hob.Native.GPUI` shows the windows of `Hob.Windows`. Each has a native event queue of its own,
+  and its process is told when events wait: nothing is polled. Two idle windows need a tenth of the
+  processor time they need under `Hob.Runtime`. Menus, images by reference, streams, file dialogs,
+  announcements, the inspector and the UI scale are missing there. (GenericJam/hob#12)
+
 - macOS no longer slows the Erlang VM down while the app's windows are covered or hidden
   (App Nap): a process that wakes up every second was up to 28 seconds late. The Mac still
   goes to sleep by itself. `config :hob, app_nap: true` allows it again
