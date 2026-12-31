@@ -1,8 +1,6 @@
 defmodule Hob.Windows.EventsE2ETest do
   use Hob.TestSupport.Desktop.WindowCase, async: false
 
-  import Hob.Template, only: [sigil_HOB: 2]
-
   alias Hob.TestSupport.Desktop.Shows
   alias Hob.TestSupport.Desktop.Told
   alias Hob.Windows
@@ -20,10 +18,13 @@ defmodule Hob.Windows.EventsE2ETest do
   end
 
   test "what no window hears of is refused by name, and no window opens", %{windows: windows} do
-    for {tree, message} <- [
-          {~HOB|<div id="all" phx-scroll="moved"></div>|, "phx-scroll on a div"},
-          {~HOB|<div id="all" drag_id="a"></div>|, "drag_id on a div"}
+    # ~HOB doesn't compile the first of them.
+    for {attrs, message} <- [
+          {["phx-scroll": "moved"], "phx-scroll on a div"},
+          {[drag_id: "a"], "drag_id on a div"}
         ] do
+      tree = %Hob.Element{type: :div, attrs: [id: "all"] ++ attrs}
+
       assert {:error, {%{message: said}, _stacktrace}} =
                open(windows, :refused, Shows, %{tree: tree})
 
