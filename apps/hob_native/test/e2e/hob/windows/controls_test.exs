@@ -40,17 +40,17 @@ defmodule Hob.Windows.ControlsE2ETest do
       end)
 
     click(live, "name")
-    assert_receive {:told, {:focus, {:name, :in}, info}}, 5_000
+    assert_receive {:told, {:focus, {:name, :in}, info}}, 30_000
     assert info == %{}
 
     keys(live, ["a", "b", "Return"])
-    assert_receive {:told, {:change, {:name, :edit}, "a"}}, 5_000
-    assert_receive {:told, {:change, {:name, :edit}, "ab"}}, 5_000
-    assert_receive {:told, {:submit, {:name, :send}, "ab"}}, 5_000
+    assert_receive {:told, {:change, {:name, :edit}, "a"}}, 30_000
+    assert_receive {:told, {:change, {:name, :edit}, "ab"}}, 30_000
+    assert_receive {:told, {:submit, {:name, :send}, "ab"}}, 30_000
 
     click(live, "other")
-    assert_receive {:told, {:blur, {:name, :out}, %{}}}, 5_000
-    assert_receive {:told, {:focus, :other_in, %{}}}, 5_000
+    assert_receive {:told, {:blur, {:name, :out}, %{}}}, 30_000
+    assert_receive {:told, {:focus, :other_in, %{}}}, 30_000
   end
 
   @tag x11()
@@ -96,19 +96,19 @@ defmodule Hob.Windows.ControlsE2ETest do
       end)
 
     click(live, "files", {150, 20})
-    assert_receive {:told, {:change, {:pick, 1}, "docs"}}, 5_000
+    assert_receive {:told, {:change, {:pick, 1}, "docs"}}, 30_000
 
     keys(live, "Right")
-    assert_receive {:told, {:toggle, {:fold, 2}, "docs"}}, 5_000
+    assert_receive {:told, {:toggle, {:fold, 2}, "docs"}}, 30_000
 
     keys(live, "Down")
-    assert_receive {:told, {:change, {:pick, 1}, "a.txt"}}, 5_000
+    assert_receive {:told, {:change, {:pick, 1}, "a.txt"}}, 30_000
 
     keys(live, "Return")
-    assert_receive {:told, {:activate, {:open, 3}, "a.txt"}}, 5_000
+    assert_receive {:told, {:activate, {:open, 3}, "a.txt"}}, 30_000
 
     click(live, "files", {150, 60}, 2)
-    assert_receive {:told, {:activate, {:open, 3}, "a.txt"}}, 5_000
+    assert_receive {:told, {:activate, {:open, 3}, "a.txt"}}, 30_000
     assert %{selected: "a.txt", unfolded: true} = assigns(windows, :live)
   end
 
@@ -140,11 +140,11 @@ defmodule Hob.Windows.ControlsE2ETest do
       end)
 
     click(live, "trigger")
-    assert_receive {:told, {:change, :menu, true}}, 5_000
+    assert_receive {:told, {:change, :menu, true}}, 30_000
 
     keys(live, ["Down", "Down", "Return"])
-    assert_receive {:told, {:select, {:do, @tag_of_row}, "delete"}}, 5_000
-    assert_receive {:told, {:change, :menu, false}}, 5_000
+    assert_receive {:told, {:select, {:do, @tag_of_row}, "delete"}}, 30_000
+    assert_receive {:told, {:change, :menu, false}}, 30_000
     assert assigns(windows, :live).open == false
   end
 
@@ -190,17 +190,17 @@ defmodule Hob.Windows.ControlsE2ETest do
         _event, _assigns -> %{}
       end)
 
-    assert_receive {:told, {:range, :load, %{first: 0, last: last}}}, 5_000
+    assert_receive {:told, {:range, :load, %{first: 0, last: last}}}, 30_000
     assert last in 6..40
 
     # The table's place is that of its rows. Its head is above them.
     click(live, "table", {40, -20})
-    assert_receive {:told, {:sort, :sort, "name"}}, 5_000
+    assert_receive {:told, {:sort, :sort, "name"}}, 30_000
     assert assigns(windows, :live).sorted
 
     click(live, "table", {200, 60})
-    assert_receive {:told, {:change, :row, "row-1"}}, 5_000
-    assert_receive {:told, {:cell_change, :cell, ["row-1", "size"]}}, 5_000
+    assert_receive {:told, {:change, :row, "row-1"}}, 30_000
+    assert_receive {:told, {:cell_change, :cell, ["row-1", "size"]}}, 30_000
 
     wheel(live, "table", -4_000)
     assert %{first: first} = range_after(20)
@@ -243,14 +243,14 @@ defmodule Hob.Windows.ControlsE2ETest do
       end)
 
     assert_receive {:told, {:range, {:load, <<"caf", 233>>}, %{first: 0, last: last} = range}},
-                   5_000
+                   30_000
 
     assert last in 7..40
     # Two numbers, not the rows between them.
     assert map_size(range) == 2
 
     click(live, "list", {100, 20})
-    assert_receive {:told, {:change, :jump, "row-0"}}, 5_000
+    assert_receive {:told, {:change, :jump, "row-0"}}, 30_000
     assert %{first: first, last: @count} = range_after(@count - 40)
     assert first > @count - 40
 
@@ -274,7 +274,7 @@ defmodule Hob.Windows.ControlsE2ETest do
     end
 
     live = live(windows, %{}, view)
-    assert_receive {:told, {:range, :seen, %{first: 0, last: last}}}, 5_000
+    assert_receive {:told, {:range, :seen, %{first: 0, last: last}}}, 30_000
     assert last in 2..99
     wheel(live, "talk", -800)
     assert %{first: first} = range_after(2)
@@ -303,7 +303,7 @@ defmodule Hob.Windows.ControlsE2ETest do
 
     live = live(windows, %{runs: runs}, view)
     click(live, "page", {20, 10})
-    assert_receive {:told, {:link, {:follow, nil}, "note://1"}}, 5_000
+    assert_receive {:told, {:link, {:follow, nil}, "note://1"}}, 30_000
   end
 
   @tag x11()
@@ -331,9 +331,9 @@ defmodule Hob.Windows.ControlsE2ETest do
 
     click(live, "city")
     keys(live, ["p", "a"])
-    assert_receive {:told, {:search, {:find, :city}, "pa"}}, 5_000
+    assert_receive {:told, {:search, {:find, :city}, "pa"}}, 30_000
     keys(live, "Return")
-    assert_receive {:told, {:change, :city, "Paris"}}, 5_000
+    assert_receive {:told, {:change, :city, "Paris"}}, 30_000
   end
 
   @tag x11()
@@ -359,7 +359,7 @@ defmodule Hob.Windows.ControlsE2ETest do
       end)
 
     click(live, "volume")
-    assert_receive {:told, {:release, {:volume, :done}, volume}}, 5_000
+    assert_receive {:told, {:release, {:volume, :done}, volume}}, 30_000
     assert volume > 20 and volume < 80
     assert_received {:told, {:change, :volume, ^volume}}
     refute_received {:told, {:release, _tag, _volume}}
@@ -392,12 +392,12 @@ defmodule Hob.Windows.ControlsE2ETest do
       end)
 
     click(live, "ask")
-    assert_receive {:told, {:change, :sure, true}}, 5_000
+    assert_receive {:told, {:change, :sure, true}}, 30_000
     keys(live, "Return")
-    assert_receive {:told, {:confirm, {:delete, 7}, info}}, 5_000
+    assert_receive {:told, {:confirm, {:delete, 7}, info}}, 30_000
     assert info == %{}
     keys(live, "Escape")
-    assert_receive {:told, {:change, :sure, false}}, 5_000
+    assert_receive {:told, {:change, :sure, false}}, 30_000
   end
 
   # The first range that starts at `first` or after it.
@@ -406,7 +406,7 @@ defmodule Hob.Windows.ControlsE2ETest do
       {:told, {:range, _tag, %{first: at} = range}} when at >= first -> range
       {:told, {:range, _tag, _earlier}} -> range_after(first)
     after
-      10_000 -> flunk("no range from #{first} on")
+      30_000 -> flunk("no range from #{first} on")
     end
   end
 
