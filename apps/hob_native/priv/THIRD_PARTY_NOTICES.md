@@ -81,7 +81,7 @@ app's own files. Of the icons in gpui-kit-assets, `github.svg` is GitHub's mark.
 - **schemars 1.2.2**: A function comes from the crate regex-syntax, with its MIT notice.
 - **uuid 1.26.0**: A function comes from the crate getrandom, with its MIT notice.
 - **num-bigint-dig 0.9.1**: The greatest common divisor is made after Go's, under BSD-3-Clause. From github.com/golang/go at 64a77d9.
-- **zbus 6.3.0, zgvariant 2.0.0, zvariant 5.15.0**: All MIT. The function that prints a value says it is based on GLib's, which is LGPL-2.1-or-later. I compared them: it gives the same output format and keeps two of the comments, in Rust code of its own. Kept as MIT.
+- **zbus 6.10.0, zgvariant 2.0.0, zvariant 5.15.2**: All MIT. The function that prints a value says it is based on GLib's, which is LGPL-2.1-or-later. I compared them: it gives the same output format and keeps two of the comments, in Rust code of its own. Kept as MIT.
 
 ## Changed copies
 
@@ -340,7 +340,7 @@ In the library as their authors published them.
 | kurbo | 0.13.1 | Apache-2.0 OR MIT | MIT | https://crates.io/crates/kurbo/0.13.1 | [t2282235099](#t2282235099) |
 | lazy_static | 1.5.0 | MIT OR Apache-2.0 | MIT | https://crates.io/crates/lazy_static/1.5.0 | [t3205929a91](#t3205929a91) |
 | lebe | 0.5.3 | BSD-3-Clause | BSD-3-Clause | https://crates.io/crates/lebe/0.5.3 | [t03c7b27f2a](#t03c7b27f2a) |
-| libc | 0.2.189 | MIT OR Apache-2.0 | MIT | https://crates.io/crates/libc/0.2.189 | [t6ebd8d40ce](#t6ebd8d40ce) |
+| libc | 0.2.192 | MIT OR Apache-2.0 | MIT | https://crates.io/crates/libc/0.2.192 | [t6ebd8d40ce](#t6ebd8d40ce) |
 | libloading | 0.8.9 | ISC | ISC | https://crates.io/crates/libloading/0.8.9 | [t121aea2578](#t121aea2578) |
 | libloading | 0.9.0 | ISC | ISC | https://crates.io/crates/libloading/0.9.0 | [t121aea2578](#t121aea2578) |
 | libm | 0.2.16 | MIT | MIT | https://crates.io/crates/libm/0.2.16 | [t34dc73ea39](#t34dc73ea39) |
@@ -535,7 +535,6 @@ In the library as their authors published them.
 | smallvec | 1.15.2 | MIT OR Apache-2.0 | MIT | https://crates.io/crates/smallvec/1.15.2 | [t2736d79cae](#t2736d79cae) |
 | smol | 2.0.2 | Apache-2.0 OR MIT | MIT | https://crates.io/crates/smol/2.0.2 | [tfe2a981798](#tfe2a981798) |
 | smol_str | 0.3.6 | MIT OR Apache-2.0 | MIT | https://crates.io/crates/smol_str/0.3.6 | [tfe2a981798](#tfe2a981798) |
-| socket2 | 0.6.5 | MIT OR Apache-2.0 | MIT | https://crates.io/crates/socket2/0.6.5 | [t6bf6d79db7](#t6bf6d79db7) |
 | spin | 0.10.1 | MIT | MIT | https://crates.io/crates/spin/0.10.1 | [tba542141ce](#tba542141ce) |
 | spin | 0.9.9 | MIT | MIT | https://crates.io/crates/spin/0.9.9 | [tba542141ce](#tba542141ce) |
 | spirv | 0.4.0+sdk-1.4.341.0 | Apache-2.0 | Apache-2.0 | https://crates.io/crates/spirv/0.4.0+sdk-1.4.341.0 | [ta467000b54](#ta467000b54) |
@@ -648,16 +647,16 @@ In the library as their authors published them.
 | yeslogic-fontconfig-sys | 6.0.1 | MIT | MIT | https://crates.io/crates/yeslogic-fontconfig-sys/6.0.1 | [t8ea1cbcb4e](#t8ea1cbcb4e) |
 | yoke | 0.8.4 | Unicode-3.0 | Unicode-3.0 | https://crates.io/crates/yoke/0.8.4 | [t96fb22b42a](#t96fb22b42a) |
 | yoke-derive | 0.8.4 | Unicode-3.0 | Unicode-3.0 | https://crates.io/crates/yoke-derive/0.8.4 | [t96fb22b42a](#t96fb22b42a) |
-| zbus | 5.19.0 | MIT | MIT | https://crates.io/crates/zbus/5.19.0 | [t4e7947a100](#t4e7947a100) |
-| zbus | 6.3.0 | MIT | MIT | https://crates.io/crates/zbus/6.3.0 | [t4e7947a100](#t4e7947a100) |
+| zbus | 5.19.2 | MIT | MIT | https://crates.io/crates/zbus/5.19.2 | [t4e7947a100](#t4e7947a100) |
+| zbus | 6.10.0 | MIT | MIT | https://crates.io/crates/zbus/6.10.0 | [t4e7947a100](#t4e7947a100) |
 | zbus-lockstep | 0.5.2 | MIT | MIT | https://crates.io/crates/zbus-lockstep/0.5.2 | [tfe2a981798](#tfe2a981798) |
 | zbus-lockstep-macros | 0.5.2 | MIT | MIT | https://crates.io/crates/zbus-lockstep-macros/0.5.2 | [tfe2a981798](#tfe2a981798) |
-| zbus_macros | 5.19.0 | MIT | MIT | https://crates.io/crates/zbus_macros/5.19.0 | [t4e7947a100](#t4e7947a100) |
+| zbus_macros | 5.19.2 | MIT | MIT | https://crates.io/crates/zbus_macros/5.19.2 | [t4e7947a100](#t4e7947a100) |
 | zbus_macros | 6.11.1 | MIT | MIT | https://crates.io/crates/zbus_macros/6.11.1 | [t4e7947a100](#t4e7947a100) |
 | zbus_names | 4.3.4 | MIT | MIT | https://crates.io/crates/zbus_names/4.3.4 | [t4e7947a100](#t4e7947a100) |
 | zbus_utils | 6.2.2 | MIT | MIT | https://crates.io/crates/zbus_utils/6.2.2 | [t4e7947a100](#t4e7947a100) |
 | zbus_xml | 5.2.1 | MIT | MIT | https://crates.io/crates/zbus_xml/5.2.1 | [t4e7947a100](#t4e7947a100) |
-| zcheapstr | 1.1.0 | MIT | MIT | https://crates.io/crates/zcheapstr/1.1.0 | [t3d4b17696a](#t3d4b17696a) |
+| zcheapstr | 1.4.0 | MIT | MIT | https://crates.io/crates/zcheapstr/1.4.0 | [t3d4b17696a](#t3d4b17696a) |
 | zed-font-kit | 0.3.0 | MIT OR Apache-2.0 | MIT | https://crates.io/crates/zed-font-kit/0.3.0 | [tfe2a981798](#tfe2a981798) |
 | zed-xim | 0.3.0 | MIT | MIT | https://crates.io/crates/zed-xim/0.3.0 | [td7fad31550](#td7fad31550) |
 | zed-xim-ctext | 0.3.0 | MIT | MIT | https://crates.io/crates/zed-xim-ctext/0.3.0 | [td7fad31550](#td7fad31550) |
@@ -675,13 +674,15 @@ In the library as their authors published them.
 | zgvariant | 2.0.0 | MIT | MIT | https://crates.io/crates/zgvariant/2.0.0 | [t1d585d24ab](#t1d585d24ab) |
 | zgvariant_derive | 2.0.0 | MIT | MIT | https://crates.io/crates/zgvariant_derive/2.0.0 | [t1d585d24ab](#t1d585d24ab) |
 | zmij | 1.0.23 | MIT | MIT | https://crates.io/crates/zmij/1.0.23 | [tfe2a981798](#tfe2a981798) |
-| zruntime | 0.2.4 | MIT | MIT | https://crates.io/crates/zruntime/0.2.4 | [t044e9f218b](#t044e9f218b) |
+| zocket | 0.2.3 | MIT | MIT | https://crates.io/crates/zocket/0.2.3 | [t95d6731ab4](#t95d6731ab4) |
+| zocket | 0.3.0 | MIT | MIT | https://crates.io/crates/zocket/0.3.0 | [t95d6731ab4](#t95d6731ab4) |
+| zruntime | 0.3.1 | MIT | MIT | https://crates.io/crates/zruntime/0.3.1 | [t85eb31908c](#t85eb31908c) |
 | zune-core | 0.5.3 | MIT OR Apache-2.0 OR Zlib | MIT | https://crates.io/crates/zune-core/0.5.3 | [tef6e07485b](#tef6e07485b) |
 | zune-inflate | 0.2.54 | MIT OR Apache-2.0 OR Zlib | Apache-2.0 | https://crates.io/crates/zune-inflate/0.2.54 | [ta467000b54](#ta467000b54) |
 | zune-jpeg | 0.5.15 | MIT OR Apache-2.0 OR Zlib | MIT | https://crates.io/crates/zune-jpeg/0.5.15 | [tef6e07485b](#tef6e07485b) |
-| zvariant | 5.15.0 | MIT | MIT | https://crates.io/crates/zvariant/5.15.0 | [t4e7947a100](#t4e7947a100) |
+| zvariant | 5.15.2 | MIT | MIT | https://crates.io/crates/zvariant/5.15.2 | [t4e7947a100](#t4e7947a100) |
 | zvariant_derive | 5.15.0 | MIT | MIT | https://crates.io/crates/zvariant_derive/5.15.0 | [t4e7947a100](#t4e7947a100) |
-| zvariant_utils | 4.2.0 | MIT | MIT | https://crates.io/crates/zvariant_utils/4.2.0 | [tfe2a981798](#tfe2a981798) |
+| zvariant_utils | 4.2.1 | MIT | MIT | https://crates.io/crates/zvariant_utils/4.2.1 | [tfe2a981798](#tfe2a981798) |
 
 ## Rust's standard library
 
@@ -1140,44 +1141,6 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE
 USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-~~~~~~~~
-
-### t044e9f218b
-
-zruntime 0.2.4
-
-~~~~~~~~text
-Copyright (c) 2026 Zeeshan Ali Khan & zruntime contributors
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-The broadcast channel (`src/broadcast.rs`), its tests (`src/tests/broadcast.rs`) and its
-benchmark (`benches/broadcast.rs`) come from the async-broadcast crate
-(https://github.com/smol-rs/async-broadcast), under the license above and this notice:
-
-Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
 ~~~~~~~~
 
 ### t047b433bb0
@@ -4590,7 +4553,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### t3d4b17696a
 
-zcheapstr 1.1.0
+zcheapstr 1.4.0
 
 ~~~~~~~~text
 Copyright (c) 2026 Zeeshan Ali Khan & zcheapstr contributors
@@ -5417,7 +5380,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### t4e7947a100
 
-zbus 5.19.0, zbus 6.3.0, zbus_macros 5.19.0, zbus_macros 6.11.1, zbus_names 4.3.4, zbus_utils 6.2.2, zbus_xml 5.2.1, zvariant 5.15.0, zvariant_derive 5.15.0
+zbus 5.19.2, zbus 6.10.0, zbus_macros 5.19.2, zbus_macros 6.11.1, zbus_names 4.3.4, zbus_utils 6.2.2, zbus_xml 5.2.1, zvariant 5.15.2, zvariant_derive 5.15.0
 
 ~~~~~~~~text
 Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
@@ -6641,7 +6604,7 @@ accesskit_unix 0.22.1
 
 ### t6bf6d79db7
 
-backtrace 0.3.76, cfg-if 1.0.4, rustc-demangle 0.1.28, scoped-tls 1.0.1, socket2 0.6.5, wait-timeout 0.2.1, cc 1.2.59, cc 1.4.3, dlmalloc 0.2.14, find-msvc-tools 0.1.11, find-msvc-tools 0.1.9, id-arena 2.3.0
+backtrace 0.3.76, cfg-if 1.0.4, rustc-demangle 0.1.28, scoped-tls 1.0.1, wait-timeout 0.2.1, cc 1.2.59, cc 1.4.3, dlmalloc 0.2.14, find-msvc-tools 0.1.11, find-msvc-tools 0.1.9, id-arena 2.3.0
 
 ~~~~~~~~text
 Copyright (c) 2014 Alex Crichton
@@ -6725,7 +6688,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### t6ebd8d40ce
 
-libc 0.2.189, libc 0.2.184
+libc 0.2.192, libc 0.2.184, libc 0.2.189
 
 ~~~~~~~~text
 Copyright (c) The Rust Project Developers
@@ -8094,6 +8057,45 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
+### t85eb31908c
+
+zruntime 0.3.1
+
+~~~~~~~~text
+Copyright (c) 2026 Zeeshan Ali Khan & zruntime contributors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+The broadcast channel (`src/broadcast/` and `src/sync/broadcast.rs`), its tests
+(`src/tests/broadcast.rs`) and its benchmark (`benches/broadcast.rs`) come from the
+async-broadcast crate (https://github.com/smol-rs/async-broadcast), under the license above and
+this notice:
+
+Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
+~~~~~~~~
+
 ### t889d73f102
 
 websock 0.5.4, websock_adapter 0.7.2
@@ -8620,6 +8622,38 @@ Some files also include explicit copyright notices.
 Licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or the MIT
 license <LICENSE-MIT>, at your option. All files in this project may not be
 copied, modified, or distributed except according to those terms.
+~~~~~~~~
+
+### t95d6731ab4
+
+zocket 0.2.3, zocket 0.3.0
+
+~~~~~~~~text
+Copyright (c) 2026 Zeeshan Ali Khan & zocket contributors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
 ### t9630a8e6f7
@@ -13973,7 +14007,7 @@ SOFTWARE.
 
 ### tfe2a981798
 
-adler2 2.0.1, allocator-api2 0.2.21, anyhow 1.0.104, async-channel 2.5.0, async-executor 1.14.1, async-fs 2.2.0, async-io 2.6.0, async-lock 3.4.2, async-net 2.0.0, async-process 2.6.0, async-recursion 1.1.1, async-signal 0.2.14, async-task 4.8.0, async-trait 0.1.92, atomic-waker 1.1.2, blocking 1.7.0, concurrent-queue 2.5.0, ctor 1.0.13, displaydoc 0.2.7, dyn-clone 1.0.20, endi 1.1.1, enumn 0.1.14, event-listener 5.4.2, event-listener-strategy 0.5.4, fastrand 2.5.0, flume 0.12.0, futures-lite 2.6.1, glow 0.18.0, gpui_platform_macos 0.3.0, inventory 0.3.24, itoa 1.0.18, khronos-egl 6.0.0, link-section 0.19.3, linktime-proc-macro 0.2.3, linux-raw-sys 0.12.1, once_cell 1.21.4, ordered-stream 0.2.0, parking 2.2.1, paste 1.0.15, pastey 0.2.4, pin-project 1.1.13, pin-project-internal 1.1.13, pin-project-lite 0.2.19, piper 0.2.5, polling 3.11.0, proc-macro-crate 3.5.0, proc-macro2 1.0.107, quote 1.0.47, ref-cast 1.0.27, ref-cast-impl 1.0.27, rustc-hash 1.1.0, rustc-hash 2.1.3, rustix 1.1.6, rustversion 1.0.23, seahash 4.1.0, semver 1.0.28, serde 1.0.230, serde-saphyr 0.0.29, serde_bytes 0.11.19, serde_core 1.0.230, serde_derive 1.0.230, serde_derive_internals 0.30.0, serde_json 1.0.157, serde_repr 0.1.21, smol 2.0.2, smol_str 0.3.6, syn 2.0.119, syn 3.0.4, thiserror 1.0.69, thiserror 2.0.20, thiserror-impl 1.0.69, thiserror-impl 2.0.20, tinyvec 1.12.0, unicode-ident 1.0.24, utf-8 0.7.6, waker-fn 1.2.0, winnow 0.7.15, winnow 1.0.4, zbus-lockstep 0.5.2, zbus-lockstep-macros 0.5.2, zed-font-kit 0.3.0, zmij 1.0.23, zvariant_utils 4.2.0, anyhow 1.0.102, fastrand 2.4.1, hermit-abi 0.5.2, hermit-abi 0.5.3, is-terminal 0.4.17, leb128fmt 0.1.0, prettyplease 0.2.37, proc-macro2 1.0.106, quote 1.0.45, rustc-literal-escaper 0.0.8, rustix 1.1.4, serde 1.0.228, serde_core 1.0.228, serde_derive 1.0.228, serde_json 1.0.149, serde_yaml 0.8.26, syn 2.0.117, unwinding 0.2.10, wasip2 2.0.1+wasi-0.2.12, wasip3 0.9.0+wasi-0.3.0, wit-bindgen 0.51.0, wit-bindgen 0.62.0, wit-bindgen-core 0.51.0, wit-bindgen-rust 0.51.0, wit-bindgen-rust-macro 0.51.0, zmij 1.0.21
+adler2 2.0.1, allocator-api2 0.2.21, anyhow 1.0.104, async-channel 2.5.0, async-executor 1.14.1, async-fs 2.2.0, async-io 2.6.0, async-lock 3.4.2, async-net 2.0.0, async-process 2.6.0, async-recursion 1.1.1, async-signal 0.2.14, async-task 4.8.0, async-trait 0.1.92, atomic-waker 1.1.2, blocking 1.7.0, concurrent-queue 2.5.0, ctor 1.0.13, displaydoc 0.2.7, dyn-clone 1.0.20, endi 1.1.1, enumn 0.1.14, event-listener 5.4.2, event-listener-strategy 0.5.4, fastrand 2.5.0, flume 0.12.0, futures-lite 2.6.1, glow 0.18.0, gpui_platform_macos 0.3.0, inventory 0.3.24, itoa 1.0.18, khronos-egl 6.0.0, link-section 0.19.3, linktime-proc-macro 0.2.3, linux-raw-sys 0.12.1, once_cell 1.21.4, ordered-stream 0.2.0, parking 2.2.1, paste 1.0.15, pastey 0.2.4, pin-project 1.1.13, pin-project-internal 1.1.13, pin-project-lite 0.2.19, piper 0.2.5, polling 3.11.0, proc-macro-crate 3.5.0, proc-macro2 1.0.107, quote 1.0.47, ref-cast 1.0.27, ref-cast-impl 1.0.27, rustc-hash 1.1.0, rustc-hash 2.1.3, rustix 1.1.6, rustversion 1.0.23, seahash 4.1.0, semver 1.0.28, serde 1.0.230, serde-saphyr 0.0.29, serde_bytes 0.11.19, serde_core 1.0.230, serde_derive 1.0.230, serde_derive_internals 0.30.0, serde_json 1.0.157, serde_repr 0.1.21, smol 2.0.2, smol_str 0.3.6, syn 2.0.119, syn 3.0.4, thiserror 1.0.69, thiserror 2.0.20, thiserror-impl 1.0.69, thiserror-impl 2.0.20, tinyvec 1.12.0, unicode-ident 1.0.24, utf-8 0.7.6, waker-fn 1.2.0, winnow 0.7.15, winnow 1.0.4, zbus-lockstep 0.5.2, zbus-lockstep-macros 0.5.2, zed-font-kit 0.3.0, zmij 1.0.23, zvariant_utils 4.2.1, anyhow 1.0.102, fastrand 2.4.1, hermit-abi 0.5.2, hermit-abi 0.5.3, is-terminal 0.4.17, leb128fmt 0.1.0, prettyplease 0.2.37, proc-macro2 1.0.106, quote 1.0.45, rustc-literal-escaper 0.0.8, rustix 1.1.4, serde 1.0.228, serde_core 1.0.228, serde_derive 1.0.228, serde_json 1.0.149, serde_yaml 0.8.26, syn 2.0.117, unwinding 0.2.10, wasip2 2.0.1+wasi-0.2.12, wasip3 0.9.0+wasi-0.3.0, wit-bindgen 0.51.0, wit-bindgen 0.62.0, wit-bindgen-core 0.51.0, wit-bindgen-rust 0.51.0, wit-bindgen-rust-macro 0.51.0, zmij 1.0.21
 
 ~~~~~~~~text
 Permission is hereby granted, free of charge, to any
@@ -14070,4 +14104,4 @@ accesskit_unix 0.22.1
  the LICENSE-MIT file), at your option.
 ~~~~~~~~
 
-<!-- contents 38da15747070f2cdbdaef5f4b2cf04cac59af4de06246393ce2ac1a59a257307 made from 0928cb316b2a3d5a3a788c21a201bf209fe10a2599f43ce1fc394f74155b4705 -->
+<!-- contents 69de89288d087dc480a089822186644b1c2c013fe300ca38b8c00ddea8a3164f made from 2eef3f963e2a42dcdb96848209dc71c6917e2c94ae76a410e98b6fa47b9f1fcc -->

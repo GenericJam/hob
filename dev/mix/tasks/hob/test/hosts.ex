@@ -56,7 +56,8 @@ defmodule Mix.Tasks.Hob.Test.Hosts do
   defp assert_dependency_boundary!(host, feature_args) do
     graph = Hob.Maintainer.CargoMetadata.load!(feature_args)
 
-    assert_single_package_id!(graph, "hob")
+    # Two copies of GPUI would mean two sets of its types and globals in one library.
+    assert_single_package_id!(graph, "gpui")
     assert_single_package_id!(graph, "gpui_platform")
     assert_crate_types!(graph)
     assert_dependency!(graph, "hob_nif", "hob_core", host)
