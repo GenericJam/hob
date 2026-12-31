@@ -20,12 +20,11 @@ universe:
   `gpui-component` renderer library, assets, conventional controls, overlays,
   and theme integration.
 
-Select one host at compile time:
+`:gpui_component` is the default. An app that uses no control can take the smaller host at
+compile time:
 
 ```elixir
 config :hob_native, Hob.Native, host: :vanilla
-# or
-config :hob_native, Hob.Native, host: :gpui_component
 ```
 
 Exactly one final `cdylib` is loaded into `Elixir.Hob.Native.NIF`. These are
@@ -298,8 +297,8 @@ To publish one:
    release notes), commit and push;
 2. tag that commit and push the tag:
    `git tag v<version> && git push origin v<version>`. The workflow checks the tag names
-   the version, builds, attests and publishes the 12 variant archives and the 3 default
-   (vanilla) ones on the release, then generates `checksum-Elixir.Hob.Native.NIF.exs`
+   the version, builds, attests and publishes the 12 variant archives and 3 copies of the
+   `vanilla` ones without a suffix, which only the checksum list needs, on the release, then generates `checksum-Elixir.Hob.Native.NIF.exs`
    (`mix rustler_precompiled.download Hob.Native.NIF --all --print`, from the
    published bytes) and `native-sources.sha256` (`mix hob.release.native_sources
    --write`, the tagged sources) and attaches them to the release;

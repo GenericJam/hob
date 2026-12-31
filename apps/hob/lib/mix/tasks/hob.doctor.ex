@@ -148,7 +148,7 @@ defmodule Mix.Tasks.Hob.Doctor do
     |> Map.put_new(:native_status, &native_status/0)
     |> Map.put_new(:precompiled, &Hob.Native.Backend.precompiled/0)
     |> Map.put_new_lazy(:native_host, fn ->
-      Keyword.get(Application.get_env(:hob_native, Hob.Native, []), :host, :vanilla)
+      Keyword.get(Application.get_env(:hob_native, Hob.Native, []), :host, :gpui_component)
     end)
     |> Map.put_new_lazy(:app, fn -> Mix.Project.config()[:app] end)
     |> Map.put_new(:application_modules, &Hob.Application.modules/1)
