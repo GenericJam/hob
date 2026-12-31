@@ -150,7 +150,8 @@ defmodule Hob.Inspector.Trace do
 
     # A failed screenshot expectation leaves its images in the step's own folder.
     results = Path.join(step.dir, shot_folder(step.index))
-    secret_values = Keyword.get(context, :secret_values, [])
+    # A flow's secrets: this step is one of the flow's, or runs the whole flow.
+    secrets = Keyword.get(context, :secret_values, []) ++ Flow.secret_values(args["secrets"])
     run_context = Keyword.drop(context, [:recorded_args, :secret_values])
 
     {outcome, stacktrace} =
@@ -182,7 +183,7 @@ defmodule Hob.Inspector.Trace do
       |> Map.merge(
         capture_fields(captured?, step, window, {before, after_shot}, compared(step, results))
       )
-      |> Flow.scrub_values(secret_values)
+      |> scrub(secrets)
 
     try do
       GenServer.call(trace, {:record, step.ref, record, step.capture})
@@ -197,6 +198,22 @@ defmodule Hob.Inspector.Trace do
       {kind, reason} -> :erlang.raise(kind, reason, stacktrace)
     end
   end
+
+  # What the application or the flow wrote. The rest are the trace's own words, which its reader
+  # needs as they are. A verdict can name an element.
+  defp scrub(record, secrets) do
+    scrubber = Flow.scrubber(secrets)
+    names_kept = record |> Map.take([:args, :steady]) |> Map.new(&scrub_args(&1, scrubber))
+
+    written =
+      record
+      |> Map.take([:window, :logs, :result, :verdict, :error, :aria_snapshot])
+      |> scrubber.()
+
+    record |> Map.merge(names_kept) |> Map.merge(written)
+  end
+
+  defp scrub_args({field, args}, scrubber), do: {field, Flow.scrub_args(args, scrubber)}
 
   # Decides argument redaction AFTER the step ran, from what the action actually resolved
   # (or a post-step lookup for `expect` and failed steps), and redacts any `"secrets"` maps

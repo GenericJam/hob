@@ -25,6 +25,13 @@
 - A file that doesn't answer, as a pipe or one on a lost network drive, no longer stops all file
   access of the app when `Hob.Image.load/1` reads it or `Hob.Surface` starts a program in such a
   folder. The guide's example has it right now too. (#83)
+- A secret given to a flow (`secrets:`, `--secret`) is also masked where `inspect/1` or JSON quotes it,
+  and where a text was cut short in the middle of it. With a quote, a backslash or a line break in it, it
+  stayed readable in the flow's errors, its trace, the output of `mix hob.smoke` and the JUnit file. (#78)
+- A trace that records a whole `run_flow` as one step masks the flow's secrets in the application's
+  log messages too. (#78)
+- A secret that is also a word of the report, like `failure`, no longer makes a flow pass whose
+  application logged an error, or its trace unreadable. (#78)
 - `Hob.Settings.get/2` and `all/0` no longer raise at the start of an app on a slow disk or a busy
   machine. They did when a `put/2` came first and the settings took over 200 ms to read, and
   `Hob.WindowPlacement.load/1` then said that no placement was saved.
