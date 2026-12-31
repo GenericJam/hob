@@ -7,8 +7,9 @@ defmodule Hob.UI.Collection.Validation do
 
   def validate_event!(component, assigns, event) do
     value = Map.get(assigns, event) || Map.get(assigns, Atom.to_string(event))
+    tagged? = Enum.any?(Hob.Event.Tag.names(), fn {on, name} -> name == event and assigns[on] end)
 
-    unless is_binary(value) and value != "" do
+    unless tagged? or (is_binary(value) and value != "") do
       raise ArgumentError, "#{component} requires #{event}"
     end
   end

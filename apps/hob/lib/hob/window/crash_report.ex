@@ -15,12 +15,16 @@ defmodule Hob.Window.CrashReport do
 
   import Kernel, except: [reraise: 3]
 
+  alias Hob.Window.Tree.EventError
+
   defmodule RedactedError do
     @moduledoc "Stands in for a raised exception, so formatters still print a banner."
 
-    defexception [:exception]
+    defexception [:exception, :message]
 
     @impl true
+    def message(%{message: message}) when message != nil, do: message
+
     def message(%{exception: exception}) do
       "#{inspect(exception)} (message withheld: exception messages can carry assigns)"
     end
@@ -224,6 +228,10 @@ defmodule Hob.Window.CrashReport do
   defp keep_atoms(_term), do: :redacted
 
   defp redact_exception(%RedactedError{} = redacted, _stacktrace), do: redacted
+
+  # Its own words are safe.
+  defp redact_exception(%EventError{} = error, _stacktrace),
+    do: %RedactedError{exception: EventError, message: Exception.message(error)}
 
   defp redact_exception(error, stacktrace) do
     exception = Exception.normalize(:error, error, stacktrace)

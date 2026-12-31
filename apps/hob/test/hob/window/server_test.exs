@@ -59,6 +59,16 @@ defmodule Hob.Window.ServerTest do
       assert assigns(windows).ids == ["a"]
     end
 
+    test "that waits for an event no window gets is refused by name", %{windows: windows} do
+      render = fn _assigns -> %Element{type: :div, attrs: ["phx-scroll": @secret]} end
+
+      assert {:error, {%{exception: Hob.Window.Tree.EventError, message: message}, _stacktrace}} =
+               Windows.open(windows, :main, Scripted, %{render: render})
+
+      assert message =~ "phx-scroll on a div"
+      refute message =~ @secret
+    end
+
     defp elements(%{ids: ids}) do
       children =
         for id <- ids, do: %Element{type: :button, attrs: [id: id, on_click: {:pick, id}]}

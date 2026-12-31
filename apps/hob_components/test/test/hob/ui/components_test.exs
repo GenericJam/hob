@@ -4,6 +4,7 @@ defmodule Hob.UI.ComponentsTest do
   alias Hob.Element
   alias Hob.Event.Tag
   alias Hob.UI
+  alias Hob.Window.Tree
 
   test "builds progress, file-read, and clipboard controls" do
     assert %Element{type: :ui_progress, attrs: progress} =
@@ -192,10 +193,22 @@ defmodule Hob.UI.ComponentsTest do
 
   test "a control takes any term as the tag of its events" do
     input = UI.input(%{id: "name", label: "Name", value: "", on_change: {:name, <<255>>}})
-    assert Tag.decode(input.attrs[:"phx-change"]) == {:name, <<255>>}
+    assert Tag.decode(Tree.encode(input).attrs[:"phx-change"]) == {:name, <<255>>}
 
     button = UI.button(%{id: "save", label: "Save", on_click: :save})
-    assert Tag.decode(button.attrs[:"phx-click"]) == :save
+    assert Tag.decode(Tree.encode(button).attrs[:"phx-click"]) == :save
+
+    item = UI.tree_item(%{id: "one", children: [%Element{type: :text, children: ["One"]}]})
+
+    tree = %{
+      id: "tree",
+      label: "Tree",
+      on_change: :pick,
+      "phx-toggle": "toggle",
+      children: [item]
+    }
+
+    assert %Element{type: :ui_tree} = UI.tree(tree)
 
     assert_raise ArgumentError, ~r/ui_progress received unsupported attributes: :on_click/, fn ->
       UI.progress(%{id: "done", label: "Done", on_click: :done})

@@ -16,16 +16,16 @@ defmodule Hob.Window.TreeTest do
   end
 
   test "an event no window hears of is refused, however deep it is" do
-    for element <- [
-          ~HOB"""
-          <div><div phx-scroll="moved"><text>a</text></div></div>
-          """,
-          ~HOB"<div><button on_press={:a}>a</button></div>"
-        ] do
-      assert_raise ArgumentError, ~r/hears of on_click and on_change only/, fn ->
-        Tree.encode(element)
-      end
-    end
+    refused = [
+      {~HOB|<div><div phx-scroll="moved"><text>a</text></div></div>|,
+       ~r/phx-scroll on a div: .*only/},
+      {~HOB"<div><button on_press={:a}>a</button></div>", ~r/on_press on a button: .*only/},
+      {~HOB"<div><text on_click={:a}>a</text></div>", ~r/on_click on a text: .*never sends it/},
+      {~HOB"<div on_change={:a}></div>", ~r/on_change on a div: .*never sends it/}
+    ]
+
+    for {element, message} <- refused,
+        do: assert_raise(Tree.EventError, message, fn -> Tree.encode(element) end)
 
     assert %{type: :div} = Tree.encode(~HOB"<div phx-scroll={nil}></div>")
   end

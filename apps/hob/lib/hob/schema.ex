@@ -571,8 +571,11 @@ defmodule Hob.Schema do
     end)
   end
 
+  # A tag is any term: `Hob.Window.Tree` turns it into the event's string.
   defp validate_required_events!(assigns, component) do
-    Enum.each(component.required_events, fn name ->
+    tagged = for {on, name} <- Hob.Event.Tag.names(), assigns[on] != nil, do: name
+
+    Enum.each(component.required_events -- tagged, fn name ->
       value = Map.get(assigns, name)
 
       unless is_binary(value) and value != "" do
@@ -582,8 +585,6 @@ defmodule Hob.Schema do
   end
 
   defp normalize_event_keys!(assigns, component) do
-    assigns = Hob.Event.Tag.put_names(assigns, Keyword.values(component.events))
-
     Enum.reduce(component.events, assigns, fn {_event, name}, normalized ->
       string_name = Atom.to_string(name)
 
@@ -605,7 +606,7 @@ defmodule Hob.Schema do
     allowed =
       component.attrs
       |> Keyword.keys()
-      |> Kernel.++(Keyword.values(component.events))
+      |> Kernel.++(event_attrs(component))
       |> Kernel.++([:children, :class, :style | extra_attrs])
       |> MapSet.new()
 
@@ -615,6 +616,11 @@ defmodule Hob.Schema do
       names = unknown |> Enum.sort_by(&inspect/1) |> Enum.map_join(", ", &inspect/1)
       raise ArgumentError, "#{component.tag} received unsupported attributes: #{names}"
     end
+  end
+
+  defp event_attrs(component) do
+    names = Keyword.values(component.events)
+    for({on, name} <- Hob.Event.Tag.names(), name in names, do: on) ++ names
   end
 
   defp validate_attr!(tag, name, {:default, type}, value),

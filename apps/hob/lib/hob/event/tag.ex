@@ -11,8 +11,13 @@ defmodule Hob.Event.Tag do
   `nil` is not a tag: `on_click={nil}` is an element nobody can click.
   """
 
-  @prefix "hob-tag:"
+  # Nobody writes the first byte in a name by accident.
+  @prefix <<0, "hob-tag:">>
   @names [on_click: :"phx-click", on_change: :"phx-change"]
+
+  @doc "The attributes that take a tag, and the event each stands for."
+  @spec names() :: keyword(atom())
+  def names, do: @names
 
   @doc "The string that stands for `tag`."
   @spec encode(term()) :: String.t()
@@ -29,25 +34,22 @@ defmodule Hob.Event.Tag do
   def decode(name), do: name
 
   @doc """
-  Puts the tags of an element's attributes where the native side looks for events: those named in
-  `events`, by default both. Raises `ArgumentError` if one is there already.
+  Puts the tags of an element's attributes where the native side looks for events. Raises
+  `ArgumentError` if one is there already.
   """
-  @spec put_names(attrs, [atom()]) :: attrs when attrs: map() | keyword()
-  def put_names(attrs, events \\ Keyword.values(@names)) do
+  @spec put_names(attrs) :: attrs when attrs: map() | keyword()
+  def put_names(attrs) do
     Enum.reduce(@names, attrs, fn {on, name}, attrs ->
-      if name in events, do: put_name(attrs, on, name), else: attrs
+      case Access.pop(attrs, on) do
+        {nil, attrs} -> attrs
+        {tag, attrs} -> put_name(attrs, on, name, encode(tag))
+      end
     end)
   end
 
-  defp put_name(attrs, on, name) do
-    case Access.pop(attrs, on) do
-      {nil, attrs} ->
-        attrs
-
-      {tag, attrs} ->
-        {given, attrs} = Access.get_and_update(attrs, name, &{&1, encode(tag)})
-        if given, do: raise(ArgumentError, "an element has both #{on} and #{name}; give it one")
-        attrs
-    end
+  defp put_name(attrs, on, name, encoded) do
+    {given, attrs} = Access.get_and_update(attrs, name, &{&1, encoded})
+    if given, do: raise(ArgumentError, "an element has both #{on} and #{name}; give it one")
+    attrs
   end
 end
