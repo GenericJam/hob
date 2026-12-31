@@ -5,18 +5,19 @@ defmodule Hob.Picture do
   It is a value like any other. Any process makes one and any window of `Hob.Windows` shows it:
 
       def mount(%{path: path}, _session, socket) do
-        socket = socket |> assign(:page, nil) |> start_async(:page, fn -> load(path) end)
-        {:ok, socket}
+        socket = Socket.assign(socket, :page, nil)
+        {:ok, Socket.start_async(socket, :page, fn -> load(path) end)}
       end
 
-      def handle_async(:page, {:ok, {:ok, page}}, socket), do: {:noreply, assign(socket, :page, page)}
+      def handle_async(:page, {:ok, {:ok, page}}, socket),
+        do: {:noreply, Socket.assign(socket, :page, page)}
 
       defp load(path) do
         with {:ok, bytes} <- File.read(path), do: Hob.Picture.decode(bytes, fit: {1600, 2400})
       end
 
       # In render/1. An img whose raster is nil draws nothing, and keeps the size of its class.
-      <img raster={@page} label="Page 1" class="w-[400px] h-[600px]" />
+      <img raster={assigns.page} label="Page 1" class="w-[400px] h-[600px]" />
 
   Send it, keep it in assigns, in a cache process or in `:persistent_term`; it isn't copied. There
   is nothing to name and nothing to free: a picture goes once no process holds it and no window

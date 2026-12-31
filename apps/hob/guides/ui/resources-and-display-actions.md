@@ -238,10 +238,12 @@ and show it in any window:
 
 ```elixir
 def mount(%{path: path}, _session, socket) do
-  {:ok, socket |> assign(:page, nil) |> start_async(:page, fn -> load(path) end)}
+  socket = Socket.assign(socket, :page, nil)
+  {:ok, Socket.start_async(socket, :page, fn -> load(path) end)}
 end
 
-def handle_async(:page, {:ok, {:ok, page}}, socket), do: {:noreply, assign(socket, :page, page)}
+def handle_async(:page, {:ok, {:ok, page}}, socket),
+  do: {:noreply, Socket.assign(socket, :page, page)}
 
 defp load(path) do
   with {:ok, bytes} <- File.read(path), do: Hob.Picture.decode(bytes, fit: {1600, 2400})
@@ -249,10 +251,10 @@ end
 ```
 
 ```elixir
-<img raster={@page} label="Page 1" class="w-[400px] h-[600px]" />
+<img raster={assigns.page} label="Page 1" class="w-[400px] h-[600px]" />
 ```
 
-`page.width` and `page.height` are its size in pixels. While `@page` is `nil` the `img` keeps its
+`page.width` and `page.height` are its size in pixels. While the assign is `nil` the `img` keeps its
 place and draws nothing.
 
 - **To replace a picture, assign another one.** Other windows that show the old one go on with it.
