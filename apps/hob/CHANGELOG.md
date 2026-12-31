@@ -6,6 +6,7 @@
 
 - `Hob.Picture`: a picture as a value, for `img` in a `Hob.Window`. Any process makes one, any window
   shows it, and it is freed when nobody holds or shows it. (#64)
+- `Hob.Stream.open/2`: a stream for the windows of `Hob.Windows`. (#64)
 
 ### Removed
 

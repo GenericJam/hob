@@ -278,6 +278,12 @@ defmodule Hob.Native.Backend do
   def stream_open(runtime, stream_id), do: call(:stream_open, [runtime, stream_id])
 
   @doc """
+  Opens a stream that every window of `Hob.Native.GPUI` can show by `name`; returns its handle. It
+  ends with the process `owner`.
+  """
+  def stream_open_shared(name, owner), do: call(:stream_open_shared, [name, owner])
+
+  @doc """
   Pushes a frame to a streamed image resource: `format` is `"rgba"`, `"bgra"`, `"nv12"`,
   `"yuy2"` or `"jpeg"`; raw formats give their size and row `stride` (`0`: unpadded).
   """

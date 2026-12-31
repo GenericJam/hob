@@ -77,6 +77,15 @@ fn stream_open<'a>(
 }
 #[rustler::nif]
 #[allow(unused_variables)]
+fn stream_open_shared<'a>(
+    env: Env<'a>,
+    name: String,
+    owner: Term<'a>,
+) -> NifResult<Term<'a>> {
+    stream_open_shared_impl(env, name, owner)
+}
+#[rustler::nif]
+#[allow(unused_variables)]
 fn stream_push<'a>(
     env: Env<'a>,
     stream: ResourceArc<StreamResource>,

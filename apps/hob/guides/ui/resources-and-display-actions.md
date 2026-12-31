@@ -343,13 +343,11 @@ zoom").
 ## Live video and camera frames
 
 Frames that change many times a second (a webcam, a video, a live preview) go
-through a streamed resource instead of `put_resource/3`: no resource is replaced,
-no view renders and no snapshot changes per frame, and the display decodes the
-frame off the BEAM schedulers.
+through a stream: no window renders for a frame, and it is decoded off the BEAM's
+schedulers.
 
 ```elixir
-{:ok, camera} =
-  Hob.Runtime.stream_resource(runtime, "camera", format: :nv12, width: 1280, height: 720)
+{:ok, camera} = Hob.Stream.open("camera", format: :nv12, width: 1280, height: 720)
 
 # For every frame the camera delivers, from any process:
 {:ok, _seq} = Hob.Stream.push(camera, nv12_bytes)
@@ -372,17 +370,20 @@ pushed. `Hob.Stream.stats/1` counts frames pushed, presented, dropped and failed
 window has finished drawing a frame (its layout and screenshots then show it), for
 tests and for pacing a producer to the display.
 
-Until its first frame, an `img` shows the installed resource of the same id, if
-any (a still or a "connecting" picture), else nothing; so does one rendered before
-the stream opens or after it closes. Sized images scale the frame to fit and the UI
-scale applies, as for other images; inspector screenshots show the latest frame
-drawn.
+Open the stream in the process that has the camera, a `GenServer` for example, in its `init/1`. The
+stream lives until `Hob.Stream.close/1` or until that process ends (or the one given as
+`owner: pid`). It isn't a window's: any number of them show it, and it goes on when one closes or
+crashes. When the camera's process crashes and starts again, it opens the stream again with the same
+name, and every window goes on, with nothing to do in it. While nothing has the name a window draws a
+grey box and says so once in the log; leave the `img` out while the camera is off.
 
-The stream lives until `Hob.Stream.close/1`, until its owner exits (the process
-that opened it, or `owner: pid`) or until the runtime stops; the windows then draw
-without it. Opening an id that is streaming replaces the old stream. Displays
-without streams, such as `Hob.Test.Display` and remote displays, return
-`{:error, :unsupported}`.
+Until its first frame a stream draws nothing. Sized images scale the frame to fit; inspector
+screenshots show the latest frame drawn.
+
+Under `Hob.Runtime`, open it with `Hob.Runtime.stream_resource(runtime, "camera", opts)`. Then it
+also ends with the runtime, and an `img` without a stream or a frame shows the installed resource
+of the same id, if any (a still or a "connecting" picture), else nothing. Displays without streams,
+such as `Hob.Test.Display` and remote displays, return `{:error, :unsupported}`.
 
 ## Deterministic testing
 

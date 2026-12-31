@@ -1,20 +1,19 @@
 defmodule Hob.Stream do
   @moduledoc """
-  A streamed image resource: live video or camera frames that every `img` referencing
-  the stream's id shows in place.
+  Live video or camera frames, shown in place by every `img` that has the stream's name.
 
-  Open one with `Hob.Runtime.stream_resource/3` and push frames to it from any process.
-  A frame goes from `push/3` straight to the display: no resource is replaced, no view
-  renders and no snapshot changes, and the display decodes it off the BEAM schedulers.
-
-      {:ok, camera} =
-        Hob.Runtime.stream_resource(runtime, "camera", format: :nv12, width: 1280, height: 720)
-
-      # In the view:
-      <img raster={Hob.ResourceRef.new("camera", :raster)} label="Camera" class="w-[640px] h-[360px]" />
+      # In the process that has the camera:
+      {:ok, camera} = Hob.Stream.open("camera", format: :nv12, width: 1280, height: 720)
 
       # For each frame the camera delivers:
       {:ok, _seq} = Hob.Stream.push(camera, nv12_bytes)
+
+      # In any window:
+      <img raster={Hob.ResourceRef.new("camera", :raster)} label="Camera" class="w-[640px] h-[360px]" />
+
+  A frame goes from `push/3` straight to the native side: no window renders, and it is decoded
+  off the BEAM's schedulers. `open/2` is for the windows of `Hob.Windows`; under `Hob.Runtime` a
+  stream is opened with `Hob.Runtime.stream_resource/3`, and is the same from there on.
 
   Frame formats (`:format`, given when opening the stream or with each push):
 
@@ -28,21 +27,22 @@ defmodule Hob.Stream do
   (NV12's chroma plane then starts after `stride * height` bytes). YUV frames are read
   as BT.601 limited (video) range, as cameras deliver them.
 
-  Nothing queues. A push replaces a frame the display hasn't decoded yet, and a decoded
+  Nothing queues, and while no window shows the stream nothing is decoded. A push replaces a frame the display hasn't decoded yet, and a decoded
   frame replaces one no window drew yet: when frames come faster than the display draws,
   the windows skip to the latest and the others are dropped (`stats/1` counts them).
   Frames are shown in the order they were pushed.
 
-  An `img` whose stream has no frame yet shows the installed resource (`Hob.Runtime.put_resource/3`)
-  of the same id, if any, else nothing; so does one rendered before the stream opens or
-  after it closes. Sized images scale the frame to fit, as other
+  An `img` whose stream has no frame yet draws nothing. While no stream has the name, before one
+  opens and after it closes, a window draws a grey box and logs it once. Under `Hob.Runtime` both
+  show the installed resource (`Hob.Runtime.put_resource/3`) of the same id, if any, else nothing.
+  Sized images scale the frame to fit, as other
   images do, and the display's UI scale applies. Inspector screenshots show the latest
   frame drawn.
 
-  The stream lives until `close/1`, until its owner exits (the process that opened it,
-  or the `:owner` pid given to `Hob.Runtime.stream_resource/3`) or until the runtime
-  stops: its windows then draw without it and its images are freed. Opening a stream
-  with the id of an open one closes the old one.
+  The stream lives until `close/1` or until its owner exits (the process that opened it, or the
+  `:owner` pid given as it was opened), and under `Hob.Runtime` until the runtime stops: its
+  windows then draw without it and its images are freed. It doesn't belong to a window, and goes on
+  when one closes or crashes. Opening a stream with the id of an open one closes the old one.
 
   So a supervised process that pushes frames (a camera `GenServer`, say) opens its
   stream in `init/1`: when it crashes, its stream closes with it, and the restarted
@@ -63,6 +63,8 @@ defmodule Hob.Stream do
   Displays without streams (`Hob.Test.Display`) answer `{:error, :unsupported}` to
   `Hob.Runtime.stream_resource/3`.
   """
+
+  alias Hob.Stream.Native
 
   @enforce_keys [:id, :module, :handle]
   defstruct [:id, :module, :handle, frame: %{format: :jpeg, width: 0, height: 0, stride: 0}]
@@ -111,13 +113,30 @@ defmodule Hob.Stream do
   @formats [:jpeg, :rgba, :bgra, :nv12, :yuy2]
   @frame_keys [:format, :width, :height, :stride]
 
+  @doc """
+  Opens the stream `id` for every window of `Hob.Windows`, now open or later.
+
+  The options are the frames' layout (`:format`, `:width`, `:height`, `:stride`) and `:owner`, the
+  process the stream ends with, which is the caller if none is given. It can be opened before the
+  first window.
+  """
+  @spec open(String.Chars.t(), keyword()) :: {:ok, t()} | {:error, term()}
+  def open(id, opts \\ []) do
+    {owner, opts} = Keyword.pop(opts, :owner, self())
+    id = to_string(id)
+
+    with {:ok, frame} <- frame(opts),
+         {:ok, handle} <- Native.open(id, owner),
+         do: {:ok, %__MODULE__{id: id, module: Native, handle: handle, frame: frame}}
+  end
+
   @doc "A resource reference to the stream, for an `img`'s `raster`."
   @spec ref(t()) :: Hob.ResourceRef.t()
   def ref(%__MODULE__{id: id}), do: Hob.ResourceRef.new(id, :raster)
 
   @doc """
   Pushes a frame: `data` in the stream's format, or in the one `opts` give (`:format`,
-  `:width`, `:height`, `:stride`, as for `Hob.Runtime.stream_resource/3`). Returns the
+  `:width`, `:height`, `:stride`, as for `open/2`). Returns the
   frame's sequence number, increasing with each push, or `{:error, reason}` when the
   frame doesn't match its layout or the stream is closed. The binary is passed to the
   display as is, not copied. A JPEG that doesn't decode is counted in `stats/1`.

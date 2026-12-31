@@ -49,7 +49,7 @@ defmodule Hob.Native.GPUI.Events do
   end
 
   defp missing(name) do
-    "nothing is called #{inspect(name)}. A Hob.ResourceRef names a stream; for a picture, show " <>
-      "the Hob.Picture itself"
+    "no stream is called #{inspect(name)}. It shows as soon as one is (Hob.Stream.open/2). A " <>
+      "picture has no name: show the Hob.Picture itself"
   end
 end

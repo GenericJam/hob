@@ -26,9 +26,8 @@ defmodule Hob.Native.GPUI do
 
   ### Pictures
 
-  An `img` shows a `Hob.Picture` or a `Hob.Raster`. There are no streams yet: a `Hob.ResourceRef`
-  names nothing here, and is drawn as a grey box, with a warning. The UI scale of
-  `Hob.Display.Native` is for its own windows only.
+  An `img` shows a `Hob.Picture`, a `Hob.Raster`, or by its name a stream of `Hob.Stream.open/2`. The
+  UI scale of `Hob.Display.Native` is for its own windows only, and so are its resources and streams.
 
   ### Menus and dialogs
 

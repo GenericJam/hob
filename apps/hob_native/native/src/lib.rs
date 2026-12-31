@@ -93,8 +93,8 @@ mod runtime;
 mod stream;
 #[cfg(feature = "real-gpui")]
 use stream::{
-    stream_await_impl, stream_close_impl, stream_open_impl, stream_push_impl, stream_stats_impl,
-    StreamResource,
+    stream_await_impl, stream_close_impl, stream_open_impl, stream_open_shared_impl,
+    stream_push_impl, stream_stats_impl, StreamResource,
 };
 #[cfg(feature = "real-gpui")]
 mod system_text_scale;

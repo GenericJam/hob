@@ -267,6 +267,10 @@ defmodule Hob.Native.Facade do
         apply(Hob.Native.Backend.module(), :stream_open, [_runtime, _stream_id])
       end
 
+      def stream_open_shared(_name, _owner) do
+        apply(Hob.Native.Backend.module(), :stream_open_shared, [_name, _owner])
+      end
+
       def stream_push(_stream, _data, _format, _width, _height, _stride) do
         apply(Hob.Native.Backend.module(), :stream_push, [
           _stream,

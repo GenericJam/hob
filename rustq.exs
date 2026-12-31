@@ -317,6 +317,8 @@ generate "native-stubs", "apps/hob/lib/hob/native/generated.ex" do
           picture_decode: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :picture_decode),
           picture_memory: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :picture_memory),
           stream_open: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :stream_open),
+          stream_open_shared:
+            MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :stream_open_shared),
           stream_push: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :stream_push),
           stream_close: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :stream_close),
           stream_stats: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :stream_stats),

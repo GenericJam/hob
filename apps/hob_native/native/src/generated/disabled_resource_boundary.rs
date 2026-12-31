@@ -51,6 +51,11 @@ fn stream_open<'a>(
 }
 #[rustler::nif]
 #[allow(unused_variables)]
+fn stream_open_shared<'a>(_name: String, _owner: Term<'a>) -> NifResult<Term<'a>> {
+    real_gpui_disabled()
+}
+#[rustler::nif]
+#[allow(unused_variables)]
 fn stream_push<'a>(
     _stream: ResourceArc<StreamResource>,
     _data: Term<'a>,

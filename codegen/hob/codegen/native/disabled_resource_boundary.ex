@@ -37,6 +37,9 @@ defmodule Hob.Codegen.Native.DisabledResourceBoundary do
   @spec stream_open(R.resource(RuntimeResource.t()), String.t()) :: R.nif_result(term())
   defnif(stream_open(_runtime, _stream_id), do: real_gpui_disabled())
 
+  @spec stream_open_shared(String.t(), term()) :: R.nif_result(term())
+  defnif(stream_open_shared(_name, _owner), do: real_gpui_disabled())
+
   @spec stream_push(
           R.resource(StreamResource.t()),
           term(),

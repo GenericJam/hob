@@ -34,6 +34,7 @@
 
 - The windows of `Hob.Native.GPUI` show pictures (`Hob.Picture`). `Hob.Native.GPUI.pictures/0` says
   how many there are and how much memory they take. (GenericJam/hob#64)
+- They show streams too, those of `Hob.Stream.open/2`. (GenericJam/hob#64)
 - `<img raster={...}>` with a `Hob.Raster` makes the image once for each tree. It made it again for
   each frame drawn, on the thread that draws.
 

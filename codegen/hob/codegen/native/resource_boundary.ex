@@ -70,6 +70,13 @@ defmodule Hob.Codegen.Native.ResourceBoundary do
     stream_open_impl(nif_env(), runtime, stream_id)
   end
 
+  # The same for every window that has a process of its own, by `name` (`Hob.Stream.open/2`). It
+  # stays until it is closed or `owner` ends.
+  @spec stream_open_shared(String.t(), term()) :: R.nif_result(term())
+  defnif stream_open_shared(name, owner) do
+    stream_open_shared_impl(nif_env(), name, owner)
+  end
+
   # Keeps a frame (a binary, not copied) as the stream's next one to decode: `format` is
   # "rgba", "bgra", "nv12", "yuy2" or "jpeg"; raw formats give their size and row stride
   # (0: unpadded). Returns its sequence number.

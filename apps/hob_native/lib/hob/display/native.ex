@@ -826,7 +826,7 @@ defmodule Hob.Display.Native do
 
       {:reply, {:ok, stream}, %{state | streams: streams}}
     else
-      {:error, reason} -> {:reply, {:error, Hob.Display.Native.Stream.reason(reason)}, state}
+      {:error, reason} -> {:reply, {:error, Hob.Stream.Native.reason(reason)}, state}
     end
   end
 

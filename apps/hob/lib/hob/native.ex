@@ -49,8 +49,11 @@ defmodule Hob.Native do
   In a tree, a `Hob.Picture` is the handle of pixels that are native already. A tree holds the
   pictures it shows for as long as it is on the screen, also after its process has died. What a
   window has nothing to show for is a grey box, and the native side says it once for each window and
-  name: a `Hob.ResourceRef` that names nothing, or a picture whose pixels aren't in this VM. Making a
-  picture and showing it never wait for the UI thread.
+  name: a `Hob.ResourceRef` that no stream has the name of, or a picture whose pixels aren't in this
+  VM. Making a picture and showing it never wait for the UI thread.
+
+  Streams (`Hob.Stream.open/2`) aren't a window's. Their frames go past the windows' processes, also
+  while one of them is restarted.
 
   ## Menu items with an `os_action`
 

@@ -149,7 +149,7 @@ defmodule Hob.Windows.PicturesE2ETest do
         assert assigns(windows, :missing).edits == 5
       end)
 
-    assert [_before, _after] = String.split(log, "grey box: nothing is called \"page 7\"")
+    assert [_before, _after] = String.split(log, "grey box: no stream is called \"page 7\"")
   end
 
   test "a picture whose pixels are in another VM is a grey box, and the log says which",

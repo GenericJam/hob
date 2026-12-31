@@ -246,6 +246,12 @@ impl Drop for RuntimeResource {
     }
 }
 
+/// Where GPUI's commands go, if it has been started.
+#[cfg(feature = "real-gpui")]
+pub(crate) fn running_gpui() -> Option<&'static mpsc::UnboundedSender<WindowCommand>> {
+    HOB_COMMANDS.get()
+}
+
 #[cfg(feature = "real-gpui")]
 pub(crate) fn gpui_command_sender() -> Result<mpsc::UnboundedSender<WindowCommand>, &'static str> {
     if let Some(sender) = HOB_COMMANDS.get() {
