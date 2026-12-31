@@ -99,36 +99,14 @@ defmodule Hob.Template do
       line: meta.line,
       column: meta.column
     )
-    |> Macro.prewalk(&read_assign(&1, caller))
+    |> Macro.prewalk(&read_assign/1)
   end
 
   # `@name`, but not `@name value`, as in HEEx.
-  defguardp is_assign(name, context) when is_atom(name) and is_atom(context)
-
-  defp read_assign({:@, meta, [{name, _meta, context}]}, _caller) when is_assign(name, context),
+  defp read_assign({:@, meta, [{name, _meta, context}]}) when is_atom(name) and is_atom(context),
     do: quote(line: meta[:line], do: Hob.Template.__assign__(unquote(name)))
 
-  # Elixir expands nothing behind a `^`, so a pin has a macro of its own.
-  defp read_assign({:^, meta, [{:@, _at, [{name, _meta, context}]}]}, _caller)
-       when is_assign(name, context),
-       do: quote(line: meta[:line], do: Hob.Template.__pin__(unquote(name)))
-
-  # Quoted code may be used where there is no `Hob.Template`. It gets `assigns.name`, as in HEEx.
-  defp read_assign({:quote, meta, args}, caller) when is_list(args) do
-    args =
-      Macro.prewalk(args, fn
-        {:@, meta, [{name, _meta, context}]} when is_assign(name, context) ->
-          unless assigns?(caller), do: no_assigns!(name, %{caller | line: meta[:line]})
-          quote(do: unquote(@assigns).unquote(name))
-
-        ast ->
-          ast
-      end)
-
-    {:quote, meta, args}
-  end
-
-  defp read_assign(ast, _caller), do: ast
+  defp read_assign(ast), do: ast
 
   @doc false
   # `@name`. A macro, because only where it is expanded is it known whether there is a
@@ -147,13 +125,6 @@ defmodule Hob.Template do
       :match ->
         in_a_pattern!(name, __CALLER__)
     end
-  end
-
-  @doc false
-  # `^@name`, a mistake in a pattern. Elsewhere it is for a macro that reads it, as Ecto's are.
-  defmacro __pin__(name) do
-    if __CALLER__.context == :match, do: in_a_pattern!(name, __CALLER__)
-    quote(do: ^Hob.Template.__assign__(unquote(name)))
   end
 
   @doc false
@@ -395,6 +366,7 @@ defmodule Hob.Template do
   # become one conditional; everything else compiles on its own.
   defp compile_children(nodes, caller) do
     nodes
+    |> join_texts()
     |> Enum.reject(&blank_text?/1)
     |> Enum.map(&compile_child(&1, caller))
     |> chain_else(caller)
@@ -1037,6 +1009,13 @@ defmodule Hob.Template do
   defp compile_attr_value({:string, value, _meta}, _caller), do: value
   defp compile_attr_value({:quoted, ast}, _caller), do: ast
   defp compile_attr_value({:expr, expr, meta}, caller), do: expression!(expr, meta, caller)
+
+  # A comment leaves two texts where it stood. In a `<div>` they would be drawn apart.
+  defp join_texts([{:text, left, meta}, {:text, right, _meta} | rest]),
+    do: join_texts([{:text, left <> right, meta} | rest])
+
+  defp join_texts([node | rest]), do: [node | join_texts(rest)]
+  defp join_texts([]), do: []
 
   defp blank_text?({:text, text, _meta}), do: String.trim(text) == ""
   defp blank_text?(_node), do: false
