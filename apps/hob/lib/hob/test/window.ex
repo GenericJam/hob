@@ -158,8 +158,8 @@ defmodule Hob.Test.Window do
   end
 
   @doc false
-  @spec shortcut(t(), String.t()) :: t()
-  def shortcut(window, key) do
+  @spec press_shortcut(t(), String.t()) :: t()
+  def press_shortcut(window, key) do
     info = info!(window)
     system = Shortcut.this_system()
 
@@ -309,9 +309,12 @@ defmodule Hob.Test.Window do
   end
 
   defp shortcuts(shortcuts) do
-    for %{tag: tag} <- shortcuts do
-      %{element: %Element{type: :shortcut, attrs: [on_click: tag]}, shut: nil, disabled?: false}
-    end
+    for %{tag: tag} <- shortcuts, do: not_in_the_tree(:shortcut, tag, false)
+  end
+
+  # As `Hob.Window.Shown` tells of an element.
+  defp not_in_the_tree(type, tag, disabled?) do
+    %{element: %Element{type: type, attrs: [on_click: tag]}, shut: nil, disabled?: disabled?}
   end
 
   defp menu_items(entries) do
@@ -323,8 +326,7 @@ defmodule Hob.Test.Window do
         menu_items(items)
 
       %{kind: :item, tag: tag, disabled: disabled?} ->
-        item = %Element{type: :menu_item, attrs: [on_click: tag]}
-        [%{element: item, shut: nil, disabled?: disabled?}]
+        [not_in_the_tree(:menu_item, tag, disabled?)]
 
       _separator ->
         []

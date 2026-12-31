@@ -294,12 +294,14 @@ defmodule Hob.Inspector.Windows do
     {:reply, reply, state}
   end
 
-  def handle_call({:display_call, :native_ui, [{:choose, id, path}]}, from, state) do
-    from_native(from, state, fn ->
+  # What choosing an item does, for `Hob.Inspector.menu/3` to do.
+  def handle_call({:display_call, :native_ui, [{:menu_item, id, path}]}, _from, state) do
+    reply =
       with %{menus: menus} <- state.steps[id] || {:error, :window_not_found},
            {:ok, item} <- WindowMenus.find(menus, path),
-           do: choose(item, id, state)
-    end)
+           do: {:ok, %{does: item.os_action, command: Tag.encode(:click, item.tag)}}
+
+    {:reply, reply, state}
   end
 
   def handle_call({:display_call, _request, _args}, _from, state),
@@ -309,27 +311,6 @@ defmodule Hob.Inspector.Windows do
   defp from_native(from, state, fun) do
     Support.async_reply(from, fun)
     {:noreply, state}
-  end
-
-  # As the native side does with what is chosen in the bar.
-  defp choose(%{os_action: nil, tag: tag}, id, state),
-    do: inject(state, %{type: :command, window_id: id, event: Tag.encode(:click, tag)})
-
-  defp choose(%{os_action: :close_window}, id, state),
-    do: inject(state, %{type: :window_close_request, window_id: id})
-
-  defp choose(%{os_action: :quit}, _id, state) do
-    :ok = Hob.Windows.quit(state.windows)
-    {:ok, %{}}
-  end
-
-  defp choose(%{label: label}, _id, _state) do
-    {:error,
-     "#{inspect(label)} is done by the system or in the field with the focus; press its shortcut"}
-  end
-
-  defp inject(state, %{window_id: id} = event) do
-    with {:ok, _delivered} <- tool(state.native, id, :inject_event, [event]), do: {:ok, %{}}
   end
 
   defp tool(native, id, request, args) do

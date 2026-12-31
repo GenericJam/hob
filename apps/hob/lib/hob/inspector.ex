@@ -2707,13 +2707,34 @@ defmodule Hob.Inspector do
   def menu(runtime, [_menu, _item | _deeper] = path, opts \\ []) do
     window_id = window_id(runtime, opts)
 
-    if own_menus?(runtime) do
-      act(runtime, window_id, %{menu: path}, fn ->
-        native_ui!(runtime, {:choose, window_id, path})
-        :ok
-      end)
-    else
-      app_menu(runtime, window_id, path)
+    if own_menus?(runtime),
+      do: window_menu(runtime, window_id, path, opts),
+      else: app_menu(runtime, window_id, path)
+  end
+
+  defp window_menu(runtime, window_id, path, opts) do
+    case native_ui!(runtime, {:menu_item, window_id, path}) do
+      %{does: nil, command: command} ->
+        act(runtime, window_id, %{menu: path}, fn -> command!(runtime, window_id, command) end)
+
+      %{does: :close_window} ->
+        runtime |> close(Keyword.put(opts, :window, window_id)) |> Map.put(:menu, path)
+
+      %{does: :quit} ->
+        :ok = Hob.Windows.quit(runtime)
+        %{menu: path, window: window_id}
+
+      %{does: _of_the_system_or_a_field} ->
+        raise ArgumentError,
+              "#{inspect(List.last(path))} is done by the system or in the field with the focus; " <>
+                "press its shortcut"
+    end
+  end
+
+  defp command!(runtime, window_id, command) do
+    case Runtime.inject_event(runtime, %{type: :command, window_id: window_id, event: command}) do
+      {:ok, _} -> :ok
+      {:error, reason} -> raise ArgumentError, "menu command failed: #{inspect(reason)}"
     end
   end
 
@@ -2733,14 +2754,7 @@ defmodule Hob.Inspector do
                 Enum.map_join(menu.items, ", ", &inspect(&1.label))
 
     act(runtime, window_id, %{menu: [menu.name, item.label], command: item.command}, fn ->
-      case Runtime.inject_event(runtime, %{
-             type: :command,
-             window_id: window_id,
-             event: item.command
-           }) do
-        {:ok, _} -> :ok
-        {:error, reason} -> raise ArgumentError, "menu command failed: #{inspect(reason)}"
-      end
+      command!(runtime, window_id, item.command)
     end)
   end
 

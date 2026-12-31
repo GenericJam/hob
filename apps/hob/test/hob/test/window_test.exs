@@ -565,29 +565,32 @@ defmodule Hob.Test.WindowTest do
   describe "shortcuts, focus and quitting" do
     test "a shortcut is pressed by its key or clicked by its tag" do
       window = open_window!(Keys)
-      window |> shortcut("primary-s") |> shortcut("delete") |> click({:sure, 1})
+      window |> press_shortcut("primary-s") |> press_shortcut("delete") |> click({:sure, 1})
       assert assigns(window).done == [:save, :trash, {:sure, 1}]
 
       assert_raise ArgumentError, ~r/has the shortcut "f9" now; there is: "primary-s"/, fn ->
-        shortcut(window, "f9")
+        press_shortcut(window, "f9")
       end
 
-      assert_raise ArgumentError, fn -> shortcut(window, "Ctrl+S") end
+      assert_raise ArgumentError, fn -> press_shortcut(window, "Ctrl+S") end
       stays = open_window!(Keys, %{stay: true})
-      assert_raise ArgumentError, ~r/"primary-s" now/, fn -> shortcut(stays, "primary-s") end
+
+      assert_raise ArgumentError, ~r/"primary-s" now/, fn ->
+        press_shortcut(stays, "primary-s")
+      end
     end
 
     test "behind a dialog the page rests" do
       window = open_window!(Keys, %{asking: true})
-      window |> shortcut("y") |> click(:yes)
+      window |> press_shortcut("y") |> click(:yes)
 
       for key <- ["primary-s", "delete"],
-          do: assert_raise(ArgumentError, fn -> shortcut(window, key) end)
+          do: assert_raise(ArgumentError, fn -> press_shortcut(window, key) end)
 
       assert_raise ArgumentError, ~r/is disabled/, fn -> click(window, :save) end
       assert_raise ArgumentError, fn -> click(window, :trash) end
       assert assigns(window).done == [{:sure, 1}, :yes]
-      window |> change(:asking, false) |> shortcut("delete")
+      window |> change(:asking, false) |> press_shortcut("delete")
       assert List.last(assigns(window).done) == :trash
     end
 

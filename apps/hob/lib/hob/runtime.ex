@@ -249,7 +249,7 @@ defmodule Hob.Runtime do
 
   @doc """
   The display's native UI while inspection is on: menus, file prompts and what the app
-  opened (see `c:Hob.Display.native_ui/2` and `Hob.Inspector`). `:menus` and `:choose` are for a window of
+  opened (see `c:Hob.Display.native_ui/2` and `Hob.Inspector`). `:menus` and `:menu_item` are for a window of
   a `Hob.Windows`, and it takes only those.
   """
   @spec native_ui(
@@ -260,7 +260,7 @@ defmodule Hob.Runtime do
           | :take_answered
           | {:queue_answer, [String.t()] | :cancel}
           | {:menus, pos_integer()}
-          | {:choose, pos_integer(), [String.t()]}
+          | {:menu_item, pos_integer(), [String.t()]}
         ) ::
           {:ok, map()} | {:error, term()}
   def native_ui(runtime, request),

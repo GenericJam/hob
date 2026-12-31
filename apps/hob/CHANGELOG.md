@@ -18,7 +18,7 @@
   system's menu bar on a Mac. (#65)
 - While a dialog is open in a `Hob.Window`, its shortcuts and the menu items that send a click rest.
   `in_dialog: true` keeps one. (#65)
-- `Hob.Test` has `shortcut/2`, `focused/1` and `quit_app/1` for a `Hob.Window`, and `Hob.Inspector.menus/2` and
+- `Hob.Test` has `press_shortcut/2`, `focused/1` and `quit_app/1` for a `Hob.Window`, and `Hob.Inspector.menus/2` and
   `menu/3` take its menus. (#65)
 - The windows of `Hob.Window` are on the screen: `Hob.Native.GPUI` in `hob_native` shows them. A window
   stays on the screen while its process is restarted. What it can't do yet is refused by name. (#12)
@@ -114,7 +114,7 @@
 - In a `Hob.Window`, a dialog, popover or menu with a trigger and without `on_change` raises
   `Hob.Element.RefusedError`. It never opened. (#66)
 - `use Hob.Test` imports new names: `open_window!`, `window!`, `close_window`, `text`, `await_window`,
-  `await_async`, `shortcut`, `focused` and `quit_app`. A test module with a function `text/1` of its own no longer compiles. Leave the
+  `await_async`, `press_shortcut`, `focused` and `quit_app`. A test module with a function `text/1` of its own no longer compiles. Leave the
   helper out: `use Hob.Test, except: [text: 1]`. (#66)
 
 ### Fixed

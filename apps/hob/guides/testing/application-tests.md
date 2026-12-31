@@ -99,7 +99,7 @@ is missing. `Hob.Test.Native` stands there, so nothing native is built or loaded
 |---|---|
 | `open_window!(module, args, opts)` | Opens a window; `args`, a map, go to `mount/3`, and `:session` and `:title` are options |
 | `click(window, tag)`, `change(window, tag, value)` | What `on_click={tag}` and `on_change={tag}` send. Menu items and shortcuts are clicked by their tag too |
-| `shortcut(window, "primary-s")` | Presses a shortcut, of `shortcuts/1` or of a menu item |
+| `press_shortcut(window, "primary-s")` | Presses a shortcut, of `shortcuts/1` or of a menu item |
 | `dispatch(window, {:change, tag, value})` | Any event an element sends, in the shape `handle_info/2` gets |
 | `send_view(window, message)` | An ordinary message, as from a timer or `Phoenix.PubSub` |
 | `assigns(window)`, `text(window)`, `tree(window)` | The state, the words, and the elements, for `find/2`, `find!/2` and `all/2` |
@@ -124,7 +124,7 @@ What to know:
   What the pointer makes visible, as with `invisible group-hover:visible`, isn't text, and can be
   clicked.
 - **Behind an open dialog the window's shortcuts and menu items rest,** as on the screen, unless they have
-  `in_dialog: true`. `shortcut/2` and `click/3` raise for them.
+  `in_dialog: true`. `press_shortcut/2` and `click/3` raise for them.
 - **An event must be one the element sends.** `dispatch(window, {:keydown, :find, "k"})` raises and says
   that it is `%{key: "k"}`. A choice must be offered and enabled, a row must be there, and a checkbox
   only changes to what it isn't. `select` in a menu also sends the `{:change, tag, false}` with which

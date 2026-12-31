@@ -197,14 +197,15 @@ defmodule Hob.Test do
   @doc """
   Presses a shortcut of a `Hob.Window`, one of `shortcuts/1` or of a menu item, and returns the window:
 
-      shortcut(window, "primary-s")
+      press_shortcut(window, "primary-s")
 
   It is written as there, and `primary` is the key of the system the test runs on. It raises if nothing
   has it now, as while a dialog is open or if the item is disabled. That a text field with the focus
   keeps the keys that edit isn't known here.
   """
-  @spec shortcut(Window.t(), String.t()) :: Window.t()
-  def shortcut(%Window{} = window, key) when is_binary(key), do: Window.shortcut(window, key)
+  @spec press_shortcut(Window.t(), String.t()) :: Window.t()
+  def press_shortcut(%Window{} = window, key) when is_binary(key),
+    do: Window.press_shortcut(window, key)
 
   @doc """
   The `id` of the element a `Hob.Window` last gave the focus with `Hob.Socket.focus/2`, if that is on
