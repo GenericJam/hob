@@ -116,6 +116,13 @@ defmodule Hob.Template.ShapesTest do
 
       assert ~HOB(<text>{@first} {@last}</text>).children == ["Ada", " ", "Lovelace"]
       assert ~HOB(<text>{@first} {@none} {@last}</text>).children == ["Ada", nil, "Lovelace"]
+
+      assert ~HOB(<text>{@first} <%!-- and --%> {@last}</text>).children == [
+               "Ada",
+               " ",
+               "Lovelace"
+             ]
+
       assert ~HOB(<text>{@icon} {@last}</text>).children == [assigns.icon, "Lovelace"]
       assert ~HOB(<div>{@first} {@last}</div>).children == ["Ada", "Lovelace"]
     end

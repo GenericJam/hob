@@ -383,14 +383,16 @@ defmodule Hob.Template do
 
   # Blank text between tags is only layout of the source. In `{@first} {@last}` it is a space, if
   # both turn out to be text. Not across lines, and not in a `<div>`, which may be a flex row.
-  defp keep_spaces([expr, {:text, text, _meta} = blank, next | rest])
+  defp keep_spaces(nodes), do: nodes |> join_texts() |> mark_spaces()
+
+  defp mark_spaces([expr, {:text, text, _meta} = blank, next | rest])
        when elem(expr, 0) in [:body_expr, :eex] and elem(next, 0) in [:body_expr, :eex] do
     space = if blank_text?(blank) and not String.contains?(text, "\n"), do: :space, else: blank
-    [expr, space | keep_spaces([next | rest])]
+    [expr, space | mark_spaces([next | rest])]
   end
 
-  defp keep_spaces([node | rest]), do: [node | keep_spaces(rest)]
-  defp keep_spaces([]), do: []
+  defp mark_spaces([node | rest]), do: [node | mark_spaces(rest)]
+  defp mark_spaces([]), do: []
 
   @doc false
   @spec __spaces__([term()]) :: [term()]
