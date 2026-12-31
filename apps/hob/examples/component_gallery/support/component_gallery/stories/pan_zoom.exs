@@ -25,11 +25,11 @@ defmodule Examples.ComponentGallery.Stories.PanZoom do
     <div class="flex flex-col grow min-h-0 gap-2">
       <div class="flex items-center gap-2">
         <Hob.UI.button id="gallery-pan-zoom-fit" label="Fit" size="sm" phx-click="story:pan_zoom:fit" />
-        <text id="gallery-pan-zoom-level" class="text-sm text-slate-600">Zoom {assigns.zoom_label}</text>
+        <text id="gallery-pan-zoom-level" class="text-sm text-slate-600">Zoom {@zoom_label}</text>
       </div>
       <Hob.UI.pan_zoom id="gallery-pan-zoom" label="Scanned receipt" class="grow bg-slate-200 rounded-md"
         content_width={612} content_height={792} fit_padding={16}
-        pan_x={assigns.pan_x} pan_y={assigns.pan_y} scale={assigns.scale}
+        pan_x={@pan_x} pan_y={@pan_y} scale={@scale}
         phx-change="story:pan_zoom:view">
         <div class="flex flex-col w-full h-full gap-[18px] p-[48px] bg-white text-slate-900">
           <text class="text-[28px] font-semibold">Hardware Store</text>

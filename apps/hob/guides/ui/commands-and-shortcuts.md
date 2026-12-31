@@ -161,8 +161,8 @@ end
 <UI.input
   id="repository-filter"
   label="Repository filter"
-  value={assigns.filter}
-  focus_request={assigns.filter_focus_request}
+  value={@filter}
+  focus_request={@filter_focus_request}
   phx-change="filter_changed"
 />
 ```

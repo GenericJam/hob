@@ -36,6 +36,8 @@
 
 ### Fixed
 
+- `mix hob.smoke` masks the values of `--secret` in the application's last output, which it prints when
+  the application stops during a flow or doesn't start. (#78)
 - `mix hob.smoke` accepts repeatable `--secret FIELD` (reading `HOB_SECRET_<FIELD>`)
   and `--secret FIELD=VALUE` options for replaying flows with masked input placeholder
   steps without echoing secrets in errors; secrets are never written to failure traces,

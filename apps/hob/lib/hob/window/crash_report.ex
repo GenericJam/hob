@@ -5,10 +5,10 @@ defmodule Hob.Window.CrashReport do
   Adapted from `Mob.CrashReport`. Exceptions carry the terms they failed on: a `KeyError`'s
   message prints the map it searched, and a `FunctionClauseError`'s top stack frame holds
   the arguments. So of a crash the exception's module, the arities and the lines survive, not
-  its message or arguments. `Hob.Element.RefusedError` keeps its message, which only holds
-  names from the template. An exit reason that isn't a crash keeps its atoms, so that
-  `{:shutdown, :closed}` still says something. A message keeps its tag and loses its payload,
-  atoms included: a toggle's `true` is the user's.
+  its message or arguments. `Hob.Element.RefusedError` and `Hob.Template.MissingAssignError` keep
+  their messages, which only hold names from the app's code. An exit reason that isn't a crash
+  keeps its atoms, so that `{:shutdown, :closed}` still says something. A message keeps its tag
+  and loses its payload, atoms included: a toggle's `true` is the user's.
 
   The coordinator reports with this on windows that died, so it must take any term at all: if
   it raised, every window would go down with it.
@@ -17,6 +17,7 @@ defmodule Hob.Window.CrashReport do
   import Kernel, except: [reraise: 3]
 
   alias Hob.Element.RefusedError
+  alias Hob.Template.MissingAssignError
 
   defmodule RedactedError do
     @moduledoc "Stands in for a raised exception, so formatters still print a banner."
@@ -230,9 +231,12 @@ defmodule Hob.Window.CrashReport do
 
   defp redact_exception(%RedactedError{} = redacted, _stacktrace), do: redacted
 
-  # Its own words are safe.
+  # Their own words are safe.
   defp redact_exception(%RefusedError{message: message}, _stacktrace),
     do: %RedactedError{exception: RefusedError, message: message}
+
+  defp redact_exception(%MissingAssignError{} = error, _stacktrace),
+    do: %RedactedError{exception: MissingAssignError, message: Exception.message(error)}
 
   defp redact_exception(error, stacktrace) do
     exception = Exception.normalize(:error, error, stacktrace)

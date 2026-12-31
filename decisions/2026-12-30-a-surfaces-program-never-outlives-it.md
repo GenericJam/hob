@@ -26,7 +26,10 @@ Turned down: trusting the program to end when its input does. One that hangs nev
 ## Consequences
 
 - A slow display slows the program down, and nothing queues.
-- Between a program's start and the guard hearing of it is a gap of well under a millisecond.
+- On Windows there is a gap of well under a millisecond between a program's start and the guard
+  hearing of it. (Corrected on 2026-12-31: this said so of every system. On Linux and macOS a program
+  waits for its guard, but a surface that ended within milliseconds of its start could still leave
+  one running, because the program had no process group yet. It is killed by itself now.)
 - On Windows the guard uses `cmd` and `taskkill`. That is written and has never run: the tests of a
   surface's program need signals, `ps` and process groups, so they are left out there.
 - On a Mac the same code as on Linux is meant to work. It hasn't been tried.
