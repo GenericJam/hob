@@ -24,6 +24,10 @@ defmodule Hob.Window.OptionsTest do
     end
   end
 
+  test "a title may have a file's name in it, whatever bytes that has" do
+    assert Options.new!(title: <<"caf", 233, ".jpg">>).title == "caf\uFFFD.jpg"
+  end
+
   defmodule Odd do
     def __hob_window_options__, do: :persistent_term.get(__MODULE__)
   end
@@ -41,7 +45,6 @@ defmodule Hob.Window.OptionsTest do
     wrong = [
       title: nil,
       title: :secret,
-      title: "secret" <> <<255>>,
       title: String.duplicate("a", 513),
       size: {0, 10},
       size: {10.5, 10},

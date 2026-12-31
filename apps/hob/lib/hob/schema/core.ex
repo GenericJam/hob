@@ -379,10 +379,21 @@ defmodule Hob.Schema.Core do
         motion_policy: {:default, {:enum, ["respect_system", "disabled"]}, "respect_system"},
         motion_from_opacity: {:default, :number, 1.0},
         motion_from_x: {:default, :number, 0.0},
-        motion_from_y: {:default, :number, 0.0}
+        motion_from_y: {:default, :number, 0.0},
+        drag_id: :string,
+        drag_label: :string,
+        drag_image: :string,
+        drop_axis: {:default, {:enum, ["horizontal", "vertical"]}, "horizontal"}
       ],
       children: false,
-      events: [click: :"phx-click", bounds: :"phx-bounds-change"],
+      events: [
+        click: :"phx-click",
+        bounds: :"phx-bounds-change",
+        item_drag_start: :"phx-item-drag-start",
+        item_drag_end: :"phx-item-drag-end",
+        item_drag_over: :"phx-item-drag-over",
+        item_drop: :"phx-item-drop"
+      ],
       extension: nil,
       kind: :container,
       public_hidden_attrs: [],
@@ -442,10 +453,21 @@ defmodule Hob.Schema.Core do
         motion_policy: {:default, {:enum, ["respect_system", "disabled"]}, "respect_system"},
         motion_from_opacity: {:default, :number, 1.0},
         motion_from_x: {:default, :number, 0.0},
-        motion_from_y: {:default, :number, 0.0}
+        motion_from_y: {:default, :number, 0.0},
+        drag_id: :string,
+        drag_label: :string,
+        drag_image: :string,
+        drop_axis: {:default, {:enum, ["horizontal", "vertical"]}, "horizontal"}
       ],
       children: false,
-      events: [click: :"phx-click", bounds: :"phx-bounds-change"],
+      events: [
+        click: :"phx-click",
+        bounds: :"phx-bounds-change",
+        item_drag_start: :"phx-item-drag-start",
+        item_drag_end: :"phx-item-drag-end",
+        item_drag_over: :"phx-item-drag-over",
+        item_drop: :"phx-item-drop"
+      ],
       extension: nil,
       kind: :container,
       public_hidden_attrs: [],

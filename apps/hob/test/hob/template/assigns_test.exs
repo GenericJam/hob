@@ -37,8 +37,10 @@ defmodule Hob.Template.AssignsTest do
     test "a body, an attribute and <%= %>" do
       assigns = %{name: "Ada", open?: true}
 
-      assert %Element{attrs: [title: "Ada", open: true], children: ["Ada", " and ", "Ada"]} =
-               ~HOB(<div title={@name} open={@open?}>{@name} and <%= @name %></div>)
+      assert %Element{attrs: attrs, children: ["Ada ", "and ", "Ada"]} =
+               ~HOB(<div title={@name} accessibility_disabled={@open?}>{@name} and <%= @name %></div>)
+
+      assert attrs == [title: "Ada", accessibility_disabled: true]
     end
 
     test "a class and a style known only at run time" do
@@ -81,20 +83,23 @@ defmodule Hob.Template.AssignsTest do
     test "functions, captures, comprehensions, guards, pipes and interpolated text" do
       assigns = %{limit: 2, items: [1, 2, 3], user: %{name: "ada"}, upcase: &String.upcase/1}
 
-      assert ~HOB"""
-             <div>
-               {Enum.map(@items, fn item -> item * @limit end)}
-               {Enum.map(@items, &(&1 + @limit))}
-               {for item <- @items, item > @limit, do: item}
-               {Enum.filter(@items, fn
-                 item when item < @limit -> true
-                 _item -> false
-               end)}
-               {@user.name |> @upcase.()}
-               {"#{@user[:name]} has #{length(@items)}"}
-               {%{@user | name: @limit}.name}
-             </div>
-             """.children == [2, 4, 6, 3, 4, 5, 3, 1, "ADA", "ada has 3", 2]
+      element = ~HOB"""
+      <div>
+        {Enum.map(@items, fn item -> item * @limit end)}
+        {Enum.map(@items, &(&1 + @limit))}
+        {for item <- @items, item > @limit, do: item}
+        {Enum.filter(@items, fn
+          item when item < @limit -> true
+          _item -> false
+        end)}
+        {@user.name |> @upcase.()}
+        {"#{@user[:name]} has #{length(@items)}"}
+        {%{@user | name: @limit}.name}
+      </div>
+      """
+
+      assert element.children |> Enum.join() |> String.split(" ") ==
+               ["246", "345", "3", "1", "ADA", "ada", "has", "3", "2"]
     end
 
     test "a ~HOB inside an expression, which reads the nearest assigns" do
@@ -117,10 +122,10 @@ defmodule Hob.Template.AssignsTest do
 
       assert %Element{attrs: [title: "%{a: 1}"], children: [%{a: 1}, %{a: 1, b: 2}]} =
                ~HOB"""
-               <text title={inspect(%{@k => @v})}>
+               <div title={inspect(%{@k => @v})}>
                  {%{@k => @v}}
                  {%{@k => @v, @k2 => @v2}}
-               </text>
+               </div>
                """
     end
 
@@ -131,7 +136,7 @@ defmodule Hob.Template.AssignsTest do
 
     test "text that isn't an expression stays text" do
       assert %Element{attrs: [title: "@name"], children: ["ada@name"]} =
-               ~HOB(<text title="@name">ada@name</text>)
+               ~HOB(<div title="@name">ada@name</div>)
     end
   end
 
@@ -180,7 +185,7 @@ defmodule Hob.Template.AssignsTest do
   test "right templates compile without a warning" do
     assert {_modules, []} =
              compile("""
-             def used(assigns), do: ~HOB(<text :if={@shown} title={@name}>{@name}</text>)
+             def used(assigns), do: ~HOB(<div :if={@shown} title={@name}>{@name}</div>)
              def unused(assigns), do: ~HOB(<text>nothing read</text>)
              def nested(assigns), do: ~HOB(<div>{for _n <- [1], do: ~HOB|<text>a</text>|}</div>)
 
@@ -345,7 +350,7 @@ defmodule Hob.Template.AssignsTest do
     test "for an expression that doesn't parse names the file and the line" do
       mistakes = [
         ~S|<text>{@name 1 2}</text>|,
-        ~S|<text title={@name 1 2} />|,
+        ~S|<div title={@name 1 2} />|,
         ~S|<text :if={@name 1 2} />|,
         ~S|<text :for={a <- @names 1 2} />|,
         ~S|<text :for={a <- @names} :key={a 1 2} />|,

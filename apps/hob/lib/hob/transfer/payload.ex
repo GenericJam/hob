@@ -7,11 +7,12 @@ defmodule Hob.Transfer.Payload do
   show one. A payload does not read files, infer MIME types, upload content, or assign product
   meaning to paths.
 
-  A text, or all paths together, may take 16 MiB. Of more nothing is given, and `refused` is
+  A text, or all paths together, may take 16 MiB, and there may be 100,000 paths. Of more nothing is given, and `refused` is
   `:too_large`.
   """
 
   @max_bytes 16 * 1_024 * 1_024
+  @max_paths 100_000
 
   @enforce_keys []
   defstruct text: nil, external_paths: [], refused: nil
@@ -79,6 +80,9 @@ defmodule Hob.Transfer.Payload do
       do: raise(ArgumentError, "transfer external paths must be non-empty binaries")
 
     paths = Enum.uniq(paths)
+
+    if Enum.count_until(paths, @max_paths + 1) > @max_paths,
+      do: raise(ArgumentError, "transfer external paths must be no more than 100,000")
 
     if Enum.sum_by(paths, &byte_size/1) > @max_bytes,
       do: raise(ArgumentError, "transfer external paths must take no more than 16 MiB")

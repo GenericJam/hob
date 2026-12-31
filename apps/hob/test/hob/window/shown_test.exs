@@ -126,18 +126,15 @@ defmodule Hob.Window.ShownTest do
     assert Shown.text(written(in_invisible)) == ""
   end
 
-  test "what the pointer or the focus makes visible isn't shut, nor is it on the screen yet" do
-    for class <- [
-          "invisible hover:visible",
-          "invisible group-hover:visible",
-          "invisible focus:visible"
-        ] do
+  test "what its group makes visible isn't shut, nor is it on the screen yet" do
+    for class <- ["invisible group-hover:visible", "invisible group-active/row:visible"] do
       tree = written(styled(class))
       assert %{shut: nil} = inside(tree)
       refute Shown.text(tree) =~ "Inside"
     end
 
-    assert %{shut: %{type: :div}} = inside(written(styled("invisible hover:bg-red-500")))
+    for class <- ["invisible hover:visible", "invisible group-hover:bg-red-500"],
+        do: assert(%{shut: %{type: :div}} = inside(written(styled(class))))
   end
 
   test "disabled is only about the element itself" do

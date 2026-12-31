@@ -64,7 +64,7 @@ defmodule Hob.Transfer.PayloadTest do
     end
   end
 
-  test "only the size of all together is limited" do
+  test "the size of all together is limited, and the number of paths" do
     most = :binary.copy("x", 16 * 1_024 * 1_024)
     assert %Payload{} = Payload.new(text: most)
     assert %Payload{} = Payload.new(external_paths: [most, most])
@@ -75,6 +75,13 @@ defmodule Hob.Transfer.PayloadTest do
 
     assert_raise ArgumentError, ~r/no more than 16 MiB/, fn ->
       Payload.new(external_paths: [most, "x"])
+    end
+
+    many = for n <- 1..100_000, do: "/#{n}"
+    assert %Payload{external_paths: ^many} = Payload.new(external_paths: many)
+
+    assert_raise ArgumentError, ~r/no more than 100,000/, fn ->
+      Payload.new(external_paths: ["/0" | many])
     end
   end
 

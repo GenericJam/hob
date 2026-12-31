@@ -9,7 +9,7 @@ come to `c:Hob.Window.handle_info/2`.
 
 ```elixir
 ~HOB"""
-<Hob.UI.input id="name" label="Name" value={assigns.name} on_change={:name} on_submit={:save} />
+<Hob.UI.input id="name" label="Name" value={@name} on_change={:name} on_submit={:save} />
 """
 
 def handle_info({:change, :name, name}, socket), do: {:noreply, Socket.assign(socket, :name, name)}
@@ -25,7 +25,7 @@ is always there, also when it is empty.
 |---|---|---|---|
 | `on_click` | `<div>`, `<button>`, `UI.button` and others | `{:click, tag, info}`, with the keys held in `info.modifiers` | A click, or Enter or Space on a button |
 | `on_change` | Every control that holds a value | `{:change, tag, value}` | The user edited it: a text, a choice, the chosen row, whether a dialog is open |
-| `on_submit` | `UI.input`, `<text_surface>` | `{:submit, tag, text}` | Enter |
+| `on_submit` | `UI.input`, `<text_surface>` | `{:submit, tag, text}` | Enter. Not on a `multiline` input with `submit_policy="newline"`, where Enter makes a new line |
 | `on_search` | `UI.combobox` | `{:search, tag, text}` | Its search text changed |
 | `on_release` | `UI.slider` | `{:release, tag, number}` | It was let go |
 | `on_select` | `Overlay.dropdown_menu` | `{:select, tag, value}` | An item was chosen |
@@ -34,15 +34,15 @@ is always there, also when it is empty.
 | `on_toggle` | `UI.tree` | `{:toggle, tag, id}` | A branch should fold or unfold |
 | `on_sort` | `UI.data_table` | `{:sort, tag, column_id}` | The head of a sortable column was clicked |
 | `on_cell_change` | `UI.data_table` | `{:cell_change, tag, [row_id, column_id]}` | A cell was chosen |
-| `on_range` | Lists, tables, trees, `UI.code_viewer` | `{:range, tag, info}`, with `first` and `last` | Other rows are needed |
+| `on_range` | Lists, tables, trees, `UI.code_viewer` | `{:range, tag, info}`, with `first` and `last` | Other rows are needed, or the tag is another |
 | `on_link` | `UI.rich_text` | `{:link, tag, link}` | A link was followed |
-| `on_focus`, `on_blur` | `UI.input`, `<text_input>`, `<text_surface>`, `<button>` | `{:focus, tag, info}`, `{:blur, tag, info}` | It got the focus, or lost it |
+| `on_focus`, `on_blur` | `UI.input`, `<text_input>`, `<text_surface>`, `<button>` with an `id` | `{:focus, tag, info}`, `{:blur, tag, info}` | It got the focus, or lost it |
 | `on_pointer` | `<div>` with an `id` | `{:pointer, tag, info}`, with `phase`, `x`, `y`, `width` and `height` | The primary button went down on it, moved while held, went up |
-| `on_bounds` | Containers and `<button>`, with an `id` | `{:bounds, tag, info}`, with `x`, `y`, `width` and `height` | It was laid out at another place or size |
+| `on_bounds` | `<div>`, `<span>`, `<scroll>`, `<list>`, `<item>` and `<button>`, with an `id` | `{:bounds, tag, info}`, with `x`, `y`, `width` and `height` | It was laid out at another place or size, or the tag is another |
 | `on_scroll` | `<scroll>` | `{:scroll, tag, info}`, with `offset_y`, `max_offset_y`, `viewport_height` and `content_height` | It moved, or its size or content changed |
 | `on_keydown`, `on_keyup` | `<text_input>` | `{:keydown, tag, info}`, `{:keyup, tag, info}`, with `key` | A key in the field |
-| `on_drag_start`, `on_drag_end` | Containers with a `drag_id` | `{:drag_start, tag, info}`, `{:drag_end, tag, info}`, with `drag_id` | It is being dragged; it was let go, wherever that was |
-| `on_drag_over`, `on_drop` | Containers with an `id` | `{:drag_over, tag, info}`, `{:drop, tag, info}`, with `drag_id` and `side` | Something with a `drag_id` is over it, or was dropped on it |
+| `on_drag_start`, `on_drag_end` | `<div>`, `<list>` and `<item>` with a `drag_id` | `{:drag_start, tag, info}`, `{:drag_end, tag, info}`, with `drag_id` | It is being dragged; it was let go, wherever that was |
+| `on_drag_over`, `on_drop` | `<div>`, `<list>` and `<item>` with an `id` | `{:drag_over, tag, info}`, `{:drop, tag, info}`, with `drag_id` and `side` | Something with a `drag_id` is over it, or was dropped on it |
 | `on_drag_enter`, `on_drag_over`, `on_drag_leave`, `on_drop` | `UI.drop_target` | The same names, with `x` and `y`, and `paths` on `:drag_enter` and `:drop` | Files of another program are over it, or were dropped on it |
 | `on_copy` | `UI.button` with `clipboard_text`, `UI.code_viewer` | `{:copy, tag, info}` | A text was put on the clipboard |
 | `on_paste` | `UI.button` | `{:paste, tag, info}`, with `text` and `paths` | It was pressed: here is what is on the clipboard |
@@ -54,8 +54,8 @@ is always there, also when it is empty.
 | `on_geometry` | `<text_surface>` with `geometry_ranges` | `{:geometry, tag, info}`, with `ranges` and `revision` | Those ranges are at another place in the window |
 | `on_hit` | `<text_surface>` | `{:hit, tag, info}`, with `position` and `revision` | The text was clicked there |
 
-An attribute an element doesn't have, or a control without the event it needs, fails to render, and
-the log names it (`Hob.Element.RefusedError`).
+An attribute that a lowercase tag doesn't have is a compile error. A control without the event it needs fails to
+render, and the log names it (`Hob.Element.RefusedError`).
 
 ## What to know
 
@@ -67,8 +67,24 @@ the log names it (`Hob.Element.RefusedError`).
   Enter in a field comes after the last edit. The order is the one it happened in.
 - **A slow window skips what is out of date.** Of several `:range`, `:bounds` or `:scroll` with the same
   tag that waited, only the newest comes, and so for a text's `:selection`, `:viewport`, `:caret` and
-  `:geometry`. So give two lists two tags. A pointer's `:move` is replaced the
-  same way, but never its `:down` or `:up`. Every other event always comes.
+  `:geometry`. So give two lists two tags. A pointer's `:move` and the `:drag_over` of files are replaced
+  the same way, but never a `:down`, an `:up` or a `:drop`. Every other event always comes.
+- **After a crash the places come again.** The new process gets the `:range`, `:bounds`, `:scroll` and the
+  others as in a new window. A drag that was under way ends without its `:drag_start`.
+- **A text may be any bytes.** What isn't UTF-8, as in some files' names on Linux, is shown as `\uFFFD`. A
+  field sends what it shows, so keep the path itself in your assigns.
+- **A file's path doesn't belong in an `id`, a `drag_id` or a `value`.** They must be UTF-8, and one that
+  isn't fails to render. Put the path in the tag, as in `on_click={{:open, path}}`: that carries any
+  bytes. As the `id` take a number, or a hash of the path.
+- **Another tag is told again.** With `on_bounds={{:canvas, page.id}}` the place is told for each page, though
+  nothing moved, and so are `:range`, `:scroll`, `:viewport`, `:caret` and `:geometry`. So don't put into
+  the tag of `on_range` what its own handler changes, such as a counter: the list would ask without end.
+- **Keep a tag small.** It goes along with each event, so 2 MB in the tag of an `on_pointer` are copied at
+  each move.
+- **Enter in a `<text_surface>`** sends `:submit` and makes a new line too, unless it has
+  `submit_policy="submit"`.
+- **`on_drag_over` alone takes no drop.** An element that only shows what is over it may have it without
+  `on_drop`; what is let go there is lost.
 - **Places are in template points,** the unit of `w-[100px]`.
 - **`{:window, :focus}` is the window's own**, and has no tag. `on_focus` is a field's.
 
@@ -77,7 +93,7 @@ the log names it (`Hob.Element.RefusedError`).
 A field that is saved when the user leaves it:
 
 ```elixir
-<Hob.UI.input id="title" label="Title" value={assigns.title} on_change={:title} on_blur={:save} />
+<Hob.UI.input id="title" label="Title" value={@title} on_change={:title} on_blur={:save} />
 
 def handle_info({:blur, :save, _info}, socket), do: {:noreply, save(socket)}
 ```
@@ -87,7 +103,7 @@ def handle_info({:blur, :save, _info}, socket), do: {:noreply, save(socket)}
 A combobox that searches a database:
 
 ```elixir
-<Hob.UI.combobox id="city" label="City" value={assigns.city} options={assigns.found} on_change={:city} on_search={:find} />
+<Hob.UI.combobox id="city" label="City" value={@city} options={@found} on_change={:city} on_search={:find} />
 
 def handle_info({:search, :find, text}, socket),
   do: {:noreply, Socket.start_async(socket, :found, fn -> Cities.search(text) end)}
@@ -96,7 +112,7 @@ def handle_info({:search, :find, text}, socket),
 A slider that does the slow part once:
 
 ```elixir
-<Hob.UI.slider id="size" label="Size" value={assigns.size} on_change={:size} on_release={:draw} />
+<Hob.UI.slider id="size" label="Size" value={@size} on_change={:size} on_release={:draw} />
 
 def handle_info({:release, :draw, size}, socket), do: {:noreply, make_thumbnails(socket, size)}
 ```
@@ -104,7 +120,7 @@ def handle_info({:release, :draw, size}, socket), do: {:noreply, make_thumbnails
 A dropdown menu. Its open state is a change like any other:
 
 ```elixir
-<Hob.UI.Overlay.dropdown_menu id="more" label="More" open={assigns.open} on_change={:more} on_select={{:file, assigns.path}}>
+<Hob.UI.Overlay.dropdown_menu id="more" label="More" open={@open} on_change={:more} on_select={{:file, @path}}>
   <:trigger><button id="more-button"><text>More</text></button></:trigger>
   <:item value="copy">Copy</:item>
   <:item value="delete">Delete</:item>
@@ -116,7 +132,7 @@ def handle_info({:select, {:file, path}, "delete"}, socket), do: {:noreply, dele
 A dialog that Enter answers:
 
 ```elixir
-<Hob.UI.Overlay.dialog id="sure" title="Delete it?" open={assigns.asking} on_change={:asking} on_confirm={:delete}>
+<Hob.UI.Overlay.dialog id="sure" title="Delete it?" open={@asking} on_change={:asking} on_confirm={:delete}>
   <:content><text>It can't be undone.</text></:content>
 </Hob.UI.Overlay.dialog>
 
@@ -126,8 +142,8 @@ def handle_info({:confirm, :delete, _info}, socket), do: {:noreply, delete(socke
 A tree of folders:
 
 ```elixir
-<Hob.UI.tree id="files" label="Files" selected={assigns.file} on_change={:file} on_toggle={:folder} on_activate={:open}>
-  {assigns.items}
+<Hob.UI.tree id="files" label="Files" selected={@file} on_change={:file} on_toggle={:folder} on_activate={:open}>
+  {@items}
 </Hob.UI.tree>
 
 def handle_info({:toggle, :folder, id}, socket), do: {:noreply, fold_or_unfold(socket, id)}
@@ -138,7 +154,7 @@ A table that sorts:
 
 ```elixir
 <Hob.UI.data_table id="files" label="Files" on_sort={:sort} on_change={:row} on_cell_change={:cell}>
-  {assigns.columns ++ assigns.rows}
+  {@columns ++ @rows}
 </Hob.UI.data_table>
 
 def handle_info({:sort, :sort, column}, socket), do: {:noreply, sort_by(socket, column)}
@@ -152,11 +168,11 @@ from 0, `last` not included. So a list of 100,000 rows costs what its visible on
 <Hob.UI.virtual_list
   id="log"
   label="Log"
-  total_count={assigns.count}
-  offset={assigns.offset}
+  total_count={@count}
+  offset={@offset}
   on_range={:load}
 >
-  {assigns.items}
+  {@items}
 </Hob.UI.virtual_list>
 
 def handle_info({:range, :load, %{first: first, last: last}}, socket),
@@ -166,7 +182,7 @@ def handle_info({:range, :load, %{first: first, last: last}}, socket),
 Text with a link (`Hob.Text.RichRun` says which part, and what its `link` is):
 
 ```elixir
-<Hob.UI.rich_text id="about" label="About" text={assigns.text} runs={assigns.runs} on_link={:follow} />
+<Hob.UI.rich_text id="about" label="About" text={@text} runs={@runs} on_link={:follow} />
 
 def handle_info({:link, :follow, link}, socket), do: {:noreply, follow(socket, link)}
 ```
@@ -206,18 +222,19 @@ A field that Escape empties. `key` is what the key types, or its name. The keys 
 and shortcuts don't belong here. `on_keyup` is written the same way:
 
 ```elixir
-<text_input id="find" value={assigns.find} on_change={:find} on_keydown={:find_key} />
+<text_input id="find" value={@find} on_change={:find} on_keydown={:find_key} />
 
 def handle_info({:keydown, :find_key, %{key: "escape"}}, socket), do: {:noreply, Socket.assign(socket, :find, "")}
 def handle_info({:keydown, :find_key, _info}, socket), do: {:noreply, socket}
 ```
 
 Rows that can be put in another order. `side` is `:before` or `:after` the middle of the row it is over:
-left and right of it, or above and below with `drop_axis="vertical"`. Such a drag stays in its window:
+left and right of it, or above and below with `drop_axis="vertical"`. Such a drag stays in its window.
+With `on_drop` on the `<list>` around them, what is let go below the last row arrives too:
 
 ```elixir
-<div
-  :for={page <- assigns.pages}
+<item
+  :for={page <- @pages}
   id={"page-" <> page.id}
   drag_id={page.id}
   drop_axis="vertical"
@@ -227,7 +244,7 @@ left and right of it, or above and below with `drop_axis="vertical"`. Such a dra
   on_drop={{:move_to, page.id}}
 >
   <text>{page.title}</text>
-</div>
+</item>
 
 def handle_info({:drag_start, {:drag, id}, _info}, socket), do: {:noreply, Socket.assign(socket, :dragged, id)}
 def handle_info({:drag_over, {:mark, id}, %{side: side}}, socket), do: {:noreply, Socket.assign(socket, :mark, {id, side})}
@@ -237,9 +254,9 @@ def handle_info({:drop, {:move_to, id}, %{drag_id: moved, side: side}}, socket),
   do: {:noreply, move(socket, moved, side, id)}
 ```
 
-Files from the file manager, however many. A path is a binary, as the system has it, and needn't be UTF-8:
-show it with `String.replace_invalid/1`, and open the file with the path as it came. If the paths take more
-than 16 MiB, which is some 200,000 files, nothing is taken, and `:drop` has `refused` in place of `paths`:
+Files from the file manager. A path is a binary and needn't be UTF-8: show it as it is, and open the file
+with it as it came. Of more than 100,000 files, or 16 MiB of paths, nothing is taken, and `:drop` has
+`refused` in place of `paths`:
 
 ```elixir
 <Hob.UI.drop_target id="add" on_drag_enter={:over} on_drag_leave={:away} on_drop={:add}>
@@ -255,11 +272,11 @@ def handle_info({:drop, :add, %{refused: :too_large}}, socket), do: {:noreply, S
 `on_drag_over` comes with each move, `x` and `y` counted from the top left of the window.
 
 Buttons for the clipboard. `text` is `nil` if there is none. `paths` are files that were copied, on macOS
-and Windows; on Linux their names come as the text. Of more than 16 MiB there is only
-`refused: :too_large`:
+and Windows; macOS may give their names as `text` too. On Linux `paths` is empty, and the names come as
+`text` if the file manager offers them so. Of more than 16 MiB, or 100,000 files, there is only `refused: :too_large`:
 
 ```elixir
-<Hob.UI.button id="copy" label="Copy" clipboard_text={assigns.path} on_copy={:copied} />
+<Hob.UI.button id="copy" label="Copy" clipboard_text={@path} on_copy={:copied} />
 <Hob.UI.button id="paste" label="Paste" on_paste={:pasted} />
 
 def handle_info({:copy, :copied, _info}, socket), do: {:noreply, Socket.assign(socket, :hint, "Copied")}
@@ -284,8 +301,8 @@ window hears of it, so there is nothing to assign and nothing to refuse. The val
 ```elixir
 <text_surface
   id="note"
-  buffer={assigns.buffer}
-  geometry_ranges={assigns.mistakes}
+  buffer={@buffer}
+  geometry_ranges={@mistakes}
   on_transaction={:edited}
   on_selection={:selected}
   on_viewport={:rows}

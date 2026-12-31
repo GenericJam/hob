@@ -57,20 +57,45 @@ defmodule Hob.Tailwind do
 
   @type result :: %{style: keyword(), unknown: [String.t()]}
 
-  @spec normalize(String.t() | [String.t()] | nil) :: result()
-  def normalize(nil), do: %{style: [], unknown: []}
+  @typedoc "What a `class` attribute takes, as in HEEx: `nil` and `false` count for nothing."
+  @type classes :: String.t() | nil | false | [classes()]
 
-  def normalize(classes) when is_list(classes) do
-    classes
-    |> Enum.join(" ")
-    |> normalize()
-  end
-
+  @doc "The style that `classes` stand for, and those of them hob doesn't know."
+  @spec normalize(classes()) :: result()
   def normalize(classes) when is_binary(classes) do
     case cached(classes) do
       {:ok, result} -> result
       :error -> cache(classes, normalize_binary(classes))
     end
+  end
+
+  def normalize(classes), do: classes |> join!("a class") |> normalize()
+
+  @doc """
+  Makes one text of the value of a `class` attribute. Raises for anything else than `t:classes/0`,
+  with `owner` in the message.
+  """
+  @spec join!(classes(), String.t()) :: String.t()
+  def join!(classes, _owner) when is_binary(classes), do: classes
+
+  def join!(classes, owner), do: classes |> texts(owner) |> Enum.join(" ")
+
+  defp texts(text, _owner) when is_binary(text), do: [text]
+  defp texts(nothing, _owner) when nothing in [nil, false], do: []
+
+  defp texts(classes, owner) when is_list(classes) do
+    if List.improper?(classes),
+      do: refuse!(classes, owner),
+      else: Enum.flat_map(classes, &texts(&1, owner))
+  end
+
+  defp texts(other, owner), do: refuse!(other, owner)
+
+  @spec refuse!(term(), String.t()) :: no_return()
+  defp refuse!(other, owner) do
+    raise ArgumentError,
+          "#{owner} must be text, or a list of text in which nil and false are left out, as in " <>
+            ~s|class={["p-4", @on && "bg-red-500"]}; it has #{Hob.ValueKind.name(other)}|
   end
 
   @doc "Applies the configured warning or error policy to unsupported classes."

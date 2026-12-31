@@ -123,6 +123,42 @@ defmodule Hob.Native.A11yE2ETest do
     end
   end
 
+  # A button written as most people write one.
+  defmodule CounterView do
+    use Hob.View
+
+    import Hob.UI, only: [button: 1]
+
+    @impl Hob.View
+    def render(assigns) do
+      ~HOB"""
+      <div class="flex flex-col items-start w-full h-full gap-3 p-4 bg-white text-slate-900">
+        <.button id={1} phx-click="add">Add {@count}</.button>
+        <.button id={2} label={"Add #{@count}"} phx-click="add" />
+      </div>
+      """
+    end
+
+    @impl Hob.View
+    def handle_event("add", _event, assigns),
+      do: {:noreply, %{assigns | count: assigns.count * 1_000}}
+  end
+
+  defmodule CounterApp do
+    use Hob.Application
+
+    @impl Hob.Application
+    def mount(_args) do
+      {:ok,
+       [
+         window "Hob Text Between Tags E2E #{System.unique_integer([:positive])}" do
+           size(420, 200)
+           root(CounterView, count: 3)
+         end
+       ]}
+    end
+  end
+
   setup %{desktop: desktop} = context do
     # Component themes outlive runtimes; reproduce a preceding dark-themed test.
     if context[:dark_predecessor] do
@@ -204,6 +240,27 @@ defmodule Hob.Native.A11yE2ETest do
 
     assert %{announcements: [%{politeness: "polite", id: "status", previous: ""}]} =
              Inspector.announcements(runtime)
+  end
+
+  @tag app: CounterApp
+  test "the text between a button's tags is shown, names it, and a click on it arrives",
+       %{runtime: runtime} do
+    assert [%{role: "button", name: "Add 3", width: before}] = Inspector.find(runtime, 1)
+
+    assert %{snapshot: ~s(- button "Add 3" #1\n- button "Add 3" #2\n)} =
+             Inspector.aria_snapshot(runtime)
+
+    # It is drawn as the one with `label=`, to the pixel.
+    [between, written] =
+      for id <- [1, 2], do: Inspector.screenshot(runtime, nil, target: id)
+
+    assert between == written
+    assert between.width < 100
+
+    Inspector.click(runtime, role: "button", name: "Add 3", nth: 0)
+    assert %{pass: true} = Inspector.expect(runtime, nil, assigns: [:count], equals: 3_000)
+    assert [%{name: "Add 3000", width: grown}] = Inspector.find(runtime, 1)
+    assert grown > before
   end
 
   @tag app: ModalApp, dark_predecessor: true

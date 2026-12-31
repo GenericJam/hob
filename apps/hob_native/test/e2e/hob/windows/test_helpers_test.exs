@@ -205,7 +205,7 @@ defmodule Hob.Windows.TestHelpersE2ETest do
       ~HOB"""
       <div class="flex flex-col w-full h-full bg-white">
         <div :if={@around == nil} class="flex flex-col">{@things}</div>
-        <div :if={@around == :group} group={true} class="flex flex-col group"><div class={["flex flex-col", @class]}>{@things}</div></div>
+        <div :if={@around == :group} class="flex flex-col group"><div class={["flex flex-col", @class]}>{@things}</div></div>
         <Hob.UI.accordion :if={@around in [:folded, :unfolded, :disabled_part]} id="parts" disabled={@around == :disabled_part} expanded={if @around == :folded, do: [], else: ["part"]} on_change={:parts}>
           <Hob.UI.accordion_item id="part" title="Part">{@things}</Hob.UI.accordion_item>
         </Hob.UI.accordion>
@@ -247,9 +247,8 @@ defmodule Hob.Windows.TestHelpersE2ETest do
     %{around: nil, disabled: true},
     %{around: nil, loading: true},
     %{around: :group, class: "invisible"},
-    %{around: :group, class: "invisible hover:visible"},
     %{around: :group, class: "invisible group-hover:visible"},
-    %{around: :group, class: "invisible hover:bg-red-500"},
+    %{around: :group, class: "invisible group-hover:bg-red-500"},
     %{around: :folded},
     %{around: :unfolded},
     %{around: :disabled_part},

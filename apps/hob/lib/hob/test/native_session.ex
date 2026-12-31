@@ -43,22 +43,22 @@ defmodule Hob.Test.NativeSession do
   @spec render(UI.t(), module(), map() | keyword()) :: UI.t()
   def render(%UI{} = ui, view, assigns), do: call(ui, {:render, view, assigns})
 
-  @spec focus(UI.t(), String.t()) :: UI.t()
+  @spec focus(UI.t(), String.t() | integer()) :: UI.t()
   def focus(%UI{} = ui, target), do: call(ui, {:focus, target!(target)})
 
   @spec press(UI.t(), atom() | String.t(), keyword()) :: UI.t()
   def press(%UI{} = ui, key, opts \\ []), do: call(ui, {:press, key!(key), repeats!(opts)})
 
-  @spec click(UI.t(), String.t() | {number(), number()}) :: UI.t()
+  @spec click(UI.t(), String.t() | integer() | {number(), number()}) :: UI.t()
   def click(%UI{} = ui, {x, y}), do: call(ui, {:click, point!({x, y})})
   def click(%UI{} = ui, target), do: call(ui, {:click, target!(target)})
 
-  @spec hover(UI.t(), String.t()) :: UI.t()
+  @spec hover(UI.t(), String.t() | integer()) :: UI.t()
   def hover(%UI{} = ui, target), do: call(ui, {:hover, target!(target)})
 
   def drag(%UI{} = ui, from, to), do: call(ui, {:drag, point!(from), point!(to)})
 
-  @spec scroll(UI.t(), String.t(), keyword()) :: UI.t()
+  @spec scroll(UI.t(), String.t() | integer(), keyword()) :: UI.t()
   def scroll(%UI{} = ui, target, opts),
     do: call(ui, {:scroll, target!(target), scroll_opts!(opts)})
 
@@ -68,7 +68,7 @@ defmodule Hob.Test.NativeSession do
   @spec resize(UI.t(), {number(), number()}) :: UI.t()
   def resize(%UI{} = ui, size), do: call(ui, {:resize, size!(size)})
 
-  @spec bounds(UI.t(), String.t()) :: map()
+  @spec bounds(UI.t(), String.t() | integer()) :: map()
   def bounds(%UI{} = ui, target), do: call(ui, {:bounds, target!(target)})
 
   @spec settle(UI.t()) :: UI.t()
@@ -317,6 +317,8 @@ defmodule Hob.Test.NativeSession do
     end
   end
 
+  defp target!(target) when is_integer(target), do: target |> Hob.Schema.id_text() |> target!()
+
   defp target!(target) when is_binary(target) do
     if target != "" and byte_size(target) <= @max_target_bytes and String.valid?(target) do
       target
@@ -327,7 +329,11 @@ defmodule Hob.Test.NativeSession do
   end
 
   defp target!(target),
-    do: raise(ArgumentError, "expected target ID to be a string, got: #{inspect(target)}")
+    do:
+      raise(
+        ArgumentError,
+        "expected target ID to be a string or an integer, got: #{inspect(target)}"
+      )
 
   defp point!({x, y} = point) do
     if finite_number?(x) and finite_number?(y) and abs(x) <= @max_coordinate and

@@ -240,7 +240,8 @@ defmodule Hob.Inspector.A11y do
 
       blank?(element.name) ->
         finding("label", element, "#{what(element)} has no label",
-          fix: "give it a label (label= on a component, accessibility_label= on an input)"
+          fix:
+            "give it a label: label= on a component. A <text_input> takes none; use <UI.input label=...>"
         )
 
       true ->

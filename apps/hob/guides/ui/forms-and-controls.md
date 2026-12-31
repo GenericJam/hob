@@ -88,7 +88,7 @@ spaces. It reads as a multi-line text field.
 />
 ```
 
-Any element or `<button>` takes a `title`: the full text of a truncated label, shown
+A `<div>`, `<button>`, `<span>`, `<scroll>`, `<list>` or `<item>` takes a `title`: the full text of a truncated label, shown
 in the window as a tooltip after the pointer rests on it (or it has keyboard focus)
 for half a second, hidden on leave, press or Escape. Truncated text runs read in full
 to the inspector, which marks them `truncated`.

@@ -431,6 +431,7 @@ pub(crate) fn observed(
                 paths: paths
                     .paths()
                     .iter()
+                    .filter(|_path| !paths.is_too_large())
                     .map(|path| path.to_string_lossy().into_owned())
                     .collect(),
                 ..input("file_enter", at(*position))
