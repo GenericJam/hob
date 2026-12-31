@@ -5,10 +5,11 @@ defmodule Hob.UI.Collection.Validation do
 
   alias Hob.Element
   alias Hob.Element.RefusedError
+  alias Hob.Event.Tag
 
   def validate_event!(component, assigns, event) do
     value = Map.get(assigns, event) || Map.get(assigns, Atom.to_string(event))
-    tagged? = Enum.any?(Hob.Event.Tag.names(), fn {on, name} -> name == event and assigns[on] end)
+    tagged? = assigns[Tag.attribute(event)] != nil
 
     unless tagged? or (is_binary(value) and value != ""),
       do: raise(RefusedError.required(component, event))
@@ -332,7 +333,7 @@ defmodule Hob.UI.Collection.Validation do
 
   defp source_backed_collection?(assigns, item_ids),
     do:
-      not is_nil(Map.get(assigns, :"phx-range")) or assigns.offset != 0 or
+      Tag.bound?(assigns, :"phx-range") or assigns.offset != 0 or
         assigns.total_count != length(item_ids)
 
   defp validate_source_selection!(component, assigns, item_ids, value_name, index_name) do

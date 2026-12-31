@@ -85,6 +85,7 @@ defmodule Hob.MixProject do
         "guides/concepts/plugins.md",
         "guides/ui/components.md",
         "guides/ui/templates-and-elements.md",
+        "guides/ui/events.md",
         "guides/ui/forms-and-controls.md",
         "guides/ui/collections-and-data-views.md",
         "guides/ui/text-and-editing.md",

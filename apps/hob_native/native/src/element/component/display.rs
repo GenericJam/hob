@@ -127,15 +127,30 @@ pub(crate) fn start_file_read(
         .detach();
 }
 
-#[cfg(any(feature = "components", test))]
-pub(crate) fn bounded_clipboard_text(text: Option<String>) -> Option<String> {
-    hob_core::transfer::bounded_text(text)
+/// The text on the clipboard, and the files that were copied to it. `ClipboardItem::text` would
+/// give the files' names as a text, one after the other with nothing between them.
+#[cfg(feature = "components")]
+pub(crate) fn clipboard_payload(item: Option<gpui::ClipboardItem>) -> crate::TransferPayload {
+    let mut text = String::new();
+    let mut files = Vec::new();
+    for entry in item.iter().flat_map(|item| item.entries()) {
+        match entry {
+            gpui::ClipboardEntry::String(string) => text.push_str(string.text()),
+            gpui::ClipboardEntry::ExternalPaths(paths) => files.extend(paths.paths()),
+            gpui::ClipboardEntry::Image(_) => {}
+        }
+    }
+    let files = files.into_iter().map(std::path::PathBuf::as_path);
+    crate::TransferPayload::of(
+        hob_core::transfer::text(Some(text))
+            .and_then(|text| Ok((text, hob_core::transfer::paths(files)?))),
+    )
 }
 
 #[cfg(any(feature = "components", test))]
 #[derive(Clone, Debug)]
 pub(crate) enum FileDialogResult {
-    Selected { name: String, data: Vec<u8> },
+    Selected { name: Vec<u8>, data: Vec<u8> },
     Cancelled,
     Error(String),
 }
@@ -146,8 +161,8 @@ fn read_file(path: std::path::PathBuf, max_bytes: usize) -> FileDialogResult {
 
     let name = path
         .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "selected-file".to_string());
+        .map(|name| name.as_encoded_bytes().to_vec())
+        .unwrap_or_else(|| b"selected-file".to_vec());
     let file = match std::fs::File::open(path) {
         Ok(file) => file,
         Err(error) => return FileDialogResult::Error(error.to_string()),
@@ -167,20 +182,31 @@ fn read_file(path: std::path::PathBuf, max_bytes: usize) -> FileDialogResult {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "components")]
     #[test]
-    fn bounds_clipboard_text_before_emitting() {
+    fn the_clipboard_gives_its_text_or_the_files_copied_to_it() {
+        use gpui::{ClipboardEntry, ClipboardItem, ExternalPaths};
+
+        let text = clipboard_payload(Some(ClipboardItem::new_string("hello".into())));
+        assert_eq!(text.text.as_deref(), Some("hello"));
+        assert!(text.external_paths.is_empty());
+
+        let paths = ExternalPaths(smallvec::smallvec!["/tmp/a".into(), "/tmp/b".into()]);
+        let files = clipboard_payload(Some(ClipboardItem {
+            entries: vec![ClipboardEntry::ExternalPaths(paths)],
+        }));
+        assert_eq!(files.text, None);
+        let files = files.external_paths.iter().map(|path| &path.0[..]);
+        assert_eq!(files.collect::<Vec<_>>(), [&b"/tmp/a"[..], b"/tmp/b"]);
+
+        let long = "x".repeat(hob_core::transfer::MAX_TRANSFER_BYTES + 1);
+        let refused = clipboard_payload(Some(ClipboardItem::new_string(long)));
+        assert_eq!(refused.text, None);
         assert_eq!(
-            bounded_clipboard_text(Some("hello".to_string())),
-            Some("hello".to_string())
+            refused.refused,
+            Some(crate::event::TransferRefusal::TooLarge)
         );
-        assert_eq!(bounded_clipboard_text(Some(String::new())), None);
-        assert_eq!(
-            bounded_clipboard_text(Some(
-                "x".repeat(hob_core::transfer::MAX_TRANSFER_TEXT_BYTES + 1),
-            )),
-            None
-        );
-        assert_eq!(bounded_clipboard_text(None), None);
+        assert_eq!(clipboard_payload(None).refused, None);
     }
 
     #[test]
@@ -194,7 +220,7 @@ mod tests {
         }
         match read_file(path.clone(), 3) {
             FileDialogResult::Selected { name, data } => {
-                assert!(name.starts_with("hob-file-picker-"));
+                assert!(name.starts_with(b"hob-file-picker-"));
                 assert_eq!(data, vec![1, 2, 3]);
             }
             other => panic!("expected selected file, got {other:?}"),

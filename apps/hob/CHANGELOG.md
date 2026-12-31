@@ -79,6 +79,10 @@
   a `Hob.Window`; a view got an event it couldn't read, or none.
 - A control given without an event it needs, or with one it doesn't have, raises
   `Hob.Element.RefusedError`, which names both. It was an `ArgumentError`.
+- Dropped files come however many there are, and their paths are binaries that needn't be UTF-8. More than
+  64, or one such path, was refused without a word. A drop or a paste of more than 16 MiB isn't given, and
+  `Hob.Transfer.Payload` says so in `refused`; a paste of more than 1 MiB looked like an empty
+  clipboard. Copied files are in `external_paths` of a paste on macOS and Windows. (#63)
 
 ### Added
 
@@ -88,7 +92,9 @@
     and restarted if it dies. The window stays on the screen meanwhile. Native input arrives in
     `handle_info/2`; a click is always `{:click, tag, info}`, with the keys held in `info`.
     `Hob.Native.GPUI` in `hob_native` shows them. What it can't do yet is refused by name. (#12)
-  - `on_click={tag}` and `on_change={tag}` in `~HOB`, with any term as the tag.
+  - `on_click={tag}` in `~HOB`, with any term as the tag, arrives as `{:click, tag, info}`, and so does
+    every event of every element, each under its own name: `on_change`, `on_submit`, `on_range`,
+    `on_drop`, `on_transaction` and the others. The guide "Events of a window" has the table. (#63)
   - `Hob.Test.open_window!/3` opens a window in a test, without a screen or drawn by GPUI. `click/3`,
     `change/4`, `assigns/2`, `tree/2` and others take it, and a callback that raises fails the
     test. `Hob.Windows.observe/2` tells a tool what the windows handle. (#66)

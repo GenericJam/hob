@@ -9,7 +9,7 @@ defmodule Hob.Window.TreeTest do
   alias Hob.Window.Tree
 
   test "elements become plain maps, and anything else stays" do
-    click = Tag.encode(:save)
+    click = Tag.encode(:click, :save)
 
     assert %{type: :div, children: [%{type: :button, attrs: %{"phx-click": ^click}}]} =
              Tree.encode(~HOB"<div><button on_click={:save}>Save</button></div>")
@@ -19,11 +19,19 @@ defmodule Hob.Window.TreeTest do
 
   test "an event no window hears of is refused, however deep it is" do
     refused = [
+      {~HOB|<div><div phx-hit-test="moved"><text>a</text></div></div>|,
+       ~r/phx-hit-test on a div: .*never sends it/},
+      {~HOB|<div><div phx-hold="moved"><text>a</text></div></div>|,
+       ~r/phx-hold on a div: .*no event of that name/},
       {~HOB|<div><div phx-scroll="moved"><text>a</text></div></div>|,
-       ~r/phx-scroll on a div: .*only/},
-      {~HOB"<div><button on_press={:a}>a</button></div>", ~r/on_press on a button: .*only/},
+       ~r/phx-scroll on a div: .*never sends it/},
+      {~HOB"<div><div on_pointer={:a}></div></div>", ~r/on_pointer on a div without an id/},
+      {~HOB"<scroll on_bounds={:a}></scroll>", ~r/on_bounds on a scroll without an id/},
+      {~HOB"<div><button on_press={:a}>a</button></div>",
+       ~r/on_press on a button: .*no event of that name/},
       {~HOB"<div><text on_click={:a}>a</text></div>", ~r/on_click on a text: .*never sends it/},
-      {~HOB"<div on_change={:a}></div>", ~r/on_change on a div: .*never sends it/}
+      {~HOB"<div on_change={:a}></div>", ~r/on_change on a div: .*never sends it/},
+      {~HOB"<div on_submit={:a}></div>", ~r/on_submit on a div: .*never sends it/}
     ]
 
     for {element, message} <- refused,
@@ -42,11 +50,19 @@ defmodule Hob.Window.TreeTest do
     refute error.message =~ "secret"
   end
 
-  test "something that could be dragged, but dropped nowhere, is refused" do
-    assert_raise RefusedError, ~r/drag_id on a div: .*phx-item-drop/, fn ->
+  test "a drag that couldn't start, or a drop on nothing with a name, is refused" do
+    assert_raise RefusedError, ~r/on a div without a drag_id/, fn ->
       Tree.encode(~HOB"""
-      <div id="row" drag_id="row"></div>
+      <div id="row" on_drag_start={:row}></div>
       """)
+    end
+
+    assert_raise RefusedError, ~r/on_drop on a div without an id/, fn ->
+      Tree.encode(~HOB"<div on_drop={:row}></div>")
+    end
+
+    assert_raise RefusedError, ~r/on_drag_enter on a div: .*never sends it/, fn ->
+      Tree.encode(~HOB|<div id="row" on_drag_enter={:row}></div>|)
     end
   end
 end

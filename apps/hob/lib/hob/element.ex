@@ -57,7 +57,7 @@ defmodule Hob.Element do
 
   # `Hob.Window.Tree` has named them by now. A `Hob.View` would get a click it can't read.
   defp refuse_tags!(%__MODULE__{type: type, attrs: attrs} = element) do
-    for {on, name} <- Hob.Event.Tag.names(), {^on, tag} when tag != nil <- attrs do
+    for {on, tag} when tag != nil <- attrs, name = Hob.Event.Tag.native_name(on, type) do
       raise ArgumentError, "#{on} on a #{type} is for a Hob.Window; a Hob.View takes #{name}"
     end
 

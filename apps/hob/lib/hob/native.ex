@@ -22,8 +22,9 @@ defmodule Hob.Native do
   with `{:change, tag, value}` may hold anything back. No other event is sure to be answered.
 
   A queue has no limit. A click or an edit that was left out would be lost without a word, so a
-  window that is slow gets every one of them, late. Only a move may take the place of an older one
-  that is still waiting, as of a pointer or something dragged; none of the events below is one.
+  window that is slow gets every one of them, late. Only what says how things are now may take the
+  place of an older one that is still waiting: a `:move` of the pointer, a `:drag_over` of files, and a `:bounds`, `:scroll`,
+  `:range`, `:selection`, `:viewport`, `:caret` or `:geometry` with the same tag. All others come, and in their order.
 
   ## Events in the queue
 
@@ -31,13 +32,78 @@ defmodule Hob.Native do
 
   ### From an element
 
+  `tag` is the term the frame gave the element for this kind of event. The third element is what was
+  entered or chosen, or `info`: a map of facts about what happened, which is always there and may be
+  empty. New facts go into the map.
+
+  With `info`:
+
     * `{:click, tag, %{modifiers: modifiers}}` - a click on an element, or a menu item chosen
-      with the mouse, the keyboard or its shortcut. `tag` is the term the frame gave it, a list
-      of the keys held is always there, and `[]` is a plain click. The keys are `:primary`
-      (Command on a Mac, Ctrl elsewhere), `:ctrl` (on a Mac only), `:alt` and `:shift`.
-    * `{:change, tag, value}` - the user edited a control. `value` is the new value. A dialog's
-      open state is a value like any other: closing one is `{:change, tag, false}`, and it waits
-      for the answer.
+      with the mouse, the keyboard or its shortcut. A list of the keys held is always there, and
+      `[]` is a plain click. The keys are `:primary` (Command on a Mac, Ctrl elsewhere), `:ctrl` (on
+      a Mac only), `:alt` and `:shift`.
+    * `{:confirm, tag, %{}}` - Enter in a dialog, while no control in it has the focus.
+    * `{:focus, tag, %{}}` and `{:blur, tag, %{}}` - a field or button got the focus, or lost it.
+    * `{:range, tag, %{first: first, last: last}}` - a list needs these rows, counted from 0,
+      without `last`. It is asked when the list is first drawn, and again as it scrolls. Two numbers,
+      however long the list is.
+    * `{:pointer, tag, %{phase: phase, x: x, y: y, width: width, height: height}}` - the primary
+      button on the element. `phase` is `:down`, `:move` while it is held, or `:up`. `x` and `y` count
+      from the element's top left and go on outside of it, `width` and `height` are its size. Each
+      `:down` is followed by one `:up`, unless the element goes first.
+    * `{:bounds, tag, %{x: x, y: y, width: width, height: height}}` - where the element is in the
+      window, when it is first drawn and each time that changes.
+    * `{:scroll, tag, info}` - a `<scroll>` moved, or its size or content did: `offset_y`,
+      `max_offset_y`, `viewport_height` and `content_height`.
+    * `{:keydown, tag, %{key: key}}` and `{:keyup, tag, %{key: key}}` - a key in a `<text_input>`:
+      what it types, or its name, as `"a"`, `"A"` or `"escape"`.
+    * `{:drag_start, tag, %{drag_id: drag_id}}` and `{:drag_end, tag, %{drag_id: drag_id}}` - an
+      element with a `drag_id` is being dragged, and was let go, wherever that was.
+    * `{:drag_over, tag, %{drag_id: drag_id, side: side}}` - it is over this element now, over the
+      half that is `:before` or `:after` its middle.
+    * `{:drop, tag, %{drag_id: drag_id, side: side}}` - it was dropped on this element.
+    * `{:drag_enter, tag, %{paths: paths, x: x, y: y}}`, `{:drag_over, tag, %{x: x, y: y}}`,
+      `{:drag_leave, tag, %{x: x, y: y}}` and `{:drop, tag, %{paths: paths, x: x, y: y}}` - files of
+      another program, over a drop target and dropped on it. `x` and `y` count from the top left of
+      the window.
+      Paths are binaries, as the system has them, and needn't be UTF-8. A drop of more than 16 MiB of
+      paths has `refused: :too_large` in place of `paths`, and no `:drag_enter` came before it.
+    * `{:copy, tag, %{}}` - a text was put on the clipboard.
+    * `{:paste, tag, %{text: text, paths: paths}}` - what is on the clipboard, asked for by a button.
+      `text` is `nil` if there is none. `paths` are the files that were copied, where the system gives
+      them (macOS and Windows; on Linux their names come as the text). Of more than 16 MiB it is
+      `%{refused: :too_large}`.
+
+  From a `<text_surface>`, all with the `:revision` of its `Hob.Text.Buffer`:
+
+    * `{:transaction, tag, %{transaction: transaction, revision: revision}}` - the user edited the
+      text. It is in the buffer already, and `revision` is the one it made. Nothing waits for an
+      answer, unlike after a `:change`.
+    * `{:selection, tag, %{selections: selections, revision: revision}}` - what is selected.
+    * `{:viewport, tag, %{viewport: viewport, revision: revision}}` - the rows on the screen.
+    * `{:caret, tag, %{caret: caret, revision: revision}}` - where the caret is in the window.
+    * `{:geometry, tag, %{ranges: ranges, revision: revision}}` - where the `geometry_ranges` are.
+    * `{:hit, tag, %{position: position, revision: revision}}` - the place in the text of a click.
+
+  Lengths are in the points of the template, the unit of `w-[100px]`.
+
+  With a value:
+
+    * `{:change, tag, value}` - the user edited a control. `value` is the new value. The row chosen
+      in a list is a value like any other, and so is a dialog's open state: closing one is
+      `{:change, tag, false}`, and it waits for the answer.
+    * `{:submit, tag, text}` - Enter in a text field, with the whole text.
+    * `{:search, tag, text}` - what is typed in the search field of a combobox.
+    * `{:release, tag, number}` - a slider was let go, after its changes.
+    * `{:select, tag, value}` - an item of a dropdown menu was chosen.
+    * `{:activate, tag, id}` - a row was opened, with Enter or a double click, after the change that
+      chose it.
+    * `{:toggle, tag, id}` - a branch of a tree is to be folded or unfolded.
+    * `{:sort, tag, column_id}` - the head of a column was clicked.
+    * `{:cell_change, tag, [row_id, column_id]}` - another cell of a table was chosen.
+    * `{:link, tag, link}` - a link in rich text was followed.
+    * `{:file, tag, result}` - the file the user picked: `{:ok, %{name: name, data: data}}`,
+      with the name as a binary like any path, `:cancelled` or `{:error, reason}`.
 
   ### About the window
 
@@ -176,7 +242,52 @@ defmodule Hob.Native do
 
   @type element_event ::
           {:click, tag :: term(), %{modifiers: [modifier()]}}
+          | {:confirm | :focus | :blur, tag :: term(), %{}}
           | {:change, tag :: term(), value :: term()}
+          | {:submit | :search | :select | :link, tag :: term(), String.t()}
+          | {:activate | :toggle | :sort, tag :: term(), id :: String.t()}
+          | {:cell_change, tag :: term(), [id :: String.t()]}
+          | {:release, tag :: term(), number()}
+          | {:range, tag :: term(), %{first: non_neg_integer(), last: non_neg_integer()}}
+          | {:pointer, tag :: term(),
+             %{
+               phase: :down | :move | :up,
+               x: number(),
+               y: number(),
+               width: number(),
+               height: number()
+             }}
+          | {:bounds, tag :: term(),
+             %{x: number(), y: number(), width: number(), height: number()}}
+          | {:scroll, tag :: term(),
+             %{
+               offset_y: number(),
+               max_offset_y: number(),
+               viewport_height: number(),
+               content_height: number()
+             }}
+          | {:keydown | :keyup, tag :: term(), %{key: String.t()}}
+          | {:drag_start | :drag_end, tag :: term(), %{drag_id: String.t()}}
+          | {:drag_over | :drop, tag :: term(), %{drag_id: String.t(), side: :before | :after}}
+          | {:drag_enter | :drop, tag :: term(), %{paths: [binary()], x: number(), y: number()}}
+          | {:drop, tag :: term(), %{refused: :too_large, x: number(), y: number()}}
+          | {:drag_over | :drag_leave, tag :: term(), %{x: number(), y: number()}}
+          | {:copy, tag :: term(), %{}}
+          | {:transaction, tag :: term(),
+             %{transaction: Hob.Text.Transaction.t(), revision: non_neg_integer()}}
+          | {:selection, tag :: term(),
+             %{selections: [Hob.Text.Selection.t()], revision: non_neg_integer()}}
+          | {:viewport, tag :: term(),
+             %{viewport: Hob.Text.Viewport.t(), revision: non_neg_integer()}}
+          | {:caret, tag :: term(),
+             %{caret: Hob.Text.CaretGeometry.t(), revision: non_neg_integer()}}
+          | {:geometry, tag :: term(),
+             %{ranges: [Hob.Text.RangeGeometry.t()], revision: non_neg_integer()}}
+          | {:hit, tag :: term(), %{position: Hob.Text.Position.t(), revision: non_neg_integer()}}
+          | {:paste, tag :: term(), %{text: String.t() | nil, paths: [binary()]}}
+          | {:paste, tag :: term(), %{refused: :too_large}}
+          | {:file, tag :: term(),
+             {:ok, %{name: binary(), data: binary()}} | :cancelled | {:error, String.t()}}
 
   @type window_event :: {:window, :close_request}
 

@@ -92,6 +92,27 @@ defmodule Hob.Test.WindowTest do
     def handle_close(socket), do: {:stay, socket}
   end
 
+  defmodule Heard do
+    @moduledoc false
+    use Hob.Window
+
+    @impl Hob.Window
+    def mount(_args, _session, socket), do: {:ok, Socket.assign(socket, :heard, nil)}
+
+    @impl Hob.Window
+    def render(_assigns) do
+      ~HOB"""
+      <div>
+        <div id="row" on_click={{:pick, 1}} on_drop={{:drop, 1}}><text>Milk</text></div>
+        <Hob.UI.input id="name" label="Name" value="" on_change={{:name, 1}} on_submit={{:add, 1}} />
+      </div>
+      """
+    end
+
+    @impl Hob.Window
+    def handle_info(message, socket), do: {:noreply, Socket.assign(socket, :heard, message)}
+  end
+
   describe "looking" do
     test "shows the assigns, the tree as it was written and its words" do
       window = open_window!(Notes, %{title: "Milk"}, session: %{user: "Ada"})
@@ -148,6 +169,21 @@ defmodule Hob.Test.WindowTest do
       assert window |> click(save) |> assigns() |> Map.fetch!(:saved) == 1
       event = {:click, "named", %{modifiers: []}}
       assert window |> dispatch(event) |> assigns() |> Map.fetch!(:saved) == :named
+    end
+
+    test "a window hears the whole message, with the tag as the template has it" do
+      window = open_window!(Heard)
+      row = find!(tree(window), on_drop: {:drop, 1})
+      name = find!(tree(window), id: "name")
+      heard = fn window -> assigns(window).heard end
+
+      assert window |> click({:pick, 1}) |> heard.() == {:click, {:pick, 1}, %{modifiers: []}}
+      assert window |> click(row) |> heard.() == {:click, {:pick, 1}, %{modifiers: []}}
+      assert window |> change({:name, 1}, "a") |> heard.() == {:change, {:name, 1}, "a"}
+      assert window |> change(name, "b") |> heard.() == {:change, {:name, 1}, "b"}
+
+      for event <- [{:drop, {:drop, 1}, %{x: 1}}, {:submit, {:add, 1}, "c"}],
+          do: assert(window |> dispatch(event) |> heard.() == event)
     end
 
     test "a menu item is clicked by its tag" do

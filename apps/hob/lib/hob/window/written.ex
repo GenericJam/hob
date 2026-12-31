@@ -9,8 +9,8 @@ defmodule Hob.Window.Written do
 
   alias Hob.Event.Tag
 
-  @names Keyword.values(Tag.names())
-  @written Map.new(Tag.names(), fn {on, name} -> {name, on} end)
+  @names Tag.names() |> Keyword.values() |> Enum.uniq()
+  @written Map.new(@names, &{&1, Tag.attribute(&1)})
 
   @doc "Anything but an encoded element is left alone."
   @spec tree(term()) :: term()
@@ -29,7 +29,7 @@ defmodule Hob.Window.Written do
     attrs =
       Enum.reduce(@names, attrs, fn name, attrs ->
         case attrs do
-          %{^name => value} when is_binary(value) -> %{attrs | name => Tag.decode(value)}
+          %{^name => value} when is_binary(value) -> %{attrs | name => tag(value)}
           _none -> attrs
         end
       end)
@@ -41,10 +41,15 @@ defmodule Hob.Window.Written do
 
   defp attribute({name, value}) when is_binary(value) do
     case @written do
-      %{^name => on} -> {on, Tag.decode(value)}
+      %{^name => on} -> {on, tag(value)}
       _other -> {name, value}
     end
   end
 
   defp attribute(attribute), do: attribute
+
+  defp tag(value) do
+    {_kind, tag} = Tag.decode(value)
+    tag
+  end
 end

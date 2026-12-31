@@ -1213,6 +1213,9 @@ defmodule Hob.Inspector do
     over = if zone, do: " (it was over drop target #{name(zone)})", else: ""
 
     cond do
+      dropped && dropped.value.payload.refused ->
+        "refused: drop target #{dropped.value.target_id} was offered more than 16 MiB of paths"
+
       dropped ->
         "dropped on #{dropped.value.target_id}"
 
@@ -1227,8 +1230,7 @@ defmodule Hob.Inspector do
         "no drop: drop target #{name(zone)} has no phx-drop handler"
 
       true ->
-        "rejected: drop target #{name(zone)} took no drop (it refuses more than 64 paths, " <>
-          "a path over 4 KiB, over 256 KiB of paths in all, or one that isn't valid UTF-8)"
+        "rejected: drop target #{name(zone)} took no drop"
     end
   end
 

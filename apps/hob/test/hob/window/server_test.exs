@@ -43,7 +43,7 @@ defmodule Hob.Window.ServerTest do
 
       assert_received {:hob_fake, :open, ^id, %{tree: %{type: :div, children: [a, _b]}}, 0}
       assert %{type: :button, attrs: %{id: "a", "phx-click": click}} = a
-      assert Tag.decode(click) == {:pick, "a"}
+      assert Tag.decode(click) == {:click, {:pick, "a"}}
     end
 
     test "with a mistake in it counts as a render/1 that raised", %{windows: windows} do
@@ -214,10 +214,10 @@ defmodule Hob.Window.ServerTest do
       log =
         capture_log(fn ->
           Fake.click(id, &count/1)
-          for _try <- 1..7, do: assert_receive({:hob_fake, :refused, ^id}, 2_000)
+          for _try <- 1..7, do: assert_receive({:hob_fake, :refused, ^id})
           # The next change is worth new tries, but not another line.
           Fake.click(id, &count/1)
-          for _try <- 1..7, do: assert_receive({:hob_fake, :refused, ^id}, 2_000)
+          for _try <- 1..7, do: assert_receive({:hob_fake, :refused, ^id})
           await_drained(windows, id)
         end)
 

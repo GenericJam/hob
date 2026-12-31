@@ -56,6 +56,13 @@ The published crate `gpui_platform_linux` 0.3.0 from crates.io, substituted thro
   an Expose would draw. `hob_nif`'s `covered.rs` calls it so the inspector reads a covered
   window. Only a window the Composite extension doesn't redirect is ever reported obscured
   (`Xvfb -extension Composite`).
+- **All dropped files on X11** (`src/linux/x11/client.rs`, `INCR` in `window.rs`): upstream reads the
+  first 4 KB of the list of files a drag brings, asks for the list again at each move until it is
+  there, takes nothing from a source that sends it in pieces (INCR), and forgets a drop that comes before
+  the list. `Xdnd` keeps track of the one request, `xdnd_take_property` reads all of a piece and
+  `xdnd_files_arrived` tells the window. `uri_list_paths` keeps bytes that aren't UTF-8. The list of
+  files is taken from a source that offers a text first. Tested by `file_drop_test.exs` and
+  `windows/transfers_test.exs` with a drag through the X server, and in the file.
 - **Window geometry follows the client inset** (`src/linux/wayland/window.rs`,
   `set_client_inset`): a toplevel's geometry is set again when the inset changes. Upstream
   sets it only at the next configure; until then the shadow counts as part of the window, and

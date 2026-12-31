@@ -55,7 +55,7 @@ defmodule Hob.Transfer.EventTest do
              x: 12.5,
              y: 24,
              coordinate_space: "template_points",
-             payload: %{text: nil, external_paths: ["/display/tmp/a"]}
+             payload: %{text: nil, external_paths: ["/display/tmp/a"], refused: nil}
            }
   end
 

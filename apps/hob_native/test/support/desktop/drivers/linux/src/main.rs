@@ -1,12 +1,14 @@
-use std::{env, error::Error, fs::File, io, io::Write, process, thread};
+use std::{env, error::Error, fs::File, io, io::Write, process, thread, time::Duration};
 use x11rb::{
     connection::Connection,
     properties::WmSizeHints,
     protocol::{
+        xinput,
         xproto::{
             AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConfigureWindowAux,
-            ConnectionExt, CreateWindowAux, EventMask, ImageFormat, PropMode, WindowClass,
-            KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
+            ConnectionExt, CreateWindowAux, EventMask, ImageFormat, PropMode, Property,
+            SelectionNotifyEvent, WindowClass, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
+            SELECTION_NOTIFY_EVENT,
         },
         xtest::ConnectionExt as _,
         Event,
@@ -29,11 +31,20 @@ fn main() -> Result<(), Box<dyn Error>> {
         [command] if command == "stale-window-manager" => stale_window_manager(),
         [command] if command == "clear-window-manager" => clear_window_manager(),
         [command, actions @ ..] if command == "keys" => keys(actions),
+        [command, window] if command == "watch-keys" => watch_keys(window.parse()?),
+        [command, delay, names @ ..] if command == "tap-keys" => tap_keys(delay.parse()?, names),
+        [command, window, x, y, list, how @ ..] if command == "drag-files" => drag_files(
+            window.parse()?,
+            (x.parse()?, y.parse()?),
+            &std::fs::read(list)?,
+            how,
+        ),
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "usage: hob-e2e-driver close-window WINDOW_ID | minimum-size WINDOW_ID | \
              capture-window WINDOW_ID PATH | window-manager | stale-window-manager | \
-             clear-window-manager | keys (down|up KEY)...",
+             clear-window-manager | keys (down|up KEY)... | watch-keys WINDOW_ID | \
+             tap-keys DELAY_MS KEY... | drag-files WINDOW_ID X Y LIST_PATH [in-pieces] [drop-first]",
         )
         .into()),
     }
@@ -77,14 +88,135 @@ fn minimum_size(window: u32) -> Result<(), Box<dyn Error>> {
 /// Presses and releases keys through XTest, to the focused window, all in one request
 /// batch: the X server queues the events together, so the app reads them in one go.
 /// `KEY` is a keysym name (see `keysym`).
+/// Presses and releases each key, `delay` ms after the one before. Both go to the server in one
+/// batch: a key that stays down while this program gets no processor time would be repeated.
+/// (xdotool waits in between, and switching the repeat off doesn't always reach XTest's keyboard.)
+fn tap_keys(delay: u64, keys: &[String]) -> Result<(), Box<dyn Error>> {
+    let (connection, _screen) = x11rb::connect(None)?;
+    let keyboard = Keyboard::of(&connection)?;
+    let keycodes = keys
+        .iter()
+        .map(|key| keyboard.keycode(key))
+        .collect::<Result<Vec<_>, _>>()?;
+    for keycode in keycodes {
+        for event in [KEY_PRESS_EVENT, KEY_RELEASE_EVENT] {
+            connection.xtest_fake_input(event, keycode, CURRENT_TIME, x11rb::NONE, 0, 0, 0)?;
+        }
+        connection.flush()?;
+        thread::sleep(Duration::from_millis(delay));
+    }
+    connection.get_input_focus()?.reply()?;
+    Ok(())
+}
+
+/// Which key makes which symbol.
+struct Keyboard {
+    first: u8,
+    per_keycode: usize,
+    symbols: Vec<u32>,
+}
+
+impl Keyboard {
+    fn of(connection: &RustConnection) -> Result<Self, Box<dyn Error>> {
+        let setup = connection.setup();
+        let first = setup.min_keycode;
+        let mapping = connection
+            .get_keyboard_mapping(first, setup.max_keycode - first + 1)?
+            .reply()?;
+        Ok(Self {
+            first,
+            per_keycode: usize::from(mapping.keysyms_per_keycode),
+            symbols: mapping.keysyms,
+        })
+    }
+
+    fn keycode(&self, name: &str) -> Result<u8, Box<dyn Error>> {
+        let invalid = |message: String| io::Error::new(io::ErrorKind::InvalidInput, message);
+        let symbol = keysym(name).ok_or_else(|| invalid(format!("unknown key {name}")))?;
+        let index = self
+            .symbols
+            .chunks(self.per_keycode)
+            .position(|symbols| symbols.contains(&symbol))
+            .ok_or_else(|| invalid(format!("no keycode for {name}")))?;
+        Ok(self.first + u8::try_from(index)?)
+    }
+
+    /// The name `keycode` takes, of the symbol the key makes by itself.
+    fn name(&self, keycode: u8) -> String {
+        let row = usize::from(keycode - self.first) * self.per_keycode;
+        match self.symbols.get(row) {
+            Some(0xff08) => "BackSpace".to_string(),
+            Some(0x0020) => "space".to_string(),
+            Some(&symbol) => char::from_u32(symbol).map_or(symbol.to_string(), String::from),
+            None => keycode.to_string(),
+        }
+    }
+}
+
+/// Until its input ends, writes a line for every key: `pressed KEY` for one that was really pressed,
+/// and `delivered KEY` or `repeated KEY` for each press the server gave the window. A key that is
+/// held down repeats: the window gets more presses, and there is no raw event for them.
+fn watch_keys(window: u32) -> Result<(), Box<dyn Error>> {
+    use xinput::{ConnectionExt as _, Device, EventMask as XiMask, XIEventMask};
+
+    let (connection, screen) = x11rb::connect(None)?;
+    let setup = connection.setup();
+    let root = setup.roots[screen].root;
+    let keyboard = Keyboard::of(&connection)?;
+
+    connection.xinput_xi_query_version(2, 2)?.reply()?;
+    connection.xinput_xi_select_events(
+        root,
+        &[XiMask {
+            deviceid: Device::ALL_MASTER.into(),
+            mask: vec![XIEventMask::RAW_KEY_PRESS],
+        }],
+    )?;
+    // Any number of programs may ask for these, and the window's own still gets them all. Not so in
+    // XInput's form, which has a mark for repeats: who asks for that takes them from the window.
+    connection
+        .change_window_attributes(
+            window,
+            &ChangeWindowAttributesAux::new().event_mask(EventMask::KEY_PRESS),
+        )?
+        .check()?;
+
+    thread::spawn(|| {
+        let _ = io::copy(&mut io::stdin(), &mut io::sink());
+        process::exit(0);
+    });
+    let mut out = io::stdout();
+    writeln!(out, "watching")?;
+    out.flush()?;
+
+    // Really pressed, and not delivered yet.
+    let mut pressed = Vec::new();
+    loop {
+        match connection.wait_for_event()? {
+            Event::XinputRawKeyPress(key) => {
+                let keycode = u8::try_from(key.detail)?;
+                pressed.push(keycode);
+                writeln!(out, "pressed {} {}", keyboard.name(keycode), key.time)?;
+            }
+            Event::KeyPress(key) => {
+                let how = match pressed.iter().position(|keycode| *keycode == key.detail) {
+                    Some(at) => {
+                        pressed.remove(at);
+                        "delivered"
+                    }
+                    None => "repeated",
+                };
+                writeln!(out, "{how} {} {}", keyboard.name(key.detail), key.time)?;
+            }
+            _ => continue,
+        }
+        out.flush()?;
+    }
+}
+
 fn keys(keys: &[String]) -> Result<(), Box<dyn Error>> {
     let (connection, _screen) = x11rb::connect(None)?;
-    let setup = connection.setup();
-    let (min_keycode, max_keycode) = (setup.min_keycode, setup.max_keycode);
-    let mapping = connection
-        .get_keyboard_mapping(min_keycode, max_keycode - min_keycode + 1)?
-        .reply()?;
-    let per_keycode = usize::from(mapping.keysyms_per_keycode);
+    let keyboard = Keyboard::of(&connection)?;
     let invalid = |message: String| io::Error::new(io::ErrorKind::InvalidInput, message);
 
     if !keys.len().is_multiple_of(2) {
@@ -96,13 +228,7 @@ fn keys(keys: &[String]) -> Result<(), Box<dyn Error>> {
             "up" => KEY_RELEASE_EVENT,
             action => return Err(invalid(format!("keys: {action} is not down or up")).into()),
         };
-        let keysym = keysym(&pair[1]).ok_or_else(|| invalid(format!("unknown key {}", pair[1])))?;
-        let index = mapping
-            .keysyms
-            .chunks(per_keycode)
-            .position(|keysyms| keysyms.contains(&keysym))
-            .ok_or_else(|| invalid(format!("no keycode for {}", pair[1])))?;
-        let keycode = min_keycode + u8::try_from(index)?;
+        let keycode = keyboard.keycode(&pair[1])?;
         connection.xtest_fake_input(event, keycode, CURRENT_TIME, x11rb::NONE, 0, 0, 0)?;
     }
     // A round trip: the server has handled the fake input before this returns.
@@ -266,4 +392,123 @@ fn capture_window(window: u32, path: &str) -> Result<(), Box<dyn Error>> {
         file.write_all(&padding)?;
     }
     Ok(())
+}
+
+/// Drags files onto a window and drops them at a point of it, as a file manager does (XDND 5).
+/// `list` is the `text/uri-list` it offers. `in-pieces` sends that in pieces of 64 KB (INCR), as
+/// toolkits do with a long one, and `drop-first` drops before the window has been given it.
+/// Returns once the window has said that it is done.
+fn drag_files(
+    window: u32,
+    (x, y): (i16, i16),
+    list: &[u8],
+    how: &[String],
+) -> Result<(), Box<dyn Error>> {
+    let in_pieces = how.iter().any(|word| word == "in-pieces");
+    let drop_first = how.iter().any(|word| word == "drop-first");
+    let (connection, screen) = x11rb::connect(None)?;
+    let root = connection.setup().roots[screen].root;
+    let source = connection.generate_id()?;
+    let aux = CreateWindowAux::new();
+    let class = WindowClass::INPUT_ONLY;
+    connection
+        .create_window(0, source, root, 0, 0, 1, 1, 0, class, 0, &aux)?
+        .check()?;
+    let selection = atom(&connection, b"XdndSelection")?;
+    let uri_list = atom(&connection, b"text/uri-list")?;
+    let incr = atom(&connection, b"INCR")?;
+    let finished = atom(&connection, b"XdndFinished")?;
+    let copy = atom(&connection, b"XdndActionCopy")?;
+    connection
+        .set_selection_owner(source, selection, CURRENT_TIME)?
+        .check()?;
+
+    let tell = |name: &[u8], data: [u32; 5]| -> Result<(), Box<dyn Error>> {
+        let message = ClientMessageEvent::new(32, window, atom(&connection, name)?, data);
+        connection
+            .send_event(false, window, EventMask::NO_EVENT, message)?
+            .check()?;
+        Ok(())
+    };
+    let drop_files = || tell(b"XdndDrop", [source, 0, CURRENT_TIME, 0, 0]);
+    let at = connection
+        .translate_coordinates(window, root, x, y)?
+        .reply()?;
+    let place = (u32::from(at.dst_x as u16) << 16) | u32::from(at.dst_y as u16);
+    connection
+        .warp_pointer(x11rb::NONE, window, 0, 0, 0, 0, x, y)?
+        .check()?;
+    tell(b"XdndEnter", [source, 5 << 24, uri_list, 0, 0])?;
+    tell(b"XdndPosition", [source, 0, place, CURRENT_TIME, copy])?;
+
+    let mut pieces = list.chunks(65_536);
+    let mut sending = None;
+    let mut dropped = false;
+    loop {
+        match connection.wait_for_event()? {
+            Event::SelectionRequest(request) => {
+                if drop_first {
+                    drop_files()?;
+                    dropped = true;
+                    // Long enough for the window to have read it.
+                    thread::sleep(std::time::Duration::from_millis(200));
+                }
+                let (to, property) = (request.requestor, request.property);
+                if in_pieces {
+                    let watched =
+                        ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE);
+                    connection.change_window_attributes(to, &watched)?.check()?;
+                    let size = [u32::try_from(list.len())?];
+                    connection
+                        .change_property32(PropMode::REPLACE, to, property, incr, &size)?
+                        .check()?;
+                    sending = Some(property);
+                } else {
+                    connection
+                        .change_property8(PropMode::REPLACE, to, property, request.target, list)?
+                        .check()?;
+                }
+                let notice = SelectionNotifyEvent {
+                    response_type: SELECTION_NOTIFY_EVENT,
+                    sequence: 0,
+                    time: request.time,
+                    requestor: to,
+                    selection: request.selection,
+                    target: request.target,
+                    property,
+                };
+                connection
+                    .send_event(false, to, EventMask::NO_EVENT, notice)?
+                    .check()?;
+                if !in_pieces && !dropped {
+                    drop_files()?;
+                    dropped = true;
+                }
+            }
+            // The window has taken a piece: the next, and at last an empty one.
+            Event::PropertyNotify(notice)
+                if Some(notice.atom) == sending && notice.state == Property::DELETE =>
+            {
+                let piece = pieces.next().unwrap_or_default();
+                connection
+                    .change_property8(
+                        PropMode::REPLACE,
+                        notice.window,
+                        notice.atom,
+                        uri_list,
+                        piece,
+                    )?
+                    .check()?;
+                if piece.is_empty() {
+                    sending = None;
+                    if !dropped {
+                        drop_files()?;
+                        dropped = true;
+                    }
+                }
+            }
+            Event::ClientMessage(message) if message.type_ == finished => return Ok(()),
+            _ => {}
+        }
+    }
 }

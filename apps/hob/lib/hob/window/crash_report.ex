@@ -31,24 +31,15 @@ defmodule Hob.Window.CrashReport do
     end
   end
 
-  @ui_events [
-    :click,
-    :change,
-    :submit,
-    :select,
-    :focus,
-    :blur,
-    :keydown,
-    :keyup,
-    :drop,
-    :command,
-    :menu,
-    :scroll,
-    :pointer,
-    :window,
-    :appearance,
-    :ui_scale
-  ]
+  # What an element sends, and what comes from elsewhere or not yet.
+  @ui_events Hob.Event.Tag.kinds() ++
+               [
+                 :command,
+                 :menu,
+                 :window,
+                 :appearance,
+                 :ui_scale
+               ]
 
   @doc "Re-raises a callback's failure redacted, before it becomes the process's exit reason."
   @spec reraise(:error | :exit | :throw, term(), Exception.stacktrace()) :: no_return()
@@ -154,9 +145,6 @@ defmodule Hob.Window.CrashReport do
   def message({:hob_events, id}) when is_integer(id), do: {:hob_events, id}
   def message({:"$gen_cast", request}), do: {:"$gen_cast", message(request)}
   def message({:"$gen_call", _from, request}), do: {:"$gen_call", :redacted, message(request)}
-
-  # The key itself, not a tag from the source.
-  def message({event, _key}) when event in [:keydown, :keyup], do: {event, :redacted}
 
   def message({event, tag}) when event in @ui_events do
     {event, name(tag)}
