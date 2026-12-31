@@ -65,22 +65,14 @@ defmodule Hob.UI.Form do
             "Hob.UI.field/1 :style must be a keyword list or map; got: #{inspect(style)}"
     end
 
-    case Map.get(assigns, :class) do
-      nil ->
-        if(style in [[], %{}], do: [], else: [style: style])
+    class = Hob.Tailwind.join!(Map.get(assigns, :class), "Hob.UI.field/1 :class")
+    %{style: class_style, unknown: unknown} = Hob.Tailwind.normalize(class)
+    :ok = Hob.Tailwind.handle_unknown!(unknown)
+    merged_style = merge_styles(class_style, style)
 
-      class when is_binary(class) ->
-        %{style: class_style, unknown: unknown} = Hob.Tailwind.normalize(class)
-        :ok = Hob.Tailwind.handle_unknown!(unknown)
-        merged_style = merge_styles(class_style, style)
-
-        []
-        |> put_attr(:style, merged_style, merged_style not in [[], %{}])
-        |> put_attr(:class, Enum.join(unknown, " "), unknown != [])
-
-      class ->
-        raise ArgumentError, "Hob.UI.field/1 :class must be a string; got: #{inspect(class)}"
-    end
+    []
+    |> put_attr(:style, merged_style, merged_style not in [[], %{}])
+    |> put_attr(:class, Enum.join(unknown, " "), unknown != [])
   end
 
   defp merge_styles(class_style, style) when is_list(style), do: Keyword.merge(class_style, style)

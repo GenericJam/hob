@@ -34,22 +34,31 @@ defmodule Hob.Element do
   end
 
   def to_payload(text) when is_binary(text), do: text
-  def to_payload(value) when is_integer(value) or is_float(value) or is_atom(value), do: value
+  def to_payload(value) when is_number(value) or is_atom(value), do: to_string(value)
+
+  def to_payload(value) do
+    raise ArgumentError,
+          "what stands between the tags must be an element, text, a number or an atom; turn " <>
+            "anything else into text, as with to_string/1; got: #{inspect(value)}"
+  end
 
   defp payload(%__MODULE__{} = element) do
+    :ok = Hob.Schema.validate_primitive_attrs!(element.attrs, element.type)
+
     attrs =
       element
       |> refuse_tags!()
       |> name_live_region()
       |> validated_primitive_attrs()
-      |> normalize_class_attr()
+      |> normalize_class_attr(element.type)
       |> attrs_to_payload()
       |> put_extension_version(element.type)
 
     %{
       type: element.type,
       attrs: attrs,
-      children: Enum.map(element.children, &payload/1)
+      # `nil` is nothing, as in HEEx: `{@note && @note.title}`.
+      children: for(child <- element.children, child != nil, do: payload(child))
     }
   end
 
@@ -179,20 +188,22 @@ defmodule Hob.Element do
     end
   end
 
-  defp normalize_class_attr(attrs) do
+  defp normalize_class_attr(attrs, type) do
     case Keyword.fetch(attrs, :class) do
-      {:ok, class} when is_binary(class) ->
-        %{style: class_style, unknown: unknown} = Hob.Tailwind.normalize(class)
+      {:ok, class} ->
+        text = Hob.Tailwind.join!(class, "#{type} :class")
+        %{style: class_style, unknown: unknown} = Hob.Tailwind.normalize(text)
         :ok = Hob.Tailwind.handle_unknown!(unknown)
-        style = merge_styles(class_style, Keyword.get(attrs, :style, []))
+        style = merge_styles(class_style, Keyword.get(attrs, :style) || [])
 
         attrs
         |> Keyword.delete(:class)
         |> put_attr(:style, style, style != [])
         |> put_attr(:class, Enum.join(unknown, " "), unknown != [])
 
-      _other ->
-        attrs
+      :error ->
+        # The native side takes a style as a list.
+        if is_map(attrs[:style]), do: Keyword.update!(attrs, :style, &Map.to_list/1), else: attrs
     end
   end
 

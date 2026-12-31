@@ -468,6 +468,73 @@ defmodule Hob.Schema do
     assigns
   end
 
+  # `id` names any of them for tests and the inspector. The controls check their own attributes.
+  @primitive_attrs for %Component{} = component <- @components,
+                       not String.starts_with?(Atom.to_string(component.tag), "ui_"),
+                       into: %{},
+                       do:
+                         {component.tag,
+                          Map.new(
+                            [id: :string, class: :class, style: :style] ++
+                              component.attrs ++
+                              Enum.map(component.events, fn {_event, name} -> {name, :event} end)
+                          )}
+
+  @doc """
+  Raises for an attribute of a lowercase tag that hob would pass over in silence: an unknown name,
+  or a value of the wrong shape. `nil` is an attribute that isn't there.
+  """
+  @spec validate_primitive_attrs!(keyword(), atom()) :: :ok
+  def validate_primitive_attrs!(attrs, tag) do
+    case @primitive_attrs do
+      %{^tag => types} ->
+        for {name, value} when value != nil <- attrs,
+            do: validate_primitive!(types, tag, name, value)
+
+        :ok
+
+      _a_component_or_unknown ->
+        :ok
+    end
+  end
+
+  # What `class` takes is checked where it is read, in `Hob.Element`.
+  defp validate_primitive!(types, tag, name, value) do
+    case types do
+      %{^name => :class} -> :ok
+      %{^name => :style} -> validate_style!(tag, value)
+      %{^name => :event} -> validate_event!(tag, name, value)
+      %{^name => type} -> validate_attr!(tag, name, type, value)
+      _unknown -> unknown_attr!(types, tag, name)
+    end
+  end
+
+  defp validate_style!(_tag, style) when is_list(style) or is_map(style), do: :ok
+
+  defp validate_style!(tag, style),
+    do: invalid_attr!(tag, :style, "a keyword list or a map", style)
+
+  defp validate_event!(_tag, _name, event) when is_binary(event) and event != "", do: :ok
+
+  defp validate_event!(tag, name, event),
+    do: invalid_attr!(tag, name, "a non-empty string", event)
+
+  defp unknown_attr!(types, tag, name) do
+    # `Hob.Element` has words of its own for the tags of a `Hob.Window`.
+    cond do
+      Keyword.has_key?(Hob.Event.Tag.names(), name) ->
+        :ok
+
+      Hob.Event.Tag.event?(name) ->
+        raise unheard(name, tag)
+
+      true ->
+        nearest = Hob.Nearest.find(name, Map.keys(types))
+        hint = if nearest, do: "; did you mean #{inspect(nearest)}?", else: ""
+        raise ArgumentError, "#{tag} received unsupported attributes: #{inspect(name)}#{hint}"
+    end
+  end
+
   defp validate_declared_attrs!(assigns, component) do
     Enum.each(component.attrs, fn {name, type} ->
       case {type, Map.fetch(assigns, name)} do

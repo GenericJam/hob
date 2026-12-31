@@ -57,19 +57,37 @@ defmodule Hob.Tailwind do
 
   @type result :: %{style: keyword(), unknown: [String.t()]}
 
-  @spec normalize(String.t() | [String.t()] | nil) :: result()
-  def normalize(nil), do: %{style: [], unknown: []}
+  @typedoc "What a `class` attribute takes, as in HEEx: `nil` and `false` count for nothing."
+  @type classes :: String.t() | nil | false | [classes()]
 
-  def normalize(classes) when is_list(classes) do
-    classes
-    |> Enum.join(" ")
-    |> normalize()
-  end
-
+  @doc "The style that `classes` stand for, and those of them hob doesn't know."
+  @spec normalize(classes()) :: result()
   def normalize(classes) when is_binary(classes) do
     case cached(classes) do
       {:ok, result} -> result
       :error -> cache(classes, normalize_binary(classes))
+    end
+  end
+
+  def normalize(classes), do: classes |> join!("a class") |> normalize()
+
+  @doc """
+  Makes one text of the value of a `class` attribute. Raises for anything else than `t:classes/0`,
+  with `owner` in the message.
+  """
+  @spec join!(classes(), String.t()) :: String.t()
+  def join!(classes, _owner) when is_binary(classes), do: classes
+
+  def join!(classes, owner) do
+    # Only a list may be nested, and `nil` and `false` stand for nothing at any depth.
+    parts = classes |> List.wrap() |> List.flatten() |> Enum.reject(&(&1 in [nil, false]))
+
+    if Enum.all?(parts, &is_binary/1) do
+      Enum.join(parts, " ")
+    else
+      raise ArgumentError,
+            "#{owner} must be text, or a list of text in which nil and false are left out, as in " <>
+              ~s(class={["p-4", @on && "bg-red-500"]}; got: ) <> inspect(classes)
     end
   end
 

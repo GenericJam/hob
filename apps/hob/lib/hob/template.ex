@@ -780,6 +780,14 @@ defmodule Hob.Template do
   defp compile_attrs(attrs, caller) do
     validate_unique_attrs!(attrs, caller)
 
+    for {:root, _value, meta} <- attrs do
+      directive_error!(
+        meta,
+        caller,
+        "~HOB doesn't take {...} among the attributes; write each one, as in id={@id}"
+      )
+    end
+
     for {":" <> _ = name, _value, meta} <- attrs do
       directive_error!(
         meta,

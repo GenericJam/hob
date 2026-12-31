@@ -10,9 +10,6 @@ defmodule Hob.Template.MissingAssignError do
 
   defexception [:name, keys: []]
 
-  # How alike two names must be for one to be suggested; what `KeyError` uses.
-  @alike 0.77
-
   @impl true
   def exception(options) do
     keys = options |> Keyword.fetch!(:assigns) |> Map.keys() |> Enum.filter(&is_atom/1)
@@ -27,12 +24,8 @@ defmodule Hob.Template.MissingAssignError do
   end
 
   defp suggestion(name, keys) do
-    {distance, nearest} =
-      keys
-      |> Enum.map(&{String.jaro_distance(Atom.to_string(name), Atom.to_string(&1)), &1})
-      |> Enum.max_by(&elem(&1, 0), fn -> {0.0, nil} end)
-
-    if distance >= @alike, do: " Did you mean @#{nearest}?", else: ""
+    nearest = Hob.Nearest.find(name, keys)
+    if nearest, do: " Did you mean @#{nearest}?", else: ""
   end
 
   defp there_are([]), do: "There are none."

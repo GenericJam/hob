@@ -54,6 +54,26 @@ end
 - As in HEEx, `@name` never reads a module attribute. For a constant, call a function that
   returns it (`defp colours, do: @colours`, and `{colours()}` in the template).
 
+## Classes and other attributes
+
+`class` takes text, or a list of text as in HEEx. `nil` and `false` in it are left out, and lists may be
+nested. That goes for every element, control and slot that takes a class:
+
+```elixir
+~HOB"""
+<div class={["p-4 rounded-md", @selected && "bg-blue-100", @problem && "border"]}>
+  <text :if={@problem}>{@problem}</text>
+</div>
+"""
+```
+
+- Any other value raises, and so does an attribute that an element doesn't have
+  (`<div colour="red">`) or whose value has the wrong shape: an `id` is text, so write
+  `id={"note-#{note.id}"}`. An attribute that is `nil` counts as not written.
+- Between the tags go elements, text, numbers and atoms. `nil` shows nothing. Turn anything else
+  into text first, as with `to_string/1`.
+- Attributes can't be spread (`<div {@rest}>`); it is a compile error.
+
 ## Conditional and repeated elements
 
 `:if`, `:else` and `:for` work on elements, components and slot entries:

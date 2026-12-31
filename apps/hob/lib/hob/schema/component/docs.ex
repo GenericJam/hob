@@ -149,7 +149,7 @@ defmodule Hob.Schema.Component.Docs do
   defp type_doc({:slot, :required}), do: "one named slot"
   defp type_doc({:slot, :optional}), do: "zero or one named slot"
   defp type_doc({:slot, :one_or_more}), do: "one or more named slots"
-  defp type_doc(:class), do: "`String.t()`"
+  defp type_doc(:class), do: "`t:Hob.Tailwind.classes/0`"
   defp type_doc(:style), do: "`keyword()` or `map()`"
   defp type_doc(:children), do: "list of `t:Hob.Element.child/0`"
 
@@ -190,7 +190,7 @@ defmodule Hob.Schema.Component.Docs do
   defp type_ast({:enum_list, _values}), do: quote(do: [String.t() | atom()])
   defp type_ast(:event), do: quote(do: String.t())
   defp type_ast({:slot, _cardinality}), do: quote(do: [Hob.UI.Overlay.slot()])
-  defp type_ast(:class), do: quote(do: String.t())
+  defp type_ast(:class), do: quote(do: Hob.Tailwind.classes())
   defp type_ast(:style), do: quote(do: keyword() | map())
   defp type_ast(:children), do: quote(do: [Hob.Element.child()])
 end

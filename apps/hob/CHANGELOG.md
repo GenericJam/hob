@@ -13,6 +13,16 @@
 - A name that isn't in the assigns raises `Hob.Template.MissingAssignError`, with the names that are and the
   nearest one. The log of a `Hob.Window` shows it.
 - A template that reads no assign no longer causes the warning that `assigns` is unused.
+- `class` takes lists, nested, with `nil` and `false` left out, as in HEEx, on elements, controls, slots and
+  `UI.field`. A list was passed on and no style was applied. Any other value that isn't text raises. (#83)
+- An attribute that a lowercase tag doesn't have raises, and so does a value of the wrong shape, as an
+  `id` that is a number or a `phx-click` that is an atom. They were ignored in silence.
+
+  **What an app changes:** it takes such an attribute out, or writes `id={to_string(item.id)}`.
+- `nil` between the tags shows nothing, as in HEEx. In a `<text>` it showed "nil", and in a `<div>` the
+  window refused the whole tree, as it did for a number there. A value that can't be shown raises and says
+  what to write.
+- `<div {@rest}>` is a compile error; the attributes were ignored.
 
 ### Fixed
 
