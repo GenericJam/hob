@@ -16,7 +16,7 @@ defmodule Hob.Storage.Files do
   alias Exqlite.Sqlite3
 
   # An app without a database compiles hob without it.
-  @compile {:no_warn_undefined, Exqlite.Sqlite3}
+  @compile {:no_warn_undefined, [Exqlite.Connection, Exqlite.Sqlite3]}
 
   @busy_timeout 5_000
   @lock_timeout 10_000
@@ -50,6 +50,40 @@ defmodule Hob.Storage.Files do
       after
         Sqlite3.close(db)
       end
+    end
+  end
+
+  @doc """
+  Connects once as a repo with these `options` does, and waits as long as its `:busy_timeout` while
+  another program has the database.
+
+  A pool keeps to itself why it can't connect, and its callers hear only that there was no connection.
+  The one step of connecting that needs the database for itself is the change to WAL mode. SQLite
+  refuses that at once if anyone else is writing, whatever the `:busy_timeout`. The mode stays in the
+  file, so after this the repo finds nothing in its way.
+  """
+  @spec connect(keyword()) :: :ok | {:error, Exception.t()}
+  def connect(options) do
+    timeout = Keyword.get(options, :busy_timeout, @busy_timeout)
+    # The first is Ecto's default. The second is for the app's own connections.
+    options =
+      options |> Keyword.put_new(:journal_mode, :wal) |> Keyword.delete(:before_disconnect)
+
+    connect(options, System.monotonic_time(:millisecond) + timeout)
+  end
+
+  defp connect(options, deadline) do
+    case Exqlite.Connection.connect(options) do
+      {:ok, connection} ->
+        Exqlite.Connection.disconnect(:done, connection)
+
+      {:error, error} ->
+        if busy?(error) and System.monotonic_time(:millisecond) < deadline do
+          Process.sleep(100)
+          connect(options, deadline)
+        else
+          {:error, error}
+        end
     end
   end
 
@@ -238,11 +272,21 @@ defmodule Hob.Storage.Files do
     delete(for copy <- copies -- kept, do: copy.path)
   end
 
-  @doc "The newest copy with no migration after `version` that isn't damaged, or `nil`."
+  @doc """
+  The newest copy with no migration after `version` that isn't damaged, or `nil`. One that another
+  program has locked counts: it is there, and `Hob.Storage.solve/4` says that it is busy.
+  """
   @spec copy_for(place(), integer()) :: Hob.Storage.Problem.copy() | nil
   def copy_for(place, version) do
-    copy = place |> copies() |> Enum.find(&(&1.version <= version and whole(&1.path) == :ok))
+    copy = place |> copies() |> Enum.find(&(&1.version <= version and usable?(&1.path)))
     copy && Map.delete(copy, :time)
+  end
+
+  defp usable?(path) do
+    case whole(path) do
+      :ok -> true
+      {:error, reason} -> busy?(reason)
+    end
   end
 
   defp copy(from, to, place) do
@@ -332,6 +376,7 @@ defmodule Hob.Storage.Files do
     with :ok <- file(File.mkdir_p(place.backups), place),
          :ok <- if(copy, do: prepare(place, copy), else: :ok),
          :ok <- only_user(place.database),
+         :ok <- nobody_writes(place.database),
          # On Windows a file that is open can't be moved. Then nothing has changed yet.
          :ok <- file(File.rename(place.database, replaced), place) do
       finish(place, replaced)
@@ -422,7 +467,23 @@ defmodule Hob.Storage.Files do
     end
   end
 
+  # Outside WAL mode `only_user/1` doesn't see others. One that is in the middle of writing would lose
+  # that, because SQLite's notes for it are moved away with the file.
+  defp nobody_writes(path) do
+    with {:error, reason} <- open(path, &Sqlite3.execute(&1, "BEGIN EXCLUSIVE")),
+         true <- busy?(reason) do
+      {:error, {:busy, reason}}
+    else
+      # A damaged file can't be locked, and nobody can write to it either.
+      _free_or_damaged -> :ok
+    end
+  end
+
   # ── Errors ────────────────────────────────────────────────────────────────
+
+  @doc "Whether `reason`, as `why/3` takes it, says that another program has what is needed."
+  @spec busy?(term()) :: boolean()
+  def busy?(reason), do: reason |> words() |> String.contains?(@busy)
 
   @doc """
   What kind of problem `reason` is, or `otherwise` if it says nothing.

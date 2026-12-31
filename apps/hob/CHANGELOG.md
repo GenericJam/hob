@@ -65,6 +65,13 @@
 
 ### Fixed
 
+- `Hob.Storage` says `:busy` when another program has the database locked and it isn't in WAL mode yet.
+  It said that the update didn't work with the person's data. If the connection fails for another
+  reason, that is in the problem's `:detail`. (#90)
+- If another program has the copy locked that `:restore` would use, `Hob.Storage` still offers it and says
+  `:busy`. It offered to start empty instead. (#90)
+- `Hob.Storage.solve/4` replaces no database another program is writing to. That program lost what it was
+  writing if the file wasn't in WAL mode. (#90)
 - `Hob.Windows` starts in a script that can load Mix and doesn't run it. (#83)
 - In production, neither the reason why the native side couldn't be followed nor the file in a stacktrace
   an app made up can bring data into a log. (#83)

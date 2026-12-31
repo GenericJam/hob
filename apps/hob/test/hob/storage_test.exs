@@ -896,6 +896,163 @@ defmodule Hob.StorageTest do
     end
   end
 
+  describe "a database another program has locked" do
+    # IMMEDIATE lets others read, EXCLUSIVE doesn't, but in WAL mode both do. The first time the app
+    # updates a file that isn't in that mode, it has to change it, and SQLite refuses that at once.
+    for lock <- ["IMMEDIATE", "EXCLUSIVE"], mode <- ["DELETE", "WAL"] do
+      test "is busy if there is something to migrate, until it is let go: #{lock}, #{mode}",
+           context do
+        Application.put_env(:hob, TestRepo, busy_timeout: 300)
+        migration(context.migrations, 1, "create table(:notes)")
+        {:ok, _} = migrate(context.migrations)
+        sql!(context.database, "INSERT INTO notes VALUES (1)")
+        before = contents(context.database)
+        migration(context.migrations, 2, "create table(:tags)")
+        other = lock(context.database, unquote(mode), unquote(lock))
+
+        assert {:error, %Problem{kind: :busy} = problem} = migrate(context.migrations)
+        assert Keyword.keys(problem.choices) == [:retry]
+        assert problem.detail =~ ~r/database is locked|Database busy/
+        # And again for a person who tries too early.
+        assert {:error, %Problem{kind: :busy}} = solve(context.migrations, problem, :retry)
+
+        :ok = Sqlite3.close(other)
+        assert contents(context.database) == before
+        assert {:ok, %{migrated: [2]}} = solve(context.migrations, problem, :retry)
+        start_supervised!(TestRepo)
+        assert TestRepo.query!("SELECT id FROM notes").rows == [[1]]
+      end
+
+      test "is no problem if there is nothing to migrate and it can be read: #{lock}, #{mode}",
+           context do
+        migration(context.migrations, 1, "create table(:notes)")
+        {:ok, _} = migrate(context.migrations)
+        other = lock(context.database, unquote(mode), unquote(lock))
+
+        if {unquote(lock), unquote(mode)} == {"EXCLUSIVE", "DELETE"} do
+          assert {:error, %Problem{kind: :busy} = problem} = migrate(context.migrations)
+          :ok = Sqlite3.close(other)
+          assert {:ok, %{migrated: []}} = solve(context.migrations, problem, :retry)
+          start_supervised!(TestRepo)
+        else
+          assert {:ok, %{migrated: []}} = migrate(context.migrations)
+          # The app's own repo goes on by itself too, once it can.
+          start_supervised!(TestRepo)
+          :ok = Sqlite3.close(other)
+        end
+
+        assert written?()
+      end
+    end
+
+    test "is busy at the very first start too", context do
+      Application.put_env(:hob, TestRepo, busy_timeout: 300)
+      migration(context.migrations, 1, "create table(:notes)")
+      other = lock(context.database, "DELETE", "IMMEDIATE")
+      assert {:error, %Problem{kind: :busy} = problem} = migrate(context.migrations)
+      :ok = Sqlite3.close(other)
+      assert {:ok, %{migrated: [1]}} = solve(context.migrations, problem, :retry)
+    end
+
+    test "is waited for", context do
+      migration(context.migrations, 1, "create table(:notes)")
+      other = lock(context.database, "DELETE", "IMMEDIATE")
+      update = Task.async(fn -> migrate(context.migrations) end)
+      assert Task.yield(update, 500) == nil
+      :ok = Sqlite3.close(other)
+      assert {:ok, %{migrated: [1]}} = Task.await(update, 20_000)
+    end
+
+    test "isn't the reason why every other update fails", context do
+      migration(context.migrations, 1, ~S(raise DBConnection.ConnectionError, "no such server"))
+      assert {:error, %Problem{kind: :update_failed} = problem} = migrate(context.migrations)
+      assert problem.detail =~ "no such server"
+    end
+
+    test "isn't the reason why every connection fails, and the real one is told", context do
+      migration(context.migrations, 1, "create table(:notes)")
+      Application.put_env(:hob, TestRepo, journal_size_limit: "1 2")
+      assert {:error, %Problem{kind: :update_failed} = problem} = migrate(context.migrations)
+      assert problem.detail =~ "(Exqlite.Error)"
+      assert problem.detail =~ "syntax error"
+    end
+
+    test "is changed to the mode Ecto uses, also for a repo that names none", context do
+      sql!(context.database, "CREATE TABLE notes (id)")
+      assert Files.connect(database: context.database) == :ok
+      assert sql!(context.database, "PRAGMA journal_mode") == [["wal"]]
+    end
+
+    defp lock(database, mode, lock) do
+      {:ok, other} = Sqlite3.open(database)
+      {:ok, statement} = Sqlite3.prepare(other, "PRAGMA journal_mode = #{mode}")
+      assert {:ok, [[now]]} = Sqlite3.fetch_all(other, statement)
+      assert String.upcase(now) == mode
+      :ok = Sqlite3.release(other, statement)
+      :ok = Sqlite3.execute(other, "BEGIN #{lock}")
+      other
+    end
+
+    defp written?(tries \\ 100) do
+      case TestRepo.query("INSERT INTO notes DEFAULT VALUES") do
+        {:ok, _} -> true
+        {:error, _} when tries > 0 -> Process.sleep(50) && written?(tries - 1)
+        {:error, _} -> false
+      end
+    rescue
+      DBConnection.ConnectionError -> tries > 0 and written?(tries - 1)
+    end
+  end
+
+  describe "going back to a copy while another program" do
+    setup context do
+      migration(context.migrations, 1, "create table(:notes)")
+      {:ok, _} = migrate(context.migrations)
+      sql!(context.database, "INSERT INTO notes VALUES (1)")
+      migration(context.migrations, 2, "create table(:tags)")
+      {:ok, %{copy: copy}} = migrate(context.migrations)
+      remove(context.migrations, 2)
+      {:error, %Problem{kind: :newer_database} = problem} = migrate(context.migrations)
+      ended()
+      %{copy: copy, problem: problem}
+    end
+
+    test "has the copy locked says so, and doesn't offer to start empty instead", context do
+      {:ok, other} = Sqlite3.open(context.copy)
+      :ok = Sqlite3.execute(other, "BEGIN EXCLUSIVE")
+
+      assert {:error, %Problem{kind: :busy}} =
+               solve(context.migrations, context.problem, :restore)
+
+      assert {:error, %Problem{kind: :newer_database} = problem} = migrate(context.migrations)
+      assert problem.copy.path == context.copy
+      assert Keyword.keys(problem.choices) == [:restore]
+      assert replaced(context.database) == []
+
+      :ok = Sqlite3.close(other)
+      ended()
+      assert {:ok, _} = solve(context.migrations, problem, :restore)
+      assert sql!(context.database, "SELECT id FROM notes") == [[1]]
+    end
+
+    test "is in the middle of writing waits for it, and what it writes is kept", context do
+      sql!(context.database, "PRAGMA journal_mode = DELETE")
+      {:ok, other} = Sqlite3.open(context.database)
+      :ok = Sqlite3.execute(other, "BEGIN IMMEDIATE; INSERT INTO notes VALUES (2)")
+
+      assert {:error, %Problem{kind: :busy}} =
+               solve(context.migrations, context.problem, :restore)
+
+      assert replaced(context.database) == []
+      assert Sqlite3.execute(other, "COMMIT") == :ok
+      :ok = Sqlite3.close(other)
+
+      assert {:ok, _} = solve(context.migrations, context.problem, :restore)
+      assert [replaced] = replaced(context.database)
+      assert sql!(replaced, "SELECT id FROM notes") == [[1], [2]]
+    end
+  end
+
   test "every problem has a title, a text and a choice for the person who has it" do
     facts = %{
       database: "/data/app.db",

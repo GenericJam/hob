@@ -176,9 +176,14 @@ defmodule Hob.Storage do
   end
 
   defp replace_if_needed(place, problem, copy) do
-    if still?(problem, place) and (copy == nil or Files.whole(copy) == :ok),
-      do: Files.replace(place, copy),
-      else: :ok
+    with true <- still?(problem, place),
+         :ok <- if(copy, do: Files.whole(copy), else: :ok) do
+      Files.replace(place, copy)
+    else
+      false -> :ok
+      # What is wrong with the copy shows again, and with it what else can be done.
+      {:error, reason} -> if Files.busy?(reason), do: {:error, {:busy, reason}}, else: :ok
+    end
   end
 
   defp still?(%Problem{kind: kind}, place) do
@@ -208,14 +213,10 @@ defmodule Hob.Storage do
     # The copy must never be mistaken for the database, nor the other way round.
     own = own_options("the copy")
 
-    if function_exported?(repo, :init, 2) do
-      {:ok, started_with} = repo.init(:supervisor, Keyword.merge(config, own))
-
-      if Keyword.take(started_with, Keyword.keys(own)) -- own != [] do
-        raise ArgumentError,
-              "#{inspect(repo)}.init/2 changes the options it is given. Have it return " <>
-                "{:ok, Hob.Storage.repo_config(__MODULE__, config)}"
-      end
+    if Keyword.take(started_with(repo, own), Keyword.keys(own)) -- own != [] do
+      raise ArgumentError,
+            "#{inspect(repo)}.init/2 changes the options it is given. Have it return " <>
+              "{:ok, Hob.Storage.repo_config(__MODULE__, config)}"
     end
 
     migrations =
@@ -238,6 +239,18 @@ defmodule Hob.Storage do
       table: Keyword.get(config, :migration_source, "schema_migrations"),
       files: Enum.sort(files)
     }
+  end
+
+  # The options Ecto gives the connections of a repo that is started with `own`.
+  defp started_with(repo, own) do
+    config = Keyword.merge(repo.config(), own)
+
+    if function_exported?(repo, :init, 2) do
+      {:ok, config} = repo.init(:supervisor, config)
+      config
+    else
+      config
+    end
   end
 
   defp newest_known(place),
@@ -381,7 +394,9 @@ defmodule Hob.Storage do
 
   defp run_here(%{repo: repo} = place, database, migrations, ending) do
     {:ok, _apps} = Application.ensure_all_started([:ecto_sql, :ecto_sqlite3])
-    {:ok, pid} = repo.start_link(own_options(database))
+    options = own_options(database)
+    with {:error, error} <- repo |> started_with(options) |> Files.connect(), do: raise(error)
+    {:ok, pid} = repo.start_link(options)
 
     try do
       # Ecto's migrator begins and commits a transaction for each migration, in a process of its
