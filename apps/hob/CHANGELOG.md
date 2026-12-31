@@ -4,6 +4,20 @@
 
 ### Added
 
+- `shortcuts/1`: a window's shortcuts described from its assigns. Each sends a click with its
+  tag, and so does the shortcut of a menu item. (#62)
+- A window is told when the system goes dark, when it is minimized, maximized or fullscreen, and
+  where it is. Opened with `remember: :main` it comes back where it was; the name can be any
+  term a window's name can be. (#17, #62)
+- A focused text field keeps all its editing keys, word movement too, whatever shortcut or command
+  has them. On a dark Linux desktop the first window is dark from the start.
+- `Hob.Socket.focus/2` gives an element the focus by its `id`. In development the log names an `id`
+  that isn't there. (#83)
+- `Hob.Windows.quit/1` asks every window whether the app may stop, and stops it if all agree. (#67)
+- Windows show the menus of `menus/1`: in a bar with letters for Alt on Windows and Linux, and in the
+  system's menu bar on a Mac. (#65)
+- While a dialog is open in a `Hob.Window`, its shortcuts and the menu items that send a click rest.
+  `in_dialog: true` keeps one. (#65)
 - Every event of every element reaches a `Hob.Window`, each under its own name: `on_submit={tag}` arrives as
   `{:submit, tag, text}`, and so do `on_range`, `on_drop`, `on_transaction` and the others. The guide
   "Events of a window" has the table. (#63)
@@ -188,18 +202,6 @@
     `handle_info/2`; a click is always `{:click, tag, info}`, with the keys held in `info`.
     `Hob.Native.GPUI` in `hob_native` shows them. What it can't do yet is refused by name. (#12)
   - `on_click={tag}` and `on_change={tag}` in `~HOB`, with any term as the tag.
-  - `shortcuts/1`: a window's shortcuts described from its assigns. Each sends a click with its
-    tag, and so does the shortcut of a menu item. (#62)
-  - A window is told when the system goes dark, when it is minimized, maximized or fullscreen, and
-    where it is. Opened with `remember: :main` it comes back where it was; the name can be any
-    term a window's name can be. (#17, #62)
-  - A focused text field keeps all its editing keys, word movement too, whatever shortcut or command
-    has them. On a dark Linux desktop the first window is dark from the start.
-  - `Hob.Socket.focus/2` gives an element the focus by its `id`. In development the log names an `id`
-    that isn't there. (#83)
-  - `Hob.Windows.quit/1` asks every window whether the app may stop, and stops it if all agree. (#67)
-  - Windows show the menus of `menus/1`: in a bar with letters for Alt on Windows and Linux, and in the
-    system's menu bar on a Mac. (#65)
   - `Hob.Menu`: menus described in `menus/1`, checked, and completed with each system's
     standard items. A menu with a mistake in it is still shown, without what can't work.
   - `Hob.History`: back and forward for a window or each pane, with each system's shortcuts.

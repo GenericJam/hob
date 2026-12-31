@@ -3,7 +3,7 @@ defmodule Hob.Window do
   What an app author writes: one window, run in a process of its own.
 
   `Hob.Windows` opens it, and `Hob.Native.GPUI` shows it; its docs say what is still missing there
-  that a `Hob.View` in `Hob.Runtime` has. The menus of `c:menus/1` are the largest piece.
+  that a `Hob.View` in `Hob.Runtime` has.
 
       defmodule MyApp.Todo do
         use Hob.Window, title: "To-do", size: {420, 560}
@@ -123,8 +123,11 @@ defmodule Hob.Window do
   @doc """
   Cleans up as the window's process ends. The native window is closed first, unless the process
   crashed: then it stays for the next one, which starts once this is done. Doesn't run if
-  the window was never shown, or if its process was killed, as it is when it takes longer
-  than the `:close_timeout` of `Hob.Windows.start_link/1`.
+  the window was never shown, or if its process was killed.
+
+  It has the `:close_timeout` of `Hob.Windows.start_link/1`, 5 seconds by default, and is killed after
+  that; when the system ends the session it may have less. Work that takes longer belongs in another
+  process, which the app's supervisor waits for.
   """
   @callback terminate(reason :: term(), socket()) :: term()
 

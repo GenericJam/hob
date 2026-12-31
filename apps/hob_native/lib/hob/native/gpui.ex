@@ -23,7 +23,8 @@ defmodule Hob.Native.GPUI do
 
   ### Menus and dialogs
 
-  The icons of menu items. A warning says so once. There are no file dialogs, and no announcements to
+  A menu bar on Windows and Linux in a build without the component library; the shortcuts of its items
+  work. The icons of menu items. A warning says so once. There are no file dialogs, and no announcements to
   screen readers.
 
   ### Tools

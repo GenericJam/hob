@@ -1461,6 +1461,89 @@ defmodule Hob.WindowsTest do
       refute_received {:asked, :b, _pid}
     end
 
+    test "asks the window that the last one opens as it is asked", %{windows: windows} do
+      args = %{close: asks(self(), :late), asked: 0}
+      opens = &{:close, Socket.open_window(&1, :late, Scripted, args)}
+      open_asked(windows, :last, %{close: opens})
+      :ok = Windows.quit(windows)
+      answer(:late, :stay)
+      assert %{status: :ok} = state(windows, :last)
+      refute_received :quit
+    end
+
+    test "opens no window any more once it closes them", %{windows: windows} do
+      test = self()
+
+      terminate = fn _reason, _socket ->
+        send(test, {:ending, self()})
+        receive(do: (:go_on -> :ok))
+      end
+
+      asked = Windows.open(windows, :a, Scripted, %{terminate: terminate})
+      assert {:ok, _id, _pid} = asked
+      other = %{terminate: fn _reason, _socket -> :ok end}
+      {:ok, _id, _pid} = Windows.open(windows, :b, Scripted, other)
+      :ok = Windows.quit(windows)
+      assert_receive {:ending, ending}
+
+      log =
+        capture_log(fn ->
+          # A new name, and that of a window which is closing.
+          assert Windows.open(windows, :new, Scripted) == {:error, :closed}
+          again = Task.async(fn -> Windows.open(windows, :a, Scripted) end)
+          options = Hob.Window.Options.new!([])
+          request = {:open_window, :asked_for, Scripted, %{}, options}
+          send(windows, {:hob_window_request, request})
+          assert Windows.whereis(windows, :asked_for) == nil
+          send(ending, :go_on)
+          assert Task.await(again) == {:error, :closed}
+          assert_receive :quit
+        end)
+
+      assert log =~ "window :asked_for"
+      assert log =~ "did not open: the app is quitting"
+      # This one went on, so windows open again.
+      assert {:ok, _id, _pid} = Windows.open(windows, :new, Scripted)
+    end
+
+    test "is possible with a stuck window though windows have for ever to close" do
+      :ok = stop_supervised(:quitting)
+      test = self()
+      options = [native: Fake, close_timeout: :infinity, on_quit: fn -> send(test, :quit) end]
+      windows = start_supervised!({Windows, options}, id: :patient)
+      stuck = open_asked(windows, :stuck)
+
+      log =
+        capture_log(fn ->
+          :ok = Windows.quit(windows)
+          assert_receive {:asked, :stuck, ^stuck}
+          # The question is given up after 5 s; then quitting asks nobody.
+          Process.sleep(5_500)
+          refute_received :quit
+          :ok = Windows.quit(windows)
+          assert_receive :quit, 7_000
+        end)
+
+      assert log =~ "did not answer in time whether the app may quit"
+      refute Process.alive?(stuck)
+
+      # One that takes long to save is waited for, and named.
+      saves = fn _reason, _socket -> receive(do: (:saved -> :ok)) end
+      {:ok, _id, saving} = Windows.open(windows, :saving, Scripted, %{terminate: saves})
+
+      log =
+        capture_log(fn ->
+          :ok = Windows.quit(windows)
+          Process.sleep(5_500)
+          refute_received :quit
+          assert Process.alive?(saving)
+          send(saving, :saved)
+          assert_receive :quit
+        end)
+
+      assert [_] = Regex.scan(~r/can't quit yet: terminate\/2 .* in :saving/, log)
+    end
+
     test "goes on without a window that closes or crashes as it is asked", %{windows: windows} do
       crash = fn _socket -> exit(:kill_me) end
       dies = fn _socket -> Process.exit(self(), :kill) end

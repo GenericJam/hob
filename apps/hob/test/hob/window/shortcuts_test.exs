@@ -14,10 +14,16 @@ defmodule Hob.Window.ShortcutsTest do
   test "a shortcut has its key, any tag but nil, and the defaults of Hob.Command" do
     tag = {:open, <<255, 0>>, self()}
 
-    assert read([{"primary-r", :refresh}, {"space", tag, priority: :window}]) ==
+    assert read([{"primary-r", :refresh}, {"space", tag, priority: :window, in_dialog: true}]) ==
              {[
-                %{key: "primary-r", tag: :refresh, priority: :control, repeat: true},
-                %{key: "space", tag: tag, priority: :window, repeat: false}
+                %{
+                  key: "primary-r",
+                  tag: :refresh,
+                  priority: :control,
+                  repeat: true,
+                  in_dialog: false
+                },
+                %{key: "space", tag: tag, priority: :window, repeat: false, in_dialog: true}
               ], []}
 
     assert {[%{repeat: false}, %{repeat: true}], []} =
@@ -68,7 +74,8 @@ defmodule Hob.Window.ShortcutsTest do
 
     for {entry, kind} <- wrong do
       assert read([entry, {"f9", :kept}]) ==
-               {[%{key: "f9", tag: :kept, priority: :control, repeat: true}], [{[0], kind}]}
+               {[%{key: "f9", tag: :kept, priority: :control, repeat: true, in_dialog: false}],
+                [{[0], kind}]}
 
       assert Shortcuts.explain(kind) =~ ~r/\.$/
     end
@@ -92,10 +99,12 @@ defmodule Hob.Window.ShortcutsTest do
           {:nothing, :bad_options},
           {[icon: :x], :bad_options},
           {[priority: :high], :bad_priority},
-          {[repeat: 1], :bad_repeat}
+          {[repeat: 1], :bad_repeat},
+          {[in_dialog: 1], :bad_in_dialog}
         ] do
       assert read([{"f1", :a, options}]) ==
-               {[%{key: "f1", tag: :a, priority: :control, repeat: true}], [{[0], kind}]}
+               {[%{key: "f1", tag: :a, priority: :control, repeat: true, in_dialog: false}],
+                [{[0], kind}]}
 
       assert Shortcuts.explain(kind) =~ ~r/\.$/
     end

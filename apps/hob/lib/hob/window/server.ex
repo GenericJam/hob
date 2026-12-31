@@ -32,6 +32,7 @@ defmodule Hob.Window.Server do
   alias Hob.Window.Async
   alias Hob.Window.CrashReport
   alias Hob.Window.Place
+  alias Hob.Window.Resting
   alias Hob.Window.Shortcuts
   alias Hob.Window.Tree
 
@@ -394,10 +395,19 @@ defmodule Hob.Window.Server do
         place: Place.note(state.place, events)
     }
 
-    case run(inputs, [], state) do
-      {:open, steps} -> shown(show(steps, state))
-      {:closing, steps, unhandled} -> {:stop, :normal, close(steps, unhandled, state)}
-    end
+    inputs |> run([], state) |> finish(state)
+  end
+
+  defp finish({:open, steps}, state), do: shown(show(steps, state))
+
+  defp finish({:closing, steps, unhandled}, state),
+    do: {:stop, :normal, close(steps, unhandled, state)}
+
+  # The answer comes last: a window that handle_close/1 opened is asked too.
+  defp finish({:quit, outcome, ref, answer}, state) do
+    result = finish(outcome, state)
+    send(state.coordinator, {:hob_quit_answer, state.window_id, self(), ref, answer})
+    result
   end
 
   # A window that is gone stops at once: what is still in its mailbox would run for nothing.
@@ -424,17 +434,20 @@ defmodule Hob.Window.Server do
     run_one(:close, [{:close_refused, ref} | rest], drawable(steps, state), state)
   end
 
-  # Asked like a close, but whatever the answer the window stays, in the state it returned.
-  defp run([{:quit, ref} | rest], steps, state) do
+  # Asked like a close, but whatever the answer the window stays, in the state it returned. It is the
+  # last of its inputs.
+  defp run([{:quit, ref}], steps, state) do
     steps = drawable(steps, state)
     result = call(:close, newest_socket(steps, state), state)
     answer = if match?({:close, _socket}, result), do: :agreed, else: :refused
-    send(state.coordinator, {:hob_quit_answer, state.window_id, self(), ref, answer})
 
-    case result do
-      {_close_or_keep, socket} -> keep(socket, rest, steps, state)
-      :ignore -> run(rest, steps, state)
-    end
+    outcome =
+      case result do
+        {_close_or_keep, socket} -> keep(socket, [], steps, state)
+        :ignore -> {:open, steps}
+      end
+
+    {:quit, outcome, ref, answer}
   end
 
   defp run([{:close_refused, ref} | rest], steps, state) do
@@ -443,13 +456,7 @@ defmodule Hob.Window.Server do
   end
 
   defp run([{:focus_missed, id} | rest], steps, state) do
-    if state.dev_warnings do
-      Logger.warning(
-        "[hob] window #{inspect(state.module)} asked for the focus for #{inspect(id)}, but it has no " <>
-          "element with this id that can take it"
-      )
-    end
-
+    warn_of_missed_focus(id, state)
     run(rest, steps, state)
   end
 
@@ -531,8 +538,9 @@ defmodule Hob.Window.Server do
     {_described, _menus, shortcuts, _problems} =
       shortcuts_read = read_shortcuts(describe(module, :shortcuts, assigns), menus, state)
 
-    {%{tree: Tree.encode(module.render(assigns)), menus: menus, shortcuts: shortcuts},
-     %{menus_read: menus_read, shortcuts_read: shortcuts_read}}
+    frame = %{tree: Tree.encode(module.render(assigns)), menus: menus, shortcuts: shortcuts}
+
+    {Resting.rest(frame), %{menus_read: menus_read, shortcuts_read: shortcuts_read}}
   end
 
   defp describe(module, callback, assigns) do
@@ -703,13 +711,18 @@ defmodule Hob.Window.Server do
     end
   end
 
+  # A disabled field would take the keys and do nothing with them.
   defp perform_one({:focus, id}, state) do
-    with {:error, reason} when reason != :unknown_window <-
-           state.native.focus_element(state.window_id, id) do
-      Logger.warning(
-        "[hob] window #{inspect(state.module)} could not give an element the focus: " <>
-          CrashReport.format(reason)
-      )
+    if disabled?(state.frame.tree, id) do
+      warn_of_missed_focus(id, state)
+    else
+      with {:error, reason} when reason != :unknown_window <-
+             state.native.focus_element(state.window_id, id) do
+        Logger.warning(
+          "[hob] window #{inspect(state.module)} could not give an element the focus: " <>
+            CrashReport.format(reason)
+        )
+      end
     end
 
     state
@@ -720,6 +733,22 @@ defmodule Hob.Window.Server do
   end
 
   defp perform_one(request, state), do: ask_coordinator(request, state)
+
+  defp disabled?(%{attrs: %{id: id, disabled: true}}, id), do: true
+
+  defp disabled?(%{children: children}, id) when is_list(children),
+    do: Enum.any?(children, &disabled?(&1, id))
+
+  defp disabled?(_text, _id), do: false
+
+  defp warn_of_missed_focus(id, state) do
+    if state.dev_warnings do
+      Logger.warning(
+        "[hob] window #{inspect(state.module)} asked for the focus for #{inspect(id)}, but it has no " <>
+          "element with this id that can take it"
+      )
+    end
+  end
 
   defp ask_coordinator(request, state) do
     send(state.coordinator, {:hob_window_request, request})

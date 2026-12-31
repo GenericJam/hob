@@ -14,7 +14,7 @@ def shortcuts(assigns) do
     {"delete", :trash},
     {"space", :mark, priority: :window},
     {[macos: "primary-[", other: "alt-left"], :back}
-  ] ++ if(assigns.asking, do: [{"y", {:answer, true}}, {"n", {:answer, false}}], else: [])
+  ]
 end
 
 @impl Hob.Window
@@ -28,6 +28,28 @@ control are as described below. Keys are written as for menus ([Menus](menus.md)
 `"primary-!"` work too. A text field that has the focus keeps every key that types or edits in it,
 also Ctrl+Left and, on a Mac, Ctrl+A. Space, Enter and Escape don't repeat unless you ask for it. A
 shortcut that can't work is left out, and in development the log says why.
+
+**While a dialog is open the shortcuts rest**, whatever their priority, so Delete does nothing behind a
+"Really delete?". So do the items of `menus/1` that send a click: they are grey, and their keys do
+nothing. What hob or the system does itself goes on, as Copy, Close and Quit. `in_dialog: true` is for a
+key of the dialog:
+
+```elixir
+def shortcuts(assigns) do
+  [{"delete", :trash}] ++
+    if(assigns.asking, do: [{"y", :really_delete, in_dialog: true}], else: [])
+end
+
+def render(assigns) do
+  ~HOB"""
+  <UI.Overlay.dialog id="ask" open={@asking} title="Really delete?" on_change={:asking}>
+    <:content><Hob.UI.button id="yes" label="Yes" on_click={:really_delete} /></:content>
+  </UI.Overlay.dialog>
+  """
+end
+```
+
+This is how a `Hob.Window` does it. In a `Hob.View` they go on.
 
 Hob windows can bind application-owned command IDs to keyboard shortcuts. A
 command uses the same event ID as a button or menu action, so the

@@ -288,7 +288,12 @@ fn popup_item(item: &Item, owner: &Owner) -> PopupMenuItem {
         // Once the menu has closed and given the focus back: Paste is for the field that had it.
         window.defer(cx, move |window, cx| {
             window.defer(cx, move |window, cx| {
-                choose(&item, held, &owner, window, cx)
+                // An open menu stays as it was. The window may have taken the item away since.
+                let chosen = ChosenInMenu::of(&item);
+                let root = owner.root.upgrade();
+                if root.is_some_and(|root| chosen.find(&root.read(cx).menus()).is_some()) {
+                    choose(&item, held, &owner, window, cx)
+                }
             })
         });
     })

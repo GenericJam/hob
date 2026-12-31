@@ -1,7 +1,8 @@
 defmodule Hob.TestSupport.Desktop.Live do
   @moduledoc """
   A window made of two functions: `:view` renders its assigns, and `:handle` makes new ones of an
-  event and them. Every event goes to `:test` too, before it is handled.
+  event and them. Every event goes to `:test` too, before it is handled, but for what a window is told of
+  itself.
   """
   use Hob.Window
 
@@ -9,7 +10,7 @@ defmodule Hob.TestSupport.Desktop.Live do
   def render(assigns), do: assigns.view.(assigns)
 
   @impl Hob.Window
-  def handle_info({:window, :focus}, socket), do: {:noreply, socket}
+  def handle_info(message, socket) when elem(message, 0) == :window, do: {:noreply, socket}
 
   def handle_info(event, socket) do
     send(socket.assigns.test, {:told, event})

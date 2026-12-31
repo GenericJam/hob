@@ -338,6 +338,70 @@ defmodule Hob.Window.ServerTest do
       assert Windows.whereis(windows, :main) == pid
     end
 
+    test "a disabled field doesn't get the focus, and the log says so", %{windows: windows} do
+      field = &%Element{type: :ui_input, attrs: [id: &1, label: &1, value: "", disabled: &2]}
+
+      render = fn _assigns ->
+        %Element{type: :div, children: [field.("on", false), field.("off", true)]}
+      end
+
+      {id, _pid} = open(windows, Scripted, %{render: render})
+
+      log =
+        capture_log(fn ->
+          Fake.click(id, &(&1 |> Socket.focus("off") |> Socket.focus("on")))
+          assert_receive {:hob_fake, :focus_element, ^id, "on"}
+        end)
+
+      refute_received {:hob_fake, :focus_element, ^id, "off"}
+      assert log =~ ~s(asked for the focus for "off")
+    end
+
+    test "behind an open dialog the shortcuts and the items that are a click rest", %{
+      windows: windows
+    } do
+      import Hob.Menu, only: [item: 3, submenu: 2]
+
+      render = fn assigns ->
+        content = %Element{type: :ui_dialog_content, children: ["Really?"]}
+        attrs = [id: "ask", title: "Delete", open: assigns.asking]
+        dialog = %Element{type: :ui_dialog, attrs: attrs, children: [content]}
+        %Element{type: :div, children: [%Element{type: :div, children: [dialog]}]}
+      end
+
+      items = [
+        item("Save", :save, key: "primary-s"),
+        submenu("More", [item("Print", :print, []), item("Yes", :yes, in_dialog: true)]),
+        item("Take", :take, os_action: :copy)
+      ]
+
+      shortcuts = [{"delete", :trash, priority: :window}, {"y", :yes, in_dialog: true}]
+
+      {id, _pid} =
+        open(windows, Scripted, %{
+          asking: false,
+          render: render,
+          menus: fn _assigns -> [{"File", items}] end,
+          shortcuts: fn _assigns -> shortcuts end
+        })
+
+      chosen = fn frame ->
+        tags = frame.menus |> Hob.Menu.enabled_items() |> Enum.map(& &1.tag)
+
+        {Enum.map(frame.shortcuts, & &1.tag),
+         Enum.filter(tags, &(&1 in ~w(save print yes take)a))}
+      end
+
+      for {asking, rest} <- [
+            {true, {[:yes], [:yes, :take]}},
+            {false, {[:trash, :yes], [:save, :print, :yes, :take]}}
+          ] do
+        Fake.click(id, &Socket.assign(&1, :asking, asking))
+        assert_receive {:hob_fake, :update, ^id, frame, _drained}
+        assert chosen.(frame) == rest
+      end
+    end
+
     test "a drain that fails restarts the window, which would hear nothing more", %{
       windows: windows
     } do

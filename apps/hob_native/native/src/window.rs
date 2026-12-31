@@ -1047,6 +1047,12 @@ impl ElixirRoot {
         }));
     }
 
+    /// The menus of the newest frame.
+    #[cfg(feature = "components")]
+    pub(crate) fn menus(&self) -> Arc<Vec<crate::menus::Menu>> {
+        self.window_state.menus()
+    }
+
     fn menu_owner(&self, cx: &gpui::Context<Self>) -> crate::menus::Owner {
         crate::menus::Owner {
             root: cx.weak_entity(),
@@ -1070,6 +1076,16 @@ impl ElixirRoot {
             let owner = self.menu_owner(cx);
             #[cfg(feature = "components")]
             crate::menus::show_in_window(&mut self.menu_bar, &menus, &owner, cx);
+            #[cfg(not(feature = "components"))]
+            if !menus.is_empty() {
+                static SAID: std::sync::Once = std::sync::Once::new();
+                SAID.call_once(|| {
+                    eprintln!(
+                        "hob: this build has no component library, so no menu bar is drawn; the \
+                         shortcuts of its items work"
+                    );
+                });
+            }
         }
         self.shown_menus = menus;
     }
