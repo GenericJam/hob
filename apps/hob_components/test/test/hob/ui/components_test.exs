@@ -296,11 +296,20 @@ defmodule Hob.UI.ComponentsTest do
   test "a Hob.Window refuses a control that would look alive and do nothing" do
     slot = &%Slot{attrs: &1, children: ["Open"]}
     menu = %{id: "menu", label: "Menu", open: true, on_change: :open, trigger: [slot.([])]}
+    overlay = %{id: "over", open: false, content: [slot.([])]}
     input = %{id: "note", label: "Note", value: "", on_change: :note, multiline: true}
 
     refused = [
       {Overlay.dropdown_menu(Map.put(menu, :item, [slot.(value: "a")])),
        ~r/an item of a ui_dropdown_menu that has no on_select/},
+      {Overlay.dropdown_menu(
+         %{menu | on_change: nil}
+         |> Map.merge(%{item: [slot.(value: "a")], on_select: :do})
+       ), ~r/the trigger of a ui_dropdown_menu that has no on_change: it would never open/},
+      {Overlay.popover(Map.merge(overlay, %{label: "More", trigger: [slot.([])]})),
+       ~r/the trigger of a ui_popover that has no on_change/},
+      {Overlay.dialog(Map.merge(overlay, %{title: "Sure?", trigger: [slot.([])]})),
+       ~r/the trigger of a ui_dialog that has no on_change/},
       {UI.drop_target(%{id: "drop"}), ~r/a ui_drop_target that has no on_drop/},
       {UI.button(%{id: "copy", label: "Copy", clipboard_text: "secret"}),
        ~r/^clipboard_text on a ui_button that has no on_copy/},
@@ -319,6 +328,8 @@ defmodule Hob.UI.ComponentsTest do
     for element <- [
           Overlay.dropdown_menu(Map.put(menu, :item, [slot.(value: "a", disabled: true)])),
           Overlay.dropdown_menu(Map.merge(menu, %{item: [slot.(value: "a")], on_select: :do})),
+          # Nothing to click that would open it.
+          Overlay.dialog(Map.put(overlay, :title, "Sure?")),
           UI.input(Map.put(input, :on_submit, :send)),
           UI.input(Map.put(input, :submit_policy, "newline")),
           UI.input(Map.put(input, :newlines, false)),

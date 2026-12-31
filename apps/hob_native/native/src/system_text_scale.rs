@@ -140,6 +140,11 @@ pub(crate) fn windows_follow(follow: bool) {
     }
 }
 
+/// Whether they follow it.
+pub(crate) fn windows_follow_it() -> bool {
+    *lock(&WINDOWS) != Following::No
+}
+
 /// Waits until the windows have the first answer, if they follow the setting, for a window that
 /// opens: it would open at one size and jump to the other.
 pub(crate) fn await_first_answer(timeout: Duration) {

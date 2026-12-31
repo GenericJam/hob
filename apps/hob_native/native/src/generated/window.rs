@@ -408,10 +408,14 @@ fn window_process_follow_focus<'a>(
 fn window_process_keep<'a>(env: Env<'a>, window_id: u64) -> NifResult<Term<'a>> {
     window_process_keep_impl(env, window_id)
 }
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyIo")]
 #[allow(unused_variables)]
-fn window_process_ui_scale<'a>(env: Env<'a>, scale: f64) -> NifResult<Term<'a>> {
-    window_process_ui_scale_impl(env, scale)
+fn window_process_ui_scale<'a>(
+    env: Env<'a>,
+    action: String,
+    scale: f64,
+) -> NifResult<Term<'a>> {
+    window_process_ui_scale_impl(env, action, scale)
 }
 #[rustler::nif]
 #[allow(unused_variables)]
@@ -422,6 +426,11 @@ fn window_process_close<'a>(env: Env<'a>, window_id: u64) -> NifResult<Term<'a>>
 #[allow(unused_variables)]
 fn window_process_runtime<'a>(env: Env<'a>, window_id: u64) -> NifResult<Term<'a>> {
     window_process_runtime_impl(env, window_id)
+}
+#[rustler::nif]
+#[allow(unused_variables)]
+fn window_process_generation<'a>(env: Env<'a>, window_id: u64) -> NifResult<Term<'a>> {
+    window_process_generation_impl(env, window_id)
 }
 #[rustler::nif]
 #[allow(unused_variables)]

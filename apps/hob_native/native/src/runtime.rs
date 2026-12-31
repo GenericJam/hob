@@ -35,9 +35,9 @@ pub(crate) struct RuntimeState {
     #[cfg(feature = "real-gpui")]
     pub(crate) resources: Mutex<HashMap<String, Arc<crate::gpui::RenderImage>>>,
     /// The pictures a window with a process of its own had nothing to show for, by name: each is
-    /// told once (`crate::resource`).
+    /// told once to each of its processes, the last of which is here (`EventQueue::listener`).
     #[cfg(feature = "real-gpui")]
-    missing: Mutex<std::collections::HashSet<String>>,
+    missing: Mutex<HashMap<String, u64>>,
     /// Open streamed image resources (`Hob.Stream`), by resource id.
     #[cfg(feature = "real-gpui")]
     pub(crate) streams: Mutex<HashMap<String, Arc<crate::stream::Stream>>>,
@@ -163,14 +163,14 @@ impl RuntimeState {
     }
 
     /// Whether to tell that there is no picture `name`: each time for `Hob.Runtime`, which keeps
-    /// the last events, and once for a window with a process of its own.
+    /// the last events, and once for each process of a window that has one.
     #[cfg(feature = "real-gpui")]
     pub(crate) fn is_first_miss(&self, name: &str) -> bool {
+        let listener = self.events.listener();
         self.own_window.is_none()
-            || self
-                .missing
-                .lock()
-                .is_ok_and(|mut missing| missing.insert(name.to_string()))
+            || self.missing.lock().is_ok_and(|mut missing| {
+                missing.insert(name.to_string(), listener) != Some(listener)
+            })
     }
 
     /// There is a picture `name`. If it goes, that is told again.

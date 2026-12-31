@@ -199,7 +199,7 @@ defmodule Mix.Tasks.Hob.Inspect do
   points, or a selector as JSON: `'{"role": "button", "name": "Save"}'` (keys `role`,
   `name`, `text`, `label`, `test_id`, `tag`, `has_text`, `within`, `nth`, `exact`,
   `position` (`[x, y]` from the element's top-left where the action lands); text
-  written `/pattern/flags` is a regex). Options: `--window ID`, `--timeout MS` (default
+  written `/pattern/flags` is a regex). Options: `--window ID-OR-NAME`, `--timeout MS` (default
   5000), `--force` (skip the actionability checks); `--app NAME`, `--pid OS_PID` or
   `--file ENDPOINT_FILE` to pick among several running apps (the most recently started
   one otherwise). When that pid, or the app that wrote that file, has exited (an app that
@@ -217,7 +217,7 @@ defmodule Mix.Tasks.Hob.Inspect do
   alias Hob.Inspector.Client
 
   @switches [
-    window: :integer,
+    window: :string,
     app: :string,
     pid: :string,
     file: :string,
@@ -710,10 +710,20 @@ defmodule Mix.Tasks.Hob.Inspect do
     case Client.endpoint(Keyword.take(opts, [:app, :pid, :file])) do
       {:ok, endpoint} ->
         if notice = endpoint["notice"], do: Mix.shell().error("note: #{notice}")
-        Map.put(endpoint, "window", opts[:window])
+        Map.put(endpoint, "window", window(opts[:window]))
 
       {:error, reason} ->
         Mix.raise("#{reason} (mix help hob.inspect)")
+    end
+  end
+
+  # An id, or else a name.
+  defp window(nil), do: nil
+
+  defp window(text) do
+    case Integer.parse(text) do
+      {id, ""} -> id
+      _name -> text
     end
   end
 

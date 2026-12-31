@@ -198,7 +198,7 @@ defmodule Hob.Native.Generated do
         :erlang.nif_error(:nif_not_loaded)
       end
 
-      def window_process_ui_scale(_scale) do
+      def window_process_ui_scale(_action, _scale) do
         :erlang.nif_error(:nif_not_loaded)
       end
 
@@ -207,6 +207,10 @@ defmodule Hob.Native.Generated do
       end
 
       def window_process_runtime(_window_id) do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
+      def window_process_generation(_window_id) do
         :erlang.nif_error(:nif_not_loaded)
       end
 

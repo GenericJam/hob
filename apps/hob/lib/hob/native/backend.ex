@@ -322,10 +322,12 @@ defmodule Hob.Native.Backend do
   def window_process_keep(window_id), do: call(:window_process_keep, [window_id])
 
   @doc """
-  Sets the UI scale of every window that has a process, now open or later; `0.0` follows the
-  system's text size. Returns the scale they have now.
+  The UI scale of every window that has a process, now open or later. `action` is `"set"`, with a
+  `scale` of `0.0` to follow the system's text size, or `"read"`. Returns `{:ok, {scale, follows?}}`:
+  the scale they have now, and whether it follows the system's.
   """
-  def window_process_ui_scale(scale), do: call(:window_process_ui_scale, [scale])
+  def window_process_ui_scale(action, scale),
+    do: call(:window_process_ui_scale, [action, scale])
 
   @doc "Closes a window that has a process. Returns how many of its events nobody saw."
   def window_process_close(window_id), do: call(:window_process_close, [window_id])
@@ -335,6 +337,9 @@ defmodule Hob.Native.Backend do
   window: `inspect_layout/2`, `capture_window/3`, `frame_token/2`.
   """
   def window_process_runtime(window_id), do: call(:window_process_runtime, [window_id])
+
+  @doc "Returns the number of the newest tree of a window that has a process of its own."
+  def window_process_generation(window_id), do: call(:window_process_generation, [window_id])
 
   @doc "How many events of windows that have a process were dropped, as they had closed."
   def window_process_dropped, do: call(:window_process_dropped, [])

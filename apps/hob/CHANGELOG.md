@@ -23,9 +23,23 @@
   "Events of a window" has the table. (#63)
 - `<list>` and `<item>` can be dragged and take a drop, as a `<div>` can: `drag_id`, `on_drop` and the
   others, or `phx-item-drop` in a `Hob.View`. (#63)
+- `Hob.Test.open_window!/3` opens a window in a test, without a screen or drawn by GPUI. `click/3`,
+  `change/4`, `assigns/2`, `tree/2` and others take it, and a callback that raises fails the
+  test. `Hob.Windows.observe/2` tells a tool what the windows handle. (#66)
+- `Hob.Inspector`, `mix hob.inspect`, the MCP server, flows and traces take a `Hob.Windows` as they
+  take a `Hob.Runtime`. Windows are found by name too, a busy one says so and holds up no other, and
+  `Hob.Native` has two optional functions for it, `tools/0` and `tool/3`. (#66)
 
 ### Changed
 
+- `use Hob.Test` without `native:` no longer imports the helpers that only a native UI has: `press`,
+  `type`, `hover`, `focus`, `scroll`, `drag`, `resize`, `bounds`, `settle`, `advance`, `accessible` and
+  `aria_snapshot`. They clashed with a test's own helpers of these names. (#83)
+- In a `Hob.Window`, a dialog, popover or menu with a trigger and without `on_change` raises
+  `Hob.Element.RefusedError`. It never opened. (#66)
+- `use Hob.Test` imports new names: `open_window!`, `window!`, `close_window`, `text`, `await_window` and
+  `await_async`. A test module with a function `text/1` of its own no longer compiles. Leave the
+  helper out: `use Hob.Test, except: [text: 1]`. (#66)
 - `on_click` and `on_change` on an element of a `Hob.View` raise when it is rendered. They are for
   a `Hob.Window`; a view got an event it couldn't read, or none.
 - A control given without an event it needs, or with one it doesn't have, raises

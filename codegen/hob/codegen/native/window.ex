@@ -366,10 +366,12 @@ defmodule Hob.Codegen.Native.Window do
     do: window_process_keep_impl(nif_env(), window_id)
   )
 
-  # The UI scale of every window that has a process; 0 follows the system's text size.
-  @spec window_process_ui_scale(R.f64()) :: R.nif_result(term())
-  defnif(window_process_ui_scale(scale),
-    do: window_process_ui_scale_impl(nif_env(), scale)
+  # The UI scale of every window that has a process: "set" it, with 0 to follow the system's text
+  # size, or "read" it, which can wait half a second for the system.
+  @nif schedule: :dirty_io
+  @spec window_process_ui_scale(String.t(), R.f64()) :: R.nif_result(term())
+  defnif(window_process_ui_scale(action, scale),
+    do: window_process_ui_scale_impl(nif_env(), action, scale)
   )
 
   @spec window_process_close(R.u64()) :: R.nif_result(term())
@@ -380,6 +382,11 @@ defmodule Hob.Codegen.Native.Window do
   @spec window_process_runtime(R.u64()) :: R.nif_result(term())
   defnif(window_process_runtime(window_id),
     do: window_process_runtime_impl(nif_env(), window_id)
+  )
+
+  @spec window_process_generation(R.u64()) :: R.nif_result(term())
+  defnif(window_process_generation(window_id),
+    do: window_process_generation_impl(nif_env(), window_id)
   )
 
   @spec window_process_dropped() :: R.nif_result(term())

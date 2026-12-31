@@ -11,6 +11,8 @@
 - These windows show pictures (`Hob.Picture`) and streams (`Hob.Stream.open/2`), and are drawn at the
   user's text size. `Hob.Native.GPUI.pictures/0` says how many pictures there are and how much
   memory they take. (#64)
+- The inspector sees and drives the windows of `Hob.Native.GPUI`, screenshots included.
+  (GenericJam/hob#66)
 
 ### Changed
 

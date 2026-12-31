@@ -5,6 +5,10 @@ defmodule Hob.Inspector.Log do
 
   Each entry has a rising `seq`, `time`, `level`, `message` and, when known, `module`,
   `function` and `line`. The buffer keeps the last #{1_000} entries.
+
+  In development the log says in full why a window failed, and an exception's message can quote what a
+  person typed. That is for the one who reads it now. A trace, a flow's report and what is made of them
+  are files, and people share files. So they go through `for_files/1`.
   """
 
   @table __MODULE__
@@ -55,12 +59,69 @@ defmodule Hob.Inspector.Log do
     end
   end
 
+  @doc "Remembers how a reason that is shown in full reads in a file."
+  @spec hide_in_files(String.t(), String.t()) :: :ok
+  def hide_in_files(reason, in_files) do
+    if :ets.whereis(@table) != :undefined, do: hide(next(), {reason, in_files})
+    :ok
+  end
+
+  defp hide(seq, {_reason, _in_files} = pair), do: :ets.insert(@table, {{:reason, seq}, pair})
+
+  # The place of a new entry. The oldest one goes for it.
+  defp next do
+    seq = :ets.update_counter(@table, :seq, 1)
+
+    if seq > @limit do
+      :ets.delete(@table, {:entry, seq - @limit})
+      :ets.delete(@table, {:reason, seq - @limit})
+    end
+
+    seq
+  end
+
+  @doc """
+  `term` as it may be written to a file: wherever it says in full why a window failed, the exception and
+  the stacktrace, without the message.
+  """
+  @spec for_files(term()) :: term()
+  def for_files(term) do
+    case :ets.whereis(@table) != :undefined && :ets.match(@table, {{:reason, :_}, :"$1"}) do
+      none when none in [false, []] ->
+        term
+
+      pairs ->
+        in_files = Map.new(Enum.flat_map(pairs, fn [pair] -> [pair, quoted(pair)] end))
+        replace(term, Map.keys(in_files), &Map.fetch!(in_files, &1))
+    end
+  end
+
+  # As the answer of an `eval` has them, which is inspected.
+  defp quoted({reason, in_files}), do: {quoted(reason), quoted(in_files)}
+
+  defp quoted(text) do
+    text = inspect(text, printable_limit: :infinity)
+    binary_part(text, 1, byte_size(text) - 2)
+  end
+
+  defp replace(text, reasons, in_files) when is_binary(text),
+    do: String.replace(text, reasons, in_files)
+
+  defp replace(%{} = map, reasons, in_files) when not is_struct(map),
+    do: Map.new(map, fn {key, value} -> {key, replace(value, reasons, in_files)} end)
+
+  defp replace([_ | _] = list, reasons, in_files),
+    do: Enum.map(list, &replace(&1, reasons, in_files))
+
+  defp replace(other, _reasons, _in_files), do: other
+
   @doc false
   # :logger handler callback.
   def log(%{level: level, msg: msg, meta: meta}, _config) do
     if :ets.whereis(@table) != :undefined do
-      seq = :ets.update_counter(@table, :seq, 1)
+      seq = next()
       {module, function, line} = location(meta)
+      with %{hob_reason: pair} <- meta, do: hide(seq, pair)
 
       :ets.insert(
         @table,
@@ -75,8 +136,6 @@ defmodule Hob.Inspector.Log do
            line: line
          }}
       )
-
-      if seq > @limit, do: :ets.delete(@table, {:entry, seq - @limit})
     end
 
     :ok

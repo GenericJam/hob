@@ -225,8 +225,8 @@ defmodule Hob.Native.Facade do
         apply(Hob.Native.Backend.module(), :window_process_keep, [_window_id])
       end
 
-      def window_process_ui_scale(_scale) do
-        apply(Hob.Native.Backend.module(), :window_process_ui_scale, [_scale])
+      def window_process_ui_scale(_action, _scale) do
+        apply(Hob.Native.Backend.module(), :window_process_ui_scale, [_action, _scale])
       end
 
       def window_process_close(_window_id) do
@@ -235,6 +235,10 @@ defmodule Hob.Native.Facade do
 
       def window_process_runtime(_window_id) do
         apply(Hob.Native.Backend.module(), :window_process_runtime, [_window_id])
+      end
+
+      def window_process_generation(_window_id) do
+        apply(Hob.Native.Backend.module(), :window_process_generation, [_window_id])
       end
 
       def window_process_dropped() do

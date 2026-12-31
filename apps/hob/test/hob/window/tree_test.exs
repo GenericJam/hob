@@ -61,7 +61,8 @@ defmodule Hob.Window.TreeTest do
     assert %{attrs: %{drag_image: shown}, children: [%{attrs: %{raster: shown}}]} =
              Tree.encode(element)
 
-    assert shown == %{__type__: :picture, handle: picture.handle, name: "#Hob.Picture<2x1>"}
+    assert shown == Hob.Picture.to_payload(picture)
+    assert %{__type__: :picture, name: "#Hob.Picture<2x1>"} = shown
     assert %{type: :img} = Tree.encode(~HOB"<img raster={nil} />")
 
     assert_raise ArgumentError, ~r/drag_image/, fn ->

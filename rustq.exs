@@ -9,6 +9,7 @@ require_file("apps/hob/lib/hob/schema/component.ex")
 require_file("apps/hob/lib/hob/schema/component/docs.ex")
 require_file("apps/hob/lib/hob/schema/resource.ex")
 require_file("apps/hob/lib/hob/schema/style.ex")
+require_file("apps/hob/lib/hob/event/tag.ex")
 require_file("apps/hob/lib/hob/schema/registry.ex")
 require_file("apps/hob/lib/hob/schema/provider.ex")
 require_file("apps/hob/lib/hob/accessibility.ex")
@@ -311,6 +312,8 @@ generate "native-stubs", "apps/hob/lib/hob/native/generated.ex" do
             MetaAST.function!(Hob.Codegen.Native.Window, :window_process_close),
           window_process_runtime:
             MetaAST.function!(Hob.Codegen.Native.Window, :window_process_runtime),
+          window_process_generation:
+            MetaAST.function!(Hob.Codegen.Native.Window, :window_process_generation),
           window_process_dropped:
             MetaAST.function!(Hob.Codegen.Native.Window, :window_process_dropped),
           put_resource: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :put_resource),

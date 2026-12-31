@@ -93,8 +93,13 @@ defmodule Hob.Picture do
 
   @doc false
   @spec to_payload(t()) :: map()
-  def to_payload(%__MODULE__{handle: handle} = picture),
-    do: %{__type__: :picture, handle: handle, name: inspect(picture)}
+  def to_payload(%__MODULE__{} = picture),
+    do: picture |> Map.from_struct() |> Map.merge(%{__type__: :picture, name: inspect(picture)})
+
+  @doc false
+  @spec from_payload(map()) :: t()
+  def from_payload(%{__type__: :picture, width: width, height: height, handle: handle}),
+    do: %__MODULE__{width: width, height: height, handle: handle}
 end
 
 defimpl Inspect, for: Hob.Picture do
