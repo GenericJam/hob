@@ -131,18 +131,24 @@ pub(crate) fn start_file_read(
 /// give the files' names as a text, one after the other with nothing between them.
 #[cfg(feature = "components")]
 pub(crate) fn clipboard_payload(item: Option<gpui::ClipboardItem>) -> crate::TransferPayload {
-    let mut text = String::new();
-    let mut files = Vec::new();
-    for entry in item.iter().flat_map(|item| item.entries()) {
-        match entry {
-            gpui::ClipboardEntry::String(string) => text.push_str(string.text()),
-            gpui::ClipboardEntry::ExternalPaths(paths) => files.extend(paths.paths()),
-            gpui::ClipboardEntry::Image(_) => {}
-        }
+    let entries = || item.iter().flat_map(|item| item.entries());
+    let texts = || {
+        entries().filter_map(|entry| match entry {
+            gpui::ClipboardEntry::String(string) => Some(string.text().as_str()),
+            _other => None,
+        })
+    };
+    // Before anything is copied.
+    if texts().map(str::len).sum::<usize>() > hob_core::transfer::MAX_TRANSFER_BYTES {
+        return crate::TransferPayload::of(Err(hob_core::transfer::TooLarge));
     }
-    let files = files.into_iter().map(std::path::PathBuf::as_path);
+    let files = entries().filter_map(|entry| match entry {
+        gpui::ClipboardEntry::ExternalPaths(paths) => Some(paths.paths()),
+        _other => None,
+    });
+    let files = files.flatten().map(std::path::PathBuf::as_path);
     crate::TransferPayload::of(
-        hob_core::transfer::text(Some(text))
+        hob_core::transfer::text(Some(texts().collect()))
             .and_then(|text| Ok((text, hob_core::transfer::paths(files)?))),
     )
 }

@@ -155,7 +155,7 @@ defmodule Hob.Native.FileDropE2ETest do
     paths = [<<"/photos/caf", 233, ".jpg">> | for(n <- 2..5_000, do: "/photos/#{n}.jpg")]
     x = round(zone.x + zone.width / 2)
     y = round(zone.y + zone.height / 2)
-    Linux.drag_files!(Linux.window_id!(title), x, y, paths, ["in-pieces"])
+    Linux.drag_files!(Linux.window_id!(title), x, y, paths, "in-pieces")
 
     assert %{pass: true} = Inspector.expect(runtime, "status", text: "2.jpg, 3.jpg")
     %{windows: [%{root: %{assigns: assigns}}]} = Hob.Runtime.snapshot!(runtime)

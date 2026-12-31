@@ -86,35 +86,83 @@ defmodule Hob.Windows.TransfersE2ETest do
   end
 
   # From another program, through the X server. A long list comes in pieces.
-  for {name, how} <- [
-        {"at once", []},
-        {"in pieces", ["in-pieces"]},
-        {"dropped before the list is there", ["in-pieces", "drop-first"]}
-      ] do
+  for how <- ["at-once", "text-first", "in-pieces", "drop-first", "late-answer"] do
     @tag x11()
-    test "5,000 files, one with a name that isn't UTF-8, #{name}", %{windows: windows} do
-      view = fn _assigns ->
-        ~HOB"""
-        <div class="w-full h-full bg-white">
-          <UI.drop_target id="zone" class="w-[200px] h-[100px]" on_drag_enter={:enter} on_drop={:add}>
-            <text>Drop here</text>
-          </UI.drop_target>
-        </div>
-        """
-      end
-
-      live = live(windows, %{}, view)
+    test "5,000 files, one with a name that isn't UTF-8: #{how}", %{windows: windows} do
+      live = live(windows, %{}, &zone/1)
 
       paths = [
-        <<"/photos/caf", 233, ".jpg">> | for(n <- 2..5_000, do: "/photos/2026/holiday #{n}.jpg")
+        <<"/photos/caf", 233, ".jpg">> | for(n <- 2..5_000, do: "/photos/2026/no #{n}.jpg")
       ]
 
-      Linux.drag_files!(live.window, 60, 50, paths, unquote(how))
+      assert Linux.drag_files!(live.window, 60, 50, paths, unquote(how)) == "taken"
 
       assert_receive {:told, {:drag_enter, :enter, %{paths: ^paths}}}, 30_000
       assert_receive {:told, {:drop, :add, %{paths: ^paths, x: x, y: y}}}, 30_000
       assert {round(x), round(y)} == {60, 50}
+      refute_received {:told, _more}
     end
+  end
+
+  # A program that sends too much, or never comes to an end, costs no memory and no drag after it.
+  for {how, refused?} <- [
+        {"announces-1gb", true},
+        {"endless", true},
+        {"trickles", false},
+        {"silent", false},
+        {"wrong-type", false},
+        {"only-text", false},
+        {"dies", false}
+      ] do
+    @tag x11()
+    test "a source that means harm, and the next drag: #{how}", %{windows: windows} do
+      live = live(windows, %{}, &zone/1)
+      before = resident_mb()
+      told = Linux.drag_files!(live.window, 60, 50, ["/a/file", "/b/file"], unquote(how))
+      assert told == if(unquote(how) == "dies", do: "died", else: "refused")
+      assert resident_mb() - before < 200
+
+      if unquote(refused?),
+        do: assert_receive({:told, {:drop, :add, %{refused: :too_large}}}, 30_000)
+
+      assert Linux.drag_files!(live.window, 60, 50, ["/next"]) == "taken"
+      assert_receive {:told, {:drag_enter, :enter, %{paths: ["/next"]}}}, 30_000
+      assert_receive {:told, {:drop, :add, %{paths: ["/next"]}}}, 30_000
+      refute_received {:told, _more}
+    end
+  end
+
+  @tag x11()
+  test "a source that dies over the window has left it", %{windows: windows} do
+    live = live(windows, %{}, &zone/1)
+    assert Linux.drag_files!(live.window, 60, 50, ["/a"], "dies-over-it") == "died"
+    assert_receive {:told, {:drag_enter, :enter, %{paths: ["/a"]}}}, 30_000
+    assert_receive {:told, {:drag_leave, :leave, _info}}, 30_000
+
+    assert Linux.drag_files!(live.window, 60, 50, ["/next"]) == "taken"
+    assert_receive {:told, {:drop, :add, %{paths: ["/next"]}}}, 30_000
+  end
+
+  defp zone(_assigns) do
+    ~HOB"""
+    <div class="w-full h-full bg-white">
+      <UI.drop_target
+        id="zone"
+        class="w-[200px] h-[100px]"
+        on_drag_enter={:enter}
+        on_drag_leave={:leave}
+        on_drop={:add}
+      >
+        <text>Drop here</text>
+      </UI.drop_target>
+    </div>
+    """
+  end
+
+  # What this program, GPUI in it, has in memory.
+  defp resident_mb do
+    [_all, kilobytes] = Regex.run(~r/VmRSS:\s+(\d+) kB/, File.read!("/proc/self/status"))
+    div(String.to_integer(kilobytes), 1_024)
   end
 
   @tag x11()
