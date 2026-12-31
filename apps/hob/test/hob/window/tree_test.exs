@@ -65,4 +65,33 @@ defmodule Hob.Window.TreeTest do
       Tree.encode(~HOB|<div id="row" on_drag_enter={:row}></div>|)
     end
   end
+
+  test "a row of a list can be dragged, and a list takes a drop" do
+    assert %{children: [%{attrs: %{drag_id: "a"}}]} =
+             Tree.encode(~HOB"""
+             <list id="rows" on_drop={:last}>
+               <item id="a" drag_id="a" drop_axis="vertical" on_drag_start={:a} on_drop={:on_a}></item>
+             </list>
+             """)
+  end
+
+  test "a button is followed by its id, and says so" do
+    assert_raise RefusedError, ~r/on_focus on a button without an id/, fn ->
+      Tree.encode(~HOB"<button on_focus={:a}>a</button>")
+    end
+  end
+
+  test "places of ranges are refused without any ranges" do
+    surface = fn attrs ->
+      attrs = [id: "text", buffer: %Hob.Text.Buffer{ref: make_ref()}, on_geometry: :a] ++ attrs
+      %Element{type: :text_surface, attrs: attrs}
+    end
+
+    assert_raise RefusedError, ~r/on_geometry on a text_surface without geometry_ranges/, fn ->
+      Tree.encode(surface.([]))
+    end
+
+    # There may be none just now, as when nothing is found.
+    assert %{type: :text_surface} = Tree.encode(surface.(geometry_ranges: []))
+  end
 end

@@ -81,10 +81,26 @@ defmodule Hob.Window.Tree do
   end
 
   defp refuse_dead!(%Element{type: :ui_input, attrs: attrs}) do
-    if dead_enter?(attrs) do
+    case {breaks_lines?(attrs), attrs[:submit_policy] == "newline", attrs[:"phx-submit"]} do
+      {true, false, nil} ->
+        raise RefusedError,
+              "multiline on a ui_input that has no on_submit: Enter would do nothing; give it " <>
+                "one, or submit_policy=\"newline\""
+
+      {true, true, event} when event != nil ->
+        raise RefusedError,
+              "on_submit on a ui_input with submit_policy=\"newline\": Enter makes a new line " <>
+                "there, and never submits"
+
+      _enter_does_one_thing ->
+        :ok
+    end
+  end
+
+  defp refuse_dead!(%Element{type: :text_surface, attrs: attrs}) do
+    if attrs[:"phx-range-geometry-change"] != nil and attrs[:geometry_ranges] == nil do
       raise RefusedError,
-            "multiline on a ui_input that has no on_submit: Enter would do nothing; give it " <>
-              "one, or submit_policy=\"newline\""
+            "on_geometry on a text_surface without geometry_ranges: there is nothing to tell of"
     end
   end
 
@@ -104,10 +120,7 @@ defmodule Hob.Window.Tree do
     do: attrs[:"phx-item-drag-start"] != nil or attrs[:"phx-item-drag-end"] != nil
 
   # A field without line breaks is like a single-line one, where nobody expects more of Enter.
-  defp dead_enter?(attrs) do
-    attrs[:"phx-submit"] == nil and attrs[:multiline] == true and attrs[:newlines] != false and
-      attrs[:submit_policy] != "newline"
-  end
+  defp breaks_lines?(attrs), do: attrs[:multiline] == true and attrs[:newlines] != false
 
   # The native side follows these by the element's ID.
   @followed_by_id [
@@ -116,9 +129,12 @@ defmodule Hob.Window.Tree do
     on_drag_over: :"phx-item-drag-over",
     on_drop: :"phx-item-drop"
   ]
+  @followed_by_id_on_button [on_focus: :"phx-focus", on_blur: :"phx-blur"]
 
   defp refuse_unnamed!(%Element{type: type, attrs: attrs}) do
-    for {on, name} <- @followed_by_id, attrs[name] != nil, attrs[:id] in [nil, ""] do
+    followed = if type == :button, do: @followed_by_id_on_button, else: []
+
+    for {on, name} <- followed ++ @followed_by_id, attrs[name] != nil, attrs[:id] in [nil, ""] do
       raise RefusedError, "#{on} on a #{type} without an id; give the element one"
     end
   end

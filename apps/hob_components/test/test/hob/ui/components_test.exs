@@ -283,7 +283,9 @@ defmodule Hob.UI.ComponentsTest do
        ~r/^clipboard_text on a ui_button that has no on_copy/},
       {UI.button(%{id: "copy", label: "Copy", on_copy: "secret"}), ~r/without clipboard_text/},
       {UI.input(input),
-       ~r/multiline on a ui_input that has no on_submit: .*submit_policy="newline"/}
+       ~r/multiline on a ui_input that has no on_submit: .*submit_policy="newline"/},
+      {UI.input(Map.merge(input, %{on_submit: :send, submit_policy: "newline"})),
+       ~r/on_submit on a ui_input with submit_policy="newline": .*never submits/}
     ]
 
     for {element, message} <- refused do

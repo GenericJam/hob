@@ -83,7 +83,7 @@ defmodule Hob.UI do
           %{
             operation_id: non_neg_integer(),
             status: :selected,
-            name: String.t(),
+            name: binary(),
             size: non_neg_integer(),
             data: binary()
           }
@@ -100,7 +100,7 @@ defmodule Hob.UI do
 
   `phx-file-read` opens a display-side file picker, reads one bounded file, and
   emits `file_read_value/0`. `file_max_bytes` defaults to 10 MiB and may not
-  exceed 25 MiB. Clipboard operations run before file reads, and file reads run
+  exceed 25 MiB. The file's `name` is a binary, as the system has it, and needn't be UTF-8. Clipboard operations run before file reads, and file reads run
   before an ordinary click event.
 
   #{ComponentsSchema.component_options_doc(:ui_button)}

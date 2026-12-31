@@ -39,11 +39,7 @@ defmodule Hob.Native.FileDropE2ETest do
     defp zone_class(false), do: "w-[300px] h-[100px] p-3 bg-[#1e293b]"
 
     defp status(assigns) do
-      # A name needn't be UTF-8, and a text must be.
-      names =
-        assigns.dropped
-        |> Enum.take(5)
-        |> Enum.map_join(", ", &(&1 |> Path.basename() |> String.replace_invalid()))
+      names = assigns.dropped |> Enum.take(5) |> Enum.map_join(", ", &Path.basename/1)
 
       "Over: #{assigns.over}; left: #{assigns.left}; dropped: #{names}"
     end
@@ -157,7 +153,10 @@ defmodule Hob.Native.FileDropE2ETest do
     y = round(zone.y + zone.height / 2)
     Linux.drag_files!(Linux.window_id!(title), x, y, paths, "in-pieces")
 
-    assert %{pass: true} = Inspector.expect(runtime, "status", text: "2.jpg, 3.jpg")
+    # Shown as it came: the view lives, and so does the app.
+    assert %{pass: true} =
+             Inspector.expect(runtime, "status", text: "dropped: caf\uFFFD.jpg, 2.jpg, 3.jpg")
+
     %{windows: [%{root: %{assigns: assigns}}]} = Hob.Runtime.snapshot!(runtime)
     assert assigns.dropped == paths
   end
