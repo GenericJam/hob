@@ -751,7 +751,7 @@ defmodule Hob.TemplateTest do
                %Hob.Element{
                  type: :ui_button,
                  attrs: button_attrs,
-                 children: ["Save"]
+                 children: []
                },
                %Hob.Element{type: :ui_checkbox, attrs: checkbox_attrs},
                %Hob.Element{type: :ui_input, attrs: input_attrs},
@@ -772,7 +772,7 @@ defmodule Hob.TemplateTest do
            } =
              ~HOB"""
              <div>
-               <Hob.UI.button id="save" label="Save" variant="primary" phx-click="save">Save</Hob.UI.button>
+               <Hob.UI.button id="save" variant="primary" phx-click="save">Save</Hob.UI.button>
                <Hob.UI.checkbox
                  id="remember"
                  label="Remember me"
@@ -849,6 +849,7 @@ defmodule Hob.TemplateTest do
              """
 
     assert button_attrs[:id] == "save"
+    assert button_attrs[:label] == "Save"
     assert button_attrs[:variant] == "primary"
     assert button_attrs[:"phx-click"] == "save"
     assert checkbox_attrs[:id] == "remember"

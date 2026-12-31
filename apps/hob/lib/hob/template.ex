@@ -332,6 +332,9 @@ defmodule Hob.Template do
 
   @directives ~w(:if :else :for :key)
 
+  # Stands for a space between two expressions until it is known what they are.
+  @space :__hob_space__
+
   # The variable a keyed `:for` binds each item's key to; the item's `id` reads it.
   @key_var Macro.var(:key, __MODULE__)
 
@@ -343,6 +346,39 @@ defmodule Hob.Template do
     |> Enum.map(&compile_child(&1, caller))
     |> chain_else(caller)
   end
+
+  # Children in one list, for the parent to hold.
+  defp flat_children(nodes, caller) do
+    children = quote(do: List.flatten(unquote(compile_children(nodes, caller))))
+
+    if :space in nodes,
+      do: quote(do: Hob.Template.__spaces__(unquote(children))),
+      else: children
+  end
+
+  # Blank text between tags is only layout of the source. In `{@first} {@last}` it is a space, if
+  # both turn out to be text. Not across lines, and not in a `<div>`, which may be a flex row.
+  defp keep_spaces([expr, {:text, text, _meta} = blank, next | rest])
+       when elem(expr, 0) in [:body_expr, :eex] and elem(next, 0) in [:body_expr, :eex] do
+    space = if blank_text?(blank) and not String.contains?(text, "\n"), do: :space, else: blank
+    [expr, space | keep_spaces([next | rest])]
+  end
+
+  defp keep_spaces([node | rest]), do: [node | keep_spaces(rest)]
+  defp keep_spaces([]), do: []
+
+  @doc false
+  @spec __spaces__([term()]) :: [term()]
+  def __spaces__([left, @space, right | rest]) do
+    spaced = __spaces__([right | rest])
+    if text?(left) and text?(right), do: [left, " " | spaced], else: [left | spaced]
+  end
+
+  def __spaces__([@space | rest]), do: __spaces__(rest)
+  def __spaces__([child | rest]), do: [child | __spaces__(rest)]
+  def __spaces__([]), do: []
+
+  defp text?(child), do: is_binary(child) or is_number(child) or (is_atom(child) and child != nil)
 
   defp compile_child({:block, type, name, attrs, children, open_meta, close_meta}, caller)
        when type in [:tag, :remote_component, :local_component] do
@@ -358,6 +394,7 @@ defmodule Hob.Template do
   end
 
   defp compile_child({:text, text, _meta}, _caller), do: {%{}, text}
+  defp compile_child(:space, _caller), do: {%{}, @space}
 
   defp compile_child({:body_expr, expr, meta}, caller),
     do: {%{}, expression!(expr, meta, caller)}
@@ -426,7 +463,7 @@ defmodule Hob.Template do
   # `<template>` adds no element: its children take its place in the parent.
   defp compile_element({:block, :tag, "template", attrs, children, meta, _close_meta}, caller) do
     fragment_attrs!(attrs, meta, caller)
-    quote(do: List.flatten(unquote(compile_children(children, caller))))
+    flat_children(children, caller)
   end
 
   defp compile_element({:self_close, :tag, "template", attrs, meta}, caller) do
@@ -435,11 +472,13 @@ defmodule Hob.Template do
   end
 
   defp compile_element({:block, :tag, name, attrs, children, open_meta, _close_meta}, caller) do
+    children = if name in ["text", "span"], do: keep_spaces(children), else: children
+
     quote do
       %Element{
         type: unquote(tag_atom(name, caller, open_meta)),
         attrs: unquote(compile_attrs(attrs, caller)),
-        children: List.flatten(unquote(compile_children(children, caller)))
+        children: unquote(flat_children(children, caller))
       }
     end
   end
@@ -456,7 +495,7 @@ defmodule Hob.Template do
 
   defp compile_element({:block, component_type, name, attrs, children, meta, _close}, caller) do
     {slots, children} = Enum.split_with(children, &slot_node?/1)
-    children = compile_children(children, caller)
+    children = children |> keep_spaces() |> flat_children(caller)
     slots = compile_slots(slots, caller)
     component_call({component_type, name, meta}, attrs, children, slots, caller)
   end
@@ -727,7 +766,7 @@ defmodule Hob.Template do
       quote do
         Hob.Template.Component.assigns(
           unquote(compile_attrs(attrs, caller)),
-          List.flatten(unquote(children)),
+          unquote(children),
           unquote(slots)
         )
       end
@@ -760,7 +799,7 @@ defmodule Hob.Template do
             {unquote(compile_time_atom(name)),
              %Hob.Template.Component.Slot{
                attrs: unquote(compile_attrs(attrs, caller)),
-               children: List.flatten(unquote(compile_children(children, caller)))
+               children: unquote(children |> keep_spaces() |> flat_children(caller))
              }}
           end
 

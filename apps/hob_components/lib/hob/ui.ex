@@ -88,6 +88,9 @@ defmodule Hob.UI do
   @doc """
   Builds a native button.
 
+  Its label may stand between the tags: `<.button id="save">Save</.button>`. Either that or `label`
+  is required, and both at once raise. With `label`, elements between the tags are drawn beside it.
+
   `phx-clipboard-write` writes bounded `clipboard_text` to the display-side
   clipboard on activation. `phx-clipboard-read` reads bounded display-side text
   and emits it as `Hob.Transfer.Payload`. When clipboard and click events are
@@ -104,6 +107,7 @@ defmodule Hob.UI do
   def button(assigns) when is_map(assigns) do
     assigns =
       assigns
+      |> label_between_tags(:ui_button)
       |> normalize_attr_key(:"phx-clipboard-read")
       |> normalize_attr_key(:"phx-clipboard-write")
 
@@ -235,10 +239,13 @@ defmodule Hob.UI do
   @doc """
   Builds a labeled controlled checkbox using boolean `checked` and required `phx-change`.
 
+  The label may stand between the tags, as for `button/1`.
+
   #{ComponentsSchema.component_options_doc(:ui_checkbox)}
   """
   @spec checkbox(checkbox_options()) :: Element.t()
-  def checkbox(assigns), do: component(:ui_checkbox, assigns)
+  def checkbox(assigns) when is_map(assigns),
+    do: component(:ui_checkbox, label_between_tags(assigns, :ui_checkbox))
 
   @doc """
   Builds a renderer-independent field containing one control, its visible label,
@@ -345,12 +352,14 @@ defmodule Hob.UI do
   Builds a controlled boolean switch.
 
   A non-empty `label` provides both the visible and native accessibility name;
-  `phx-change` owns changes to boolean `checked` state.
+  `phx-change` owns changes to boolean `checked` state. The label may stand between the tags, as for
+  `button/1`.
 
   #{ComponentsSchema.component_options_doc(:ui_switch)}
   """
   @spec switch(switch_options()) :: Element.t()
   def switch(assigns) when is_map(assigns) do
+    assigns = label_between_tags(assigns, :ui_switch)
     validate_non_empty_label!(:ui_switch, Map.get(assigns, :label))
     component(:ui_switch, assigns)
   end
@@ -661,13 +670,17 @@ defmodule Hob.UI do
   end
 
   @doc """
-  Builds one fixed column definition for `data_table/1`.
+  Builds one fixed column definition for `data_table/1`. Its label may stand between the tags.
 
   #{ComponentsSchema.component_options_doc(:ui_table_column)}
   """
   @spec table_column(table_column_options()) :: Element.t()
   def table_column(assigns) when is_map(assigns) do
-    assigns = ComponentsSchema.apply_defaults(assigns, :ui_table_column)
+    assigns =
+      assigns
+      |> label_between_tags(:ui_table_column)
+      |> ComponentsSchema.apply_defaults(:ui_table_column)
+
     validate_non_empty_label!(:ui_table_column, assigns.label)
 
     unless is_number(assigns.width) and assigns.width >= 24 and assigns.width <= 2_000 do
@@ -831,9 +844,10 @@ defmodule Hob.UI do
   @spec sidebar_menu(sidebar_menu_options()) :: Element.t()
   def sidebar_menu(assigns) when is_map(assigns), do: component(:ui_sidebar_menu, assigns)
 
-  @doc "Builds a left-aligned sidebar navigation item."
+  @doc "Builds a left-aligned sidebar navigation item. Its label may stand between the tags."
   @spec sidebar_item(sidebar_item_options()) :: Element.t()
-  def sidebar_item(assigns) when is_map(assigns), do: component(:ui_sidebar_item, assigns)
+  def sidebar_item(assigns) when is_map(assigns),
+    do: component(:ui_sidebar_item, label_between_tags(assigns, :ui_sidebar_item))
 
   @doc "Builds a themed bottom status bar."
   @spec status_bar(status_bar_options()) :: Element.t()
@@ -846,10 +860,14 @@ defmodule Hob.UI do
     component(:ui_status_item, assigns)
   end
 
-  @doc "Builds a horizontal or vertical themed separator."
+  @doc "Builds a horizontal or vertical themed separator. Its label may stand between the tags."
   @spec separator(separator_options()) :: Element.t()
   def separator(assigns) when is_map(assigns) do
-    assigns = ComponentsSchema.apply_defaults(assigns, :ui_separator)
+    assigns =
+      assigns
+      |> label_between_tags(:ui_separator)
+      |> ComponentsSchema.apply_defaults(:ui_separator)
+
     component(:ui_separator, assigns)
   end
 
@@ -1084,7 +1102,54 @@ defmodule Hob.UI do
     end)
   end
 
+  # `<UI.button>Save</UI.button>` is `label="Save"`, for a control that shows its label. Screen
+  # readers and the inspector get it as they get any label.
+  defp label_between_tags(assigns, type) do
+    {text, elements} = assigns |> Map.get(:children, []) |> Enum.split_with(&text?/1)
+    text = text |> Enum.map_join(&text/1) |> String.split() |> Enum.join(" ")
+
+    cond do
+      text == "" ->
+        Map.put(assigns, :children, elements)
+
+      Map.get(assigns, :label) != nil ->
+        raise ArgumentError,
+              "#{public_component_name(type)} has a label and text between its tags, and would " <>
+                "show both; give it one of them"
+
+      elements != [] ->
+        raise ArgumentError,
+              "#{public_component_name(type)} takes either text between its tags, as its label, " <>
+                "or elements beside label=; it got both between its tags"
+
+      true ->
+        Map.merge(assigns, %{label: text, children: []})
+    end
+  end
+
+  # A bare `<text>` is text. One with a class is drawn beside the label, as any element.
+  defp text?(%Element{type: :text, attrs: [], children: children}),
+    do: Enum.all?(children, &text?/1)
+
+  defp text?(%Element{}), do: false
+  defp text?(_text), do: true
+
+  defp text(%Element{children: children}), do: Enum.map_join(children, &text/1)
+  defp text(text), do: text |> Element.to_payload() |> to_string()
+
+  # Nothing would show them, and nobody would hear of it.
+  defp refuse_children!(assigns, type) do
+    shown? = ComponentsSchema.component!(type).children
+
+    if not shown? and Enum.any?(Map.get(assigns, :children, []), &(&1 != nil)) do
+      raise ArgumentError,
+            "#{public_component_name(type)} shows nothing that stands between its tags; use its " <>
+              "attributes, which its documentation lists"
+    end
+  end
+
   defp component(type, %{id: id} = assigns) when is_binary(id) and id != "" do
+    refuse_children!(assigns, type)
     assigns = ComponentsSchema.validate_component_assigns!(assigns, type)
 
     %Element{

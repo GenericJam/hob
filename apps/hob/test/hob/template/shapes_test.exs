@@ -107,6 +107,15 @@ defmodule Hob.Template.ShapesTest do
                ["3", "1.5", "ok"]
     end
 
+    test "after another on the same line keeps the space between them, if both are text" do
+      assigns = %{first: "Ada", last: "Lovelace", none: nil, icon: %Element{type: :text}}
+
+      assert ~HOB(<text>{@first} {@last}</text>).children == ["Ada", " ", "Lovelace"]
+      assert ~HOB(<text>{@first} {@none} {@last}</text>).children == ["Ada", nil, "Lovelace"]
+      assert ~HOB(<text>{@icon} {@last}</text>).children == [assigns.icon, "Lovelace"]
+      assert ~HOB(<div>{@first} {@last}</div>).children == ["Ada", "Lovelace"]
+    end
+
     test "that can't be shown raises and says what to write" do
       for value <- [%{a: 1}, ~D[2026-12-31], {:a, 1}] do
         assert_raise ArgumentError, ~r/turn anything else into text, as with to_string\/1/, fn ->

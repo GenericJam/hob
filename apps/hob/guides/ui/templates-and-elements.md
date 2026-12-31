@@ -170,6 +170,12 @@ not, or an imported one. So `<.button>` works after `import Hob.UI`, and `<.dial
 one. If the module defines a function that it also imports, Elixir refuses the call; leave it out
 of the import (`import Hob.UI, except: [button: 1]`).
 
+A control that shows its label takes it from between the tags as well:
+`<UI.button id="add">Add {@count} rows</UI.button>` is `label={"Add #{@count} rows"}`, for screen
+readers too. That goes for the button, checkbox, switch, sidebar item, table column and separator.
+Give one of the two; both raise. The other controls show nothing that stands between their tags,
+and raise if something does.
+
 Component events use `phx-*` attributes because the template and callback
 vocabulary intentionally follows Phoenix conventions familiar to Elixir users;
 there is no Phoenix process or browser event behind them. The attribute value is

@@ -16,6 +16,7 @@
 - `<.name>` finds an imported function, so `<.button>` works after `import Hob.UI`, and a private one of the
   module. It looked for a public function of the module only. When there is none, the compile error names
   the module that has it, or the nearest name. (#83)
+- `{@first} {@last}` on one line keeps the space between them, in `<text>`, `<span>` and components.
 - `class` takes lists, nested, with `nil` and `false` left out, as in HEEx, on elements, controls, slots and
   `UI.field`. A list was passed on and no style was applied. Any other value that isn't text raises. (#83)
 - An attribute that a lowercase tag doesn't have raises, and so does a value of the wrong shape, as an
