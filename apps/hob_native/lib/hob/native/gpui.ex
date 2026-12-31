@@ -21,11 +21,14 @@ defmodule Hob.Native.GPUI do
       a column that sorts, a link in rich text, a button that copies, pastes or picks a file, and a
       multi-line input whose Enter submits.
     * Menus. What `c:Hob.Window.menus/1` returns is checked, but not shown, and its shortcuts do
-      nothing. A warning says so as the window opens.
+      nothing. A warning says so once, when a window first has some.
     * Images by `Hob.ResourceRef`, and with them streams. A tree with one fails to render too;
       `Hob.Raster` works.
     * File dialogs, announcements, `Hob.Inspector` and the UI scale, which `Hob.Runtime` has. With
       `HOB_INSPECT=1` a warning says that the inspector sees none of these windows.
+    * Word of anything else about the window: that the system went dark, that it was minimized or
+      moved, or that the app's last window has closed.
+    * A way to close a window whose process hangs without dying.
   """
 
   @behaviour Hob.Native
