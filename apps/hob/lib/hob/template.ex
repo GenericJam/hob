@@ -608,14 +608,14 @@ defmodule Hob.Template do
   defp compile_element({:block, component_type, name, attrs, children, meta, _close}, caller) do
     {slots, children} = Enum.split_with(children, &slot_node?/1)
     children = drop_spaces(children, :trim, :nothing)
-    attrs = check_control!({component_type, name, meta}, attrs, slots, children, caller)
+    {attrs, slots} = check_control!({component_type, name, meta}, attrs, slots, children, caller)
     children = flat_children(children, :nothing, caller)
     slots = compile_slots(slots, caller)
     component_call({component_type, name, meta}, attrs, children, slots, caller)
   end
 
   defp compile_element({:self_close, component_type, name, attrs, meta}, caller) do
-    attrs = check_control!({component_type, name, meta}, attrs, [], [], caller)
+    {attrs, []} = check_control!({component_type, name, meta}, attrs, [], [], caller)
     component_call({component_type, name, meta}, attrs, [], [], caller)
   end
 
@@ -912,7 +912,8 @@ defmodule Hob.Template do
   end
 
   # A module that says which controls it has (`Hob.Template.Control`) has them checked here, as the
-  # lowercase tags are: no window has to find out. Gives the attributes, with the icons looked up.
+  # lowercase tags are: no window has to find out. Gives the attributes
+  # and the slots, with the icons looked up.
   defp check_control!({type, name, meta}, attrs, slots, children, caller) do
     with {prefix, function, %{} = controls} <- controls(type, name, caller),
          %Control{} = control <- controls[function] do
@@ -927,21 +928,52 @@ defmodule Hob.Template do
       # On a component of the app, `class` may be anything.
       Classes.check(attrs, caller)
 
-      for slot <- slots do
-        {slot_name, attrs, children} = slot_parts(slot)
+      icon_says_nothing!(control, called, attrs, children, caller)
 
-        control.slots[String.to_existing_atom(slot_name)]
-        |> Control.problem("<:#{slot_name}> of #{called}", written(attrs, [], children, drawn_by))
-        |> control_error!(attrs, [], slot_meta(slot), caller)
+      slots =
+        for slot <- slots do
+          {slot_name, attrs, children} = slot_parts(slot)
+          called = "<:#{slot_name}> of #{called}"
+          control = control.slots[String.to_existing_atom(slot_name)]
 
-        Classes.check(attrs, caller)
-      end
+          control
+          |> Control.problem(called, written(attrs, [], children, drawn_by))
+          |> control_error!(attrs, [], slot_meta(slot), caller)
 
-      one_icon!(attrs, control, called, caller)
-      Enum.map(attrs, &look_up_icon(&1, control, caller))
+          Classes.check(attrs, caller)
+          put_elem(slot, 3, look_up_icons(attrs, control, called, caller))
+        end
+
+      {look_up_icons(attrs, control, called, caller), slots}
     else
-      _no_control -> attrs
+      _no_control -> {attrs, slots}
     end
+  end
+
+  # `<.button><.icon name="trash" /></.button>`, which HEEx would take. The button has no name then.
+  defp icon_says_nothing!(control, called, attrs, [_ | _] = children, caller) do
+    if control.label_between_tags and not List.keymember?(attrs, "label", 0) and
+         Enum.all?(children, &icon?/1) do
+      directive_error!(
+        children |> hd() |> elem(4),
+        caller,
+        "a #{called} with an icon alone needs a label, which screen readers say and the tooltip " <>
+          ~s(shows: <.button icon="trash" label="Delete" size="icon" />)
+      )
+    end
+  end
+
+  defp icon_says_nothing!(_control, _called, _attrs, [], _caller), do: :ok
+
+  defp icon?({:self_close, type, name, _attrs, _meta})
+       when type in [:local_component, :remote_component],
+       do: name == "icon" or String.ends_with?(name, ".icon")
+
+  defp icon?(_node), do: false
+
+  defp look_up_icons(attrs, control, called, caller) do
+    one_icon!(attrs, control, called, caller)
+    Enum.map(attrs, &look_up_icon(&1, control, caller))
   end
 
   defp one_icon!(attrs, control, called, caller) do
@@ -964,8 +996,7 @@ defmodule Hob.Template do
       name in Enum.map(control.icon_files, &Atom.to_string/1) ->
         case literal(value) do
           {:ok, path} when is_binary(path) ->
-            depend_on(path, caller)
-            icon!(attr, Hob.Icon.read(path), caller)
+            icon!(attr, Hob.Icon.read_in(path, caller), caller)
 
           {:ok, nil} ->
             attr
@@ -989,11 +1020,6 @@ defmodule Hob.Template do
 
   defp icon!({_name, _value, meta}, {:error, message}, caller),
     do: directive_error!(meta, caller, message)
-
-  defp depend_on(path, %{module: module}) do
-    if module != nil and Module.open?(module),
-      do: Module.put_attribute(module, :external_resource, Path.expand(path))
-  end
 
   defp literal({:string, text, _meta}), do: {:ok, text}
 

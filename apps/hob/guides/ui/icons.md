@@ -55,6 +55,31 @@ Most drawing programs can turn text into paths and write colours as attributes. 
 1,000 shapes. For a picture with colours use `img` with a `Hob.Picture`
 ([Resources and display actions](resources-and-display-actions.html)).
 
+## In controls
+
+```elixir
+<.button id="delete" icon="trash" label="Delete" on_click={:delete} />
+<.button id="edit" icon="pencil" label="Edit" size="icon" on_click={:edit} />
+<.sidebar_item id="files" icon="folder" label="Files" on_click={:files} />
+<.tabs id="views" value={@view} on_change={:view}
+  options={[%{label: "List", value: "list", icon: "list"}, %{label: "Grid", value: "grid", icon: "layout-grid"}]} />
+```
+
+The items of a dropdown menu take `icon` as well: `<:item value="copy" icon="copy">Copy</:item>`.
+
+With `size="icon"` a button shows the icon alone, as a square. It needs its `label` all the same: that is the
+tooltip, and what a screen reader says. Without one the compiler refuses it.
+
+The names in `icon=` are checked by the compiler. One in an option of tabs is looked up when it is drawn.
+
+An app's own file goes into a control with `Hob.Icon.from_file/1`, which reads it while the app is compiled:
+
+```elixir
+require Hob.Icon
+
+<.button id="about" icon={Hob.Icon.from_file("priv/icons/logo.svg")} label="About" />
+```
+
 ## A name that changes
 
 `name={@icon}` is looked up when the window is drawn. The first such name reads the whole set, which then takes

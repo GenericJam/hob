@@ -1012,7 +1012,7 @@ defmodule Hob.Inspector.A11y do
 
     {required, subject} =
       cond do
-        element.tag == "ui_icon" -> {3.0, "an icon"}
+        icon?(element) -> {3.0, "an icon"}
         large_text?(element[:font_size], element[:font_weight]) -> {3.0, "large text"}
         true -> {4.5, "normal text"}
       end
@@ -1024,7 +1024,7 @@ defmodule Hob.Inspector.A11y do
         "#{what(element)} has contrast #{Float.round(ratio, 2)}:1 (#{hex(fg)} on #{hex(bg)}, " <>
           "#{subject} needs #{required}:1; measured from #{source})",
         fix:
-          "darken or lighten the #{if element.tag == "ui_icon", do: "icon", else: "text"} or its background until the ratio is at least " <>
+          "darken or lighten the #{if icon?(element), do: "icon", else: "text"} or its background until the ratio is at least " <>
             "#{required}:1",
         ratio: Float.round(ratio, 2),
         required: required,
@@ -1034,6 +1034,9 @@ defmodule Hob.Inspector.A11y do
       )
     end
   end
+
+  defp icon?(%{tag: "ui_icon"}), do: true
+  defp icon?(element), do: element.tag == "ui_button" and element.attrs[:size] == "icon"
 
   @doc "A color as `#rrggbb`."
   @spec hex([number()]) :: String.t()

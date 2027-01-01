@@ -27,6 +27,81 @@ defmodule Hob.Test.Native.IconTest do
     def handle_info(_other, socket), do: {:noreply, socket}
   end
 
+  defmodule Buttons do
+    @moduledoc false
+    use Hob.Window
+
+    import Hob.UI
+    import Hob.UI.Overlay
+
+    @impl Hob.Window
+    def render(assigns) do
+      ~HOB"""
+      <div class="flex flex-col items-start w-full h-full gap-2 p-2">
+        <.button id="bare" label="Delete" on_click={:bare} />
+        <.button id="both" icon="trash" label="Delete" on_click={:both} />
+        <.button id="alone" icon="trash" label="Delete" size="icon" on_click={:alone} />
+        <.button
+          id="named"
+          icon="trash"
+          label="Delete"
+          accessibility_label="Delete invoice 7"
+          size="icon"
+          on_click={:named}
+        />
+        <.tabs id="tabs" value="a" options={[%{label: "Files", value: "a", icon: "folder"}, "b"]} on_change={:tab} />
+        <.sidebar_item id="side" icon="folder" label="Folder" on_click={:side} />
+        <.dropdown_menu id="menu" label="More" open={true} on_change={:menu} on_select={:chosen}>
+          <:trigger><text>More</text></:trigger>
+          <:item value="copy" icon="copy">Copy</:item>
+        </.dropdown_menu>
+      </div>
+      """
+    end
+
+    @impl Hob.Window
+    def handle_info({:click, tag, _info}, socket), do: {:noreply, assign(socket, :clicked, tag)}
+    def handle_info(_other, socket), do: {:noreply, socket}
+  end
+
+  test "a button is wider by its icon, and with that alone it is a square", %{ui: ui} do
+    window = open_window!(ui, Buttons)
+    [bare, both, alone] = for id <- ~w(bare both alone), do: bounds(ui, id)
+
+    # The icon is 16 wide, with 8 between it and the label.
+    assert_in_delta both.width - bare.width, 24, 0.5
+    assert both.height == bare.height
+    assert %{width: 32.0, height: 32.0} = alone
+
+    click(ui, "alone")
+    assert assigns(window).clicked == :alone
+  end
+
+  test "a button with an icon alone is called what its label says", %{ui: ui} do
+    open_window!(ui, Buttons)
+    assert %{role: "button", name: "Delete"} = alone = accessible(ui, "alone")
+    refute alone[:description]
+
+    assert %{name: "Delete invoice 7", description: "Delete"} = accessible(ui, "named")
+  end
+
+  test "it alone shows a tooltip", %{ui: ui} do
+    open_window!(ui, Buttons)
+    hover(ui, "both")
+    advance(ui, 2_000)
+    refute accessible(ui, role: :tooltip)
+    hover(ui, "alone")
+    advance(ui, 2_000)
+    assert accessible(ui, role: :tooltip)
+  end
+
+  test "the icon in a control isn't told beside its label", %{ui: ui} do
+    open_window!(ui, Buttons)
+    told = aria_snapshot(ui)
+    refute told =~ ~r/- (image|img)/
+    for name <- ~w(Files Folder Copy), do: assert(told =~ ~s("#{name}"), told)
+  end
+
   test "an icon is 16 points, or what its class says, and gives no room away", %{ui: ui} do
     window = open_window!(ui, Icons, %{name: "star"})
 

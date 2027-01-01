@@ -33,6 +33,34 @@ defmodule Hob.Windows.IconE2ETest do
     def handle_info(_message, socket), do: {:noreply, socket}
   end
 
+  defmodule Controls do
+    @moduledoc false
+    use Hob.Window
+
+    import Hob.UI
+
+    require Hob.Icon
+
+    @impl Hob.Window
+    def render(assigns) do
+      ~HOB"""
+      <div id="page" class="flex w-full h-full gap-2 p-2">
+        <.button :for={{id, variant, off?} <- buttons()} id={id} variant={variant} disabled={off?} size="icon" label={id} icon={bar()} on_click={:a} />
+        <.tabs id="tabs" value="a" options={[%{label: ".", value: "a", icon: bar()}]} on_change={:a} />
+      </div>
+      """
+    end
+
+    defp buttons,
+      do: [{"plain", "ghost", false}, {"primary", "primary", false}, {"off", "ghost", true}]
+
+    # Twice as wide as high, so its middle is filled.
+    defp bar, do: Hob.Icon.from_file("test/support/fixtures/wide.svg")
+
+    @impl Hob.Window
+    def handle_info(_message, socket), do: {:noreply, socket}
+  end
+
   # The theme's own colours for the text and the window.
   @ink %{light: {0x0A, 0x0A, 0x0A}, dark: {0xFA, 0xFA, 0xFA}}
   @paper %{light: {0xFF, 0xFF, 0xFF}, dark: {0x0A, 0x0A, 0x0A}}
@@ -88,6 +116,34 @@ defmodule Hob.Windows.IconE2ETest do
     end
   end
 
+  test "in a control it has the colour of the control's text, and fades as that does", %{
+    windows: windows
+  } do
+    {:ok, id, _pid} = open(windows, :controls, Controls, %{})
+
+    for scale <- [1, 1.5], mode <- [:light, :dark] do
+      :ok = Windows.set_ui_scale(windows, scale)
+      :ok = Windows.set_appearance(windows, mode)
+      assert eventually(fn -> element(id, "plain").width == 32 * scale end)
+      aside(id)
+      paper = @paper[mode]
+      ink = if mode == :light, do: {0x17, 0x17, 0x17}, else: {0xFA, 0xFA, 0xFA}
+
+      assert {scale, mode, shown(id, "plain", 0.5, 0.5, ink)} == {scale, mode, ink}
+      # A control's icon is as wide as its place, and this one half as high.
+      assert shown(id, "plain", 0.5, 0.3, paper) == paper
+
+      on_primary = if mode == :light, do: {0xFA, 0xFA, 0xFA}, else: {0x17, 0x17, 0x17}
+      assert shown(id, "primary", 0.5, 0.5, on_primary) == on_primary
+
+      {faded, _, _} = pixel(id, place(id, "off", 0.5, 0.5))
+      assert faded in 0x30..0xD0, "#{mode}, #{scale}: #{faded}"
+
+      # Before the label of the first tab, which is only a dot.
+      assert dark_share(id, "tabs", mode, 36 * scale) > 0.05
+    end
+  end
+
   # The colour at a part of an element, once it is the expected one, or what is there instead.
   defp shown(id, name, x, y, expected) do
     point = place(id, name, x, y)
@@ -108,9 +164,9 @@ defmodule Hob.Windows.IconE2ETest do
   end
 
   # How much of an element is rather the colour of the text than that of the window.
-  defp dark_share(id, name, mode) do
+  defp dark_share(id, name, mode, width \\ nil) do
     place = element(id, name)
-    region = [place.x, place.y, place.width, place.height]
+    region = [place.x, place.y, width || place.width, place.height]
     {:ok, %{png: png}} = Backend.capture_window(await_drawn(id), id, region)
     {:ok, width, height, pixels} = Backend.decode_image(png)
     inked = for <<red, _rest::24 <- pixels>>, red < 128 == (mode == :light), do: red

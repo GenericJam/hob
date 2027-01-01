@@ -62,6 +62,7 @@ in `../gpui-base`. Seeing the changes: `diff -r` against the published crate.
 - **Native menus** (`src/native_menu/mod.rs`): `native_menu::set_drawn_menus(true)` draws
   `NativeMenu` in the window on every platform, as on Linux. The menus of macOS and Windows block
   the app until a person dismisses them, which a headless window or an agent can't.
+- **Tabs** (`src/tab/tab.rs`): a tab with a label and an icon shows both. Upstream shows the icon alone.
 - **Lists** (`src/list/list.rs`): a disabled item's row says so to assistive technology. Upstream
   marks the element inside it, which has no role and so isn't in the tree.
 - **Text colours on popovers**: menu items (`src/menu/menu_item.rs`), options
