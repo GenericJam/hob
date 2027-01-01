@@ -2,6 +2,29 @@ defmodule Hob.Windows do
   @moduledoc """
   The coordinator: opens windows by name, closes them, and restarts one whose process dies.
 
+  An app has a module of its own for it, which says who the app is:
+
+      defmodule Notes.Windows do
+        use Hob.Windows, otp_app: :notes, name: "Notes", id: "com.example.notes"
+      end
+
+  The app's supervisor starts it, with the windows that are open from the start:
+
+      children = [{Notes.Windows, open: [{:main, Notes.Window}]}]
+
+  And `Notes.Windows.open(:about, Notes.About)` opens another from anywhere. The module has the functions
+  here, without the first argument. After `use Hob.Windows` come:
+
+    * `:otp_app` - the app's name in `mix.exs`. Required. Options of `start_link/1` can also stand in its
+      config, such as `config :notes, Notes.Windows, native: Hob.Test.Native` for the tests. What the
+      supervisor gives wins.
+    * `:name` - what people call the app, for its menus and the system. Made from `:otp_app` by default.
+    * `:id` - what the system knows the app by, for its icon in the taskbar, and for packages: a domain of
+      yours, backwards, and the app's name. Without one the app runs, and `mix hob.doctor` shows the line
+      to add.
+    * `:icon` - a `Hob.Application.Icon`. By default `priv/branding/icon.png`, if it is there
+      (`mix hob.icon`).
+
   It is for `Hob.Window` modules only; the windows of a `Hob.Application` belong to `Hob.Runtime`.
 
   Adapted from `Mob.Router`. Windows are linked to this process and it traps exits, so they
@@ -54,6 +77,7 @@ defmodule Hob.Windows do
   alias Hob.Window.CrashReport
   alias Hob.Window.Options
   alias Hob.Window.Server
+  alias Hob.Windows.App
 
   @default_max_restarts 5
   @default_restart_window_ms 10_000
@@ -67,6 +91,8 @@ defmodule Hob.Windows do
   @options [
     :native,
     :name,
+    :app,
+    :open,
     :session,
     :ui_scale,
     :max_restarts,
@@ -110,6 +136,20 @@ defmodule Hob.Windows do
     inspector: nil
   ]
 
+  @doc false
+  defmacro __using__(opts) do
+    quote do
+      require Hob.Windows.App
+      Hob.Windows.App.define(unquote(opts))
+    end
+  end
+
+  @typedoc "A window in `:open` of `start_link/1`, as the arguments of `open/5`."
+  @type first_window ::
+          {Socket.window_name(), module()}
+          | {Socket.window_name(), module(), args :: map()}
+          | {Socket.window_name(), module(), args :: map(), opts :: keyword()}
+
   @typedoc """
   Something wrong with a window's menus: the positions that lead to it, from 0, and what kind
   of problem it is. The kind is logged, so it mustn't hold a label or anything else from the
@@ -138,7 +178,15 @@ defmodule Hob.Windows do
 
     * `:native` - the module implementing `Hob.Native`: `Hob.Native.GPUI`, or a stand-in in a
       test. Required.
-    * `:name` - the name to register the process under.
+    * `:name` - the name to register the process under. A module with `use Hob.Windows` gives its own.
+    * `:app` - a module with `use Hob.Windows`, which says the app's name, ID and icon. It gives itself.
+    * `:open` - the windows to open first, as `{name, module}`, `{name, module, args}` or
+      `{name, module, args, opts}` (`open/5`). One after the other, so the last one has the focus.
+      `start_link/1` returns once they are open. If one can't be, it returns the error, and the app
+      doesn't start. One that closes itself in `mount/3` is no error.
+
+      They open again when the supervisor restarts this process, with the same `args`: a window reads what
+      it shows from where it is kept, in `mount/3`. Windows that were opened later don't come back.
     * `:ui_scale` - how large every window is drawn, as in `set_ui_scale/2`. `:system` by default.
     * `:session` - a map given to every window's `mount/3`.
     * `:max_restarts` and `:restart_window_ms` - how many times a window is restarted within
@@ -149,7 +197,8 @@ defmodule Hob.Windows do
       `System.stop/0`, or a function without arguments. By default `:stop`, but while developing,
       with Mix running outside `:prod` or in `iex`, a line in the log says that a release would
       stop here. In `:test` it is never more than that line.
-    * `:app_name` - the app's name in the menu items hob adds, such as About. `"App"` by default.
+    * `:app_name` - the app's name in the menu items hob adds, such as About. By default that of `:app`,
+      or `"App"`.
     * `:read_menus` - a function that turns what `menus/1` returned into the menus for the
       native side, and says what was wrong with it: `term -> {[map], [menu_problem]}`. By
       default `Hob.Menu.normalize/2` with the `:app_name`. It is called again only when what
@@ -165,9 +214,87 @@ defmodule Hob.Windows do
     _valid = close_timeout!(opts)
     :ok = check_on_quit!(opts)
     _valid = opts |> Keyword.get(:ui_scale, :system) |> ui_scale!()
-    unless opts[:native], do: raise(ArgumentError, "the option :native is required")
-    {server_opts, init_opts} = Keyword.split(opts, [:name])
-    GenServer.start_link(__MODULE__, init_opts, server_opts)
+    :ok = check_native!(opts[:native])
+    :ok = check_app!(opts[:app])
+    first = opts |> Keyword.get(:open, []) |> first_windows!()
+    {server_opts, init_opts} = opts |> Keyword.delete(:open) |> Keyword.split([:name])
+
+    with {:ok, pid} <- GenServer.start_link(__MODULE__, init_opts, server_opts),
+         do: open_first(pid, first)
+  end
+
+  defp check_native!(nil), do: raise(ArgumentError, "the option :native is required")
+
+  defp check_native!(native) do
+    unless is_atom(native) and Code.ensure_loaded?(native) do
+      raise ArgumentError,
+            "the option :native names no module that is there" <>
+              if(native == Hob.Native.GPUI,
+                do: ": Hob.Native.GPUI is in hob_native, which belongs in the deps of mix.exs",
+                else: ""
+              )
+    end
+
+    :ok
+  end
+
+  defp check_app!(app) do
+    unless is_nil(app) or (is_atom(app) and App.of(app) != nil),
+      do: raise(ArgumentError, "the option :app must be a module with use Hob.Windows")
+
+    :ok
+  end
+
+  defp first_windows!(windows) when is_list(windows) do
+    specs = Enum.map(windows, &first_window!/1)
+    names = Enum.map(specs, & &1.name)
+
+    if names != Enum.uniq(names),
+      do: raise(ArgumentError, "two windows in the option :open have the same name")
+
+    specs
+  end
+
+  defp first_windows!(_other), do: raise(ArgumentError, first_window_rule())
+
+  defp first_window!({name, module}), do: first_window!({name, module, %{}, []})
+  defp first_window!({name, module, args}), do: first_window!({name, module, args, []})
+
+  defp first_window!({name, module, args, opts}) do
+    :ok = Options.check_args!(args)
+
+    unless Socket.valid_name?(name),
+      do: raise(ArgumentError, "a window in the option :open has a name that can't be one")
+
+    unless is_atom(module) and Code.ensure_loaded?(module),
+      do: raise(ArgumentError, "a window in the option :open names no module that is there")
+
+    spec(name, module, args, Options.new!(module, opts))
+  end
+
+  defp first_window!(_other), do: raise(ArgumentError, first_window_rule())
+
+  defp first_window_rule do
+    "the option :open must be a list of {name, module}, {name, module, args} or " <>
+      "{name, module, args, opts}, as in open: [{:main, Notes.Window}]"
+  end
+
+  # By the caller, so that the process itself never waits for a window.
+  defp open_first(pid, specs) do
+    Enum.find_value(specs, {:ok, pid}, fn spec ->
+      case GenServer.call(pid, {:open, spec}, :infinity) do
+        {:ok, _id, _pid} -> nil
+        {:error, :closed} -> nil
+        {:error, reason} -> not_started(pid, reason)
+      end
+    end)
+  end
+
+  # The error is the answer, so the end of the process mustn't be an exit signal to the caller too.
+  defp not_started(pid, reason) do
+    Process.unlink(pid)
+    GenServer.stop(pid, :shutdown)
+    {:error, reason}
   end
 
   defp check_on_quit!(opts) do
@@ -445,10 +572,30 @@ defmodule Hob.Windows do
 
     with :ok <- native.follow_focus(self()),
          :ok <- native.set_ui_scale(scale) do
+      identify(opts[:app], state)
       {:ok, inspected_from_the_start(state)}
     else
       {:error, reason} -> {:stop, not_followed(reason)}
     end
+  end
+
+  # Before the first window opens: on Linux a window has the app's ID from then on.
+  defp identify(nil, _state), do: :ok
+
+  defp identify(module, state) do
+    app = App.of(module)
+    if is_nil(app.id) and state.dev_warnings and mix_env() != :test, do: log_no_id(app)
+
+    with true <- function_exported?(state.native, :identify, 1),
+         {:error, reason} <- state.native.identify(Map.take(app, [:module, :name, :id, :icon])),
+         do: log_reason("[hob] the system wasn't told who the app is: ", reason)
+  end
+
+  defp log_no_id(app) do
+    Logger.warning(
+      "[hob] #{inspect(app.module)} has no id, so the system can't tell your app from others. Add one: " <>
+        App.line_with_id(app) <> "\n" <> App.id_advice()
+    )
   end
 
   defp inspected_from_the_start(state),
@@ -482,7 +629,8 @@ defmodule Hob.Windows do
   end
 
   defp menu_reader(opts) do
-    menu_opts = Keyword.take(opts, [:app_name])
+    app = if opts[:app], do: [app_name: App.of(opts[:app]).name], else: []
+    menu_opts = Keyword.merge(app, Keyword.take(opts, [:app_name]))
     &Hob.Menu.normalize(&1, menu_opts)
   end
 

@@ -12,8 +12,8 @@ defmodule Hob.Windows.ReadmeE2ETest do
 
   # As it stands in the README. `Hob.ReadmeTest` does more, without a screen.
   test "the README's first window counts a click on the screen" do
-    [_deps, window, application] = Readme.first_window(File.read!(@readme))
-    Enum.each([window, application], &Code.compile_string(&1, @readme))
+    [_deps, window, windows, application] = Readme.first_window(File.read!(@readme))
+    Enum.each([window, windows, application], &Code.compile_string(&1, @readme))
     app = Module.concat(["Counter.Application"])
     start_supervised!(%{id: :app, start: {app, :start, [:normal, []]}, type: :supervisor})
     windows = Module.concat(["Counter.Windows"])

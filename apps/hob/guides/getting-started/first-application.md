@@ -108,7 +108,19 @@ defmodule Todo.Window do
 end
 ```
 
-Open it when the application starts, in `lib/todo/application.ex`:
+Say who the app is, in `lib/todo/windows.ex`:
+
+```elixir
+defmodule Todo.Windows do
+  use Hob.Windows, otp_app: :todo, name: "To-do", id: "com.example.todo"
+end
+```
+
+`name` is what people read, in the menus for one. The system knows the app by its `id`. Before you give
+the app to anyone, put a domain of yours for `com.example`, or `io.github.YOUR_NAME`, and don't change it
+after that.
+
+Open the window when the application starts, in `lib/todo/application.ex`:
 
 ```elixir
 defmodule Todo.Application do
@@ -116,17 +128,13 @@ defmodule Todo.Application do
 
   @impl true
   def start(_type, _args) do
-    native = Application.get_env(:todo, :native, Hob.Native.GPUI)
-    children = [{Hob.Windows, native: native, name: Todo.Windows, app_name: "To-do"}]
-    options = [strategy: :one_for_one, name: Todo.Supervisor]
-
-    with {:ok, supervisor} <- Supervisor.start_link(children, options),
-         {:ok, _id, _pid} <- Hob.Windows.open(Todo.Windows, :main, Todo.Window) do
-      {:ok, supervisor}
-    end
+    children = [{Todo.Windows, open: [{:main, Todo.Window}]}]
+    Supervisor.start_link(children, strategy: :one_for_one, name: Todo.Supervisor)
   end
 end
 ```
+
+Put it last among the children: a window may need what starts before it, such as a database.
 
 `mix run --no-halt` shows it. What happens there:
 
@@ -138,6 +146,9 @@ end
   `{:change, :draft, value}`. Enter in the field sends `{:submit, :add, value}`, from `on_submit={:add}`.
   [Events of a window](events.html) has them all. What stands in the braces is up to you: `{:delete, task.id}` says which task.
 - **A field shows what is in the assigns.** `value={@draft}` empties it once the task is added.
+- **The windows in `open:` are there from the start,** and again if `Todo.Windows` has crashed and its
+  supervisor restarts it. `Todo.Windows.open(:about, Todo.About)` opens another at any time. A window reads
+  what it shows in `mount/3`, from a file or a database: after a crash its assigns are gone.
 - **The window is a process**, so a message from another process, a timer or a PubSub topic comes to the same
   `handle_info/2`.
 
@@ -180,7 +191,7 @@ end
 
 ```elixir
 if config_env() == :test do
-  config :todo, native: Hob.Test.Native
+  config :todo, Todo.Windows, native: Hob.Test.Native
 end
 ```
 

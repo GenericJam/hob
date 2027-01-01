@@ -4,6 +4,11 @@
 
 ### Added
 
+- `use Hob.Windows, otp_app: :notes, name: "Notes", id: "com.example.notes"` makes the module that says who
+  the app is, as an `Ecto.Repo` is for a database. The menus, the system, `mix hob.doctor`, `mix hob.icon`
+  and `mix hob.gen.flow_test` take it from there, and a release has it too. (#67, #83)
+- `open:` of `Hob.Windows` lists the windows to open first. They come back after a crash of `Hob.Windows`,
+  which left the app running with nothing to see. (#67, #83)
 - `shortcuts/1`: a window's shortcuts described from its assigns. Each sends a click with its
   tag, and so does the shortcut of a menu item. (#62)
 - A window is told when the system goes dark, when it is minimized, maximized or fullscreen, and

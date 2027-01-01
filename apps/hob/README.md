@@ -75,7 +75,15 @@ defmodule Counter.Window do
 end
 ```
 
-3. Open it when the application starts, in `lib/counter/application.ex`:
+3. Say who the app is, in `lib/counter/windows.ex`. It is like the `Repo` of a database:
+
+```elixir
+defmodule Counter.Windows do
+  use Hob.Windows, otp_app: :counter, name: "Counter", id: "com.example.counter"
+end
+```
+
+4. Open the window when the application starts, in `lib/counter/application.ex`:
 
 ```elixir
 defmodule Counter.Application do
@@ -83,13 +91,8 @@ defmodule Counter.Application do
 
   @impl true
   def start(_type, _args) do
-    children = [{Hob.Windows, native: Hob.Native.GPUI, name: Counter.Windows, app_name: "Counter"}]
-    options = [strategy: :one_for_one, name: Counter.Supervisor]
-
-    with {:ok, supervisor} <- Supervisor.start_link(children, options),
-         {:ok, _id, _pid} <- Hob.Windows.open(Counter.Windows, :main, Counter.Window) do
-      {:ok, supervisor}
-    end
+    children = [{Counter.Windows, open: [{:main, Counter.Window}]}]
+    Supervisor.start_link(children, strategy: :one_for_one, name: Counter.Supervisor)
   end
 end
 ```

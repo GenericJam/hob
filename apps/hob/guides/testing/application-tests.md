@@ -161,14 +161,14 @@ other = open_window!(MyApp.Settings, %{}, in: window, name: :settings)
 
 ### An app that starts its own windows
 
-Have the app take the native side from its configuration:
+`mix test` starts the app, and its windows too. The configuration gives them the native side for tests,
+where `MyApp.Windows` is the module with `use Hob.Windows`:
 
 ```elixir
-# lib/my_app/application.ex
-{Hob.Windows, name: MyApp.Windows, native: Application.fetch_env!(:my_app, :native)}
-
 # config/config.exs
-config :my_app, native: if(config_env() == :test, do: Hob.Test.Native, else: Hob.Native.GPUI)
+if config_env() == :test do
+  config :my_app, MyApp.Windows, native: Hob.Test.Native
+end
 ```
 
 Then `window!(MyApp.Windows, :main)` is the app's own window. Such tests share it, so they

@@ -44,6 +44,25 @@ defmodule Mix.Tasks.Hob.Gen.FlowTestTest do
                      ]}
   end
 
+  defmodule Windows do
+    use Hob.Windows, otp_app: :notes_for_flows
+  end
+
+  test "an app with Hob.Windows is started as a whole", %{tmp_dir: tmp, flow: flow} do
+    out = Path.join(tmp, "windows_test.exs")
+    FlowTest.run([flow, "--app", inspect(Windows), "--out", out])
+    source = File.read!(out)
+    assert {:ok, _quoted} = Code.string_to_quoted(source)
+    assert source =~ "Application.ensure_all_started(:notes_for_flows)"
+    assert source =~ "restart.(Keyword.put(config, :native, Hob.Native.GPUI))"
+    assert source =~ "%{runtime: #{inspect(Windows)}}"
+    refute source =~ "start_supervised!"
+
+    assert_raise Mix.Error, ~r/args are for a Hob.Application/, fn ->
+      FlowTest.run([flow, "--app", inspect(Windows), "--args", "%{}", "--out", out])
+    end
+  end
+
   test "--out, --module and --args; an existing file is kept unless confirmed or --force",
        %{tmp_dir: tmp, flow: flow} do
     out = Path.join(tmp, "profile_test.exs")
@@ -72,8 +91,8 @@ defmodule Mix.Tasks.Hob.Gen.FlowTestTest do
       FlowTest.run([flow, "--app", "MyApp", "--args", "%{", "--out", Path.join(tmp, "x.exs")])
     end
 
-    # This project (hob_dev) has no Hob.Application.
-    assert_raise Mix.Error, ~r/found no Hob.Application module in this project/, fn ->
+    # This project (hob_dev) has neither.
+    assert_raise Mix.Error, ~r/found no module with use Hob.Windows or use Hob.Application/, fn ->
       FlowTest.run([flow, "--out", Path.join(tmp, "x.exs")])
     end
 

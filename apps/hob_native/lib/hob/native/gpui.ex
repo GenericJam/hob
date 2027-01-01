@@ -2,12 +2,14 @@ defmodule Hob.Native.GPUI do
   @moduledoc """
   The windows of `Hob.Windows` on the screen, drawn by GPUI: `Hob.Native` for real.
 
-      children = [{Hob.Windows, native: Hob.Native.GPUI, name: MyApp.Windows, app_name: "Notes"}]
+      children = [{Notes.Windows, open: [{:main, Notes.Window}]}]
+
+  It is what a module with `use Hob.Windows` takes by itself (`Hob.Windows`).
 
   A window's `c:Hob.Window.render/1` returns what `~HOB` makes, with `on_click={tag}`,
   `on_change={tag}` and the others of `t:Hob.Native.element_event/0`. GPUI starts with the first window that opens. It is one per
   VM, and `Hob.Display.Native` uses the same: started beside the windows, without a window of its
-  own, that sets the app's theme, fonts, name and icon for these windows too.
+  own, that sets the app's theme and fonts for these windows too.
 
   `HOB_HEADLESS=1` works as `Hob.Display.Native.headless?/0` says.
 
@@ -46,6 +48,7 @@ defmodule Hob.Native.GPUI do
   require Logger
 
   alias Hob.Element.RefusedError
+  alias Hob.Native.AppIdentity
   alias Hob.Native.Backend
   alias Hob.Native.Controls
   alias Hob.Native.Environment
@@ -117,6 +120,12 @@ defmodule Hob.Native.GPUI do
 
   @impl Hob.Native
   def follow_focus(pid), do: Backend.window_process_follow_focus(pid)
+
+  @impl Hob.Native
+  def identify(app) do
+    :ok = AppIdentity.put_icon(app.icon, app.module)
+    if app.id, do: AppIdentity.put(app.id, app.name), else: :ok
+  end
 
   @impl Hob.Native
   def set_ui_scale(:system), do: set_native_ui_scale(0.0)

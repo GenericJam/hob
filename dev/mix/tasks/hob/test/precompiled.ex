@@ -86,10 +86,11 @@ defmodule Mix.Tasks.Hob.Test.Precompiled do
     if host != :gpui_component,
       do: write_ast!(consumer, "config/config.exs", consumer_config_ast(host))
 
-    [_deps, window, application] =
+    [_deps, window, windows, application] =
       "apps/hob/README.md" |> File.read!() |> Readme.first_window()
 
     write!(consumer, "lib/counter/window.ex", window)
+    write!(consumer, "lib/counter/windows.ex", windows)
     write!(consumer, "lib/counter/application.ex", application)
     write_ast!(consumer, "test/test_helper.exs", quote(do: ExUnit.start()))
     write_ast!(consumer, "test/precompiled_test.exs", consumer_test_ast(host))
