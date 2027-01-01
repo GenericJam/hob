@@ -210,6 +210,35 @@ defmodule Hob.Windows.TextSurfaceE2ETest do
     end
   end
 
+  # Of 240 keys each fourth is an arrow, left and right in turn, so the letters typed after a left one
+  # go in before the last. Each edit says where the caret was that the buffer knew of.
+  @tag x11()
+  test "an arrow key counts, however many edits the app makes meanwhile", %{windows: windows} do
+    {:ok, buffer} = Buffer.new("one")
+    live = live(windows, %{buffer: buffer, count: 0}, &note/1)
+    click(live, "page", {210, 12})
+    drawn(windows, live.id)
+
+    edits =
+      Task.async(fn ->
+        for n <- 1..90, do: put_at_start(buffer, "#", n) && Process.sleep(40)
+      end)
+
+    keys =
+      for n <- 0..239 do
+        case rem(n, 8) do
+          3 -> "Left"
+          7 -> "Right"
+          _letter -> <<?a + rem(n, 26)>>
+        end
+      end
+
+    Linux.press_fast!(keys, 15)
+    Task.await(edits, 60_000)
+    whole = String.duplicate("#", 90) <> typed("one", keys)
+    assert eventually(fn -> match?({:ok, %{text: ^whole}}, Buffer.snapshot(buffer)) end)
+  end
+
   # The place of the caret is told when it is drawn somewhere else. The surface hasn't the focus: a
   # blinking caret would have the window drawn anyway.
   @tag x11()
@@ -273,6 +302,25 @@ defmodule Hob.Windows.TextSurfaceE2ETest do
     press.("up", 90.0)
     drawn(windows, live.id)
     assert {:ok, %{selections: [%{anchor: place, head: place}]}} = Buffer.snapshot(second)
+  end
+
+  # What a field at the end of `text` has after `keys`.
+  defp typed(text, keys) do
+    {before, behind} =
+      Enum.reduce(keys, {text, ""}, fn
+        "Left", {before, behind} ->
+          {rest, last} = String.split_at(before, -1)
+          {rest, last <> behind}
+
+        "Right", {before, behind} ->
+          {next, rest} = String.split_at(behind, 1)
+          {before <> next, rest}
+
+        letter, {before, behind} ->
+          {before <> letter, behind}
+      end)
+
+    before <> behind
   end
 
   defp note(assigns) do
