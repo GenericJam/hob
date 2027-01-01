@@ -24,6 +24,10 @@ static NEXT_RUNTIME_ID: AtomicU64 = AtomicU64::new(1);
 #[cfg(feature = "real-gpui")]
 static HOB_COMMANDS: OnceLock<mpsc::UnboundedSender<WindowCommand>> = OnceLock::new();
 
+/// How many names a window keeps in mind as missing. It tells its process of no more.
+#[cfg(feature = "real-gpui")]
+const MOST_MISSING: usize = 100;
+
 pub(crate) struct RuntimeState {
     pub(crate) events: EventQueue,
     /// The window's ID, if this is the runtime of one window that has a process of its own
@@ -169,6 +173,12 @@ impl RuntimeState {
         let listener = self.events.listener();
         self.own_window.is_none()
             || self.missing.lock().is_ok_and(|mut missing| {
+                if missing.len() >= MOST_MISSING && !missing.contains_key(name) {
+                    missing.retain(|_name, told| *told == listener);
+                    if missing.len() >= MOST_MISSING {
+                        return false;
+                    }
+                }
                 missing.insert(name.to_string(), listener) != Some(listener)
             })
     }

@@ -3,14 +3,15 @@
 //!
 //! A push keeps the caller's binary (no copy) as the stream's one pending frame; a newer
 //! push replaces it. The stream's decoder thread turns the pending frame into a BGRA image
-//! (the one copy) and makes it the one ready frame, again replacing an older one nobody
-//! drew, and asks the windows showing the stream to draw again. A window drawing the
+//! (the one copy) and makes it the one ready frame, and asks the windows showing the stream to draw again. A window drawing the
 //! stream takes the ready frame and frees the image it drew before once its next frame is
 //! on screen. Nothing queues: a display slower than the pushes drops frames, latest wins. While
-//! no window shows the stream nothing is decoded, and the latest frame waits.
+//! no window shows the stream nothing is decoded, and the latest frame waits. So it does until a
+//! window has drawn the one decoded before: a window that is minimized draws none.
 
 use crate::{atoms, gpui, RuntimeResource, SharedRuntime, WindowCommand};
 use futures::channel::mpsc;
+use hob_core::image_decode;
 use rustler::{
     env::SavedTerm, Binary, Encoder, Env, LocalPid, Monitor, NifMap, NifResult, OwnedEnv,
     ResourceArc, Term,
@@ -79,6 +80,15 @@ impl FrameLayout {
         }
     }
 
+    /// Whether the frame takes more memory than an image may, by what its bytes say first.
+    fn check_size(&self, data: &[u8]) -> Result<(), image_decode::TooLarge> {
+        let (width, height) = match self.format {
+            FrameFormat::Jpeg => jpeg_size(data).unwrap_or_default(),
+            _ => (self.width, self.height),
+        };
+        image_decode::check(width, height, image_decode::pixel_bytes(width, height))
+    }
+
     /// Checks a frame's bytes against the layout, before the frame is kept.
     fn validate(&self, data: &[u8]) -> Result<(), &'static str> {
         if self.format == FrameFormat::Jpeg {
@@ -99,22 +109,25 @@ impl FrameLayout {
         if self.stride() < self.format.row_bytes(self.width) {
             return Err("invalid_frame_stride");
         }
-        if data.len() < self.data_len() {
-            return Err("frame_data_too_short");
+        match self.data_len() {
+            None => Err("invalid_frame_stride"),
+            Some(needed) if data.len() < needed => Err("frame_data_too_short"),
+            Some(_enough) => Ok(()),
         }
-        Ok(())
     }
 
     /// Bytes a frame needs: its rows, the last one unpadded. NV12's chroma plane (half as
     /// many rows, each `width` bytes of U, V pairs) starts after the luma plane's padded
-    /// rows.
-    fn data_len(&self) -> usize {
-        let (stride, height) = (self.stride(), self.height as usize);
-        let row_bytes = self.format.row_bytes(self.width);
-        match self.format {
-            FrameFormat::Nv12 => stride * height + (height / 2 - 1) * stride + row_bytes,
-            _ => (height - 1) * stride + row_bytes,
-        }
+    /// rows. `None` if that is more than there can be.
+    fn data_len(&self) -> Option<usize> {
+        let height = self.height as usize;
+        let rows = match self.format {
+            FrameFormat::Nv12 => height + height / 2,
+            _ => height,
+        };
+        (rows - 1)
+            .checked_mul(self.stride())?
+            .checked_add(self.format.row_bytes(self.width))
     }
 }
 
@@ -127,6 +140,7 @@ pub(crate) fn to_bgra(
         return decode_jpeg(data);
     }
     layout.validate(data)?;
+    layout.check_size(data).map_err(|_size| "frame_too_large")?;
     let (width, height, stride) = (
         layout.width as usize,
         layout.height as usize,
@@ -206,9 +220,40 @@ fn decode_jpeg(data: &[u8]) -> Result<(u32, u32, Vec<u8>), &'static str> {
 
     let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::BGRA);
     let mut decoder = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(data), options);
-    let pixels = decoder.decode().map_err(|_error| "invalid_jpeg")?;
+    decoder.decode_headers().map_err(|_error| "invalid_jpeg")?;
     let info = decoder.info().ok_or("invalid_jpeg")?;
-    Ok((u32::from(info.width), u32::from(info.height), pixels))
+    let (width, height) = (u32::from(info.width), u32::from(info.height));
+    image_decode::check(width, height, image_decode::pixel_bytes(width, height))
+        .map_err(|_size| "frame_too_large")?;
+    let pixels = decoder.decode().map_err(|_error| "invalid_jpeg")?;
+    Ok((width, height, pixels))
+}
+
+/// The size a JPEG file says it has, if it says so where it should. Reads no more than the headers
+/// of its first segments, so whoever pushes a frame can be told at once.
+fn jpeg_size(data: &[u8]) -> Option<(u32, u32)> {
+    let mut rest = data.get(2..)?;
+    loop {
+        let &[0xFF, marker, ..] = rest else {
+            return None;
+        };
+        let number = |at: usize| {
+            let bytes = rest.get(at..at + 2)?;
+            Some(u32::from(u16::from_be_bytes([bytes[0], bytes[1]])))
+        };
+        let skip = match marker {
+            // Padding, and markers without a segment.
+            0xFF => 1,
+            0x01 | 0xD0..=0xD8 => 2,
+            // The pixels, or the end.
+            0xD9 | 0xDA => return None,
+            // Tables among the start-of-frame markers.
+            0xC4 | 0xC8 | 0xCC => 2 + number(2)? as usize,
+            0xC0..=0xCF => return Some((number(7)?, number(5)?)),
+            _other => 2 + number(2)? as usize,
+        };
+        rest = rest.get(skip..)?;
+    }
 }
 
 /// A pushed frame's bytes: the caller's binary, kept alive in an environment of its own
@@ -300,6 +345,8 @@ struct StreamState {
     /// redraws them. A window that no longer shows the stream drops out.
     viewers: HashSet<Viewer>,
     failure: Option<(u64, String)>,
+    /// A frame was refused for its size. That is told once.
+    told_too_large: bool,
     closed: bool,
     stats: StreamStats,
 }
@@ -405,15 +452,20 @@ impl Stream {
         Ok(seq)
     }
 
-    /// The pending frame, to decode; `None` once the stream is closed. With `wait` it waits for
-    /// one, and for a window to show it.
+    /// A frame was refused for its size. Whether it is the first.
+    fn is_first_too_large(&self) -> bool {
+        !std::mem::replace(&mut self.lock().told_too_large, true)
+    }
+
+    /// The pending frame, to decode, once a window has taken the one decoded before; `None` once
+    /// the stream is closed. With `wait` it waits for one, and for a window to show it.
     fn take_pending(&self, wait: bool) -> Option<PendingFrame> {
         let mut state = self.lock();
         loop {
             if state.closed {
                 return None;
             }
-            if !wait || !state.windows.is_empty() {
+            if state.ready.is_none() && (!wait || !state.windows.is_empty()) {
                 if let Some(frame) = state.pending.take() {
                     state.decoding = Some(frame.seq);
                     return Some(frame);
@@ -429,8 +481,7 @@ impl Stream {
         }
     }
 
-    /// Makes a decoded frame the ready one, replacing (dropping) a ready frame no window
-    /// drew, and asks the windows showing the stream to draw it.
+    /// Makes a decoded frame the ready one and asks the windows showing the stream to draw it.
     fn finish_decode(&self, seq: u64, result: Result<Arc<gpui::RenderImage>, &'static str>) {
         let mut state = self.lock();
         state.decoding = None;
@@ -449,9 +500,7 @@ impl Stream {
             }
         };
         state.stats.decoded += 1;
-        if state.ready.replace(DecodedFrame { seq, image }).is_some() {
-            state.stats.dropped += 1;
-        }
+        state.ready = Some(DecodedFrame { seq, image });
         let viewers: Vec<Viewer> = state.viewers.drain().collect();
         drop(state);
         if !viewers.is_empty() {
@@ -481,6 +530,8 @@ impl Stream {
         }
         let mut first = None;
         if let Some(frame) = state.ready.take() {
+            // The decoder goes on with the next.
+            self.changed.notify_all();
             state.stats.presented += 1;
             let size = frame.image.size(0);
             first = Some(ShownFrame {
@@ -797,7 +848,7 @@ pub(crate) fn stream_open_impl<'a>(
     if runtime.stopped.load(Ordering::Acquire) {
         return Ok((atoms::error(), "hob_runtime_stopped").encode(env));
     }
-    let stream = match start(Some((runtime.id, runtime.command_tx.clone())), &stream_id) {
+    let stream = match start(Some((runtime.id, runtime.command_tx.clone()))) {
         Ok(stream) => stream,
         Err(reason) => return Ok((atoms::error(), reason).encode(env)),
     };
@@ -823,12 +874,11 @@ pub(crate) fn stream_open_impl<'a>(
 /// A new stream, whose frames a thread of its own decodes until it is closed.
 fn start(
     runtime: Option<(u64, mpsc::UnboundedSender<WindowCommand>)>,
-    name: &str,
 ) -> Result<Arc<Stream>, String> {
     let stream = Arc::new(Stream::new(runtime));
     let decoder = stream.clone();
     std::thread::Builder::new()
-        .name(format!("hob-stream-{name}"))
+        .name("hob-stream".to_string())
         .spawn(move || decoder.run_decoder())
         .map_err(|error| error.to_string())?;
     Ok(stream)
@@ -842,7 +892,11 @@ pub(crate) fn stream_open_shared_impl<'a>(
     owner: Term<'a>,
 ) -> NifResult<Term<'a>> {
     let owner = owner.decode::<LocalPid>()?;
-    let stream = match start(None, &name) {
+    // Before the stream that has the name is replaced.
+    if !owner.is_alive(env) {
+        return Ok((atoms::error(), "owner_is_dead").encode(env));
+    }
+    let stream = match start(None) {
         Ok(stream) => stream,
         Err(reason) => return Ok((atoms::error(), reason).encode(env)),
     };
@@ -881,6 +935,15 @@ pub(crate) fn stream_push_impl<'a>(
         stride,
     };
     let binary = Binary::from_term(data)?;
+    if let Err(size) = layout.check_size(binary.as_slice()) {
+        let told = stream.stream.is_first_too_large();
+        let refused = (
+            "too_large",
+            crate::measures(size),
+            told.then_some(&stream.id),
+        );
+        return Ok((atoms::error(), refused).encode(env));
+    }
     if let Err(reason) = layout.validate(binary.as_slice()) {
         return Ok((atoms::error(), reason).encode(env));
     }
@@ -1000,15 +1063,16 @@ mod tests {
         assert_eq!(decode(&stream), 3);
         assert!(stream.take_pending(false).is_none());
 
-        // Nothing draws while two more decode: only the last is kept.
+        // Nothing draws while two more arrive: neither is decoded, and only the last is kept.
         push(&stream, 4);
-        decode(&stream);
         push(&stream, 5);
-        decode(&stream);
+        assert!(stream.take_pending(false).is_none());
 
         let (image, previous) = draw(&stream, 1);
-        assert_eq!(pixel(&image.unwrap()), [5, 5, 5, 255]);
+        assert_eq!(pixel(&image.unwrap()), [3, 3, 3, 255]);
         assert!(previous.is_none());
+        assert_eq!(decode(&stream), 5);
+        assert_eq!(pixel(&draw(&stream, 1).0.unwrap()), [5, 5, 5, 255]);
         let stats = stream.stats();
         assert_eq!(
             (
@@ -1018,11 +1082,11 @@ mod tests {
                 stats.dropped,
                 stats.failed
             ),
-            (5, 3, 1, 4, 0)
+            (5, 2, 2, 3, 0)
         );
         assert_eq!((stats.shown, stats.width, stats.height), (Some(5), 1, 1));
-        // No window drew the stream before frame 5 was ready: nothing to redraw.
-        assert!(redraws(&mut commands).is_empty());
+        // No window drew the stream before frame 3 was ready.
+        assert_eq!(redraws(&mut commands).len(), 1);
     }
 
     #[test]
@@ -1361,5 +1425,40 @@ mod tests {
             to_bgra(&layout(FrameFormat::Jpeg, 0, 0), b"not a jpeg").unwrap_err(),
             "invalid_jpeg"
         );
+        assert_eq!(jpeg_size(&jpeg), Some((32, 16)));
+    }
+
+    #[test]
+    fn a_frame_over_the_limit_is_refused_by_its_header() {
+        // The start of a file of 16384 x 16384, after a comment and a table.
+        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xFE, 0, 4, 9, 9, 0xFF, 0xC4, 0, 3, 0];
+        jpeg.extend([0xFF, 0xC0, 0, 17, 8, 0x40, 0, 0x40, 0, 3]);
+        jpeg.extend([1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0]);
+        let size = layout(FrameFormat::Jpeg, 0, 0)
+            .check_size(&jpeg)
+            .unwrap_err();
+        assert_eq!((size.width, size.bytes), (16_384, 1 << 30));
+        // Whatever says a size in no place we know is read by the decoder.
+        assert_eq!(jpeg_size(&[0xFF, 0xD8, 0xFF, 0xDA, 0, 2]), None);
+        assert_eq!(jpeg_size(&jpeg[..20]), None);
+
+        // No bytes are needed to see it.
+        for format in [FrameFormat::Nv12, FrameFormat::Yuy2, FrameFormat::Bgra] {
+            assert!(layout(format, 16_384, 8_192).check_size(&[]).is_err());
+            assert!(layout(format, 8_192, 8_192).check_size(&[]).is_ok());
+        }
+        let (stream, _commands) = stream();
+        assert!(stream.is_first_too_large());
+        assert!(!stream.is_first_too_large());
+    }
+
+    #[test]
+    fn a_frame_needs_its_rows_and_not_the_padding_after_the_last() {
+        let padded = |format| FrameLayout {
+            stride: 10,
+            ..layout(format, 4, 4)
+        };
+        assert_eq!(padded(FrameFormat::Nv12).data_len(), Some(54));
+        assert_eq!(padded(FrameFormat::Yuy2).data_len(), Some(38));
     }
 }

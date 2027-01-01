@@ -1,8 +1,8 @@
 //! Pictures the app holds as values (`Hob.Picture`).
 //!
 //! The pixels exist once, in the order GPUI uploads. Processes hold them through a handle, and so
-//! does each tree that shows the picture: it lives until the last of them lets go. GPUI frees a
-//! window's texture of it after that.
+//! does each tree that shows the picture: it lives until the last of them lets go. A window lets go
+//! of its texture with the next thing GPUI does after that.
 //!
 //! Beside the whole picture there are smaller ones, each half as large as the one before. A window
 //! draws the smallest that has a pixel for each of the screen's. The thread that draws has to
@@ -11,7 +11,8 @@
 
 use crate::element::points;
 use crate::stream::{render_image, to_bgra, FrameFormat, FrameLayout};
-use crate::{atoms, gpui};
+use crate::{atoms, gpui, image_error};
+use hob_core::image_decode;
 use rustler::{Binary, Encoder, Env, NifResult, ResourceArc, Term};
 use std::sync::{
     atomic::{AtomicU64, Ordering},
@@ -35,10 +36,9 @@ impl Picture {
         let mut smaller = Vec::new();
         let mut size = (width, height);
         let mut from = bgra.as_slice();
-        while size.0.max(size.1) > SMALLEST {
-            let half = halved(size, from);
-            size = (size.0.div_ceil(2), size.1.div_ceil(2));
-            smaller.push((size, half));
+        while let Some(next) = next_smaller(size) {
+            smaller.push((next, halved(size, from)));
+            size = next;
             from = &smaller[smaller.len() - 1].1;
         }
         let sizes = std::iter::once(((width, height), bgra))
@@ -53,6 +53,14 @@ impl Picture {
 
     pub(crate) fn whole(&self) -> &Arc<gpui::RenderImage> {
         &self.sizes[0]
+    }
+
+    /// What to draw where the picture is made to fit in `width` by `height` pixels of the screen.
+    pub(crate) fn fitting(&self, (width, height): (f32, f32)) -> &Arc<gpui::RenderImage> {
+        let size = self.whole().size(0);
+        let (whole_width, whole_height) = (size.width.0 as f32, size.height.0 as f32);
+        let ratio = (width / whole_width).min(height / whole_height);
+        &self.drawn_at(whole_width * ratio, whole_height * ratio)[0]
     }
 
     /// What to draw where the picture takes `width` by `height` pixels of the screen, and the
@@ -79,6 +87,18 @@ impl Drop for Picture {
         COUNT.fetch_sub(1, Ordering::Relaxed);
         BYTES.fetch_sub(self.bytes(), Ordering::Relaxed);
     }
+}
+
+/// The size of the picture to keep beside one of `size`.
+fn next_smaller((width, height): (u32, u32)) -> Option<(u32, u32)> {
+    (width.max(height) > SMALLEST).then(|| (width.div_ceil(2), height.div_ceil(2)))
+}
+
+/// What a picture takes, with the smaller ones beside it.
+fn bytes_with_smaller(width: u32, height: u32) -> u64 {
+    std::iter::successors(Some((width, height)), |size| next_smaller(*size))
+        .map(|(width, height)| image_decode::pixel_bytes(width, height))
+        .sum()
 }
 
 /// The picture half as wide and high, rounded up: each pixel the mean of the four it stands for,
@@ -184,11 +204,16 @@ pub(crate) fn picture_new_impl<'a>(
     stride: u32,
 ) -> NifResult<Term<'a>> {
     let layout = FrameLayout {
-        format: FrameFormat::parse(&format).ok_or(rustler::Error::BadArg)?,
+        format: FrameFormat::parse(&format)
+            .filter(|format| matches!(format, FrameFormat::Rgba | FrameFormat::Bgra))
+            .ok_or(rustler::Error::BadArg)?,
         width,
         height,
         stride,
     };
+    if let Err(size) = image_decode::check(width, height, bytes_with_smaller(width, height)) {
+        return Ok(image_error(env, size.into()));
+    }
     match to_bgra(&layout, data.as_slice()) {
         Ok((width, height, bgra)) => Ok(answer(env, width, height, bgra)),
         Err(reason) => Ok((atoms::error(), reason).encode(env)),
@@ -201,14 +226,15 @@ pub(crate) fn picture_decode_impl<'a>(
     max_width: u32,
     max_height: u32,
 ) -> NifResult<Term<'a>> {
-    match hob_core::image_decode::decode_thumbnail(bytes.as_slice(), max_width, max_height) {
+    let bytes = bytes.as_slice();
+    match image_decode::decode_thumbnail(bytes, max_width, max_height, bytes_with_smaller) {
         Ok((width, height, mut pixels)) => {
             for pixel in pixels.as_chunks_mut::<4>().0 {
                 pixel.swap(0, 2);
             }
             Ok(answer(env, width, height, pixels))
         }
-        Err(_error) => Ok((atoms::error(), "invalid_image").encode(env)),
+        Err(error) => Ok(image_error(env, error)),
     }
 }
 
@@ -250,6 +276,8 @@ mod tests {
             );
         }
         assert_eq!(side(&picture.drawn_at(20.0, 400.0)[0]), 501);
+        // The preview of a drag, whose box isn't square.
+        assert_eq!(side(picture.fitting((200.0, 300.0))), 251);
     }
 
     #[test]
@@ -272,6 +300,7 @@ mod tests {
         let before = BYTES.load(Ordering::Relaxed);
         let held = Picture::new(1_000, 1_000, vec![0; 4_000_000]);
         let shown = held.clone();
+        assert_eq!(held.bytes(), bytes_with_smaller(1_000, 1_000));
         drop(held);
         assert!(BYTES.load(Ordering::Relaxed) >= before + 5_000_000);
         assert_eq!(side(shown.whole()), 1_000);

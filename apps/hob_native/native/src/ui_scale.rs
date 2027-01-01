@@ -39,10 +39,16 @@ thread_local! {
     static DECODING: Cell<f32> = const { Cell::new(DEFAULT) };
 }
 
-/// Whether `scale` can be a display's UI scale: a finite number above zero.
+/// Whether `scale` can be a display's UI scale: a finite number above zero, also as the `f32` it
+/// becomes.
 pub(crate) fn valid(scale: f64) -> bool {
-    scale.is_finite() && scale > 0.0 && scale <= f32::MAX as f64
+    let scale = scale as f32;
+    scale.is_finite() && scale >= f32::MIN_POSITIVE
 }
+
+/// The scales the windows of `Hob.Windows` can have. `Hob.Windows` names them to the author.
+#[cfg(feature = "real-gpui")]
+pub(crate) const OF_WINDOWS_RANGE: std::ops::RangeInclusive<f64> = 0.25..=8.0;
 
 /// The scale the current thread is decoding at, so a decode moved to another thread can
 /// carry it along.
@@ -1536,6 +1542,7 @@ mod tests {
     #[test]
     fn only_finite_positive_scales_are_valid() {
         assert!(valid(1.0) && valid(2.25) && valid(0.5));
+        assert!(!valid(1.0e-50) && !valid(1.0e300));
         assert!(!valid(0.0) && !valid(-1.0) && !valid(f64::NAN) && !valid(f64::INFINITY));
     }
 }

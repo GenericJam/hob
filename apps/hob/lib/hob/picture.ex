@@ -30,7 +30,9 @@ defmodule Hob.Picture do
       waits. In a window use `Hob.Socket.start_async/3`, as above, and it answers meanwhile. The
       thread that draws never waits for it.
     * **Make it no larger than it is ever shown,** with `:fit`. A picture takes 5 bytes a pixel,
-      however small its file is: that photo is 130 MB. Shown small it is as fast as a small one. Shown
+      however small its file is: that photo is 130 MB. The most is 256 MiB, about 50 megapixels, and
+      a larger one is `{:error, :too_large}`. With `:fit` only what comes out counts, and the file's own
+      pixels may take 256 MiB besides, so give it for every file you didn't make. Shown small it is as fast as a small one. Shown
       at its full size, all windows wait 200 ms, once, until the graphics card has it.
     * **It can't leave the VM.** Sent to another node, or written to a file and read again, it is
       drawn as a grey box, and the log says so. Send the file's bytes.
@@ -64,14 +66,24 @@ defmodule Hob.Picture do
   Makes a picture of an image file's bytes: PNG, JPEG, WebP, GIF (its first frame), TIFF, BMP or ICO.
 
   A photo comes out upright, as its file says it was taken (EXIF). `fit: {width, height}` shrinks it
-  to fit in that box, in pixels, keeping its shape; it never enlarges. The limits are those of
-  `Hob.Image`.
+  to fit in that box, in pixels, keeping its shape; it never enlarges. A file may have 100 MiB.
   """
   @spec decode(binary(), fit: {pos_integer(), pos_integer()}) ::
-          {:ok, t()} | {:error, :invalid_image | :native_backend_unavailable}
+          {:ok, t()} | {:error, :invalid_image | :too_large | :native_backend_unavailable}
   def decode(bytes, opts \\ []) when is_binary(bytes) do
-    {width, height} = opts |> Keyword.validate!(fit: {@largest, @largest}) |> Keyword.fetch!(:fit)
+    {width, height} = opts |> Keyword.validate!(fit: nil) |> Keyword.fetch!(:fit) |> box!()
     made(Backend.picture_decode(bytes, min(width, @largest), min(height, @largest)))
+  end
+
+  defp box!(nil), do: {@largest, @largest}
+
+  defp box!({width, height} = box)
+       when is_integer(width) and width > 0 and is_integer(height) and height > 0,
+       do: box
+
+  defp box!(other) do
+    raise ArgumentError,
+          "fit: must be {width, height} in whole pixels above 0, or nil, got: #{inspect(other)}"
   end
 
   @doc "Makes a picture of pixels. Neither side may be longer than #{@largest}."
@@ -80,15 +92,14 @@ defmodule Hob.Picture do
     %Raster{width: width, height: height} = Raster.validate!(raster)
     format = if raster.format == :bgra8, do: "bgra", else: "rgba"
 
-    if max(width, height) > @largest,
-      do: {:error, :too_large},
-      else: made(Backend.picture_new(raster.data, format, width, height, raster.stride || 0))
+    made(Backend.picture_new(raster.data, format, width, height, raster.stride || 0))
   end
 
   defp made({:ok, {width, height, handle}}),
     do: {:ok, %__MODULE__{width: width, height: height, handle: handle}}
 
   defp made({:error, "invalid_image"}), do: {:error, :invalid_image}
+  defp made({:error, {"too_large", _measures}}), do: {:error, :too_large}
   defp made({:error, reason}), do: {:error, reason}
 
   @doc false

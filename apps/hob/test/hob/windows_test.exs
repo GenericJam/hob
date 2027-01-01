@@ -326,8 +326,10 @@ defmodule Hob.WindowsTest do
       assert :ok = Windows.set_ui_scale(windows, :system)
       assert_received {:hob_fake, :ui_scale, :system}
 
-      for wrong <- [0, -1, "1", nil] do
-        assert_raise ArgumentError, ~r/UI scale/, fn -> Windows.set_ui_scale(windows, wrong) end
+      for wrong <- [0, -1, 1.0e-50, 0.2, 8.1, 150, "1", nil] do
+        assert_raise ArgumentError, ~r/from 0.25 to 8, .* 150 times/, fn ->
+          Windows.set_ui_scale(windows, wrong)
+        end
       end
     end
 

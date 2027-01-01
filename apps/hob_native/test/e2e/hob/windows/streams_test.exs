@@ -47,6 +47,42 @@ defmodule Hob.Windows.StreamsE2ETest do
     assert {:ok, %{pushed: 3, presented: 3, dropped: 0, failed: 0}} = Hob.Stream.stats(camera)
   end
 
+  test "a frame that is too large is refused and told once, and the stream goes on",
+       %{windows: windows} do
+    {:ok, camera} = Hob.Stream.open("camera", format: :bgra, width: 4, height: 4)
+    id = view(windows, :large, "camera")
+    # A JPEG of 16384 x 16384, as far as its header goes.
+    jpeg = <<0xFF, 0xD8, 0xFF, 0xC0, 17::16, 8, 16_384::16, 16_384::16, 3, 0::72>>
+
+    log =
+      capture_log(fn ->
+        for _frame <- 1..3 do
+          assert {:error, :too_large} = Hob.Stream.push(camera, jpeg, format: :jpeg)
+        end
+
+        raw = [format: :nv12, width: 16_384, height: 8_192]
+        assert {:error, :too_large} = Hob.Stream.push(camera, <<0>>, raw)
+      end)
+
+    assert [_before, once] = String.split(log, "stream \"camera\" refused a frame")
+    assert once =~ "16384x16384 pixels takes 1024 MiB; the most is 256 MiB"
+    assert :ok = Hob.Stream.await_presented(camera, push(camera, @red))
+    assert eventually(fn -> pixel(id, {50.0, 50.0}) == @red end)
+  end
+
+  test "an open that is refused leaves the stream that has the name alone" do
+    {:ok, camera} = Hob.Stream.open("camera", format: :bgra, width: 4, height: 4)
+    {owner, monitor} = spawn_monitor(fn -> :ok end)
+    assert_receive {:DOWN, ^monitor, :process, ^owner, :normal}
+    assert {:error, :owner_is_dead} = Hob.Stream.open("camera", owner: owner)
+    assert {:ok, _seq} = Hob.Stream.push(camera, :binary.copy(<<0>>, 64))
+
+    for name <- ["cam\0x", "", <<255>>],
+        do: assert_raise(ArgumentError, ~r/a stream's name/, fn -> Hob.Stream.open(name) end)
+
+    assert_raise ArgumentError, ~r/owner:/, fn -> Hob.Stream.open("other", owner: :nobody) end
+  end
+
   test "a stream goes on while a window that shows it is restarted", %{windows: windows} do
     {:ok, camera} = Hob.Stream.open("camera", format: :bgra, width: 4, height: 4)
     id = view(windows, :crash, "camera")

@@ -3,6 +3,14 @@ defmodule Hob.RasterTest do
 
   import Hob.Template, only: [sigil_HOB: 2]
 
+  test "one that takes more than the native side makes is refused, with its size" do
+    raster = %Raster{width: 8_193, height: 8_192, data: <<>>}
+
+    assert_raise ArgumentError, ~r/8193x8192 pixels takes 257 MiB; the most is 256 MiB/, fn ->
+      Raster.validate!(raster)
+    end
+  end
+
   test "constructs generic raster payloads" do
     raster = Hob.Raster.new(1, 1, <<255, 0, 0, 255>>)
 

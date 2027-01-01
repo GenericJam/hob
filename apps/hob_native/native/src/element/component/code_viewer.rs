@@ -54,6 +54,7 @@ struct VisibleCode {
     tab_width: usize,
     item_height: f32,
     gutter_width: f32,
+    gutter_gap: f32,
     dark: bool,
     background: gpui::Hsla,
     foreground: gpui::Hsla,
@@ -176,7 +177,9 @@ pub(crate) fn render(
     } else {
         12.0
     };
-    let content_width = gutter_width + max_columns as f32 * 8.5 + 24.0;
+    let ui_scale = context.runtime.ui_scale();
+    let gutter_width = gutter_width * ui_scale;
+    let content_width = gutter_width + (max_columns as f32 * 8.5 + 24.0) * ui_scale;
 
     let vertical_scroll = component.collection.scroll_handle.clone();
     let horizontal_scroll = component.horizontal_scroll_handle.clone();
@@ -197,6 +200,7 @@ pub(crate) fn render(
         tab_width,
         item_height: context.points(node.item_height).max(1.0),
         gutter_width,
+        gutter_gap: context.points(12.0),
         dark: theme.is_dark(),
         background: theme.background,
         foreground: theme.foreground,
@@ -204,7 +208,7 @@ pub(crate) fn render(
         selected_background: theme.primary,
         selected_foreground: theme.primary_foreground,
         mono_font_family: theme.mono_font_family.clone(),
-        mono_font_size: theme.mono_font_size,
+        mono_font_size: theme.mono_font_size * ui_scale,
     };
     let processor = context.cx.processor(move |root, range, window, cx| {
         render_visible_lines(root, &visible, range, window, cx)
@@ -381,7 +385,7 @@ fn render_loaded_line(
 
     let gutter = gpui::div()
         .w(gpui::px(gutter_width))
-        .pr(gpui::px(12.0))
+        .pr(gpui::px(code.gutter_gap))
         .text_color(code.muted_foreground)
         .child(if code.show_line_numbers {
             line.number

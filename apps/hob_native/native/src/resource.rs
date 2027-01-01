@@ -56,10 +56,15 @@ impl ImageData {
         Shown::Missing
     }
 
-    /// The still image, for a drag's preview: a stream's name shows none.
-    pub(crate) fn still(&self, runtime: &SharedRuntime) -> Option<Arc<gpui::RenderImage>> {
+    /// The still image, for a drag's preview that fits in `place`, in pixels of the screen: a
+    /// stream's name shows none.
+    pub(crate) fn still(
+        &self,
+        runtime: &SharedRuntime,
+        place: (f32, f32),
+    ) -> Option<Arc<gpui::RenderImage>> {
         match self {
-            Self::Picture(picture) => Some(picture.whole().clone()),
+            Self::Picture(picture) => Some(picture.fitting(place).clone()),
             Self::Raster(image) => Some(image.clone()),
             Self::Named(name) => installed(runtime, name),
             Self::Nothing | Self::Elsewhere(_) => None,

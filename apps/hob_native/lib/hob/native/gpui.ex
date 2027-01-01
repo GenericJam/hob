@@ -150,8 +150,13 @@ defmodule Hob.Native.GPUI do
          do: {:ok, %{ui_scale: scale, system: system?}}
   end
 
-  def tool(window_id, :environment, [{:ui_scale, scale}]),
-    do: with(:ok <- set_ui_scale(scale), do: tool(window_id, :environment, [:ui_scale]))
+  def tool(window_id, :environment, [{:ui_scale, scale}]) do
+    case set_ui_scale(scale) do
+      :ok -> tool(window_id, :environment, [:ui_scale])
+      {:error, :invalid_ui_scale} -> {:error, Hob.Windows.ui_scale_rule()}
+      error -> error
+    end
+  end
 
   def tool(window_id, :generation, []), do: Backend.window_process_generation(window_id)
 

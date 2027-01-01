@@ -120,14 +120,9 @@ defmodule Hob.Windows.ScaleE2ETest do
     {larger, larger_range} = at.(2, :two)
     assert larger_range == range
 
-    # The list above it is 60 high. The editor's own space around a text is as many points of the
-    # screen at every scale.
-    assert_in_delta place.y, 60, 10
-    assert_in_delta larger.y, 60, 10
-
     # Glyphs are placed on whole pixels, so a text twice as large isn't exactly twice as wide.
-    assert_in_delta larger.width, place.width, 1.5
-    assert_in_delta larger.height, place.height, 1.5
+    for side <- [:x, :y, :width, :height],
+        do: assert_in_delta(Map.fetch!(larger, side), Map.fetch!(place, side), 1.5)
   end
 
   test "a process that takes a window over draws it at the scale it has by then",
@@ -156,6 +151,19 @@ defmodule Hob.Windows.ScaleE2ETest do
     assert_receive {:told, ^pid, {:window, :ui_scale, 1.25}}, 5_000
     assert %{ui_scale: 2.0, text_scale: 2.0, system: true} = Inspector.text_scale(windows, 2)
     assert %{width: 200.0} = element(id, "box")
+  end
+
+  test "a scale no window could be used at is refused, and the system's is brought into bounds",
+       %{windows: windows} do
+    {:ok, _id, pid} = open(windows, :bounds, Shows, %{tree: box()})
+    refused = ~r/a number from 0.25 to 8, or :system/
+    assert_raise ArgumentError, refused, fn -> Inspector.ui_scale(windows, 1.0e-50) end
+    assert {:error, :invalid_ui_scale} = GPUI.set_ui_scale(1.0e-50)
+    assert {:error, :invalid_ui_scale} = GPUI.set_ui_scale(8.1)
+
+    {:ok, _setting} = Backend.text_scale("simulate", 1.0e-50)
+    assert_receive {:told, ^pid, {:window, :ui_scale, least}}, 5_000
+    assert least == 0.25
   end
 
   defp places(_assigns) do

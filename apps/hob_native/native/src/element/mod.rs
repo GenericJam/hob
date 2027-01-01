@@ -956,15 +956,19 @@ pub(crate) fn apply_accessibility_semantics(
 /// A tag's default look (a `<button>`'s padding, rounding and pointing hand), applied
 /// before the element's own styles so the template's classes win.
 #[cfg(feature = "real-gpui")]
-pub(crate) fn apply_container_semantics(element: gpui::Div, tag: GeneratedElementTag) -> gpui::Div {
+pub(crate) fn apply_container_semantics(
+    element: gpui::Div,
+    tag: GeneratedElementTag,
+    ui_scale: f32,
+) -> gpui::Div {
     use gpui::Styled;
 
     match tag {
         GeneratedElementTag::Button => element
             .cursor(gpui::CursorStyle::PointingHand)
-            .rounded(gpui::px(6.0))
-            .px(gpui::px(10.0))
-            .py(gpui::px(6.0)),
+            .rounded(gpui::px(6.0 * ui_scale))
+            .px(gpui::px(10.0 * ui_scale))
+            .py(gpui::px(6.0 * ui_scale)),
         GeneratedElementTag::Scroll => element,
         GeneratedElementTag::List | GeneratedElementTag::Item | GeneratedElementTag::Span => {
             element
@@ -1593,7 +1597,10 @@ pub(crate) fn render_container_primitive(
     let states = style.states.take().unwrap_or_default();
     // The tag's defaults first, so the template's own classes (padding, rounding, cursor)
     // override them.
-    let mut element = apply_generated_render_styles(apply_container_semantics(div(), tag), style);
+    let mut element = apply_generated_render_styles(
+        apply_container_semantics(div(), tag, runtime.ui_scale()),
+        style,
+    );
 
     // Children added before the real ones (observers), so component children can be found
     // by position in the bounds the container reports for them.

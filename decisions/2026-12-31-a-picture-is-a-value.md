@@ -46,6 +46,9 @@ How it is kept:
   the graphics card what it draws, and all windows wait for that: 200 ms for 25 megapixels, whatever
   size they are shown at. And GPUI reads four pixels for one of the screen, so of a page shown at a
   tenth of its size most pixels didn't count, and text broke up.
+- **No image takes more than 256 MiB,** with the smaller ones counted: about 50 megapixels. A file of a
+  few hundred bytes can claim 16,384 by 16,384 pixels, which are 1 GB. So the size is read first, and
+  one over the limit is `{:error, :too_large}` before memory is taken. The same limit is for `Hob.Image`, `Hob.Raster` and the frames of a stream.
 - **A process holds a reference to them,** a few words. Sending a picture copies those.
 - **A window collects its garbage** soon after a frame that no longer has a picture of the frame
   before, and when it has been still for a second. The garbage collector doesn't know how large the

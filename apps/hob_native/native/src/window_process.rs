@@ -438,7 +438,7 @@ pub(crate) fn window_process_ui_scale_impl(
         return Err(Error::BadArg);
     } else if scale == 0.0 {
         system_text_scale::windows_follow(true);
-    } else if ui_scale::valid(scale) {
+    } else if ui_scale::OF_WINDOWS_RANGE.contains(&scale) {
         system_text_scale::windows_follow(false);
         scale_windows(scale as f32, Some(env));
     } else {
@@ -449,7 +449,8 @@ pub(crate) fn window_process_ui_scale_impl(
 }
 
 /// Gives every window that has a process the UI scale `scale`. `env` is a NIF's, and none on a
-/// thread of our own.
+/// thread of our own. The lock is held until each has it: it is what orders two changes, and without
+/// it the older one could come last. So nothing in `ProcessWindow::scale` may take it.
 pub(crate) fn scale_windows(scale: f32, env: Option<Env>) {
     with_windows(|windows| {
         if ui_scale::set_of_windows(scale) {

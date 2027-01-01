@@ -32,6 +32,9 @@
 
 ### Changed
 
+- An image whose pixels take more than 256 MiB is refused before memory is taken for it, with
+  `{:error, :too_large}`. `Hob.Image` said `:invalid_image` for some of these and made others. `Hob.Raster.new/4` raises for one, and `Hob.Stream.push/3` refuses such a
+  frame. (#64)
 - The README and the guide "Your first application" begin with a `Hob.Window`. `Hob.Application` and
   `Hob.View` are described after it. (#83)
 - `on_click` and `on_change` on an element of a `Hob.View` raise when it is rendered. They are for
@@ -108,6 +111,12 @@
 
 ### Fixed
 
+- At a UI scale other than 1 the controls of `Hob.UI` take as much room as they are drawn with. Fields,
+  selects, comboboxes and sliders kept the height of scale 1, so they overlapped and a click could land in
+  the next one. The default padding of a `<button>`, a dialog and a field, the font of a code viewer, a
+  sidebar's default width and others grow too, also under `Hob.Runtime`. (#64, #108)
+- `Hob.Picture.decode/2` with `:fit` and `Hob.Image.decode_thumbnail/3` give clear pictures no dark edges.
+  (#64)
 - `Hob.Storage` says `:busy` when another program has the database locked and it isn't in WAL mode yet.
   It said that the update didn't work with the person's data. If the connection fails for another
   reason, that is in the problem's `:detail`. (#90)

@@ -23,12 +23,24 @@ defmodule Hob.Window.PicturesTest do
 
     assert Pictures.shown(tree) == MapSet.new([one.handle, two.handle])
 
-    refute Pictures.collect_later?(
+    assert Pictures.collect_later?(
              Pictures.shown(tree),
              MapSet.new([one, two, three], & &1.handle)
            )
 
+    refute Pictures.collect_later?(Pictures.shown(tree), Pictures.shown(tree))
+
     assert Pictures.shown({:editor, "text"}) == MapSet.new()
+  end
+
+  test "so are those a drag shows, on each element that can be dragged" do
+    for type <- [:div, :list, :item] do
+      page = %{picture() | handle: make_ref()}
+      row = %Element{type: type, attrs: [id: "row", drag_id: "row", drag_image: page]}
+
+      assert {type, Pictures.shown(Tree.encode(%Element{type: :div, children: [row]}))} ==
+               {type, MapSet.new([page.handle])}
+    end
   end
 
   test "a window that is never still lets go of a page it has replaced", %{windows: windows} do

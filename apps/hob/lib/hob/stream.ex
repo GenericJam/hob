@@ -27,9 +27,10 @@ defmodule Hob.Stream do
   (NV12's chroma plane then starts after `stride * height` bytes). YUV frames are read
   as BT.601 limited (video) range, as cameras deliver them.
 
-  Nothing queues, and while no window shows the stream nothing is decoded. A push replaces a frame the display hasn't decoded yet, and a decoded
-  frame replaces one no window drew yet: when frames come faster than the display draws,
-  the windows skip to the latest and the others are dropped (`stats/1` counts them).
+  Nothing queues. A push replaces the frame before it if that isn't decoded yet, and a frame is decoded
+  only once a window has drawn the one before. So when frames come faster than the screen draws, or
+  no window that shows the stream is on the screen, as one that is minimized, the windows skip to the
+  latest and the others cost next to nothing (`stats/1` counts them as dropped).
   Frames are shown in the order they were pushed.
 
   An `img` whose stream has no frame yet draws nothing. While no stream has the name, before one
@@ -118,16 +119,33 @@ defmodule Hob.Stream do
 
   The options are the frames' layout (`:format`, `:width`, `:height`, `:stride`) and `:owner`, the
   process the stream ends with, which is the caller if none is given. It can be opened before the
-  first window.
+  first window. With an owner that has ended it is `{:error, :owner_is_dead}`, and a stream that has
+  the name goes on. It raises for an `id` that no `img` could ask for: an empty one, or one that isn't
+  UTF-8 or has a zero byte.
   """
   @spec open(String.Chars.t(), keyword()) :: {:ok, t()} | {:error, term()}
   def open(id, opts \\ []) do
     {owner, opts} = Keyword.pop(opts, :owner, self())
-    id = to_string(id)
+    id = name!(id)
+    is_pid(owner) || raise ArgumentError, "owner: must be a process, got: #{inspect(owner)}"
 
     with {:ok, frame} <- frame(opts),
          {:ok, handle} <- Native.open(id, owner),
          do: {:ok, %__MODULE__{id: id, module: Native, handle: handle, frame: frame}}
+  end
+
+  @doc false
+  @spec name!(String.Chars.t()) :: String.t()
+  def name!(id) do
+    name = to_string(id)
+
+    if name != "" and String.valid?(name) and not String.contains?(name, <<0>>),
+      do: name,
+      else:
+        raise(
+          ArgumentError,
+          "a stream's name must be UTF-8, not empty and without a zero byte, got: #{inspect(id)}"
+        )
   end
 
   @doc "A resource reference to the stream, for an `img`'s `raster`."
@@ -140,6 +158,9 @@ defmodule Hob.Stream do
   frame's sequence number, increasing with each push, or `{:error, reason}` when the
   frame doesn't match its layout or the stream is closed. The binary is passed to the
   display as is, not copied. A JPEG that doesn't decode is counted in `stats/1`.
+
+  A frame whose pixels would take more than 256 MiB is refused with `{:error, :too_large}`. The
+  stream goes on with the next, and the log tells the size of the first.
   """
   @spec push(t(), binary(), keyword()) :: {:ok, pos_integer()} | {:error, term()}
   def push(%__MODULE__{} = stream, data, opts \\ []) when is_binary(data) do
