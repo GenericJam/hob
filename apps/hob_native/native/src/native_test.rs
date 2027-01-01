@@ -357,6 +357,9 @@ fn target_bounds(
 }
 
 #[cfg(feature = "native-test")]
+const TEST_STACK_SIZE: usize = crate::decode::TREE_STACK_SIZE / 8 * 5;
+
+#[cfg(feature = "native-test")]
 pub(crate) fn start(
     width: f32,
     height: f32,
@@ -370,7 +373,9 @@ pub(crate) fn start(
 
     std::thread::Builder::new()
         .name("hob-native-test".to_string())
-        .stack_size(crate::decode::TREE_STACK_SIZE)
+        // Less than an app has (`TREE_STACK_SIZE`): if a level of a tree comes to need much more
+        // stack, tree_limits_test.exs ends here, long before an app does.
+        .stack_size(TEST_STACK_SIZE)
         .spawn(move || {
             let ready_after_panic = ready.clone();
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
