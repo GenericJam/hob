@@ -108,7 +108,9 @@ jobs:
           inspect windows
           inspect aria_snapshot --window writing
           inspect screenshot "$PWD/artifacts/window.png" --window writing
-          # The whole screen, so the menu bar of the app is on it.
+          # In front, so the menu bar on the picture of the whole screen is the app's.
+          inspect activate --window writing
+          sleep 2
           screencapture -x artifacts/screen.png || echo "no picture of the screen here"
           inspect health
       - name: What the app said
