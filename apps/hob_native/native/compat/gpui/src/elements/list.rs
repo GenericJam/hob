@@ -724,6 +724,38 @@ impl ListState {
         None
     }
 
+    /// HOB PATCH: the items in the view as it was last laid out, or `None` before that.
+    ///
+    /// A list that hangs at its end has no item at its scroll top ([`Self::logical_scroll_top`] is the
+    /// number of items), and [`Self::bounds_for_item`] knows none above it. There this counts from the
+    /// end, as the layout does.
+    pub fn visible_range(&self) -> Option<Range<usize>> {
+        let state = &*self.0.borrow();
+        let padding = state.last_padding.unwrap_or_default();
+        let height = state.last_layout_bounds?.size.height - padding.top;
+        let summary = state.items.summary();
+        let scroll_top = state.logical_scroll_top();
+        let mut cursor = state.items.cursor::<ListItemSummary>(());
+
+        if scroll_top.item_ix >= summary.count {
+            let above = summary.height + padding.bottom - height;
+            if above <= px(0.) {
+                return Some(0..summary.count);
+            }
+            cursor.seek(&Height(above), Bias::Right);
+            return Some(cursor.start().count..summary.count);
+        }
+
+        cursor.seek(&Count(scroll_top.item_ix), Bias::Right);
+        let bottom = cursor.start().height + scroll_top.offset_in_item + height;
+        while matches!(cursor.item(), Some(ListItem::Measured { .. }))
+            && cursor.start().height < bottom
+        {
+            cursor.next();
+        }
+        Some(scroll_top.item_ix..cursor.start().count)
+    }
+
     /// Call this method when the user starts dragging the scrollbar.
     ///
     /// This will prevent the height reported to the scrollbar from changing during the drag
