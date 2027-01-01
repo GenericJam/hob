@@ -46,6 +46,9 @@
   scrolls, and after a scroll the rows before it aren't told first. (#104)
 - A list asks for its rows again when its `phx-range` has another name, and places (`phx-bounds-change`,
   `phx-scroll` and those of a `text_surface`) are told again. (#63)
+- On Linux no text with a zero byte is handed to AT-SPI, where it ended accessibility for the whole app.
+  In a `text_surface`, whose document stays as it is, a screen reader gets a space for it. Pasted into a field
+  it becomes `\uFFFD`.
 
 ## 0.1.0-rc.2 - 2026-12-31
 

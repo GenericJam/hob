@@ -9,7 +9,7 @@ use windows::{
         Graphics::Gdi::*,
         UI::{
             HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
-            WindowsAndMessaging::USER_DEFAULT_SCREEN_DPI,
+            WindowsAndMessaging::{EDD_GET_DEVICE_INTERFACE_NAME, USER_DEFAULT_SCREEN_DPI},
         },
     },
     core::*,
@@ -41,7 +41,8 @@ impl WindowsDisplay {
         let info = get_monitor_info(handle).log_err()?;
         let monitor_size = info.monitorInfo.rcMonitor;
         let work_area = info.monitorInfo.rcWork;
-        let uuid = generate_uuid(&info.szDevice);
+        // HOB PATCH: of the monitor, not of `szDevice`. See `display_name`.
+        let uuid = generate_uuid(display_name(&monitors_of(&info.szDevice), &info.szDevice));
         let scale_factor = get_scale_factor_for_monitor(handle).log_err()?;
         let physical_size = size(
             (monitor_size.right - monitor_size.left).into(),
@@ -227,6 +228,47 @@ fn get_monitor_info(hmonitor: HMONITOR) -> anyhow::Result<MONITORINFOEXW> {
     }
 }
 
+// HOB PATCH: this, `monitors_of` and the tests.
+/// What a display is known by: the path of its monitor, `\\?\DISPLAY#SAM0F52#4&2e1d583&0&UID49#{...}`,
+/// which has the model and the connector in it. `device_name`, `\\.\DISPLAY1`, is a number Windows
+/// gives out anew: two displays can change places in it while the computer sleeps. It is used for
+/// a display without a monitor, as over Remote Desktop.
+fn display_name<'a>(monitors: &'a [DISPLAY_DEVICEW], device_name: &'a [u16]) -> &'a [u16] {
+    monitors
+        .iter()
+        .find(|monitor| monitor.StateFlags.contains(DISPLAY_DEVICE_ACTIVE))
+        .map(|monitor| until_null(&monitor.DeviceID))
+        .filter(|path| !path.is_empty())
+        .unwrap_or(device_name)
+}
+
+fn until_null(text: &[u16]) -> &[u16] {
+    text.split(|&unit| unit == 0).next().unwrap_or_default()
+}
+
+/// The monitors that show `device_name`; more than one if they are mirrored.
+fn monitors_of(device_name: &[u16; 32]) -> SmallVec<[DISPLAY_DEVICEW; 1]> {
+    (0..)
+        .map_while(|index| {
+            let mut monitor = DISPLAY_DEVICEW {
+                cb: std::mem::size_of::<DISPLAY_DEVICEW>() as u32,
+                ..Default::default()
+            };
+            // SAFETY: `device_name` is the null-terminated `szDevice` from
+            // `GetMonitorInfoW`, and `monitor.cb` is initialized.
+            let found = unsafe {
+                EnumDisplayDevicesW(
+                    PCWSTR(device_name.as_ptr()),
+                    index,
+                    &mut monitor,
+                    EDD_GET_DEVICE_INTERFACE_NAME,
+                )
+            };
+            found.as_bool().then_some(monitor)
+        })
+        .collect()
+}
+
 fn generate_uuid(device_name: &[u16]) -> Uuid {
     let name = device_name
         .iter()
@@ -241,4 +283,84 @@ fn get_scale_factor_for_monitor(monitor: HMONITOR) -> Result<f32> {
     unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) }?;
     assert_eq!(dpi_x, dpi_y);
     Ok(dpi_x as f32 / USER_DEFAULT_SCREEN_DPI as f32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wide<const N: usize>(text: &str) -> [u16; N] {
+        let mut wide = [0; N];
+        for (to, from) in wide.iter_mut().zip(text.encode_utf16()) {
+            *to = from;
+        }
+        wide
+    }
+
+    fn monitor(path: &str, flags: DISPLAY_DEVICE_STATE_FLAGS) -> DISPLAY_DEVICEW {
+        DISPLAY_DEVICEW {
+            StateFlags: flags,
+            DeviceID: wide(path),
+            ..Default::default()
+        }
+    }
+
+    fn uuid(monitors: &[DISPLAY_DEVICEW], device_name: &str) -> Uuid {
+        generate_uuid(display_name(monitors, &wide::<32>(device_name)))
+    }
+
+    const SAMSUNG: &str = r"\\?\DISPLAY#SAM0F52#4&2e1d583&0&UID49#{e6f07b5f}";
+    const ACER: &str = r"\\?\DISPLAY#ACRAD80#4&2e1d583&0&UID4165#{e6f07b5f}";
+
+    #[test]
+    fn a_display_keeps_its_uuid_when_windows_numbers_the_displays_anew() {
+        let samsung = [monitor(SAMSUNG, DISPLAY_DEVICE_ACTIVE)];
+        let acer = [monitor(ACER, DISPLAY_DEVICE_ACTIVE)];
+        assert_eq!(
+            uuid(&samsung, r"\\.\DISPLAY1"),
+            uuid(&samsung, r"\\.\DISPLAY2")
+        );
+        assert_ne!(
+            uuid(&samsung, r"\\.\DISPLAY1"),
+            uuid(&acer, r"\\.\DISPLAY1")
+        );
+    }
+
+    // Says something only where there is a monitor, which a server may not have.
+    #[test]
+    fn the_displays_there_are_have_the_uuid_of_their_monitor() {
+        for handle in available_monitors() {
+            let device_name = get_monitor_info(handle).unwrap().szDevice;
+            let display = WindowsDisplay::new(WindowsDisplay::display_id_for_monitor(handle));
+            assert_eq!(
+                display.unwrap().uuid,
+                generate_uuid(display_name(&monitors_of(&device_name), &device_name))
+            );
+        }
+    }
+
+    #[test]
+    fn a_monitor_that_is_switched_off_does_not_name_the_display() {
+        let inactive = DISPLAY_DEVICE_STATE_FLAGS(0);
+        assert_eq!(
+            uuid(
+                &[
+                    monitor(ACER, inactive),
+                    monitor(SAMSUNG, DISPLAY_DEVICE_ACTIVE)
+                ],
+                r"\\.\DISPLAY1"
+            ),
+            uuid(&[monitor(SAMSUNG, DISPLAY_DEVICE_ACTIVE)], r"\\.\DISPLAY1")
+        );
+    }
+
+    #[test]
+    fn displays_without_a_monitor_are_told_apart_by_their_device_name() {
+        assert_ne!(uuid(&[], r"\\.\DISPLAY1"), uuid(&[], r"\\.\DISPLAY2"));
+        let unnamed = [monitor("", DISPLAY_DEVICE_ACTIVE)];
+        assert_ne!(
+            uuid(&unnamed, r"\\.\DISPLAY1"),
+            uuid(&unnamed, r"\\.\DISPLAY2")
+        );
+    }
 }

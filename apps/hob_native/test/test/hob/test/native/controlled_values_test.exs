@@ -70,7 +70,7 @@ defmodule Hob.Test.Native.ControlledValuesTest do
       end
 
       refute_received {:hob, ^ui, {:event, _event}}
-      last = List.last(values)
+      last = values |> List.last() |> Hob.ShownText.new()
       assert shown(ui, "line") == String.replace(last, ["\n", "\r", "\t"], "")
       assert shown(ui, "lines") == last
       assert shown(ui, "wrapped") == last
@@ -114,7 +114,7 @@ defmodule Hob.Test.Native.ControlledValuesTest do
     step =
       fixed_map(%{
         # A combobox takes a value that is none of its options, a select doesn't.
-        value: one_of([nil, member_of(~w(a b c)), text()]),
+        value: one_of([nil, member_of(~w(a b c)), choice()]),
         selected: integer(-1..3),
         options: uniq_list_of(one_of([member_of(~w(a b c)), option()]), max_length: 4),
         number: float(min: -2000.0, max: 2000.0)
@@ -145,7 +145,10 @@ defmodule Hob.Test.Native.ControlledValuesTest do
     end
   end
 
-  defp option, do: filter(text(), &(&1 != ""))
+  defp option, do: filter(choice(), &(&1 != ""))
+
+  # It comes back in an event, so one with a zero byte is refused.
+  defp choice, do: filter(text(), &Hob.ShownText.plain?/1)
 
   # Of a run that failed, so that shrinking it doesn't find them again.
   defp forget_events(ui) do

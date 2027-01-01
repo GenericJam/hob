@@ -55,8 +55,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
 }
 
-/// The settings of a desktop that is dark, as xdg-desktop-portal gives them. Each answer takes
-/// `delay` ms. Prints `ready` once it can be asked, and as it says that it is dark whether a window
+/// The settings of a desktop that is dark, as xdg-desktop-portal gives them. That it is dark it says
+/// after `delay` ms, and it answers one question at a time, so nothing else may be slow here: the
+/// app asks for the text size too. Prints `ready` once it can be asked, and as it says that it is dark whether a window
 /// 431 pixels wide is `open` by then, or `none`. Stays until it is killed.
 fn dark_portal(delay: u64) -> Result<(), Box<dyn Error>> {
     let _connection = zbus::blocking::connection::Builder::session()?
@@ -111,15 +112,20 @@ struct DarkSettings {
 #[zbus::interface(name = "org.freedesktop.portal.Settings")]
 impl DarkSettings {
     fn read(&self, namespace: &str, key: &str) -> zbus::fdo::Result<zbus::zvariant::OwnedValue> {
-        thread::sleep(Duration::from_millis(self.delay));
         match (namespace, key) {
-            ("org.freedesktop.appearance", "color-scheme") if self.turns.is_some() => {
+            // Here every answer is slow, or the app would listen before the change comes.
+            (_namespace, key) if self.turns.is_some() => {
+                thread::sleep(Duration::from_millis(self.delay));
+                if key != "color-scheme" {
+                    return Err(zbus::fdo::Error::Failed("no such setting".into()));
+                }
                 if let Some(Ok(turns)) = self.turns.as_ref().map(std::sync::Mutex::lock) {
                     let _ = turns.send(());
                 }
                 Ok(0_u32.into())
             }
             ("org.freedesktop.appearance", "color-scheme") => {
+                thread::sleep(Duration::from_millis(self.delay));
                 let (connection, screen) = x11rb::connect(None)
                     .map_err(|error| zbus::fdo::Error::Failed(error.to_string()))?;
                 let window = window_as_wide_as(&connection, screen, 431)
