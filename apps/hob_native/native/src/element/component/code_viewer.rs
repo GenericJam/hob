@@ -217,7 +217,9 @@ pub(crate) fn render(
         selected_background: theme.primary,
         selected_foreground: theme.primary_foreground,
         mono_font_family: theme.mono_font_family.clone(),
-        mono_font_size: theme.mono_font_size * ui_scale,
+        mono_font_size: gpui::px(crate::ui_scale::text_size(
+            f32::from(theme.mono_font_size) * ui_scale,
+        )),
         layer: (
             crate::inspect::current_layer(),
             crate::inspect::current_generation(),

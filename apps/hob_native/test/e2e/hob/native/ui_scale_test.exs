@@ -114,6 +114,50 @@ defmodule Hob.Native.UIScaleE2ETest do
     end
   end
 
+  defmodule LargeView do
+    use Hob.View
+
+    # Texts that no style gives a size. The lines are low, so that the window is inside of them.
+    @impl Hob.View
+    def render(_assigns) do
+      ~HOB"""
+      <div class="w-full h-full">
+        <div id="text" class="w-full h-full overflow-hidden leading-[0.05px]"><text>█</text></div>
+        <Hob.UI.code_viewer id="code" label="Code" class="absolute inset-0">
+          <Hob.UI.code_line id="one" text="█" />
+        </Hob.UI.code_viewer>
+      </div>
+      """
+    end
+  end
+
+  defmodule LargeApp do
+    use Hob.Application
+
+    @impl Hob.Application
+    def mount(_args) do
+      {:ok,
+       [
+         window "Hob UI Scale Large E2E #{System.unique_integer([:positive])}" do
+           size(480, 360)
+           root(LargeView)
+         end
+       ]}
+    end
+  end
+
+  # Its size times the scale was more than can be drawn, and that ended the program (#155).
+  test "a text without a size is drawn at any scale of the display", %{desktop: desktop} do
+    for scale <- [200.0, 5000.0] do
+      runtime = start_runtime!(desktop, LargeApp, display_opts: [ui_scale: scale])
+      Inspector.settle(runtime)
+      Inspector.ui_scale(runtime, 1)
+      Inspector.settle(runtime)
+      assert %{width: width} = bounds(runtime, "text")
+      assert width > 100
+    end
+  end
+
   test "a 1.5 UI scale lays every template length out 1.5 times bigger, in window points",
        %{desktop: desktop} do
     plain = start_runtime!(desktop, ScaledApp, [])

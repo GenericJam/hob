@@ -188,7 +188,7 @@
 ### Fixed
 
 - A very large text size, such as `text-[99999px]`, ended the program with all its windows. A text is drawn at 2,000
-  points at most now, with the UI scale counted in, and the first larger one is told on standard error. (#155)
+  points at most now, with the UI scale counted in, and the first larger one is told on standard error. A very high `ui_scale` of a display did the same. (#155)
 - F5 and the other function keys reach their shortcut while a text field has the focus, also those of a
   `Hob.Command`. They did nothing there. (#152)
 - On Linux, screen readers are told that a button, a tab, a tree, an item of a menu or the sidebar, the head
