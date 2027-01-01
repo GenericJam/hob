@@ -296,8 +296,10 @@ impl KeyboardStop {
                 return;
             }
             // It is stopped here, and the app hears only of keys that nothing stopped.
-            let asked_for = root.update(cx, |root, cx| root.asks_for(event, window, cx));
-            if asked_for.unwrap_or(false) {
+            if root
+                .upgrade()
+                .is_some_and(|root| crate::ElixirRoot::asks_for(root, event, window, cx))
+            {
                 return;
             }
             if scrolling.by_key(&keystroke.key, keystroke.modifiers.shift, LINE * ui_scale) {

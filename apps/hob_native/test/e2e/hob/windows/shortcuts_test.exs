@@ -291,13 +291,14 @@ defmodule Hob.Windows.ShortcutsE2ETest do
 
   @tag x11()
   defmodule Scrolls do
-    @moduledoc "A box that scrolls, with a button in it, and another beside it. As `Keys` otherwise."
+    @moduledoc "A box that scrolls, with what is asked for in it, and a dialog with another. As `Keys` otherwise."
     use Hob.Window
+
+    @scrolls %{shortcuts: [], menus: [], button: false, field: false, focus: 0, asking: false}
 
     @impl Hob.Window
     def mount(args, _session, socket),
-      do:
-        {:ok, Socket.assign(socket, Map.merge(%{shortcuts: [], menus: [], button: false}, args))}
+      do: {:ok, Socket.assign(socket, Map.merge(@scrolls, args))}
 
     @impl Hob.Window
     def render(assigns) do
@@ -305,8 +306,15 @@ defmodule Hob.Windows.ShortcutsE2ETest do
       <div class="flex flex-col w-full h-full">
         <div id="box" class="h-[200px] overflow-y-auto">
           <Hob.UI.button :if={@button} id="inside" label="Inside" on_click={:inside} />
+          <Hob.UI.input :if={@field} id="inside-field" label="Text" focus_request={@focus} value="ab" on_change={:text} />
           <div :for={n <- 1..20} id={"row-#{n}"} class="h-[30px] shrink-0"><text>Row {n}</text></div>
         </div>
+        <Hob.UI.Overlay.dialog id="ask" open={@asking} title="Terms" width={300} on_change={:asking}>
+          <:content><div id="terms" class="h-[100px] overflow-y-auto">
+            <Hob.UI.button id="agree" label="Agree" on_click={:agree} />
+            <div :for={n <- 1..20} id={"term-#{n}"} class="h-[30px] shrink-0"><text>Term {n}</text></div>
+          </div>
+          </:content></Hob.UI.Overlay.dialog>
       </div>
       """
     end
@@ -403,6 +411,35 @@ defmodule Hob.Windows.ShortcutsE2ETest do
       assert [{"down", by}] = scrolled(id, ["down"])
       assert by > 0
       assert clicked(heard()) == []
+    end
+
+    test "a text field in it keeps the key from the app, and it scrolls", context do
+      %{windows: windows, window: {id, _pid} = window} = context
+      set(windows, window, %{field: true, focus: 1, shortcuts: [{"down", :next}]})
+      before = top(id)
+      press_named(["down"])
+      assert clicked(heard()) == []
+      assert before - top(id) == 40.0
+    end
+
+    test "a shortcut that rests behind a dialog leaves the key to what scrolls in it", context do
+      %{windows: windows, window: {id, _pid} = window} = context
+      set(windows, window, %{asking: true, shortcuts: [{"down", :next}]})
+      term = fn -> element(id, "term-1").y end
+      # Until it is open all the way.
+      assert eventually(fn -> term.() == (Process.sleep(50) && term.()) end)
+      press(["Tab"])
+
+      before = term.()
+      press_named(["down"])
+      assert clicked(heard()) == []
+      assert before - term.() == 40.0
+
+      set(windows, window, %{shortcuts: [{"down", :next, in_dialog: true}]})
+      before = term.()
+      press_named(["down"])
+      assert clicked(heard()) == [:next]
+      assert term.() == before
     end
   end
 
