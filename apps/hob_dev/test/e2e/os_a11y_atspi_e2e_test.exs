@@ -383,6 +383,8 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
         assert Enum.map(disabled, &elem(&1, 0)) == Enum.map(enabled, &elem(&1, 0))
         assert [{{"row", nil}, :enabled}] = Enum.reject(disabled, &match?({_, :disabled}, &1))
 
+        assert {{"button", "Zero \uFFFD byte"}, :disabled} in disabled
+
         menu = said.("menu")
 
         assert {{"menuitem", "One"}, :enabled} in menu and

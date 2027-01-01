@@ -12,7 +12,16 @@ defmodule Hob.TestSupport.DisabledControls do
   @impl Hob.Window
   def mount(args, _session, socket) do
     {:ok, buffer} = Buffer.new("Text")
-    defaults = %{disabled: false, open: false, options: @options, buffer: buffer}
+
+    # D-Bus can't carry a zero byte: it is shown as U+FFFD, and must not cost the button its state.
+    defaults = %{
+      disabled: false,
+      open: false,
+      label: "Zero " <> <<0>> <> " byte",
+      options: @options,
+      buffer: buffer
+    }
+
     {:ok, assign(socket, Map.merge(defaults, args))}
   end
 
@@ -28,7 +37,7 @@ defmodule Hob.TestSupport.DisabledControls do
         </UI.sidebar_group>
       </UI.sidebar>
       <div class="flex flex-col w-[300px] gap-2 p-2">
-        <UI.button id="button" label="Button" disabled={@disabled} on_click={:button} />
+        <UI.button id="button" label={@label} disabled={@disabled} on_click={:button} />
         <UI.checkbox id="checkbox" label="Checkbox" checked={false} disabled={@disabled} on_change={:checkbox} />
         <UI.switch id="switch" label="Switch" checked={false} disabled={@disabled} on_change={:switch} />
         <UI.input id="input" label="Input" value="" disabled={@disabled} on_change={:input} />
