@@ -214,6 +214,11 @@
 
 ### Fixed
 
+- `Hob.Storage` on Windows: a database that another program has open can't be replaced there, and the person read
+  that the app may not write to the folder. Now hob tries for two seconds, for a virus scanner that holds it for a
+  moment, and then says that the data is in use. (#162)
+- A database or a copy whose path is too long for SQLite was called a fault of the update. Now the problem is
+  `:unreadable`. (#162)
 - F5 and the other function keys reach their shortcut while a text field has the focus, also those of a
   `Hob.Command`. They did nothing there. (#152)
 - On Linux, screen readers are told that a button, a tab, a tree, an item of a menu or the sidebar, the head
