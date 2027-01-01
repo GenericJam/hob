@@ -131,6 +131,8 @@
   sidebar's default width and others grow too, also under `Hob.Runtime`. (#64, #108)
 - `Hob.Picture.decode/2` with `:fit` and `Hob.Image.decode_thumbnail/3` give clear pictures no dark edges.
   (#64)
+- What appears under a resting pointer, as a button in the place of the one that was clicked, loses its
+  `hover:` look when the pointer leaves. It kept it until something else drew the window. (#111)
 - `disabled` on a `UI.virtual_list`, `UI.data_table`, `UI.tree` or `UI.code_viewer` stops the mouse too: no row is
   chosen, opened or folded and no column sorted. It stopped the keys only. Such a list is drawn faint and
   says to screen readers that it is disabled, and so does a disabled row. It still scrolls, now with the
