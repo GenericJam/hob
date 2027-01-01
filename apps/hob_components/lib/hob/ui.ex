@@ -3,12 +3,13 @@ defmodule Hob.UI do
   Namespaced builders for native GPUI controls, collection primitives, and
   renderer-independent UI composition.
 
-  Components are controlled by Elixir assigns and require a stable `:id` so
+  Components are controlled by Elixir assigns and have a stable `:id` so
   native focus, animation, and interaction state survives rerenders. Builders
   reject unsupported options and validate schema-backed attribute and event
   types before snapshots reach a display. Editable controlled components
   require `phx-change`; invalid contracts raise `ArgumentError` with the
   component, attribute, expectation, and received value.
+  In a `Hob.Window` one with an event has an `:id` from hob if none is written.
 
   The docs here name events as a `Hob.View` does. In a `Hob.Window` write `on_` for `phx-` and give
   any term: `phx-cell-change="cell"` is `on_cell_change={:cell}`, and arrives as
