@@ -25,10 +25,30 @@ defmodule Hob.Storage.Problem do
       stack trace, and can have some of the person's data in it.
 
   Whatever the kind, the database is as it was before `migrate/2`.
+
+  `words` has what else the window of `{Hob.Storage, ...}` says, in English:
+
+    * `:window_title` - "Problem with your data"
+    * `:working` - "Working on it. This can take a while."
+    * `:closing` - "The app closes when this is done."
+    * `:failed` - "That didn't work. Try again."
+    * `:copy` - "Copy the details"
+    * `:copied` - "Copied"
+
+  An app's `texts:` changes them as it does the rest. One that it leaves out stays English.
   """
 
+  @words %{
+    window_title: "Problem with your data",
+    working: "Working on it. This can take a while.",
+    closing: "The app closes when this is done.",
+    failed: "That didn't work. Try again.",
+    copy: "Copy the details",
+    copied: "Copied"
+  }
+
   @enforce_keys [:kind, :title, :text, :choices, :database, :file, :copy, :backups, :detail]
-  defstruct @enforce_keys
+  defstruct @enforce_keys ++ [words: @words]
 
   @type kind ::
           :update_failed
@@ -50,8 +70,16 @@ defmodule Hob.Storage.Problem do
           file: String.t(),
           copy: copy() | nil,
           backups: String.t(),
-          detail: String.t()
+          detail: String.t(),
+          words: %{optional(word()) => String.t()}
         }
+  @type word :: :window_title | :working | :closing | :failed | :copy | :copied
+
+  # With every word there, whatever the app has given.
+  @doc false
+  @spec complete(t()) :: t()
+  def complete(%__MODULE__{} = problem),
+    do: %{problem | words: Map.merge(@words, problem.words)}
 
   @doc false
   @spec new(kind(), String.t(), map()) :: t()

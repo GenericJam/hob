@@ -70,6 +70,39 @@ defmodule Hob.Windows.LastWindowE2ETest do
     assert said(output) == ["saved", "stopped"], output
   end
 
+  # An app in the tray, whose data can't be read.
+  @tray """
+  defmodule Tray.Repo do
+    use Ecto.Repo, otp_app: :hob, adapter: Ecto.Adapters.SQLite3
+
+    @impl Ecto.Repo
+    def init(_type, config), do: {:ok, Hob.Storage.repo_config(__MODULE__, config)}
+  end
+
+  defmodule Tray.Windows do
+    use Hob.Windows, otp_app: :tray, name: "Tray"
+  end
+
+  for app <- [:hob, :ecto_sqlite3], do: {:ok, _apps} = Application.ensure_all_started(app)
+  Application.put_env(:tray, Tray.Windows, on_last_window_closed: :stay)
+  database = Hob.Storage.database_path(:hob)
+  File.mkdir_p!(Path.dirname(database))
+  File.write!(database, String.duplicate("not a database ", 500))
+  storage = {Hob.Storage, repo: Tray.Repo, windows: Tray.Windows, migrations_path: "none"}
+  {:ok, _pid} = Supervisor.start_link([storage], strategy: :one_for_one)
+  Process.sleep(:infinity)
+  """
+
+  @tag x11()
+  @tag :tmp_dir
+  test "the window of Hob.Storage is the last one also for an app that stays without windows",
+       %{tmp_dir: tmp_dir} do
+    app = Task.async(fn -> OwnVM.run!(@tray, [{"HOB_HOME", tmp_dir}]) end)
+    Linux.close_window!(Linux.window_id!("Problem with your data"))
+    # That it ends, and with status 0, is what this is about.
+    assert is_binary(Task.await(app, 60_000))
+  end
+
   @tag x11()
   test "after one that crashed too often the exit status is 1" do
     script = """

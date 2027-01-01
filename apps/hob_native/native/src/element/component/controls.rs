@@ -80,13 +80,24 @@ pub(crate) fn render_button_component(
     if node.compact {
         button = button.compact();
     }
-    let name = node.accessibility_label.as_ref().unwrap_or(&node.label);
-    button = context
-        .render_inside_control(name, |context| {
-            button.children(node.children.into_iter().map(|child| child.render(context)))
-        })
-        .accessibility_label(name.clone())
-        .label(node.label);
+    if let Some(icon) = crate::icon::of_control(node.drawing.as_deref()) {
+        button = button.icon(icon);
+    }
+    if node.size.as_deref() == Some("icon") {
+        // The tooltip is the button's name, or describes it if it has another one.
+        button = button.tooltip(node.label);
+        if let Some(name) = node.accessibility_label {
+            button = button.accessibility_label(name);
+        }
+    } else {
+        let name = node.accessibility_label.as_ref().unwrap_or(&node.label);
+        button = context
+            .render_inside_control(name, |context| {
+                button.children(node.children.into_iter().map(|child| child.render(context)))
+            })
+            .accessibility_label(name.clone())
+            .label(node.label);
+    }
     if click_event.is_some()
         || clipboard_event.is_some()
         || clipboard_write_event.is_some()

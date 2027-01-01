@@ -1380,7 +1380,7 @@ pub(crate) fn apply_generated_style_attr<'a>(
             valid
         }
         value if value == atoms::font_size() => {
-            let value = px_value(term);
+            let value = text_size_value(term);
             let valid = value.is_some();
             attrs.font_size = value;
             valid
@@ -3114,6 +3114,8 @@ pub(crate) struct ButtonComponentNode {
     pub(crate) id: String,
     pub(crate) label: String,
     pub(crate) accessibility_label: Option<String>,
+    pub(crate) icon: Option<String>,
+    pub(crate) drawing: Option<String>,
     pub(crate) clipboard_text: Option<String>,
     pub(crate) file_prompt: Option<String>,
     pub(crate) file_max_bytes: u64,
@@ -3141,6 +3143,8 @@ pub(crate) fn decode_generated_button_component<'a>(
         id: component_id(term)?,
         label: component_required_string_attr(term, atoms::label())?,
         accessibility_label: component_string_attr(term, atoms::accessibility_label())?,
+        icon: component_string_attr(term, atoms::icon())?,
+        drawing: component_string_attr(term, atoms::drawing())?,
         clipboard_text: component_string_attr(term, atoms::clipboard_text())?,
         file_prompt: component_string_attr(term, atoms::file_prompt())?,
         file_max_bytes: component_positive_integer_attr(term, atoms::file_max_bytes())?
@@ -3153,7 +3157,11 @@ pub(crate) fn decode_generated_button_component<'a>(
                 "info", "ghost", "link", "text"
             ],
         )?,
-        size: component_enum_attr(term, atoms::size(), &vec!["xs", "sm", "md", "lg"])?,
+        size: component_enum_attr(
+            term,
+            atoms::size(),
+            &vec!["xs", "sm", "md", "lg", "icon"],
+        )?,
         disabled: component_bool_attr(term, atoms::disabled())?.unwrap_or(false),
         selected: component_bool_attr(term, atoms::selected())?.unwrap_or(false),
         loading: component_bool_attr(term, atoms::loading())?.unwrap_or(false),
@@ -3465,6 +3473,8 @@ pub(crate) struct DropdownMenuItemComponentNode {
     pub(crate) style: StyleAttrs,
     pub(crate) value: String,
     pub(crate) label: String,
+    pub(crate) icon: Option<String>,
+    pub(crate) drawing: Option<String>,
     pub(crate) disabled: bool,
     pub(crate) checked: bool,
 }
@@ -3478,6 +3488,8 @@ pub(crate) fn decode_generated_dropdown_menu_item_component<'a>(
         style: decode_style(term)?,
         value: component_string_attr(term, atoms::value())?.unwrap_or_default(),
         label: component_string_attr(term, atoms::label())?.unwrap_or_default(),
+        icon: component_string_attr(term, atoms::icon())?,
+        drawing: component_string_attr(term, atoms::drawing())?,
         disabled: component_bool_attr(term, atoms::disabled())?.unwrap_or(false),
         checked: component_bool_attr(term, atoms::checked())?.unwrap_or(false),
     })
@@ -4459,6 +4471,8 @@ pub(crate) struct SidebarItemComponentNode {
     pub(crate) id: String,
     pub(crate) label: String,
     pub(crate) accessibility_label: Option<String>,
+    pub(crate) icon: Option<String>,
+    pub(crate) drawing: Option<String>,
     pub(crate) active: bool,
     pub(crate) disabled: bool,
     pub(crate) click: Option<String>,
@@ -4474,6 +4488,8 @@ pub(crate) fn decode_generated_sidebar_item_component<'a>(
         id: component_id(term)?,
         label: component_required_string_attr(term, atoms::label())?,
         accessibility_label: component_string_attr(term, atoms::accessibility_label())?,
+        icon: component_string_attr(term, atoms::icon())?,
+        drawing: component_string_attr(term, atoms::drawing())?,
         active: component_bool_attr(term, atoms::active())?.unwrap_or(false),
         disabled: component_bool_attr(term, atoms::disabled())?.unwrap_or(false),
         click: component_string_attr(term, atoms::phx_click())?,
@@ -4567,6 +4583,7 @@ pub(crate) struct TabsComponentNode {
     pub(crate) id: String,
     pub(crate) value: Option<String>,
     pub(crate) options: Vec<SelectOptionNode>,
+    pub(crate) drawings: Vec<String>,
     pub(crate) variant: Option<String>,
     pub(crate) size: Option<String>,
     pub(crate) disabled: bool,
@@ -4584,6 +4601,7 @@ pub(crate) fn decode_generated_tabs_component<'a>(
         id: component_id(term)?,
         value: component_string_attr(term, atoms::value())?,
         options: decode_select_options(term)?,
+        drawings: component_string_list_attr(term, atoms::drawings())?,
         variant: component_enum_attr(
             term,
             atoms::variant(),

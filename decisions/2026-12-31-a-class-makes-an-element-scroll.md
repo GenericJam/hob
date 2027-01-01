@@ -35,4 +35,5 @@ Turned down:
 ## Consequences
 
 - Two elements from one place, without an `id` around either, can take each other's position when one goes.
-- There is no scrollbar for sideways, and no scrolling by keyboard; each has an issue.
+- There is no scrollbar for sideways; it has an issue. Scrolling by keyboard:
+  `2027-01-01-what-scrolls-answers-keys.md`.

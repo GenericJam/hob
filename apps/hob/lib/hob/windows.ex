@@ -267,12 +267,13 @@ defmodule Hob.Windows do
     * `:on_quit` - what happens once every window has agreed to quit and is closed: `:stop`, for
       `System.stop/1`, or a function without arguments. By default `:stop`, but in `iex` a line in the
       log says that the app would end here. In tests it is never more than that line.
-    * `:on_last_window_closed` - what happens when no window is left ("The last window" above): `:quit`,
-      `:stay`, or a function without arguments, which runs in a process of its own and decides:
+    * `:on_last_window_closed` - what happens when no window is left ("The last window" above): `:system`,
+      the default, for what is usual there, `:quit` on Windows and Linux and `:stay` on macOS and in tests;
+      `:quit` or `:stay` everywhere; or a function without arguments, which runs in a process of its own and
+      decides:
 
           on_last_window_closed: fn -> unless Notes.Sync.running?(), do: Notes.Windows.quit() end
 
-      By default `:quit` on Windows and Linux, and `:stay` on macOS and in tests.
     * `:app_name` - the app's name in the menu items hob adds, such as About. By default that of `:app`,
       or `"App"`.
     * `:appearance` - whether the app is light or dark: `:system`, the default, to follow the system,
@@ -307,11 +308,12 @@ defmodule Hob.Windows do
   end
 
   defp check_on_last_window_closed!(opts) do
-    wish = Keyword.get(opts, :on_last_window_closed, :stay)
+    wish = Keyword.get(opts, :on_last_window_closed, :system)
 
-    unless wish in [:quit, :stay] or is_function(wish, 0) do
+    unless wish in [:system, :quit, :stay] or is_function(wish, 0) do
       raise ArgumentError,
-            "the option :on_last_window_closed must be :quit, :stay or a function without arguments"
+            "the option :on_last_window_closed must be :system, :quit, :stay or a function without " <>
+              "arguments"
     end
 
     :ok
@@ -802,7 +804,7 @@ defmodule Hob.Windows do
       restart_window_ms: Keyword.get(opts, :restart_window_ms, @default_restart_window_ms),
       close_timeout: Keyword.get(opts, :close_timeout, @default_close_timeout_ms),
       on_quit: Keyword.get_lazy(opts, :on_quit, &default_on_quit/0),
-      on_last_window_closed: Keyword.get(opts, :on_last_window_closed, :by_default),
+      on_last_window_closed: Keyword.get(opts, :on_last_window_closed, :system),
       app: opts[:app],
       app_name: app_name(opts),
       first: opts[:open],
@@ -1703,7 +1705,7 @@ defmodule Hob.Windows do
   defp default_on_quit, do: if(iex?(), do: :log, else: :stop)
 
   # Asked as it happens: `mix test` starts the app before ExUnit.
-  defp when_last_closed(%{on_last_window_closed: :by_default}),
+  defp when_last_closed(%{on_last_window_closed: :system}),
     do: if(tests?() or match?({:unix, :darwin}, :os.type()), do: :stay, else: :quit)
 
   defp when_last_closed(state), do: state.on_last_window_closed

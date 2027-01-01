@@ -84,6 +84,10 @@ pub(crate) fn render(
                 .disabled(disabled)
                 .track_focus(&focus)
                 .tab_index(-1);
+            let drawing = node.drawings.get(index).map(String::as_str);
+            if let Some(icon) = crate::icon::of_control(drawing) {
+                tab = tab.icon(icon);
+            }
             if disabled {
                 tab = tab.a11y_synthetic_children(|builder| {
                     builder.parent_node().set_disabled();
