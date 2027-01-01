@@ -86,6 +86,10 @@ defmodule Hob.Window do
   The shortcut of a menu item needs no entry here, and wins over one with the same key. Keys are
   written as in `Hob.Menu.item/3`, and a key that types or edits stays with the text field that has the
   focus: `{"x", :cut}` only works while none has. F1 and the other function keys always work.
+
+  A key goes first to the control with the focus, so a list keeps its arrows and a button its Space, then to
+  the app's menu items and shortcuts, and only then does it scroll what is around the focus.
+
   `:priority` and `:repeat` are those of `Hob.Command`. A key that is held down and repeats
   sends more clicks, with `repeat: true` in `info`. In development each problem is logged once.
   """

@@ -47,15 +47,15 @@ defmodule Hob.TestSupport.Desktop.OwnVM do
     ExUnit.Callbacks.on_exit(fn -> System.cmd("kill", ["#{pid}"], stderr_to_stdout: true) end)
   end
 
-  @doc "What `script` printed. Raises if the VM doesn't end by itself with status 0."
-  @spec run!(String.t(), [{String.t(), String.t()}]) :: String.t()
-  def run!(script, env \\ []) do
+  @doc "What `script` printed. Raises if the VM doesn't end by itself with the exit status `expected`."
+  @spec run!(String.t(), [{String.t(), String.t()}], non_neg_integer()) :: String.t()
+  def run!(script, env \\ [], expected \\ 0) do
     code_path = for path <- :code.get_path(), do: ["-pa", to_string(path)]
     args = List.flatten(code_path) ++ ["-e", script]
     elixir = System.find_executable("elixir")
 
     case System.cmd(elixir, args, env: env, stderr_to_stdout: true) do
-      {output, 0} -> output
+      {output, ^expected} -> output
       {output, status} -> raise "the VM ended with status #{status}: #{output}"
     end
   end

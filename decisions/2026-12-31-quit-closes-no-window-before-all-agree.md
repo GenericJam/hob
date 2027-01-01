@@ -19,9 +19,10 @@
 - **A window that doesn't answer within the `:close_timeout` ends the quit too.** Its close button
   would do nothing either. If it still hasn't answered when the user quits again, it isn't asked and
   is closed with the others: the user has insisted, and Quit must not be impossible for good.
-- **Then `System.stop/0`,** which lets supervisors and `terminate/2` finish. While developing, with
-  Mix running outside `:prod` or in `iex`, hob only logs it: a click on Quit must not end the shell.
-  `:on_quit` sets it. In a test it never ends the VM.
+- **Then `System.stop/1`,** which lets supervisors and `terminate/2` finish. In `iex` hob only logs it: a
+  click on Quit must not end the shell. `:on_quit` sets it. In a test it never ends the VM. (Changed on
+  2027-01-01. Until then `mix run` only logged it too, and a beginner sat before a terminal that hung:
+  `2027-01-01-the-app-ends-with-its-last-window.md`.)
 - **The end of the session asks too,** with `{:hob_quit, :system, within_ms}`. The native side sends the
   limit along, as each system has its own patience. Half of it is for the answers, and every window
   gets an equal part, so a stuck one doesn't take away the others' say. No answer counts as agreed:

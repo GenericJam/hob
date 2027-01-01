@@ -341,7 +341,14 @@ impl KeyboardStop {
     }
 
     /// `track`: the element is given the focus handle.
-    pub(crate) fn apply(self, element: gpui::Div, track: bool, ui_scale: f32) -> gpui::Div {
+    /// `root`: whose app may have asked for the key, which goes before scrolling.
+    pub(crate) fn apply(
+        self,
+        element: gpui::Div,
+        track: bool,
+        ui_scale: f32,
+        root: gpui::WeakEntity<crate::ElixirRoot>,
+    ) -> gpui::Div {
         use gpui::InteractiveElement;
 
         let element = if track {
@@ -359,6 +366,11 @@ impl KeyboardStop {
             };
             // A field hears of a space only after everything around it.
             if modifiers.modified() || (keystroke.key == "space" && !focus.is_focused(window)) {
+                return;
+            }
+            // It is stopped here, and the app hears only of keys that nothing stopped.
+            let asked_for = root.update(cx, |root, cx| root.asks_for(event, window, cx));
+            if asked_for.unwrap_or(false) {
                 return;
             }
             let (shift, bars) = (keystroke.modifiers.shift, state.borrow().shown);
