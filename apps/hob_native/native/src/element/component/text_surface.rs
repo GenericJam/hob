@@ -5,7 +5,7 @@ use crate::event_queue::Reported;
 #[cfg(feature = "components")]
 use crate::{
     byte_range_to_selection, next_native_transaction_id, position_to_byte_offset, push_event,
-    selection_to_byte_range, NativeEvent, TextBufferResource,
+    selection_to_byte_range, text_buffer::SurfaceId, NativeEvent, TextBufferResource,
 };
 use crate::{gpui, ElementRenderContext, TextSurfaceNode};
 
@@ -41,6 +41,8 @@ impl std::fmt::Debug for TextSurfaceNode {
 #[cfg(feature = "components")]
 #[derive(Clone)]
 struct SelectionSync {
+    id: SurfaceId,
+    given: SharedRange,
     state: gpui::Entity<gpui_component::input::TextareaState>,
     buffer: rustler::ResourceArc<TextBufferResource>,
     runtime: crate::SharedRuntime,
@@ -68,17 +70,21 @@ impl SelectionSync {
         {
             return;
         }
+        let range = state.selected_range();
         if snapshot.selections == [selection.clone()] {
+            self.given.replace(range);
             return;
         }
-        let revision = match self
-            .buffer
-            .update_selection_from_surface(snapshot.revision, selection.clone())
-        {
+        let revision = match self.buffer.update_selection_from_surface(
+            self.id,
+            snapshot.revision,
+            selection.clone(),
+        ) {
             Ok(revision) => revision,
             Err(crate::TextBufferError::NoChange) => return,
             Err(_error) => return,
         };
+        self.given.replace(range);
         self.event_revision
             .store(revision, std::sync::atomic::Ordering::Release);
 
@@ -108,6 +114,9 @@ type SharedTextBuffer = std::rc::Rc<std::cell::RefCell<rustler::ResourceArc<Text
 type SharedRope = std::rc::Rc<std::cell::RefCell<gpui_component::input::Rope>>;
 
 #[cfg(feature = "components")]
+type SharedRange = std::rc::Rc<std::cell::RefCell<std::ops::Range<usize>>>;
+
+#[cfg(feature = "components")]
 type ViewportKey = (usize, usize, i32, i32, i32);
 
 #[cfg(feature = "components")]
@@ -115,6 +124,7 @@ type RangeGeometryKey = (u64, u64, u64, u64, i32, i32, i32, i32);
 
 #[cfg(feature = "components")]
 pub(crate) struct ComponentTextSurface {
+    id: SurfaceId,
     pub(crate) state: gpui::Entity<gpui_component::input::TextareaState>,
     /// The document that is shown. What is typed goes into it.
     buffer: SharedTextBuffer,
@@ -144,7 +154,9 @@ pub(crate) struct ComponentTextSurface {
     pub(crate) last_range_geometry: Reported<Vec<RangeGeometryKey>>,
     pub(crate) focus_request: u64,
     pub(crate) text: String,
-    pub(crate) selected_range: std::ops::Range<usize>,
+    /// The selection the buffer knows of, or has given. If the surface has another, somebody has
+    /// moved it since.
+    given: SharedRange,
     pub(crate) _subscription: gpui::Subscription,
 }
 
@@ -178,9 +190,13 @@ impl ComponentTextSurface {
         if !another && self.state.read(cx).is_composing() {
             return;
         }
-        let Ok(snapshot) = buffer.snapshot() else {
+        let shown = self
+            .event_revision
+            .load(std::sync::atomic::Ordering::Acquire);
+        let Ok(news) = buffer.news(shown, self.id) else {
             return;
         };
+        let snapshot = news.snapshot;
         let native_text = self.state.read(cx).value();
         let same_text = native_text.as_ref() == snapshot.text;
         self.revision = snapshot.revision;
@@ -192,25 +208,60 @@ impl ComponentTextSurface {
             return;
         }
 
-        let snapshot_range = primary_range(&snapshot);
-        self.selected_range = snapshot_range.clone();
-        self.text = snapshot.text;
+        let (snapshot_range, snapshot_reversed) = primary_range(&snapshot);
+        let before = std::mem::replace(&mut self.text, snapshot.text);
         // What was typed here is in the buffer already.
         if !another && same_text {
             return;
         }
 
-        if another {
-            self.buffer.replace(buffer.clone());
-            buffer.tell(&self.redraw);
+        if !another {
+            let since = crate::text_merge::since(&before, &self.text, news.since);
+            let given = self.given.borrow().clone();
+            self.state.update(cx, |state, cx| {
+                let place = Place::of(state);
+                let (range, reversed) = (state.selected_range(), state.is_selection_reversed());
+                // The app says where the caret is after its edit, and can only mean the one it
+                // knows of: not one that has been moved since, nor that of another surface.
+                let own = crate::text_merge::carried(&given, &since);
+                let known = if news.caret_of_another {
+                    own.clone()
+                } else {
+                    snapshot_range
+                };
+                let moved = range != given;
+                let range = if moved {
+                    crate::text_merge::carried(&range, &since)
+                } else {
+                    known.clone()
+                };
+                // Ends a composition and forgets the undo history too.
+                state.set_value(self.text.clone(), window, cx);
+                // The buffer isn't told which end of a selection moves. So only one that the app has
+                // really changed brings its own.
+                let reversed = if moved || known == own {
+                    reversed
+                } else {
+                    snapshot_reversed
+                };
+                place.restore(state, range, reversed, &since, cx);
+                // Exactly as the surface has it, or it would count as moved. One that was moved
+                // is told to the buffer next.
+                self.given
+                    .replace(if moved { known } else { state.selected_range() });
+                self.typed_in.replace(state.text().clone());
+            });
+            return;
         }
+
+        self.buffer.replace(buffer.clone()).forget(self.id);
+        buffer.tell(self.id, &self.redraw);
+        self.given.replace(snapshot_range.clone());
         self.state.update(cx, |state, cx| {
             // The same text again, as from a process that took the window over after a crash:
             // whoever reads or writes there stays where they are.
             let place = same_text.then(|| (state.selected_range(), state.scroll_offset()));
-            if another {
-                state.cancel_mouse_gesture(cx);
-            }
+            state.cancel_mouse_gesture(cx);
             // Ends a composition and forgets the undo history too.
             state.set_value(self.text.clone(), window, cx);
             match place {
@@ -225,15 +276,103 @@ impl ComponentTextSurface {
     }
 }
 
-/// The selection of `snapshot` that a surface can show, in bytes.
+/// Which part of its text a surface shows, so that it can show the same after an edit.
 #[cfg(feature = "components")]
-fn primary_range(snapshot: &crate::TextSnapshot) -> std::ops::Range<usize> {
+struct Place(Option<Shown>);
+
+#[cfg(feature = "components")]
+struct Shown {
+    /// Where the first line in view begins, in bytes, and how far that is above the upper edge.
+    line: usize,
+    above: f64,
+    x: gpui::Pixels,
+    row_height: f64,
+    height: f64,
+    caret_in_view: bool,
+}
+
+#[cfg(feature = "components")]
+impl Place {
+    fn of(state: &gpui_component::input::TextareaState) -> Self {
+        use gpui_component::input::RopeExt;
+
+        // Before it has been drawn there is no place to keep.
+        let (Some(rows), Some(row_height)) = (state.visible_row_range(), state.line_height())
+        else {
+            return Self(None);
+        };
+        let row_height = f64::from(f32::from(row_height));
+        let height = f64::from(f32::from(state.input_bounds().size.height));
+        let top = -state.scroll_y_f64();
+        let line = state.text().line_start_offset(rows.start);
+        let caret = Self::caret_row(state) * row_height;
+        Self(Some(Shown {
+            line,
+            above: top - Self::row(state, line) * row_height,
+            x: state.scroll_offset().x,
+            row_height,
+            height,
+            caret_in_view: caret + row_height > top && caret < top + height,
+        }))
+    }
+
+    /// Selects `range` in the new text, which `since` has led to. The line that was first in view stays
+    /// where it is. If the caret was in view it still is; otherwise nobody is taken to it.
+    fn restore(
+        self,
+        state: &mut gpui_component::input::TextareaState,
+        range: std::ops::Range<usize>,
+        reversed: bool,
+        since: &[Vec<hob_core::text::Change>],
+        cx: &mut gpui::Context<gpui_component::input::TextareaState>,
+    ) {
+        let Some(shown) = self.0 else {
+            state.set_selected_range_with_direction(range, reversed, cx);
+            return;
+        };
+        let line = crate::text_merge::carried(&(shown.line..shown.line), since).start;
+        // Going there has the lines above wrapped, so its row is exact.
+        state.set_selected_range(line..line, cx);
+        let mut top = Self::row(state, line) * shown.row_height + shown.above;
+        state.set_selected_range_with_direction(range, reversed, cx);
+        if shown.caret_in_view {
+            let caret = Self::caret_row(state) * shown.row_height;
+            top = top.max(caret + shown.row_height - shown.height).min(caret);
+            state.set_scroll_y_f64(-top, cx);
+        } else {
+            state.set_scroll_offset(gpui::point(shown.x, gpui::px(-top as f32)), cx);
+        }
+    }
+
+    fn row(state: &gpui_component::input::TextareaState, offset: usize) -> f64 {
+        state.display_map().offset_to_display_row(offset, false) as f64
+    }
+
+    fn caret_row(state: &gpui_component::input::TextareaState) -> f64 {
+        let range = state.selected_range();
+        let caret = if state.is_selection_reversed() {
+            range.start
+        } else {
+            range.end
+        };
+        Self::row(state, caret)
+    }
+}
+
+/// The selection of `snapshot` that a surface can show, in bytes, and whether its caret is at the start.
+#[cfg(feature = "components")]
+fn primary_range(snapshot: &crate::TextSnapshot) -> (std::ops::Range<usize>, bool) {
     snapshot
         .selections
         .iter()
         .find(|selection| selection.primary)
-        .and_then(|selection| selection_to_byte_range(&snapshot.text, selection).ok())
-        .unwrap_or(0..0)
+        .and_then(|selection| {
+            let range = selection_to_byte_range(&snapshot.text, selection).ok()?;
+            let (anchor, head) = (&selection.anchor, &selection.head);
+            let reversed = (head.line, head.utf16_offset) < (anchor.line, anchor.utf16_offset);
+            Some((range, reversed))
+        })
+        .unwrap_or((0..0, false))
 }
 
 #[cfg(feature = "components")]
@@ -286,7 +425,8 @@ pub(crate) fn render(
         ));
         let event_typed_in = typed_in.clone();
         let (redraw, mut redraws) = futures::channel::mpsc::channel(0);
-        node.buffer.tell(&redraw);
+        let id = SurfaceId::next();
+        node.buffer.tell(id, &redraw);
         let redraw_task = context.cx.spawn(async move |root, cx| {
             use futures::StreamExt;
             while redraws.next().await.is_some() {
@@ -299,10 +439,14 @@ pub(crate) fn render(
         let event_revision =
             std::sync::Arc::new(std::sync::atomic::AtomicU64::new(snapshot.revision));
         let subscription_revision = event_revision.clone();
-        let selected_range = primary_range(&snapshot);
+        let (selected_range, _reversed) = primary_range(&snapshot);
         state.update(context.cx, |state, cx| {
             state.set_selected_range(selected_range.clone(), cx)
         });
+        let given = SharedRange::new(std::cell::RefCell::new(
+            state.read(context.cx).selected_range(),
+        ));
+        let event_given = given.clone();
         let subscription = context.cx.subscribe_in(
             &state,
             context.window,
@@ -321,6 +465,7 @@ pub(crate) fn render(
                     let transaction_id = next_native_transaction_id(&event_surface_id);
                     let buffer = event_buffer.borrow();
                     let typed = buffer.replace_from_surface(
+                        id,
                         current_revision,
                         transaction_id.clone(),
                         text.clone(),
@@ -331,6 +476,7 @@ pub(crate) fn render(
                         // The app has edited it, and that isn't drawn yet.
                         Err(crate::TextBufferError::StaleRevision(_newest)) => {
                             let Ok(merged) = buffer.merge_from_surface(
+                                id,
                                 current_revision,
                                 transaction_id,
                                 &before.to_string(),
@@ -339,7 +485,7 @@ pub(crate) fn render(
                                 return;
                             };
                             entity.update(cx, |state, cx| {
-                                let offset = state.scroll_offset();
+                                let place = Place::of(state);
                                 state.set_value(merged.newest, window, cx);
                                 // As an edit of its own: an undo takes back what was typed, and
                                 // leaves what the app did.
@@ -348,9 +494,9 @@ pub(crate) fn render(
                                     state.set_selected_range(range, cx);
                                     state.replace(text, window, cx);
                                 }
-                                state.set_selected_range(merged.caret..merged.caret, cx);
+                                let caret = merged.caret..merged.caret;
+                                place.restore(state, caret, false, &merged.since, cx);
                                 state.end_undo_group();
-                                state.set_scroll_offset(offset, cx);
                                 event_typed_in.replace(state.text().clone());
                             });
                             selection = merged.selection;
@@ -358,6 +504,7 @@ pub(crate) fn render(
                         }
                         Err(_error) => return,
                     };
+                    event_given.replace(entity.read(cx).selected_range());
                     subscription_revision.store(revision, std::sync::atomic::Ordering::Release);
                     if let Some(event) = event_transaction
                         .lock()
@@ -412,6 +559,7 @@ pub(crate) fn render(
         context.components.insert_text_surface(
             &surface_id,
             ComponentTextSurface {
+                id,
                 state,
                 buffer,
                 typed_in,
@@ -438,7 +586,7 @@ pub(crate) fn render(
                 last_range_geometry: Reported::default(),
                 focus_request: 0,
                 text: snapshot.text,
-                selected_range,
+                given,
                 _subscription: subscription,
             },
         );
@@ -513,17 +661,18 @@ pub(crate) fn render(
     // hasn't: its selection is reported once the composition ends (a commit's change).
     let composing = surface.state.read(context.cx).is_composing();
     let current_range = surface.state.read(context.cx).selected_range();
-    if !composing && current_range != surface.selected_range {
+    if !composing && current_range != *surface.given.borrow() {
         if let Ok(selection) = byte_range_to_selection(&surface.text, current_range.clone()) {
-            if let Ok(revision) = node
-                .buffer
-                .update_selection_from_surface(surface.revision, selection.clone())
-            {
+            if let Ok(revision) = node.buffer.update_selection_from_surface(
+                surface.id,
+                surface.revision,
+                selection.clone(),
+            ) {
                 surface.revision = revision;
                 surface
                     .event_revision
                     .store(revision, std::sync::atomic::Ordering::Release);
-                surface.selected_range = current_range;
+                surface.given.replace(current_range);
                 if let Some(event) = node.selection_change.clone() {
                     let _ = push_event(
                         &context.runtime,
@@ -573,6 +722,8 @@ pub(crate) fn render(
         decoration_quads(&surface.state, &surface.text, &node.decorations, context.cx);
 
     let selection_sync = SelectionSync {
+        id: surface.id,
+        given: surface.given.clone(),
         state: surface.state.clone(),
         buffer: node.buffer.clone(),
         runtime: context.runtime.clone(),
