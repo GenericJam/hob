@@ -7,8 +7,16 @@ defmodule Hob.TestSupport.OtherCopy.Scripts do
   alias Hob.Storage
   alias Hob.TestSupport.TestRepo
 
-  @spec run(atom(), [term()]) :: term()
-  def run(script, args) do
+  @doc "Runs the function that `OtherCopy.start/3` was given."
+  @spec run_told() :: term()
+  def run_told do
+    {script, args} =
+      "HOB_TEST_TOLD" |> System.fetch_env!() |> Base.decode64!() |> :erlang.binary_to_term()
+
+    run(script, args)
+  end
+
+  defp run(script, args) do
     {:ok, _} = Application.ensure_all_started([:logger, :ecto_sqlite3])
     Logger.configure(level: :error)
     Application.put_env(:hob, :repo, TestRepo)
@@ -157,8 +165,10 @@ defmodule Hob.TestSupport.OtherCopy.Scripts do
   @doc "Waits for the word go. Stops when the copy that started this one is gone."
   @spec wait() :: :ok
   def wait do
-    case IO.read(:line) do
-      "go\n" -> :ok
+    with line when is_binary(line) <- IO.read(:line),
+         "go" <- String.trim(line) do
+      :ok
+    else
       _gone -> System.halt(1)
     end
   end

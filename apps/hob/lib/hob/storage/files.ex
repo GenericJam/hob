@@ -24,6 +24,8 @@ defmodule Hob.Storage.Files do
   @closing_time 1_000
   # What Exqlite says when another process has what is needed, from SQLite or in its own words.
   @busy ["database is locked", "Database busy"]
+  # How long a virus scanner or a backup may hold a file that is to be moved, on Windows.
+  @held_time 2_000
   @kept_copies 3
   # A disk with less room than this is as good as full.
   @room 1_000_000
@@ -256,7 +258,7 @@ defmodule Hob.Storage.Files do
            :ok <- copy(place.database, unfinished, place),
            {:ok, _result} <- try_out.(unfinished),
            :ok <- only_user(unfinished, place),
-           do: file(File.rename(unfinished, path), place)
+           do: move(unfinished, path, place)
 
     delete(unfinished_copies(place))
     with :ok <- result, do: {:ok, path}
@@ -412,7 +414,7 @@ defmodule Hob.Storage.Files do
   # What SQLite was still writing belongs to it. Left behind, it would damage the new one.
   defp move_away(place, replaced) do
     # On Windows a file that is open can't be moved. Then nothing has changed yet.
-    with :ok <- file(File.rename(place.database, replaced), place),
+    with :ok <- move(place.database, replaced, place),
          do: move_parts(place, replaced)
   end
 
@@ -423,7 +425,7 @@ defmodule Hob.Storage.Files do
     unfinished = new(place) <> ".tmp"
 
     with :ok <- copy(copy, unfinished, place),
-         do: file(File.rename(unfinished, new(place)), place)
+         do: move(unfinished, new(place), place)
   end
 
   @doc """
@@ -452,16 +454,17 @@ defmodule Hob.Storage.Files do
     with :ok <- file(File.mkdir_p(place.backups), place),
          :ok <- move_parts(place, replaced) do
       if File.exists?(new(place)),
-        do: file(File.rename(new(place), place.database), place),
+        do: move(new(place), place.database, place),
         else: :ok
     end
   end
 
   defp move_parts(place, replaced) do
     Enum.reduce_while(parts(place), :ok, fn part, :ok ->
-      case File.rename(part, String.replace_prefix(part, place.database, replaced)) do
-        {:error, reason} when reason != :enoent -> {:halt, file({:error, reason}, place)}
-        _moved_or_not_there -> {:cont, :ok}
+      case move(part, String.replace_prefix(part, place.database, replaced), place) do
+        {:error, {_kind, :enoent}} -> {:cont, :ok}
+        {:error, _problem} = error -> {:halt, error}
+        :ok -> {:cont, :ok}
       end
     end)
   end
@@ -542,6 +545,8 @@ defmodule Hob.Storage.Files do
     cond do
       kind = reason |> words() |> kind() -> kind
       no_room?(place.folder) -> :disk_full
+      # For one, a path that is too long for SQLite: over 260 characters on Windows.
+      reason |> words() |> String.contains?("unable to open database") -> :unreadable
       true -> otherwise
     end
   end
@@ -567,6 +572,31 @@ defmodule Hob.Storage.Files do
     File.rm(path)
     # The last one is a limit on the size of a file.
     result in [{:error, :enospc}, {:error, :edquot}, {:error, :efbig}]
+  end
+
+  # Windows doesn't move a file that somebody has open, and calls that the same as not being allowed to.
+  defp move(from, to, place, deadline \\ System.monotonic_time(:millisecond) + @held_time) do
+    result = File.rename(from, to)
+    held? = match?({:win32, _}, :os.type()) and result in [{:error, :eacces}, {:error, :ebusy}]
+
+    cond do
+      held? and System.monotonic_time(:millisecond) < deadline ->
+        Process.sleep(50)
+        move(from, to, place, deadline)
+
+      held? and writable?(place.folder) and writable?(Path.dirname(to)) ->
+        {:error, {:busy, "#{from} is open in another program"}}
+
+      true ->
+        file(result, place)
+    end
+  end
+
+  defp writable?(folder) do
+    path = Path.join(folder, "hob-try-#{System.unique_integer([:positive])}")
+    result = File.write(path, "")
+    File.rm(path)
+    result == :ok
   end
 
   defp file(:ok, _place), do: :ok
