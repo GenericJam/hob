@@ -1,0 +1,122 @@
+name: macOS agent driving
+
+# The counterpart of windows-agent.yml: builds the development NIF on macOS, runs the
+# suites that need nobody at the screen, and starts a real app, drives it through the
+# inspector endpoint (`mix hob.inspect`) and takes pictures of the screen, menu bar
+# included. VoiceOver, sleep and more than one display still need a Mac with a person.
+
+on:
+  push:
+    # A branch called macos-... runs by itself; any other with `gh workflow run`.
+    branches: [main, "macos-*"]
+    paths:
+      - "apps/**"
+      - "dev/**"
+      - "config/**"
+      - ".cargo/**"
+      - "mix.exs"
+      - "mix.lock"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/macos-agent.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-agent-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HOB_BUILD_FROM_SOURCE: "1"
+
+jobs:
+  suites:
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      MIX_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: macos-suites
+          workspaces: . -> target
+      - uses: elixir-vibe/actions/setup-elixir@v1
+        with:
+          otp-version: "29.0.2"
+          elixir-version: "1.20.2"
+          cache-prefix: macos-suites-${{ hashFiles('mix.exs', 'apps/*/mix.exs') }}
+          restore-plt-cache: "false"
+      - name: Select full Xcode toolchain
+        run: sudo xcode-select --switch /Applications/Xcode.app
+      - run: mix compile --warnings-as-errors
+      - name: Elixir tests
+        run: mix test --exclude native
+      # As in windows-agent.yml: rust.test needs the dev/ modules of a compile in the same run.
+      - name: Rust tests
+        if: success() || failure()
+        run: mix do compile + rust.test
+      - name: Generator and maintainer tool tests
+        if: success() || failure()
+        run: mix hob.test.codegen
+      - name: Native harness tests
+        if: success() || failure()
+        run: mix hob.test.native
+
+  drive:
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      MIX_ENV: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: macos-agent
+          workspaces: . -> target
+      - uses: elixir-vibe/actions/setup-elixir@v1
+        with:
+          otp-version: "29.0.2"
+          elixir-version: "1.20.2"
+          cache-prefix: macos-agent-${{ hashFiles('mix.exs', 'apps/*/mix.exs') }}
+          restore-plt-cache: "false"
+      - name: Select full Xcode toolchain
+        run: sudo xcode-select --switch /Applications/Xcode.app
+      - run: mix compile
+      - name: Drive the example with two windows
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          HOB_INSPECT=1 mix run --no-halt apps/hob/examples/two_windows/run.exs \
+            > artifacts/app.log 2>&1 &
+          app=$!
+          trap 'kill $app 2> /dev/null || true' EXIT
+
+          inspect() { echo "+ hob.inspect $*"; mix hob.inspect "$@"; echo; }
+
+          for _ in $(seq 1 90); do
+            if mix hob.inspect windows > /dev/null 2>&1; then break; fi
+            if ! kill -0 $app 2> /dev/null; then echo "the app has ended"; exit 1; fi
+            sleep 2
+          done
+
+          inspect windows
+          inspect aria_snapshot --window writing
+          inspect screenshot "$PWD/artifacts/window.png" --window writing
+          # The whole screen, so the menu bar of the app is on it.
+          screencapture -x artifacts/screen.png || echo "no picture of the screen here"
+          inspect health
+      - name: What the app said
+        if: always()
+        run: cat artifacts/app.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-agent
+          path: artifacts
+          if-no-files-found: ignore
