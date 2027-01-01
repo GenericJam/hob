@@ -221,12 +221,14 @@ defmodule Hob.Inspector.WindowsTest do
     window: window,
     app: app
   } do
-    open_window!(Login, %{name: "Bob"}, in: window, name: "70")
-    assert Inspector.assigns(app, window: 70).name == "Bob"
+    # From where windows get their IDs, so no window of any test has one of these.
+    [number, nobody] = for _ <- 1..2, do: System.unique_integer([:positive, :monotonic])
+    open_window!(Login, %{name: "Bob"}, in: window, name: "#{number}")
+    assert Inspector.assigns(app, window: number).name == "Bob"
     assert Inspector.assigns(app, window: window.id).name == "Ada"
 
-    assert_raise ArgumentError, ~r/no window 71; there is :main, "70"/, fn ->
-      Inspector.assigns(app, window: 71)
+    assert_raise ArgumentError, ~r/no window #{nobody}; there is :main, "#{number}"/, fn ->
+      Inspector.assigns(app, window: nobody)
     end
   end
 
