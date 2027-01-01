@@ -22,7 +22,9 @@ buttons on white.
   `{:theme, :muted, 100}`. Turning dark needs no new tree, all windows change in the same turn of the
   native loop, and a window whose process is busy changes too.
 - **There is one theme for the app**, as there is one in gpui-component. What is wanted is known
-  before the first window opens, so none is ever drawn in the wrong mode. If `Hob.Windows` and a
+  before the first window opens, so no window of an app with a fixed
+  appearance is ever drawn in the wrong mode. One that follows the system waits for its answer, on
+  Linux for 200 ms at most: if the desktop takes longer, the first picture is light. If `Hob.Windows` and a
   `Hob.Display.Native` both set it, the last one wins.
 - **`{:window, :appearance, appearance}` says how the app is drawn**, not what the system is set to.
   It is for what has no name, such as a picture, and that has to go with the rest.
@@ -30,12 +32,14 @@ buttons on white.
 - **Every name with a `-foreground` keeps to 4.5 to 1** in both default themes, and `muted-foreground`
   on each surface. The test is beside the others in `theme_colors.rs`
   ([why](2026-12-30-text-in-the-default-themes-can-be-read.md)).
-- **The focus is seen at 3 to 1** on every surface in both modes (WCAG 2.2, 1.4.11), for `Hob.View` too. The
+- **The focus is seen at 3 to 1** on every surface in both modes (WCAG 2.2, 1.4.11), for `Hob.View` too.
+  gpui-component draws its ring half clear, which was under 2 to 1; here it is opaque. The
   keyboard's ring stays blue, in two shades, because one that is seen on white and on the dark
   theme's white buttons isn't the same. A test beside the other measures it.
-- **In development the log names a fixed background on which a text has no colour** (`bg-white`), once for
-  each class and window. People write it by habit, on a light desktop, and never see what it does on a
-  dark one. Only what is sure is told (`Hob.Window.FixedColors`).
+- **In development the log names a fixed background on which a text has no colour, or a control stands** (`bg-white`),
+  once for each class and window. People write it by habit, on a light desktop, and never see what it does on a
+  dark one. Only what is sure is told (`Hob.Window.FixedColors`). A window that picks its
+  classes by the appearance is told too, for one tree doesn't show that; the sentence says who can ignore it.
 - **An app of `Hob.View` stays light until it says `theme: :system`.** Its windows were written for
   that.
 

@@ -10,8 +10,8 @@
 - Colours with a name: `bg-background`, `text-muted-foreground`, `border-border` and the others of
   `Hob.Theme`, also with an opacity and after `hover:`. They change with the theme without a new
   `render/1`. (#109)
-- In development the log names a background like `bg-white` on which a text without a colour can't be read
-  once the system is dark, or light. (#109)
+- In development the log names a background like `bg-white` on which a text without a colour, or a control, can't be
+  read once the system is dark, or light. (#109)
 - `Hob.Test` has `system_appearance/2` and `appearance/1`, and `tree/1` and the inspector say what a named
   colour is now. (#109)
 - `shortcuts/1`: a window's shortcuts described from its assigns. Each sends a click with its

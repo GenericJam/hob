@@ -35,6 +35,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         [command, window] if command == "watch-keys" => watch_keys(window.parse()?),
         [command, delay, names @ ..] if command == "tap-keys" => tap_keys(delay.parse()?, names),
         [command, delay] if command == "dark-portal" => dark_portal(delay.parse()?),
+        [command, delay] if command == "turning-portal" => turning_portal(delay.parse()?),
         [command] if command == "window-colors" => window_colors(),
         [command, window, x, y, list, how @ ..] if command == "drag-files" => drag::files(
             window.parse()?,
@@ -47,7 +48,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "usage: hob-e2e-driver close-window WINDOW_ID | minimum-size WINDOW_ID | \
              capture-window WINDOW_ID PATH | window-manager | stale-window-manager | \
              clear-window-manager | keys (down|up KEY)... | watch-keys WINDOW_ID | \
-             tap-keys DELAY_MS KEY... | dark-portal DELAY_MS | window-colors | \
+             tap-keys DELAY_MS KEY... | dark-portal DELAY_MS | turning-portal DELAY_MS | window-colors | \
              drag-files WINDOW_ID X Y LIST_PATH [HOW]",
         )
         .into()),
@@ -59,7 +60,10 @@ fn main() -> Result<(), Box<dyn Error>> {
 /// 431 pixels wide is `open` by then, or `none`. Stays until it is killed.
 fn dark_portal(delay: u64) -> Result<(), Box<dyn Error>> {
     let _connection = zbus::blocking::connection::Builder::session()?
-        .serve_at("/org/freedesktop/portal/desktop", DarkSettings { delay })?
+        .serve_at(
+            "/org/freedesktop/portal/desktop",
+            DarkSettings { delay, turns: None },
+        )?
         .name("org.freedesktop.portal.Desktop")?
         .build()?;
     println!("ready");
@@ -68,8 +72,40 @@ fn dark_portal(delay: u64) -> Result<(), Box<dyn Error>> {
     }
 }
 
+/// The same of a desktop that is light when it is asked, and turns dark right after it has said so.
+fn turning_portal(delay: u64) -> Result<(), Box<dyn Error>> {
+    let (turn, turned) = std::sync::mpsc::channel();
+    let connection = zbus::blocking::connection::Builder::session()?
+        .serve_at(
+            "/org/freedesktop/portal/desktop",
+            DarkSettings {
+                delay,
+                turns: Some(std::sync::Mutex::new(turn)),
+            },
+        )?
+        .name("org.freedesktop.portal.Desktop")?
+        .build()?;
+    println!("ready");
+    while turned.recv().is_ok() {
+        thread::sleep(Duration::from_millis(50));
+        connection.emit_signal(
+            None::<&str>,
+            "/org/freedesktop/portal/desktop",
+            "org.freedesktop.portal.Settings",
+            "SettingChanged",
+            &(
+                "org.freedesktop.appearance",
+                "color-scheme",
+                zbus::zvariant::Value::from(1_u32),
+            ),
+        )?;
+    }
+    Ok(())
+}
+
 struct DarkSettings {
     delay: u64,
+    turns: Option<std::sync::Mutex<std::sync::mpsc::Sender<()>>>,
 }
 
 #[zbus::interface(name = "org.freedesktop.portal.Settings")]
@@ -77,6 +113,12 @@ impl DarkSettings {
     fn read(&self, namespace: &str, key: &str) -> zbus::fdo::Result<zbus::zvariant::OwnedValue> {
         thread::sleep(Duration::from_millis(self.delay));
         match (namespace, key) {
+            ("org.freedesktop.appearance", "color-scheme") if self.turns.is_some() => {
+                if let Some(Ok(turns)) = self.turns.as_ref().map(std::sync::Mutex::lock) {
+                    let _ = turns.send(());
+                }
+                Ok(0_u32.into())
+            }
             ("org.freedesktop.appearance", "color-scheme") => {
                 let (connection, screen) = x11rb::connect(None)
                     .map_err(|error| zbus::fdo::Error::Failed(error.to_string()))?;

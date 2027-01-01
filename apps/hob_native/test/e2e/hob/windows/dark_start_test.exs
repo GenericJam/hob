@@ -59,6 +59,12 @@ defmodule Hob.Windows.DarkStartE2ETest do
   end
 
   @tag x11()
+  test "a change is heard that comes while the desktop still answers" do
+    {env, _portal} = desktop("turning-portal", 300)
+    assert List.last(appearances(env)) == "dark"
+  end
+
+  @tag x11()
   test "an app that is always dark, or always light, is so from its first picture on" do
     for {appearance, color} <- [{"dark", "0a0a0a"}, {"light", "ffffff"}] do
       {env, _portal} = dark_desktop(0)
@@ -99,8 +105,10 @@ defmodule Hob.Windows.DarkStartE2ETest do
     end
   end
 
-  # A session bus of its own, with a portal that takes `delay` ms to say that the desktop is dark.
-  defp dark_desktop(delay) do
+  defp dark_desktop(delay), do: desktop("dark-portal", delay)
+
+  # A session bus of its own, with a portal that takes `delay` ms for each answer.
+  defp desktop(portal, delay) do
     bus =
       Port.open({:spawn_executable, System.find_executable("dbus-daemon")}, [
         :binary,
@@ -112,7 +120,7 @@ defmodule Hob.Windows.DarkStartE2ETest do
     assert_receive {^bus, {:data, {:eol, address}}}, 10_000
 
     portal =
-      Linux.driver_port!("dark-portal", ["#{delay}"], [
+      Linux.driver_port!(portal, ["#{delay}"], [
         {~c"DBUS_SESSION_BUS_ADDRESS", to_charlist(address)}
       ])
 
