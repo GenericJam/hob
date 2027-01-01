@@ -46,7 +46,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         [command, actions @ ..] if command == "keys" => keys(actions),
         [command, window] if command == "watch-keys" => watch_keys(window.parse()?),
         [command, delay, names @ ..] if command == "tap-keys" => tap_keys(delay.parse()?, names),
-        [command, delay] if command == "dark-portal" => dark_portal(delay.parse()?),
+        [command, delay] if command == "dark-portal" => dark_portal(delay.parse()?, false),
+        [command, delay] if command == "late-portal" => dark_portal(delay.parse()?, true),
         [command] if command == "file-portal" => file_portal(false),
         [command, more] if command == "file-portal" && more == "file-manager" => file_portal(true),
         [command] if command == "screen-reader" => screen_reader(),
@@ -63,7 +64,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "usage: hob-e2e-driver close-window WINDOW_ID | minimum-size WINDOW_ID | \
              capture-window WINDOW_ID PATH | window-manager | stale-window-manager | \
              clear-window-manager | keys (down|up KEY)... | watch-keys WINDOW_ID | \
-             tap-keys DELAY_MS KEY... | dark-portal DELAY_MS | turning-portal DELAY_MS | window-colors | \
+             tap-keys DELAY_MS KEY... | dark-portal DELAY_MS | late-portal DELAY_MS | turning-portal DELAY_MS | window-colors | \
               file-portal [file-manager] | screen-reader | \
              drag-files WINDOW_ID X Y LIST_PATH [HOW]",
         )
@@ -72,14 +73,18 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 
 /// The settings of a desktop that is dark, as xdg-desktop-portal gives them. That it is dark it says
-/// after `delay` ms, and it answers one question at a time, so nothing else may be slow here: the
+/// after `delay` ms, counted from the question or from when the window is there, and it answers one question at a time, so nothing else may be slow here: the
 /// app asks for the text size too. Prints `ready` once it can be asked, and as it says that it is dark whether a window
 /// 431 pixels wide is `open` by then, or `none`. Stays until it is killed.
-fn dark_portal(delay: u64) -> Result<(), Box<dyn Error>> {
+fn dark_portal(delay: u64, after_window: bool) -> Result<(), Box<dyn Error>> {
     let _connection = zbus::blocking::connection::Builder::session()?
         .serve_at(
             "/org/freedesktop/portal/desktop",
-            DarkSettings { delay, turns: None },
+            DarkSettings {
+                delay,
+                after_window,
+                turns: None,
+            },
         )?
         .name("org.freedesktop.portal.Desktop")?
         .build()?;
@@ -97,6 +102,7 @@ fn turning_portal(delay: u64) -> Result<(), Box<dyn Error>> {
             "/org/freedesktop/portal/desktop",
             DarkSettings {
                 delay,
+                after_window: false,
                 turns: Some(std::sync::Mutex::new(turn)),
             },
         )?
@@ -122,6 +128,8 @@ fn turning_portal(delay: u64) -> Result<(), Box<dyn Error>> {
 
 struct DarkSettings {
     delay: u64,
+    /// Count the delay from when the window is there, however long the app takes to start.
+    after_window: bool,
     turns: Option<std::sync::Mutex<std::sync::mpsc::Sender<()>>>,
 }
 
@@ -141,11 +149,20 @@ impl DarkSettings {
                 Ok(0_u32.into())
             }
             ("org.freedesktop.appearance", "color-scheme") => {
-                thread::sleep(Duration::from_millis(self.delay));
                 let (connection, screen) = x11rb::connect(None)
                     .map_err(|error| zbus::fdo::Error::Failed(error.to_string()))?;
-                let window = window_as_wide_as(&connection, screen, 431)
-                    .map_err(|error| zbus::fdo::Error::Failed(error.to_string()))?;
+                let window = || {
+                    window_as_wide_as(&connection, screen, 431)
+                        .map_err(|error| zbus::fdo::Error::Failed(error.to_string()))
+                };
+                // An app that waits for the answer shows none, and has it after a minute.
+                let mut tries = if self.after_window { 1_200 } else { 0 };
+                while tries > 0 && window()?.is_none() {
+                    thread::sleep(Duration::from_millis(50));
+                    tries -= 1;
+                }
+                thread::sleep(Duration::from_millis(self.delay));
+                let window = window()?;
                 println!("{}", if window.is_some() { "open" } else { "none" });
                 Ok(1_u32.into())
             }

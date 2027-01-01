@@ -12,6 +12,9 @@
 - `use Hob.Windows, otp_app: :notes, name: "Notes", id: "com.example.notes"` makes the module that says who
   the app is, as an `Ecto.Repo` is for a database. The menus, the system, `mix hob.doctor`, `mix hob.icon`
   and `mix hob.gen.flow_test` take it from there, and a release has it too. (#67, #83)
+- `{Hob.Storage, repo: Notes.Repo, windows: Notes.Windows, then: [...]}` updates the database, starts the repo and
+  then the children in `then:`. If the data can't be used, it opens a window that says why and what the person
+  can do. Every app had to write that itself, with the last settings saved as it stops. (#141)
 - `open:` of `Hob.Windows` lists the windows to open first. They come back after a crash of `Hob.Windows`,
   which left the app running with nothing to see. (#67, #83)
 - `start_async(socket, name, fun, on_close: :finish)` for a task that writes something: it runs to its end
@@ -38,6 +41,7 @@
   `file="priv/icons/logo.svg"` for the app's own. They have the colour of the text around them, also under the
   pointer and in the dark. A wrong name, and a file that can't be drawn in one colour, is a compile error. A
   `label` is for screen readers, which aren't told of an icon without one. (#123)
+- `Hob.Icon.from_file/1`: the app's own file as an icon for a control. (#123)
 - `Hob.Template.Control` has `:icons` and `:icon_files`, for packages whose controls take an icon. (#123)
 - In development the log names a background like `bg-white` on which a text without a colour, or a control, can't be
   read once the system is dark, or light. (#109)

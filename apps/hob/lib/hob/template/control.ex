@@ -118,7 +118,8 @@ defmodule Hob.Template.Control do
         slots: for({name, slot} <- slots, do: {name, slot(slot, name in once)}),
         required_slots:
           for({name, needed} <- component.public_slots, needed != :optional, do: name),
-        inside: if(shows?, do: :optional, else: :none)
+        inside: if(shows?, do: :optional, else: :none),
+        icons: for({:icon, _type} <- component.attrs, do: :icon)
       },
       opts
     )

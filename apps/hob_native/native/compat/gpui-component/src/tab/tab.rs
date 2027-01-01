@@ -918,7 +918,14 @@ impl RenderOnce for Tab {
         let fg_from = self.variant.normal(cx).fg;
         let fg_to = tab_style.fg;
         // Icon-only tabs are fixed-size and exempt from `max_width`.
-        let max_width = self.max_width.filter(|_| self.icon.is_none());
+        // HOB PATCH: a tab with a label shows its icon beside it.
+        let icon_only = self.icon.is_some() && self.label.is_none();
+        let max_width = self.max_width.filter(|_| !icon_only);
+        let icon = self.icon.map(|icon| match self.size {
+            Size::XSmall => icon.size_2p5(),
+            Size::Small => icon.size_3p5(),
+            _ => icon.size_4(),
+        });
 
         let inner_content = h_flex()
             .flex_1()
@@ -935,20 +942,17 @@ impl RenderOnce for Tab {
                 Some(_) => this.flex_auto(),
                 None => this.flex_shrink_0(),
             })
-            .map(|this| match self.icon {
+            .map(|this| match icon {
                 // `flex_1()` above zeroes the basis, so `w` alone collapses the
                 // box to the icon; `min_w` holds the width it asks for.
-                Some(icon) => this
+                Some(icon) if icon_only => this
                     .w(inner_height * 1.25)
                     .min_w(inner_height * 1.25)
-                    .child(icon.map(|this| match self.size {
-                        Size::XSmall => this.size_2p5(),
-                        Size::Small => this.size_3p5(),
-                        Size::Large => this.size_4(),
-                        _ => this.size_4(),
-                    })),
-                None => this
+                    .child(icon),
+                // HOB PATCH: the icon, if there is one, before the label.
+                icon => this
                     .paddings(inner_paddings)
+                    .when_some(icon, |this, icon| this.gap_1p5().child(icon))
                     .map(|this| match (self.label, max_width) {
                         // Text always takes its natural width, so it needs a box
                         // that is allowed to shrink to ellipsize inside of.

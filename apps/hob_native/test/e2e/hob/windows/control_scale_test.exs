@@ -143,8 +143,13 @@ defmodule Hob.Windows.ControlScaleE2ETest do
   defp control(:ui_checkbox, how), do: with_sizes(&UI.checkbox/1, how, %{checked: true})
   defp control(:ui_switch, how), do: with_sizes(&UI.switch/1, how, %{checked: true})
 
-  defp control(:ui_button, how),
-    do: with_sizes(&UI.button/1, how, %{on_change: nil, on_click: :a})
+  defp control(:ui_button, %{size: "icon"} = how),
+    do: control(:ui_button, how, %{icon: "trash"})
+
+  defp control(:ui_button, how), do: control(:ui_button, how, %{})
+
+  defp control(:ui_button, how, more),
+    do: with_sizes(&UI.button/1, how, Map.merge(%{on_change: nil, on_click: :a}, more))
 
   defp control(:ui_progress, how),
     do: with_sizes(&UI.progress/1, how, %{on_change: nil, value: 40})
