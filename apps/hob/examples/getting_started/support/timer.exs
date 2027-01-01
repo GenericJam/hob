@@ -6,14 +6,19 @@ defmodule GettingStarted.Timer do
 
   @impl true
   def mount(args, _session, socket) do
-    seconds = Map.get(args, :seconds, 60)
+    seconds =
+      case args do
+        %{seconds: seconds} when is_integer(seconds) and seconds > 0 -> seconds
+        _none -> 60
+      end
+
     {:ok, assign(socket, seconds: seconds, left: seconds, timer: nil)}
   end
 
   @impl true
   def render(assigns) do
     ~HOB"""
-    <div class="flex flex-col w-full h-full items-center justify-center gap-4 bg-white">
+    <div class="flex flex-col w-full h-full items-center justify-center gap-4">
       <text class="text-3xl font-semibold">{@left} s</text>
       <.progress id="done" label="Time gone" value={@seconds - @left} max={@seconds} class="w-[240px]" />
       <div class="flex gap-2">

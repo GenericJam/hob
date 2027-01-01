@@ -1,4 +1,4 @@
-# Run from the Hob repository with:
+# Run from the repository root with:
 #   RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/with_views/focus_timer.exs
 
 Code.require_file("support/focus_timer.exs", __DIR__)

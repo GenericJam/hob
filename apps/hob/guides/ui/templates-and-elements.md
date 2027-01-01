@@ -57,6 +57,9 @@ defmodule MyApp.FilesWindow do
 end
 ```
 
+To open it: `Hob.Windows.open(windows, :files, MyApp.FilesWindow)`, as in
+[Your first application](first-application.html#a-window).
+
 `import Hob.UI` lets you write `<.button>`. The examples below write `<UI.button>`, after `alias Hob.UI`: an
 alias is that of the module the template stands in.
 
@@ -102,9 +105,9 @@ nested. That goes for every element, control and slot that takes a class:
 
 - Any other value raises. `style=` wins over what a class says, as in HTML.
 - An attribute that a lowercase tag doesn't have (`<div colour="red">`) is a compile error, which names
-  the nearest one or the tags that have it. There is no `data-*`, `aria-*` or `phx-value-*`: a test
+  the nearest one or the tags that have it. There is no `data-*` or `aria-*`: a test
   finds an element by its `id`, accessibility has `accessibility_label` and others, and a value goes
-  into the event (`on_click={{:open, @id}}`, or `phx-click={"open:#{@id}"}` in a `Hob.View`).
+  into the event (`on_click={{:open, @id}}`).
 - A value of the wrong shape raises when the element is drawn. An attribute that is `nil` counts as
   not written.
 - An `id` is text or an integer: `id={@note.id}` is the text `"5"`, and events and tests have that text.
@@ -138,7 +141,7 @@ Between the tags go elements, text, numbers and atoms. Turn anything else into t
   <text :if={@problem}>{@problem}</text>
   <UI.button
     :for={file <- @files}
-    :key={file.path}
+    :key={file.id}
     label={file.name}
     on_click={{:open, file.path}}
   />
@@ -196,7 +199,7 @@ and its children take its place in the parent:
 <div class="flex flex-wrap items-center gap-x-1">
   <template :for={{crumb, index} <- Enum.with_index(@crumbs)}>
     <text :if={index > 0}>/</text>
-    <UI.button id={"crumb-" <> crumb.id} label={crumb.name} on_click={{:open, crumb.id}} />
+    <UI.button id={"crumb-#{crumb.id}"} label={crumb.name} on_click={{:open, crumb.id}} />
   </template>
 </div>
 ```
@@ -230,18 +233,15 @@ readers too. That goes for the button, checkbox, switch, sidebar item, table col
 Give one of the two; both raise. The other controls show nothing that stands between their tags,
 and raise if something does.
 
-In a `Hob.Window` an event has the name `on_click={tag}` and comes to `handle_info/2` as
-`{:click, tag, info}`; [Events of a window](events.html) has them all. A `Hob.View` has the names
-Phoenix users know, `phx-click="save"`, and gets the text in `handle_event/3`. There is no Phoenix
-process or browser behind either.
+An event has the name `on_click={tag}` and comes to `handle_info/2` as
+`{:click, tag, info}`; [Events of a window](events.html) has them all.
 
-As in LiveView, a click reaches only the innermost element with `on_click` or
-`phx-click` under the pointer: a button inside a clickable row clicks the button, not
+As in LiveView, a click reaches only the innermost element with `on_click` under the pointer: a button inside a clickable row clicks the button, not
 the row as well. `Hob.Inspector.at/3` reports that element as the point's `click`
 handler.
 
-A pointer click made while modifier keys are held carries them, so selection surfaces can implement Shift-click and Command/Control-click
-without tracking keyboard state:
+A click brings the keys that were held, so a selection can go by Shift-click and Command/Control-click
+without tracking the keyboard:
 
 ```elixir
 def handle_info({:click, {:page, id}, %{modifiers: []}}, socket),
@@ -253,9 +253,8 @@ def handle_info({:click, {:page, id}, %{modifiers: modifiers}}, socket),
 
 Modifiers are listed in the order `:primary`, `:ctrl`, `:alt`, `:shift`.
 `:primary` is Command on macOS and Control elsewhere; `:ctrl` is reported only
-on macOS. Unmodified clicks, keyboard activation, and accessibility actions
-carry no value. `Hob.Test.click(runtime, "page_clicked", modifiers: [:shift])`
-dispatches the same shape in tests.
+on macOS. A click without any, the keyboard and a screen reader bring `%{modifiers: []}`.
+`Hob.Test.click(window, {:page, 5}, modifiers: [:shift])` does the same in tests.
 
 Every native component requires a stable, non-empty string `id`. Component
 builders reject unknown options and validate schema-backed attributes and event
@@ -271,3 +270,16 @@ named option type—for example `t:Hob.UI.slider_options/0` or
 Dialyzer, and library consumers. Both projections come from the shared internal
 component schema, so native decoding, validation, types, and documentation
 cannot drift into separate option registries.
+
+## In a `Hob.View`
+
+Templates are the same there. Only events differ: `phx-click="save"` in place of `on_click={:save}`, and the
+text comes to `handle_event("save", event, assigns)`. The names are those Phoenix users know, but there is no
+Phoenix process or browser behind them.
+
+- There is no `phx-value-*`. The value goes into the name: `phx-click={"open:#{@id}"}`.
+- `event.value` of a click is `%{modifiers: modifiers}` if keys were held, and isn't there otherwise. So a
+  clause for a click with keys comes before the one for any click.
+- A test names the event: `Hob.Test.click(runtime, "open:5", modifiers: [:shift])`.
+
+The other guides about controls have a table of the names at their end.

@@ -57,6 +57,9 @@ defmodule MyApp.MessageWindow do
 end
 ```
 
+To open it: `Hob.Windows.open(windows, :message, MyApp.MessageWindow)`, as in
+[Your first application](first-application.html#a-window).
+
 Run positions use zero-based `{line, utf16_offset}` coordinates and are
 converted to native UTF-8 shaping ranges without splitting surrogate pairs.
 Runs can set foreground/background color, font weight/style, solid or wavy
@@ -70,8 +73,7 @@ unchanged selected byte range across ordinary rerenders and streaming appends;
 changing the selected bytes or removing the stateful component discards the
 selection.
 
-A link requires `on_link`, or `phx-link` in a `Hob.View`, and emits its opaque value as an ordinary `:link`
-event; the framework does not open URLs or interpret schemes. Linked rich text
+A link requires `on_link` and emits its opaque value, here `{:link, :open, "message://details"}`; the framework does not open URLs or interpret schemes. Linked rich text
 is one native Tab stop. Left/Up and Right/Down navigate links in document order,
 and Enter or Space uses the same typed event path as pointer activation.
 AccessKit currently exposes the continuous value as `Role::Document` with a
@@ -83,3 +85,8 @@ does not advertise synthetic clickable links it cannot activate truthfully.
 Rich text is bounded to
 1 MiB and 2,048 runs and is serialized normally for local, test, and remote
 displays.
+
+## In a `Hob.View`
+
+`phx-link="open"` takes the place of `on_link={:open}`. The link comes to `handle_event("open", event, assigns)`
+in `event.value`.

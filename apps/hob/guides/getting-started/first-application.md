@@ -51,7 +51,7 @@ defmodule Todo.Window do
   @impl true
   def render(assigns) do
     ~HOB"""
-    <div class="flex flex-col w-full h-full gap-4 p-4 bg-white text-slate-900">
+    <div class="flex flex-col w-full h-full gap-4 p-4">
       <div class="flex gap-2">
         <div class="grow">
           <.input

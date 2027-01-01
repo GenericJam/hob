@@ -11,7 +11,7 @@ defmodule GettingStarted.Form do
   @impl true
   def render(assigns) do
     ~HOB"""
-    <div class="flex flex-col w-full h-full gap-4 p-4 bg-white">
+    <div class="flex flex-col w-full h-full gap-4 p-4">
       <.field label="Display name" required error={@error}>
         <.input id="name" label="Display name" value={@name} on_change={:name} on_submit={:save} />
       </.field>

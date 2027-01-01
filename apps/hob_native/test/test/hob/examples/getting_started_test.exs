@@ -35,6 +35,8 @@ defmodule Hob.Examples.GettingStartedTest do
     assert %{left: 0, timer: nil} = assigns(window)
     assert find!(tree(window), id: "start").attrs.disabled
     assert %{left: 2} = window |> click(:reset) |> assigns()
+
+    assert %{left: 60} = GettingStarted.Timer |> open_window!(%{seconds: 0}) |> assigns()
   end
 
   test "form: says what is missing, and saves" do

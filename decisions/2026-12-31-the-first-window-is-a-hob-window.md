@@ -27,5 +27,9 @@ hob is going, but it is tried on Linux (X11) only, and lacks menus and file dial
 - The learning examples in `apps/hob/examples/getting_started` are `Hob.Window`s. Three with a `Hob.View`
   are kept in `with_views`: the tests of the inspector, of screen readers on macOS and Windows, and of
   remote displays run them.
-- The guides about controls begin with a `Hob.Window` too, and `guides_test.exs` uses it. Their shorter
-  examples keep the names of a `Hob.View` where the text around them is about it. They are compiled as well.
+- The five guides about controls show a `Hob.Window` only. One sentence on how the names differ wasn't enough:
+  files, the clipboard and drops have other names and other values in a `Hob.View`. Those stand in one part at
+  the end of each guide, and `guides_test.exs` fails if one stands above it.
+- The same test uses each guide's first window, compiles every shorter example, and looks at the attributes of
+  the controls in them (`Hob.Maintainer.ControlAttributes`).
+- The examples set no background, so they can be read in the light and in the dark theme.

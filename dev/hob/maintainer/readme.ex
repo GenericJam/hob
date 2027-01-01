@@ -21,6 +21,13 @@ defmodule Hob.Maintainer.Readme do
         do: String.replace(block, ~r/^#{indent}/m, "")
   end
 
+  @doc "What a guide about controls says of a `Hob.Window`: all above its part \"In a `Hob.View`\"."
+  @spec about_windows(String.t()) :: String.t()
+  def about_windows(guide) do
+    [windows, _views] = String.split(guide, "\n## In a `Hob.View`\n")
+    windows
+  end
+
   @doc "Compiles `blocks`, the text of `file`. Raises on a warning too."
   @spec compile!([String.t()], Path.t()) :: :ok
   def compile!(blocks, file) do

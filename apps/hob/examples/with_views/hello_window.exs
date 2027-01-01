@@ -1,4 +1,4 @@
-# Run from the Hob repository with:
+# Run from the repository root with:
 #   RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/with_views/hello_window.exs
 
 Code.require_file("support/hello_window.exs", __DIR__)

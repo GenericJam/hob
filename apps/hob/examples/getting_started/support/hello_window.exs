@@ -5,7 +5,7 @@ defmodule GettingStarted.HelloWindow do
   @impl true
   def render(_assigns) do
     ~HOB"""
-    <div class="flex w-full h-full items-center justify-center bg-white">
+    <div class="flex w-full h-full items-center justify-center">
       <text class="text-2xl font-semibold">Hello, hob</text>
     </div>
     """

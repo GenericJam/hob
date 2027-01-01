@@ -15,7 +15,7 @@ defmodule MyApp.ChatWindow do
   @impl true
   def mount(_args, _session, socket) do
     messages = [%{id: 1, text: "Hello"}]
-    {:ok, assign(socket, messages: messages, draft: "", follow_request: 0)}
+    {:ok, assign(socket, messages: messages, draft: "", next_id: 2, follow_request: 0)}
   end
 
   @impl true
@@ -45,18 +45,20 @@ defmodule MyApp.ChatWindow do
   def handle_info({:submit, :send, ""}, socket), do: {:noreply, socket}
 
   def handle_info({:submit, :send, text}, socket) do
-    %{messages: messages, follow_request: request} = socket.assigns
-    messages = messages ++ [%{id: length(messages) + 1, text: text}]
-    {:noreply, assign(socket, messages: messages, draft: "", follow_request: request + 1)}
+    %{messages: messages, next_id: id, follow_request: request} = socket.assigns
+    messages = messages ++ [%{id: id, text: text}]
+
+    {:noreply,
+     assign(socket, messages: messages, draft: "", next_id: id + 1, follow_request: request + 1)}
   end
 end
 ```
 
-Only the messages in sight are drawn, however many there are. A new `follow_request` brings the reader to
-the end.
+Only the messages in sight are drawn, but all of them are in every tree the window renders. For many
+thousands take a [source-backed list](#source-backed-lists). A new `follow_request` brings the reader to the end.
 
-The shorter examples below have the names of a `Hob.View`, as in `phx-change="name"`. In a window that is
-`on_change={:name}`, and the event comes to `handle_info/2`: see [Events of a window](events.html).
+To open it: `Hob.Windows.open(windows, :chat, MyApp.ChatWindow)`, as in
+[Your first application](first-application.html#a-window).
 
 ## Virtualized collections
 
@@ -73,7 +75,7 @@ measures and renders the visible region with bounded pixel `overdraw`.
   follow="tail"
   follow_request={@follow_request}
   overdraw={320}
-  phx-range="messages_visible"
+  on_range={:messages_visible}
   class="h-[560px]"
 >
   {Enum.map(@messages, fn message ->
@@ -98,7 +100,7 @@ prepends, removals, and revision changes preserve GPUI's measured-height cache
 for unaffected IDs. Collections are bounded to 100,000 items and `overdraw` to
 4,096 pixels.
 
-`phx-range` emits deduplicated visible `%{first: first, last: last}` ranges with
+`on_range` emits deduplicated visible `%{first: first, last: last}` ranges with
 an exclusive
 `last`. Unlike the uniform source-backed primitive below, variable collections
 currently require all logical item nodes in each snapshot: unknown offscreen
@@ -117,7 +119,7 @@ range is constructed and laid out natively.
   reveal={@selected_pid}
   reveal_strategy="nearest"
   item_height={48}
-  phx-change="process_selected"
+  on_change={:process_selected}
   class="h-[480px]"
 >
   {Enum.map(@processes, fn process ->
@@ -135,9 +137,9 @@ placement. Up/Down, Home/End, Enter, and Space operate from one listbox tab stop
 and skip disabled rows. Pointer selection focuses the list, and native
 accessibility exposes listbox and option roles with an active descendant.
 
-`phx-activate` opens an item, as a file manager or a mail list does: it receives the
+`on_activate` opens an item, as a file manager or a mail list does: it receives the
 item ID on Enter (once per press, however long it is held) and on a double-click, each
-after the item's `phx-change`. Both clicks must land on the item, one right after the
+after the item's `on_change`. Both clicks must land on the item, one right after the
 other: when the first makes the list move, the second opens nothing. Space only selects.
 Disabled items don't activate. Use `Hob.Test.activate/4` to send it in tests. Data tables
 and trees have it too.
@@ -155,7 +157,7 @@ stable ID.
 ### Source-backed lists
 
 Rendering is not the only cost of a large collection: putting every child—or
-the full source model—into view assigns also serializes it into every local or
+the full source model—into the assigns also serializes it into every local or
 remote snapshot. Source-backed lists keep the full model in a supervised source
 process and put only the current loaded slice in assigns.
 `Hob.UI.Collection.Source` and `Hob.UI.Collection.Selection` can keep the
@@ -174,15 +176,15 @@ are passed to a component.
   reveal={@selected_id}
   reveal_index={@selected_index}
   item_height={40}
-  phx-change="record_selected"
-  phx-range="records_range"
+  on_change={:record_selected}
+  on_range={:records_range}
   class="h-[480px]"
 >
   {Enum.map(@loaded_rows, &row/1)}
 </UI.virtual_list>
 ```
 
-`phx-range` emits `%{first: first, last: last}` with an exclusive `last` index.
+`on_range` emits `%{first: first, last: last}` with an exclusive `last` index.
 The requested range already includes `overscan`. The source responds by loading
 a contiguous slice, setting `offset` to `first`, and replacing `loaded_rows`.
 `selected_index` and `reveal_index` preserve controlled selection and distant
@@ -192,7 +194,8 @@ loaded overscan; Home and End activate only when the corresponding endpoint is
 loaded. Applications can perform global jumps by changing the controlled
 selection and reveal index.
 
-Use `Hob.Test.range/5` to request ranges without a native display. Native range
+Use `Hob.Test.range/5` to request ranges without a native display:
+`range(window, :records_range, 0, 20)`. Native range
 events are coalesced per render cycle and use the same protocol over remote
 displays.
 
@@ -216,10 +219,10 @@ every row contains one child per column:
   reveal_index={@selected_index}
   sort_column={@sort_column}
   sort_direction={@sort_direction}
-  phx-change="process_selected"
-  phx-cell-change="cell_selected"
-  phx-sort="process_sorted"
-  phx-range="process_range"
+  on_change={:process_selected}
+  on_cell_change={:cell_selected}
+  on_sort={:process_sorted}
+  on_range={:process_range}
   class="h-[480px]"
 >
   <UI.table_column id="pid" label="Process" width={140} />
@@ -231,10 +234,10 @@ every row contains one child per column:
 ```
 
 Widths are display pixels and each column is bounded from 24 to 2,000 pixels.
-Sortable headers emit their stable column ID through `phx-sort`; controlled
-`sort_column` and `sort_direction` (`ascending` or `descending`) expose the
+Sortable headers emit their stable column ID through `on_sort`; controlled
+`sort_column` and `sort_direction` (`none`, the default, `ascending` or `descending`) expose the
 current order. Row selection emits the row ID. Cell selection and Left/Right
-navigation emit `[row_id, column_id]` through `phx-cell-change`, while Up/Down,
+navigation emit `[row_id, column_id]` through `on_cell_change`, while Up/Down,
 Home/End, Enter, and Space follow the source-backed row rules.
 
 The native accessibility tree uses grid, row, column-header, and grid-cell roles
@@ -282,9 +285,9 @@ metadata:
   selected_index={@selected_index}
   reveal={@selected_id}
   reveal_index={@selected_index}
-  phx-change="file_selected"
-  phx-toggle="directory_toggled"
-  phx-range="file_range"
+  on_change={:file_selected}
+  on_toggle={:directory_toggled}
+  on_range={:file_range}
   class="h-[480px]"
 >
   {Enum.map(@loaded_entries, fn entry ->
@@ -302,9 +305,9 @@ metadata:
 </UI.tree>
 ```
 
-`phx-change` emits the selected item ID. `phx-toggle` requests controlled branch
+`on_change` emits the selected item ID. `on_toggle` requests controlled branch
 expansion or collapse; the application updates its source model and visible
-slice. A double-click on a branch toggles it, so `phx-activate` hears a double-click on
+slice. A double-click on a branch toggles it, so `on_activate` hears a double-click on
 a leaf only, and Enter on either. Left collapses an expanded branch or selects its
 loaded parent. Right expands a collapsed branch or selects its first loaded, enabled
 child. Up and Down skip disabled items, while Home and End retain the source-backed
@@ -335,9 +338,9 @@ loaded slice, while `tab_width` controls deterministic tab expansion.
   reveal_index={@selected_index}
   max_columns={@max_columns}
   tab_width={4}
-  phx-change="line_selected"
-  phx-range="preview_range"
-  phx-copy="line_copied"
+  on_change={:line_selected}
+  on_range={:preview_range}
+  on_copy={:line_copied}
   class="h-[480px]"
 >
   {Enum.map(@loaded_lines, fn line ->
@@ -360,7 +363,24 @@ source-backed endpoint rules. Pointer selection emits the stable line ID.
 
 Ctrl/Cmd+C writes the selected loaded line to the clipboard on the display
 machine. This is intentionally display-local for remote sessions. If
-`phx-copy` is set, the viewer emits an acknowledgement after requesting the
+`on_copy` is set, the viewer emits an acknowledgement after requesting the
 platform write. Tests use `Hob.Test.select/4`, `Hob.Test.range/5`, and
 `Hob.Test.copy_selected_line/3`; deterministic helpers do not access the host
 clipboard.
+
+## In a `Hob.View`
+
+The elements are the same. An event has another name, and the text in it comes to
+`handle_event(name, event, assigns)`. What `event.value` holds is mostly what a window gets as the third element:
+
+| In a window | In a view | `event.value` |
+| --- | --- | --- |
+| `on_change={:row}` | `phx-change="row"` | The ID of the chosen row, item or line |
+| `on_activate={:open}` | `phx-activate="open"` | The ID |
+| `on_toggle={:folder}` | `phx-toggle="folder"` | The ID of the branch |
+| `on_range={:rows}` | `phx-range="rows"` | `%{first: first, last: last}` |
+| `on_sort={:sort}` | `phx-sort="sort"` | The ID of the column |
+| `on_cell_change={:cell}` | `phx-cell-change="cell"` | `[row_id, column_id]` |
+| `on_copy={:copied}` | `phx-copy="copied"` | None |
+
+The helpers of `Hob.Test` take the runtime and the name: `range(runtime, "rows", 0, 20)`.

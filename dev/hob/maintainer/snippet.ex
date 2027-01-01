@@ -3,9 +3,11 @@ defmodule Hob.Maintainer.Snippet do
   Compiles a short example of a guide: a part of a template, some functions, or a few expressions.
 
   A guide leaves out where a variable or a function of the app comes from. So names it doesn't have are
-  given to it. Everything else has to be right: the syntax, the attributes of lowercase tags, and the
-  functions of hob that it calls.
+  given to it. Everything else has to be right: the syntax, the attributes of elements and controls, and
+  the functions of hob that it calls.
   """
+
+  alias Hob.Maintainer.ControlAttributes
 
   @variable ~r/undefined variable "(\w+)"/
   @function ~r"(?:undefined|has a) function (\w+)/(\d+)"
@@ -19,8 +21,11 @@ defmodule Hob.Maintainer.Snippet do
     messages = compile(snippet, variables, functions)
 
     case {scan(@variable, messages) -- variables, scan(@function, messages) -- functions} do
-      {[], []} -> messages
-      {more, others} -> problems(snippet, variables ++ more, functions ++ others)
+      {[], []} ->
+        messages ++ if(messages == [], do: ControlAttributes.problems(snippet), else: [])
+
+      {more, others} ->
+        problems(snippet, variables ++ more, functions ++ others)
     end
   end
 

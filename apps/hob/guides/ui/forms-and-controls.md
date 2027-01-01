@@ -53,15 +53,18 @@ defmodule MyApp.ProfileWindow do
 
   @impl true
   def handle_info({:change, field, value}, socket) when field in [:name, :language, :framework] do
-    {:noreply, assign(socket, [{field, value}, saved: false])}
+    {:noreply, assign(socket, [{field, value}, error: nil, saved: false])}
   end
 
   def handle_info({:search, :frameworks, text}, socket), do: {:noreply, assign(socket, search: text)}
   def handle_info({:submit, :save, _name}, socket), do: {:noreply, save(socket)}
   def handle_info({:click, :save, _info}, socket), do: {:noreply, save(socket)}
 
-  defp save(%{assigns: %{name: ""}} = socket), do: assign(socket, error: "Enter a name", saved: false)
-  defp save(socket), do: assign(socket, error: nil, saved: true)
+  defp save(socket) do
+    if String.trim(socket.assigns.name) == "",
+      do: assign(socket, error: "Enter a name", saved: false),
+      else: assign(socket, error: nil, saved: true)
+  end
 
   defp frameworks(search) do
     Enum.filter(@frameworks, fn {label, _value} ->
@@ -74,8 +77,8 @@ end
 A control shows what the assigns say. An edit is only a wish: the window answers it by assigning the value,
 or refuses it by changing nothing.
 
-The shorter examples below have the names of a `Hob.View`, as in `phx-change="name"`. In a window that is
-`on_change={:name}`, and the event comes to `handle_info/2`: see [Events of a window](events.html).
+To open it: `Hob.Windows.open(windows, :profile, MyApp.ProfileWindow)`, as in
+[Your first application](first-application.html#a-window).
 
 ## Inputs and choices
 
@@ -86,7 +89,7 @@ The shorter examples below have the names of a `Hob.View`, as in `phx-change="na
   value={@name}
   placeholder="Name"
   cleanable={true}
-  phx-change="name_changed"
+  on_change={:name_changed}
 />
 
 <UI.select
@@ -94,7 +97,7 @@ The shorter examples below have the names of a `Hob.View`, as in `phx-change="na
   label="Language"
   value={@language}
   options={[{"Rust", "rust"}, {"Elixir", "elixir"}]}
-  phx-change="language_changed"
+  on_change={:language_changed}
 />
 
 <UI.combobox
@@ -103,8 +106,8 @@ The shorter examples below have the names of a `Hob.View`, as in `phx-change="na
   value={@framework}
   options={@framework_options}
   search_placeholder="Search frameworks"
-  phx-change="framework_changed"
-  phx-search="framework_searched"
+  on_change={:framework_changed}
+  on_search={:framework_searched}
 />
 ```
 
@@ -130,21 +133,21 @@ or error feedback:
     label="Display name"
     value={@name}
     focus_request={@name_focus_request}
-    phx-change="name_changed"
-    phx-submit="save"
+    on_change={:name_changed}
+    on_submit={:save}
   />
 </UI.field>
 ```
 
 A field accepts exactly one control. Error feedback replaces help text and stays
-owned by the view. Enter emits optional `phx-submit` with the input's current
+owned by the window. Enter emits optional `on_submit` with the input's current
 value. Increment `focus_request` to focus the input after a failed submission;
 using a monotonically increasing request avoids repeatedly stealing focus during
 ordinary rerenders.
 
 A long value that must stay visible and editable uses a multi-line input: it
 wraps, grows from `min_lines` to `max_lines` and then scrolls inside. Enter still
-emits `phx-submit` (Shift+Enter inserts a newline); `submit_policy="newline"`
+emits `on_submit` (Shift+Enter inserts a newline); `submit_policy="newline"`
 makes Enter insert one instead. A name or title that may wrap but must stay one line
 takes `newlines={false}`: Shift+Enter submits too, and pasted line breaks become
 spaces. It reads as a multi-line text field.
@@ -156,8 +159,8 @@ spaces. It reads as a multi-line text field.
   value={@name}
   multiline={true}
   max_lines={3}
-  phx-change="name_changed"
-  phx-submit="save"
+  on_change={:name_changed}
+  on_submit={:save}
 />
 ```
 
@@ -170,18 +173,18 @@ Select, combobox, tabs, and radio-group options accept strings,
 `{label, value}` tuples, or `%{label: label, value: value}` maps. Radio maps may
 also set `disabled: true`. Option values must be unique.
 
-Editable controlled components require a non-empty `phx-change`. This includes
+Editable controlled components require `on_change`. This includes
 checkboxes, inputs, selects, comboboxes, switches, radio groups, accordions,
 tabs, and sliders. Requiring an owner for native edits prevents a control from
 appearing editable while silently snapping back to an unchanged Elixir value.
-`phx-search` on comboboxes and `phx-release` on sliders remain optional secondary
+`on_search` on comboboxes and `on_release` on sliders remain optional secondary
 events.
 
 Inputs preserve native focus, cursor, selection, clipboard, and IME state while
-controlled snapshots are reconciled. A controlled value is the one the view renders
+controlled snapshots are reconciled. A controlled value is the one the window renders
 after handling the edit: render the previous value to refuse an edit, or a rewritten
 one to normalise it; the field shows it, replacing only what changed so the caret and
-undo history stay. A render the view made before it saw an edit leaves the edit alone.
+undo history stay. A render the window made before it saw an edit leaves the edit alone.
 Combobox search and option replacement can be asynchronous.
 
 A `w-*`, `min-w-*` or `max-w-*` class on an input, select or combobox sizes the whole
@@ -196,7 +199,7 @@ visible box as its bounds and click point.
   label="Notifications"
   checked={@notifications}
   loading={@loading}
-  phx-change="notifications_changed"
+  on_change={:notifications_changed}
 />
 
 <UI.radio_group
@@ -209,7 +212,7 @@ visible box as its bounds and click point.
     {"Team", "team"}
   ]}
   orientation="horizontal"
-  phx-change="plan_changed"
+  on_change={:plan_changed}
 />
 ```
 
@@ -219,7 +222,7 @@ shows. Give it an `accessibility_label` when that isn't enough on its own, such 
 computer by voice say what they see:
 
 ```elixir
-<UI.button id={"delete-#{invoice.id}"} label="Delete" accessibility_label={"Delete invoice #{invoice.number}"} phx-click={"delete:#{invoice.id}"} />
+<UI.button id={"delete-#{invoice.id}"} label="Delete" accessibility_label={"Delete invoice #{invoice.number}"} on_click={{:delete, invoice.id}} />
 ```
 
 An input, select, slider, list, tree or table doesn't show its `label`: it is only the name.
@@ -236,7 +239,7 @@ state. The selected tab is the single Tab stop; Left/Up and Right/Down move and
 select with wrapping, Home/End select endpoints, and Enter/Space activate the
 focused tab. Pointer selection focuses the chosen tab. Disabled tab bars expose
 disabled semantics and install no pointer, keyboard, Tab, or accessible Click
-action. Every activation path emits the same controlled `phx-change` value.
+action. Every activation path emits the same controlled `on_change` value.
 
 ```elixir
 <UI.tabs
@@ -244,14 +247,14 @@ action. Every activation path emits the same controlled `phx-change` value.
   value={@section}
   options={[{"General", "general"}, {"Advanced", "advanced"}]}
   variant="underline"
-  phx-change="section_changed"
+  on_change={:section_changed}
 />
 
 <UI.accordion
   id="details"
   expanded={@expanded}
   multiple={true}
-  phx-change="details_changed"
+  on_change={:details_changed}
 >
   <UI.accordion_item id="account" title="Account">
     <text>Account details</text>
@@ -265,8 +268,8 @@ action. Every activation path emits the same controlled `phx-change` value.
   min={0}
   max={100}
   step={5}
-  phx-change="volume_changed"
-  phx-release="volume_released"
+  on_change={:volume_changed}
+  on_release={:volume_released}
 />
 <UI.split
   id="workspace-split"
@@ -274,7 +277,7 @@ action. Every activation path emits the same controlled `phx-change` value.
   sizes={@split_sizes}
   min_sizes={[180, 320]}
   resize_request={@split_resize_request}
-  phx-change="workspace_resized"
+  on_change={:workspace_resized}
 >
   <div>Navigation</div>
   <div>Content</div>
@@ -284,13 +287,13 @@ action. Every activation path emits the same controlled `phx-change` value.
 Tab changes carry one string value. Accordion changes carry an ordered list of
 expanded item IDs. A slider label names the accessibility group around the
 native slider, which exposes its controlled value, range, step, and orientation.
-Slider changes are continuous and `phx-release` fires once
+Slider changes are continuous and `on_release` fires once
 pointer interaction ends. Linear and logarithmic slider scales are supported.
 
 A split has exactly two children and a horizontal or vertical native resize
 axis. `sizes`, `min_sizes`, and `max_sizes` are bounded two-element pixel lists.
 The display owns pointer drag mechanics and emits the resulting two sizes
-through `phx-change`; applications persist those values in assigns. Controlled
+through `on_change`; applications persist those values in assigns. Controlled
 sizes are not reapplied during ordinary rerenders, which avoids resetting an
 active drag. Increment the monotonic `resize_request` token to programmatically
 apply `sizes`. This primitive carries no sidebar, editor, dock, or persistence
@@ -326,8 +329,8 @@ application-controlled focus boolean:
 <button
   id="search-trigger"
   focus_request={@trigger_focus_request}
-  phx-focus="trigger-focused"
-  phx-blur="trigger-blurred"
+  on_focus={:trigger_focused}
+  on_blur={:trigger_blurred}
 >
   ...
 </button>
@@ -335,12 +338,12 @@ application-controlled focus boolean:
 
 Increment `focus_request` to request native focus once. Rerendering with the
 same token does not steal focus again. Native pointer and keyboard focus remain
-native state and emit `phx-focus`/`phx-blur` only when focus actually changes.
-The event value contains the stable element ID:
+native state and emit `on_focus`/`on_blur` only when focus actually changes.
+The tag says which element it was:
 
 ```elixir
-%{type: :focus, value: %{id: "search-trigger"}}
-%{type: :blur, value: %{id: "search-trigger"}}
+def handle_info({:focus, :trigger_focused, _info}, socket), do: {:noreply, assign(socket, hint: true)}
+def handle_info({:blur, :trigger_blurred, _info}, socket), do: {:noreply, assign(socket, hint: false)}
 ```
 
 The first generic contract supports `<button>`, low-level `<text_input>`,
@@ -350,11 +353,26 @@ intentionally unsupported.
 
 Use `<text_input>` only for an unlabelled low-level single-line primitive.
 Ordinary forms should prefer `<UI.input>`; revisioned editor and composer
-surfaces should use `<text_surface>`. A view may leave its `value` alone and keep the
-text elsewhere: what the user typed stays until the view renders another `value`. In a
-`<UI.input>` the same value again refuses the edit. Use that one for a field the view
-clears: a `<text_input>` that rendered `""` last may keep its text when the view renders
-`""` again. In a `Hob.Window` both refuse
-([Windows and their processes](../concepts/processes.md)). Give it an `id` so it keeps
+surfaces should use `<text_surface>`. To refuse an edit render the same `value` again
+([Windows and their processes](processes.html)). Give it an `id` so it keeps
 its focus and caret when elements above it come and go. It draws its placeholder in its
 text colour, faded, and aligns its text with `text-center` / `text-right`.
+
+## In a `Hob.View`
+
+The elements are the same. An event has another name, and the text in it comes to
+`handle_event(name, event, assigns)`:
+
+| In a window | In a view | `event.value` |
+| --- | --- | --- |
+| `on_change={:name}` | `phx-change="name"` | The value, as in a window |
+| `on_submit={:save}` | `phx-submit="save"` | The text |
+| `on_search={:frameworks}` | `phx-search="frameworks"` | The text |
+| `on_release={:volume}` | `phx-release="volume"` | The number |
+| `on_click={:save}` | `phx-click="save"` | None, or `%{modifiers: modifiers}` with keys held |
+| `on_focus={:field}`, `on_blur={:field}` | `phx-focus="field"`, `phx-blur="field"` | `%{id: id}`, the element's |
+
+A view may leave the `value` of a `<text_input>` alone and keep the text elsewhere: what the user typed stays
+until the view renders another `value`. In a `<UI.input>` the same value again refuses the edit. Use that one
+for a field the view clears: a `<text_input>` that rendered `""` last may keep its text when the view renders
+`""` again.

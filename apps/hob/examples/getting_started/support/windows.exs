@@ -12,7 +12,7 @@ defmodule GettingStarted.Windows.Main do
   @impl true
   def render(assigns) do
     ~HOB"""
-    <div class="flex flex-col w-full h-full gap-4 p-4 bg-white">
+    <div class="flex flex-col w-full h-full gap-4 p-4">
       <text>Each note opens in a window of its own</text>
       <div class="flex gap-2">
         <.button :for={title <- @titles} id={title} on_click={{:open, title}}>{title}</.button>
@@ -40,7 +40,7 @@ defmodule GettingStarted.Windows.Note do
   @impl true
   def render(assigns) do
     ~HOB"""
-    <div class="flex flex-col w-full h-full gap-4 p-4 bg-white">
+    <div class="flex flex-col w-full h-full gap-4 p-4">
       <.input id="text" label={@title} value={@text} on_change={:text} />
       <text :if={@asked} class="text-red-600">Close it again to lose the text</text>
       <div class="flex">
