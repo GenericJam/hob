@@ -911,12 +911,17 @@ defmodule Hob.Template do
       |> Control.problem(called, written(attrs, slots, children, drawn_by), others)
       |> control_error!(attrs, slots, meta, caller)
 
+      # On a component of the app, `class` may be anything.
+      Classes.check(attrs, caller)
+
       for slot <- slots do
         {slot_name, attrs, children} = slot_parts(slot)
 
         control.slots[String.to_existing_atom(slot_name)]
         |> Control.problem("<:#{slot_name}> of #{called}", written(attrs, [], children, drawn_by))
         |> control_error!(attrs, [], slot_meta(slot), caller)
+
+        Classes.check(attrs, caller)
       end
     end
 
@@ -967,7 +972,7 @@ defmodule Hob.Template do
   defp fixed?({:string, text, _meta}), do: text != ""
 
   defp fixed?({:expr, code, _meta}) do
-    case Code.string_to_quoted(code) do
+    case Code.string_to_quoted(code, emit_warnings: false) do
       {:ok, value} -> value not in [nil, ""] and Macro.quoted_literal?(value)
       {:error, _told_when_it_is_compiled} -> false
     end
@@ -1090,7 +1095,11 @@ defmodule Hob.Template do
           if String.starts_with?(name, "ui_") do
             "native component tag <#{name}> is internal; use #{component_builder(name)}"
           else
-            UnknownTag.message(name, ["template" | Map.keys(@primitive_tag_lookup)])
+            UnknownTag.message(
+              name,
+              ["template" | Map.keys(@primitive_tag_lookup)],
+              Events.drawn_by(caller)
+            )
           end
 
         raise CompileError,
@@ -1130,6 +1139,7 @@ defmodule Hob.Template do
   defp compile_tag_attrs(tag, meta, attrs, caller) do
     type = tag_atom(tag, caller, meta)
     compiled = compile_attrs(attrs, caller)
+    Classes.check(attrs, caller)
 
     drawn_by = Events.drawn_by(caller)
 
@@ -1167,8 +1177,6 @@ defmodule Hob.Template do
         "unknown Hob template directive #{name}; supported: :if, :else, :for and :key"
       )
     end
-
-    Classes.check(attrs, caller)
 
     attrs
     |> Enum.map(fn {name, value, _meta} ->

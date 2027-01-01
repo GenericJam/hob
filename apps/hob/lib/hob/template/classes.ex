@@ -14,41 +14,73 @@ defmodule Hob.Template.Classes do
   @spec check([tuple()], Macro.Env.t()) :: :ok
   def check(attrs, caller) do
     for {"class", value, meta} <- attrs,
-        {text, line} <- written(value, meta[:line] || caller.line),
-        {row, offset} <- Enum.with_index(String.split(text, "\n")),
-        class <- Tailwind.normalize(row).unknown,
-        do: tell(Tailwind.policy(true), class, %{caller | line: line + offset})
+        {text, line, column} <- written(value, meta),
+        {class, row, at} <- unknown(text),
+        do: tell(Tailwind.policy(true), class, place(caller, line + row, column, row, at))
 
     :ok
   end
 
-  defp tell(:keep, _class, _env), do: :ok
-  defp tell(:warn, class, env), do: IO.warn(UnknownClass.message(class), env)
+  defp tell(:keep, _class, _place), do: :ok
+  defp tell(:warn, class, place), do: IO.warn(UnknownClass.message(class), place)
 
-  defp tell(:error, class, env) do
+  defp tell(:error, class, place) do
     raise CompileError,
-      file: env.file,
-      line: env.line,
+      file: place[:file],
+      line: place[:line],
       description: UnknownClass.message(class)
   end
 
+  # Each once, with the line of the text it is in and how far into that line.
+  defp unknown(text) do
+    rows = text |> String.split("\n") |> Enum.with_index()
+
+    for class <- Enum.uniq(Tailwind.normalize(text).unknown) do
+      {line, row} = Enum.find(rows, fn {line, _row} -> class in String.split(line, ~r/\s+/) end)
+      [before | _rest] = Regex.split(~r/(?<!\S)#{Regex.escape(class)}(?!\S)/, line, parts: 2)
+      {class, row, String.length(before)}
+    end
+  end
+
+  # How far the later lines of a text are indented in the file isn't known here.
+  defp place(caller, line, column, row, at) do
+    place = [
+      file: caller.file,
+      line: line,
+      module: caller.module,
+      function: caller.function,
+      column: if(column && row == 0, do: column + at)
+    ]
+
+    Enum.reject(place, &match?({_name, nil}, &1))
+  end
+
   # Each text that is a class attribute, or an entry of its list, as a whole.
-  defp written({:string, text, _meta}, line), do: [{text, line}]
+  defp written({:string, text, _meta}, meta),
+    do: [{text, meta[:line], meta[:column] && meta[:column] + String.length(~s(class="))}]
 
-  defp written({:expr, code, meta}, line) do
-    encoder = fn literal, meta -> {:ok, {:__block__, meta, [literal]}} end
+  defp written({:expr, code, meta}, _attribute) do
+    options = [
+      line: meta[:line],
+      column: meta[:column],
+      columns: true,
+      # It is parsed again when it is compiled.
+      emit_warnings: false,
+      literal_encoder: fn literal, meta -> {:ok, {:__block__, meta, [literal]}} end
+    ]
 
-    case Code.string_to_quoted(code, line: meta[:line] || line, literal_encoder: encoder) do
+    case Code.string_to_quoted(code, options) do
       {:ok, ast} -> texts(ast)
       {:error, _told_when_it_is_compiled} -> []
     end
   end
 
-  defp written(_none, _line), do: []
+  defp written(_none, _meta), do: []
 
   # Only where the value of the whole expression can come from. What is compared, matched or handed to
   # a function is no class.
-  defp texts({:__block__, meta, [text]}) when is_binary(text), do: [{text, meta[:line]}]
+  defp texts({:__block__, meta, [text]}) when is_binary(text),
+    do: [{text, meta[:line], meta[:column] && meta[:column] + 1}]
 
   defp texts({:__block__, _meta, [entries]}) when is_list(entries),
     do: Enum.flat_map(entries, &texts/1)
@@ -57,7 +89,7 @@ defmodule Hob.Template.Classes do
 
   defp texts({:sigil_w, _sigil, [{:<<>>, meta, [text]}, modifiers]})
        when is_binary(text) and modifiers in [[], ~c"s"],
-       do: [{text, meta[:line]}]
+       do: [{text, meta[:line], meta[:column] && meta[:column] + String.length("~w(")}]
 
   defp texts({operator, _meta, [_condition, value]}) when operator in [:&&, :and],
     do: texts(value)
