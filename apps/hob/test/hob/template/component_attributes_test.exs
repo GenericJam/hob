@@ -74,7 +74,7 @@ defmodule Hob.Template.ComponentAttributesTest do
       literal =
         Enum.map_join(given, " ", fn {name, value} -> ~s(#{name}="#{entities(value)}") end)
 
-      braces = Enum.map_join(given, " ", fn {name, value} -> "#{name}={#{inspect(value)}}" end)
+      braces = Enum.map_join(given, " ", fn {name, value} -> "#{name}={#{code(value)}}" end)
 
       for attributes <- [literal, braces] do
         assert component("<.given #{attributes} />") == Map.put(wanted, :children, [])
@@ -113,6 +113,10 @@ defmodule Hob.Template.ComponentAttributesTest do
 
     assigns
   end
+
+  # LiveView's tokenizer counts braces inside strings too, so `style={"}"}` ends at the first one.
+  defp code(text),
+    do: text |> inspect() |> String.replace("{", "\\x7B") |> String.replace("}", "\\x7D")
 
   defp entities(text), do: text |> String.replace("&", "&amp;") |> String.replace(~s("), "&quot;")
 end

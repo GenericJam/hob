@@ -115,6 +115,8 @@ nested. That goes for every element, control and slot that takes a class:
   The attributes that name an id take either as well: `selected`, `reveal`, `expanded` of an accordion,
   `parent_id`, `scroll_to`, `drag_id`, `selected_column` and `sort_column`.
 - Attributes can't be spread (`<div {@rest}>`); it is a compile error.
+- Braces are counted in `{...}`, also those inside a string. A single one is written as `\x7B` or `\x7D`:
+  `title={"\x7B"}` for `{`. As an attribute in quotes it can stand as it is: `title="{"`.
 
 ## Text between the tags
 
