@@ -4,6 +4,7 @@ defmodule Hob.ElementTest do
 
   alias Hob.Element
   alias Hob.Element.RefusedError
+  alias Hob.ShownText
   alias Hob.Text.BlockProjection
   alias Hob.Text.InlineProjection
   alias Hob.Text.Position
@@ -11,15 +12,15 @@ defmodule Hob.ElementTest do
   @cafe <<"caf", 233, ".jpg">>
   @shown "caf\uFFFD.jpg"
 
-  property "a text may be any bytes: what is UTF-8 stays, the rest is shown as U+FFFD" do
+  property "a text may be any bytes: what is UTF-8 stays, the rest and a zero byte is shown as U+FFFD" do
     check all bytes <- one_of([binary(), string(:printable), bytes_in_text()]) do
       field = %Element{type: :text_input, attrs: [id: "field", value: bytes, placeholder: bytes]}
       payload = Element.to_payload(%Element{type: :div, children: [bytes, field]})
       assert %{children: [text, %{attrs: %{value: value, placeholder: placeholder}}]} = payload
 
       assert text == value and text == placeholder
-      assert String.valid?(text)
-      if String.valid?(bytes), do: assert(text == bytes)
+      assert ShownText.plain?(text)
+      if ShownText.plain?(bytes), do: assert(text == bytes)
       # A field sends what it shows. Kept by the app and shown again it is the same: no edit.
       assert Element.to_payload(text) == text
     end
@@ -66,6 +67,25 @@ defmodule Hob.ElementTest do
         end
 
       refute error.message =~ "caf"
+    end
+  end
+
+  test "a zero byte is shown as U+FFFD, refused in an ID, and left alone in what is copied" do
+    zero = <<"a", 0, "b">>
+    shown = "a\uFFFDb"
+    position = %Position{line: 0, utf16_offset: 0}
+
+    attrs = [id: "a", label: zero, clipboard_text: zero]
+    button = Element.to_payload(%Element{type: :ui_button, attrs: attrs, children: [zero]})
+    assert %{attrs: %{label: ^shown, clipboard_text: ^zero}, children: [^shown]} = button
+
+    assert InlineProjection.new(position, zero).text == shown
+    assert BlockProjection.new(0, zero).text == shown
+
+    for attrs <- [[id: zero], [id: "a", drag_id: zero]] do
+      assert_raise RefusedError, ~r/zero byte/, fn ->
+        Element.to_payload(%Element{type: :div, attrs: attrs})
+      end
     end
   end
 

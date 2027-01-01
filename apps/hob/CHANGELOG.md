@@ -183,6 +183,10 @@
 - `Hob.Storage.solve/4` replaces no database another program is writing to. That program lost what it was
   writing if the file wasn't in WAL mode. (#90)
 - `Hob.Storage` refuses a repo that isn't for SQLite, and a `:busy_timeout` that is no number, by name. (#90)
+- On Windows a window that the app brings to the front no longer presses Alt for it. That gave the keyboard
+  to a menu bar, also to the one of another program that was in front. (#65)
+- On Windows with two displays of different scales, a window could open smaller or larger than it was
+  asked for, by the ratio of the two: two thirds of its size from 150 % to 100 %. (#65)
 - `Hob.Windows` starts in a script that can load Mix and doesn't run it. (#83)
 - In production, neither the reason why the native side couldn't be followed nor the file in a stacktrace
   an app made up can bring data into a log. (#83)
@@ -193,6 +197,10 @@
   blocks are now a compile error that says what to write. `<%!-- a comment --%>` draws nothing.
 - A syntax error in an expression of `~HOB` names the file. It said `nofile`.
 - An attribute without a value (`<UI.input multiline />`) is `true`. It crashed the compiler.
+- A zero byte in a shown text no longer ends accessibility on Linux. D-Bus can't carry one, so a screen
+  reader got nothing more from the app until it was restarted. A file's contents in a `<text>` were
+  enough. It is shown as `\uFFFD`, as what isn't UTF-8 is: in texts, labels, values and titles. An ID
+  with one raises. `clipboard_text` is copied as it is.
 
 ## 0.1.0-rc.2 - 2026-12-31
 

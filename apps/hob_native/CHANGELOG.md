@@ -5,7 +5,8 @@
 ### Added
 
 - `Hob.Native.GPUI` draws an app light or dark as the system is, from its first picture, and looks up the
-  named colours of `Hob.Theme` as it draws. (GenericJam/hob#109)
+  named colours of `Hob.Theme` as it draws. The title bar the system draws goes with it, on Windows also
+  against the system's mode and at once. (GenericJam/hob#109)
 - `Hob.Display.Native` takes `theme: :system`, also in `set_theme/2`, and `theme_colors` has `card`, `accent`
   and, as another name for `danger`, `destructive`. (GenericJam/hob#109)
 - `Hob.Native.GPUI` shows the windows of `Hob.Windows`. Each has a native event queue of its own,
@@ -46,6 +47,9 @@
   scrolls, and after a scroll the rows before it aren't told first. (#104)
 - A list asks for its rows again when its `phx-range` has another name, and places (`phx-bounds-change`,
   `phx-scroll` and those of a `text_surface`) are told again. (#63)
+- On Linux no text with a zero byte is handed to AT-SPI, where it ended accessibility for the whole app.
+  In a `text_surface`, whose document stays as it is, a screen reader gets a space for it. Pasted into a field
+  it becomes `\uFFFD`.
 
 ## 0.1.0-rc.2 - 2026-12-31
 
