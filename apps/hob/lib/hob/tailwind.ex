@@ -8,6 +8,9 @@ defmodule Hob.Tailwind do
   Without it, one that stands in a template is a warning of the compiler, and one
   that is known only when it is drawn is logged in development.
 
+  Colours are Tailwind's (`bg-slate-900`), any (`bg-[#0f172a]`), or those of `Hob.Theme`, which change
+  with the app's light or dark theme (`bg-background`, `text-muted-foreground`).
+
   State variants build the `states` style (`Hob.StateStyle`): `hover:`, `active:`,
   `focus:`, `focus-visible:`, `focus-within:`, `group-hover:` and `group-active:`, with
   `group` marking the group (`group/name` and `group-hover/name:` for a named one). A
@@ -481,10 +484,14 @@ defmodule Hob.Tailwind do
   end
 
   defp fetch_color(value) do
-    case Hob.Tailwind.Palette.fetch(value) do
-      {:ok, color} -> {:ok, color}
-      :error -> parse_arbitrary_color(value)
-    end
+    with :error <- Hob.Tailwind.Palette.fetch(value),
+         :error <- theme_color(value),
+         do: parse_arbitrary_color(value)
+  end
+
+  # The name stays one until it is drawn: its colour depends on the theme.
+  defp theme_color(value) do
+    with {:ok, color} <- Hob.Theme.fetch(value), do: {:ok, {:theme, color, 100}}
   end
 
   defp parse_arbitrary_color("[#" <> rest) do
@@ -512,6 +519,7 @@ defmodule Hob.Tailwind do
   end
 
   defp apply_color_alpha(color, nil), do: {:ok, color}
+  defp apply_color_alpha({:theme, color, 100}, percentage), do: {:ok, {:theme, color, percentage}}
 
   defp apply_color_alpha({:rgb, rgb}, percentage),
     do: {:ok, {:rgba, Bitwise.bsl(rgb, 8) + alpha_channel(percentage)}}

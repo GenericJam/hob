@@ -15,7 +15,9 @@ defmodule MyApp.ChatWindow do
   @impl true
   def mount(_args, _session, socket) do
     messages = [%{id: 1, text: "Hello"}]
-    {:ok, assign(socket, messages: messages, draft: "", next_id: 2, follow_request: 0)}
+
+    {:ok,
+     assign(socket, messages: messages, draft: "", next_id: 2, follow_request: 0, above: 0)}
   end
 
   @impl true
@@ -28,6 +30,7 @@ defmodule MyApp.ChatWindow do
         alignment="bottom"
         follow="tail"
         follow_request={@follow_request}
+        on_range={:in_sight}
         class="h-[360px]"
       >
         <.virtual_item :for={message <- @messages} id={message.id} revision={0}>
@@ -35,13 +38,19 @@ defmodule MyApp.ChatWindow do
         </.virtual_item>
       </.virtual_collection>
       <.input id="draft" label="Message" value={@draft} on_change={:draft} on_submit={:send} />
-      <text class="text-sm text-slate-500">{length(@messages)} messages</text>
+      <text class="text-sm text-muted-foreground">
+        {length(@messages)} messages, {@above} of them above
+      </text>
     </div>
     """
   end
 
   @impl true
   def handle_info({:change, :draft, draft}, socket), do: {:noreply, assign(socket, draft: draft)}
+
+  def handle_info({:range, :in_sight, %{first: first}}, socket),
+    do: {:noreply, assign(socket, above: first)}
+
   def handle_info({:submit, :send, ""}, socket), do: {:noreply, socket}
 
   def handle_info({:submit, :send, text}, socket) do
@@ -55,7 +64,8 @@ end
 ```
 
 Only the messages in sight are drawn, but all of them are in every tree the window renders. For many
-thousands take a [source-backed list](#source-backed-lists). A new `follow_request` brings the reader to the end.
+thousands take a [source-backed list](#source-backed-lists). `on_range` tells which are in sight, so at
+`first: 0` a chat can load older ones. A new `follow_request` brings the reader to the end.
 
 To open it: `Hob.Windows.open(windows, :chat, MyApp.ChatWindow)`, as in
 [Your first application](first-application.html#a-window).

@@ -216,6 +216,24 @@ defmodule Hob.Test do
     do: Window.press_shortcut(window, key)
 
   @doc """
+  Turns the system light or dark, for the app of this `Hob.Window` only, and returns the window:
+
+      assert window |> system_appearance(:dark) |> appearance() == :dark
+
+  In a test the system is light until then, whatever the computer's is. An app with a fixed
+  `:appearance` (`Hob.Windows`) stays as it is, and its windows aren't told. What a class of
+  `Hob.Theme` is now stands beside the style in `tree/1`:
+  `find!(tree(window), id: "card").attrs.colors` is `%{background: "card #0a0a0a"}`.
+  """
+  @spec system_appearance(Window.t(), :light | :dark) :: Window.t()
+  def system_appearance(%Window{} = window, appearance) when appearance in [:light, :dark],
+    do: Window.system_appearance(window, appearance)
+
+  @doc "Whether the app of a `Hob.Window` is drawn `:light` or `:dark`."
+  @spec appearance(Window.t()) :: :light | :dark
+  def appearance(%Window{} = window), do: Window.appearance(window)
+
+  @doc """
   The `id` of the element a `Hob.Window` last gave the focus with `Hob.Socket.focus/2`, if that is on
   the screen, or `nil`. Where a person has clicked since isn't known here.
   """

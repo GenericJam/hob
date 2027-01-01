@@ -231,13 +231,13 @@ pub fn apply(element: gpui::Div, style: Style) -> gpui::Div {
     };
     match style.background {
         Some(value) => {
-            element = element.bg(gpui::rgba(value));
+            element = element.bg(gpui::rgba(value.drawn()));
         }
         _ => {}
     };
     match style.color {
         Some(value) => {
-            element = element.text_color(gpui::rgba(value));
+            element = element.text_color(gpui::rgba(value.drawn()));
         }
         _ => {}
     };
@@ -444,7 +444,7 @@ pub fn apply(element: gpui::Div, style: Style) -> gpui::Div {
     };
     match style.border_color {
         Some(value) => {
-            element = element.border_color(gpui::rgba(value));
+            element = element.border_color(gpui::rgba(value.drawn()));
         }
         _ => {}
     };
