@@ -47,7 +47,7 @@ defmodule Hob.Inspector.Locator do
   def parse([x, y]) when is_number(x) and is_number(y), do: {:point, {x / 1, y / 1}}
   # An element's id as the app may write it, `id={note.id}`.
   def parse(id) when is_integer(id), do: parse(%{test_id: Hob.Schema.id_text(id)})
-  def parse(text) when is_binary(text), do: {:string, text}
+  def parse(text) when is_binary(text), do: {:string, Hob.Element.Name.readable(text)}
   def parse(selector) when is_list(selector) and selector != [], do: parse(Map.new(selector))
 
   def parse(%{} = selector) when map_size(selector) > 0 do
@@ -64,7 +64,7 @@ defmodule Hob.Inspector.Locator do
           "a selector needs more than nth/exact/position: #{inspect(selector)}"
         )
 
-    {:selector, Map.replace_lazy(selector, :test_id, &Hob.Schema.id_text/1)}
+    {:selector, Map.replace_lazy(selector, :test_id, &id/1)}
   end
 
   def parse({:point, _} = parsed), do: parsed
@@ -78,6 +78,10 @@ defmodule Hob.Inspector.Locator do
           "a target is an element id, label or text, [x, y], or a selector map with #{keys}; " <>
             "not #{inspect(other)}"
   end
+
+  # A file's name, as the window's author wrote it, is found too (`Hob.Element.Name`).
+  defp id(id) when is_binary(id), do: Hob.Element.Name.readable(id)
+  defp id(id), do: Hob.Schema.id_text(id)
 
   defp key(key) when is_atom(key) and key in @keys, do: key
 

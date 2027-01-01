@@ -27,6 +27,7 @@ defmodule Hob.Window.Server do
 
   require Logger
 
+  alias Hob.Element.Name
   alias Hob.Event.Tag
   alias Hob.Socket
   alias Hob.Window.Async
@@ -878,6 +879,8 @@ defmodule Hob.Window.Server do
 
   # A disabled field would take the keys and do nothing with them.
   defp perform_one({:focus, id}, state) do
+    id = Name.encode(id)
+
     if disabled?(state.frame.tree, id) do
       warn_of_missed_focus(id, state)
     else

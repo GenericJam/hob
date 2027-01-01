@@ -344,6 +344,10 @@ defmodule Hob.Window.ServerTest do
       assert [{:update, %{tree: %{count: 1}}, 1}, {:focus_element, "field"}] =
                id |> Fake.log() |> Enum.take(-2)
 
+      # As it stands in the tree.
+      Fake.click(id, &Socket.focus(&1, <<"caf", 233>>))
+      assert_receive {:hob_fake, :focus_element, ^id, "\\x:caf\\xE9"}
+
       log =
         capture_log(fn ->
           Fake.push(id, {:window, :focus_missed, "field"})
