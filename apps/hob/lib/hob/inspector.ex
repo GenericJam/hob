@@ -219,7 +219,7 @@ defmodule Hob.Inspector do
   those of the list below its header) has `scroll`: its `offset` (how far its content is
   scrolled) and `max` (how far it can be), `[x, y]` in points, and its scrollbar's
   `thumb` `[x, y, width, height]` while one is drawn (drag it to scroll), `thumb_x` that of
-  the one at the bottom.
+  the one at the bottom (a `Hob.UI.data_table/1`'s isn't named).
   """
   @spec layout(GenServer.server(), keyword()) :: map()
   def layout(runtime, opts \\ []) do

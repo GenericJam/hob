@@ -167,8 +167,9 @@ impl Scrolling {
     }
 
     /// Whether `key` moved the content.
-    fn by_key(&self, key: &str, shift: bool, line: f32) -> bool {
-        let (offset, size, max) = (self.handle.offset(), self.handle.bounds().size, self.max());
+    fn by_key(&self, key: &str, shift: bool, line: f32, bars: Bars) -> bool {
+        let size = bars.inner(self.handle.bounds()).size;
+        let (offset, max) = (self.handle.offset(), self.max());
         let at = (
             (-f32::from(offset.x)).clamp(0.0, max.0),
             (-f32::from(offset.y)).clamp(0.0, max.1),
@@ -340,7 +341,7 @@ impl KeyboardStop {
         } else {
             element
         };
-        let (focus, scrolling) = (self.focus, self.scrolling);
+        let (focus, scrolling, state) = (self.focus, self.scrolling, self.state);
         element.on_key_down(move |event, window, cx| {
             let keystroke = &event.keystroke;
             let modifiers = gpui::Modifiers {
@@ -351,7 +352,8 @@ impl KeyboardStop {
             if modifiers.modified() || (keystroke.key == "space" && !focus.is_focused(window)) {
                 return;
             }
-            if scrolling.by_key(&keystroke.key, keystroke.modifiers.shift, LINE * ui_scale) {
+            let (shift, bars) = (keystroke.modifiers.shift, state.borrow().shown);
+            if scrolling.by_key(&keystroke.key, shift, LINE * ui_scale, bars) {
                 window.refresh();
                 cx.stop_propagation();
             }

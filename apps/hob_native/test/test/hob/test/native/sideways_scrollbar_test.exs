@@ -98,6 +98,13 @@ defmodule Hob.Test.Native.SidewaysScrollbarTest do
              last_scrolled(ui)
   end
 
+  test "a page by key is one of what the bar at the bottom leaves", %{ui: ui} do
+    show(ui, class: "overflow-auto", width: 390, height: 280)
+    press(ui, "tab")
+    press(ui, "pagedown")
+    assert_in_delta elem(at(ui), 1), -0.875 * 90, 0.5
+  end
+
   test "scrolled to an element it shows all of it, beside both bars", %{ui: ui} do
     both = [class: "overflow-auto", bar: true, width: 390, height: 280]
     show(ui, both)
