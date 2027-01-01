@@ -137,6 +137,16 @@ defmodule Hob.Window.ShownTest do
         do: assert(%{shut: %{type: :div}} = inside(written(styled(class))))
   end
 
+  test "a control takes no state style, so its group doesn't show it" do
+    assigns = %{class: "invisible group-hover:visible"}
+    shut = fn tree -> tree |> written() |> Shown.entries() |> List.last() |> Map.fetch!(:shut) end
+
+    assert %{type: :ui_button} =
+             shut.(~HOB|<Hob.UI.button id="in" label="In" class={@class} on_click={:in} />|)
+
+    assert shut.(~HOB|<button id="in" class={@class} on_click={:in}></button>|) == nil
+  end
+
   test "disabled is only about the element itself" do
     assigns = %{}
 

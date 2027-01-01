@@ -317,6 +317,7 @@ fn render_variable_item(
         item.index,
         &item.id,
         "ui_virtual_item",
+        None,
         false,
         &runtime,
         window_id,

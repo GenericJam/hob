@@ -177,6 +177,20 @@
 
 ### Fixed
 
+- On Linux, screen readers are told that a button, a tab, a tree, an item of a menu or the sidebar, the head
+  of an accordion or a row is disabled. AccessKit's adapter said it of some kinds of control only. And the
+  trigger of a disabled `UI.Overlay.dropdown_menu` and a `UI.button` with `loading` say it on all systems. (#124)
+- Screen readers aren't told of what is `hidden` or `invisible`, nor of what is in it. With `invisible
+  group-hover:visible` they are, since it can be clicked. (#125)
+- `Hob.Test` refuses a click on a control of `Hob.UI` with `invisible group-hover:visible`. Controls take no
+  state styles, so nobody ever sees it. (#125)
+- The inspector says of a control in a disabled list or accordion that it is enabled, since it takes its
+  clicks, and of a `UI.button` with `loading` that it isn't. An agent could not click the one and tried the
+  other. (#96)
+- `UI.code_viewer` and its lines are in the inspector's layout and found by their ids, as other lists. Tests
+  with `native:` find the viewer by its id. (#96)
+- A click of the inspector scrolls to its target once what covered the list is gone, as a select that was
+  closing. It gave up after twenty turns of the wheel, in less than half a second, and waited out its time. (#91)
 - On a Mac a disabled menu item is grey and can't be chosen, also in the menus of a `Hob.Runtime`. It looked
   like any other. (#65)
 - At a UI scale other than 1 the controls of `Hob.UI` take as much room as they are drawn with. Fields,

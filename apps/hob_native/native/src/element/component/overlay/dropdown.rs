@@ -161,6 +161,9 @@ pub(crate) fn render(
         .role(Role::Button)
         .aria_label(accessibility.label)
         .aria_expanded(accessibility.expanded)
+        .a11y_synthetic_children(crate::element::component::uniform_collection::say_disabled(
+            disabled,
+        ))
         .track_focus(&trigger_focus.clone().tab_stop(!disabled))
         .on_mouse_down(MouseButton::Left, move |_event, window, cx| {
             if disabled {

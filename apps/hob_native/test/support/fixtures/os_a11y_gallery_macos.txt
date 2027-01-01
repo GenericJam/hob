@@ -1,12 +1,4 @@
 accordion | state | button "Account" #account: NSAccessibility gives its state as expanded false
-code_viewer | extra | list "Runtime diff": NSAccessibility exposes it; the inspector has no such node
-code_viewer | extra | text "@@ -74,6 +74,10 @@ def refresh(runtime) do": NSAccessibility exposes it; the inspector has no such node
-code_viewer | extra | text "Line 74:    {:ok, snapshot} = Session.snapshot(session)": NSAccessibility exposes it; the inspector has no such node
-code_viewer | extra | text "Line 75: +  with {:ok, snapshot} <- Session.refresh(session),": NSAccessibility exposes it; the inspector has no such node
-code_viewer | extra | text "Line 75: -  Display.sync(display, snapshot)": NSAccessibility exposes it; the inspector has no such node
-code_viewer | extra | text "Line 76: +       :ok <- Display.sync(display, snapshot) do": NSAccessibility exposes it; the inspector has no such node
-code_viewer | extra | text "Line 77: +    {:ok, snapshot}": NSAccessibility exposes it; the inspector has no such node
-code_viewer | extra | text "Line 78: +  end": NSAccessibility exposes it; the inspector has no such node
 data_table | extra | text "184 ms": NSAccessibility exposes it; the inspector has no such node
 data_table | extra | text "38 ms": NSAccessibility exposes it; the inspector has no such node
 data_table | extra | text "54 ms": NSAccessibility exposes it; the inspector has no such node
