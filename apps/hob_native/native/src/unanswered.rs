@@ -269,7 +269,8 @@ fn button(
             ThemeColor::DestructiveForeground,
         ),
     };
-    let ring = color(ThemeColor::Ring);
+    // Seen on the red of Close too.
+    let ring = color(ThemeColor::PopoverForeground);
     gpui::div()
         .id(id)
         .role(gpui::Role::Button)

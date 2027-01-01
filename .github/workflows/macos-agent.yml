@@ -240,7 +240,7 @@ jobs:
           trap 'kill $app 2> /dev/null || true; cat artifacts/hangs.log' EXIT
 
           front() { osascript -e "tell application \"System Events\" to tell (first process whose frontmost is true) to $1" 2>&1; }
-          read_out() { mix hob.inspect eval '{:ok, r} = Hob.Native.GPUI.runtime(1); Hob.Native.Backend.os_accessibility(r, 1) |> inspect(limit: :infinity, printable_limit: :infinity)' 2>&1; }
+          read_out() { mix hob.inspect eval '{:ok, r} = Hob.Native.GPUI.runtime(1); {:ok, tree} = Hob.Native.Backend.os_accessibility(r, 1); for node <- tree.nodes, do: node |> Map.take([:role, :control_type, :title, :name, :focused]) |> Map.values()' 2>&1; }
           failed=0
           check() { if eval "$2"; then echo "OK   $1"; else echo "FAIL $1"; failed=1; fi; }
 
