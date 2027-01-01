@@ -168,7 +168,7 @@ defmodule Hob.Storage.Start do
     database = state.repo.config()[:database]
     backups = Path.join(Path.dirname(database), "backups")
     facts = %{database: database, file: database, copy: nil, backups: backups}
-    problem = Problem.complete(state.texts.(Problem.new(:updating, "", facts)))
+    problem = in_the_apps_words(Problem.new(:updating, "", facts), state.texts)
 
     with {:ok, state} <- open_window(%{state | problem: problem}) do
       {:ok, %{state | shown_until: System.monotonic_time(:millisecond) + @shown_for}}
@@ -286,7 +286,7 @@ defmodule Hob.Storage.Start do
   end
 
   defp go_on({:error, problem}, state) do
-    problem = Problem.complete(state.texts.(problem))
+    problem = in_the_apps_words(problem, state.texts)
     Logger.error(problem.title)
     # It can have some of the person's data in it, and an installed app logs from :info up.
     Logger.debug(problem.detail)
@@ -300,6 +300,23 @@ defmodule Hob.Storage.Start do
       state.stage -> {:ok, tell(state)}
       true -> open_window(state)
     end
+  end
+
+  # The app's function runs only when something is the matter, so its author may never have seen it
+  # fail. Then the person gets hob's words instead of no app at all.
+  defp in_the_apps_words(problem, texts) do
+    Problem.complete(texts.(problem))
+  catch
+    kind, value ->
+      what = if is_exception(value), do: inspect(value.__struct__), else: inspect(kind)
+
+      Logger.error(
+        "The function in texts: failed for a problem of the kind #{inspect(problem.kind)}: #{what}"
+      )
+
+      # It can have the problem in it, and with it some of the person's data.
+      Logger.debug(Exception.format(kind, value, __STACKTRACE__))
+      problem
   end
 
   defp open_window(%{problem: problem} = state) do

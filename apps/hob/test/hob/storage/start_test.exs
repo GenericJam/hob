@@ -418,6 +418,27 @@ defmodule Hob.Storage.StartTest do
       assert_receive :app_quit, 5_000
     end
 
+    test "is shown in hob's words if the app's function fails", context do
+      trouble(:retry, context)
+      only_damaged = fn %{kind: :damaged} = problem -> %{problem | title: "Kaputt"} end
+
+      for texts <- [
+            only_damaged,
+            fn _problem -> nil end,
+            fn problem -> %{problem | title: nil} end,
+            fn problem -> %{problem | choices: [retry: nil]} end,
+            fn problem -> %{problem | choices: [:retry]} end,
+            fn problem -> %{problem | words: %{copy: :copy}} end,
+            fn _problem -> throw(:out) end
+          ] do
+        log = capture_log(fn -> start!(context.migrations, texts: texts) end)
+        assert text(problem()) =~ "The update didn't work with your data"
+        assert text(problem()) =~ "Try again"
+        assert log =~ "The function in texts: failed for a problem of the kind :update_failed"
+        stop_supervised!({Storage, TestRepo})
+      end
+    end
+
     test "that is still there after the choice is said again, also aloud", context do
       trouble(:retry, context)
       start!(context.migrations)
@@ -537,6 +558,15 @@ defmodule Hob.Storage.StartTest do
       Gate.open_all(context.gate)
       assert assigns(main()).notes == [["first"]]
       refute Process.alive?(server)
+    end
+
+    test "is shown and done also if the app has no words for it", context do
+      only_damaged = fn %{kind: :damaged} = problem -> %{problem | title: "Kaputt"} end
+      log = capture_log(fn -> start_slow!(context, texts: only_damaged) end)
+      assert log =~ "The function in texts: failed for a problem of the kind :updating"
+      assert text(problem()) =~ "Your data is being updated"
+      Gate.open_all(context.gate)
+      assert assigns(main()).notes == [["first"]]
     end
 
     test "says all of it in the app's words", context do

@@ -80,11 +80,20 @@ defmodule Hob.Storage.Problem do
         }
   @type word :: :window_title | :working | :step | :closing | :failed | :copy | :copied
 
-  # With every word there, whatever the app has given.
+  # With every word there, whatever the app has given. Raises if the window couldn't show it.
   @doc false
   @spec complete(t()) :: t()
-  def complete(%__MODULE__{} = problem),
-    do: %{problem | words: problem.kind |> words() |> Map.merge(problem.words)}
+  def complete(%__MODULE__{title: title, text: text, choices: choices} = problem)
+      when is_binary(title) and is_binary(text) and is_list(choices) do
+    words = problem.kind |> words() |> Map.merge(problem.words)
+    labels = for {choice, label} when is_atom(choice) <- choices, do: label
+
+    unless length(labels) == length(choices) and
+             Enum.all?(labels ++ Map.values(words), &is_binary/1),
+           do: raise(ArgumentError, "a label in choices or one of words isn't a text")
+
+    %{problem | words: words}
+  end
 
   defp words(:updating), do: %{@words | window_title: "Updating your data"}
   defp words(_kind), do: @words

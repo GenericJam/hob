@@ -67,7 +67,8 @@ defmodule Hob.Storage do
     * `:then` - the children that need the data, in order, the app's windows among them. They end in
       the reverse order, the windows before the repo, with the last settings saved in between.
     * `:texts` - a function that gets the `Hob.Storage.Problem` and returns it with other words in
-      `:title`, `:text`, the labels of `:choices` and `:words`, all that the window says.
+      `:title`, `:text`, the labels of `:choices` and `:words`, all that the window says. If it raises, or returns something else, the window has hob's own
+      words, and the log says so.
     * `:migrations_path` - as for `migrate/2`.
     * `:show_update_after` - how many milliseconds an update takes before a window says "Your data is being
       updated", 1,000 by default. Without a screen, as in tests, the default is `:infinity`.

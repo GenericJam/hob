@@ -80,7 +80,12 @@ def problem(%{kind: :damaged} = problem) do
       words: %{working: "Einen Moment ...", failed: "Das hat nicht geklappt."}
   }
 end
+
+# The others stay English.
+def problem(problem), do: problem
 ```
+
+If the function raises, the window has hob's own words, and the log says for which `kind`.
 
 | `kind` | What happened | Choices |
 | --- | --- | --- |
