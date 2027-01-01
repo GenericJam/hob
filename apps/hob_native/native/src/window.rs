@@ -2852,7 +2852,10 @@ fn focus_once_drawn(
             // if it was drawn, and this one the app handles everywhere.
             .filter(|handle| window.is_action_available_in(&MenuCommand::default(), handle, cx));
         match handle {
-            Some(handle) if frames < FRAMES_FOR_FOCUS => handle.focus(window, cx),
+            Some(handle) if frames < FRAMES_FOR_FOCUS => {
+                handle.focus(window, cx);
+                window.reveal_focus();
+            }
             _ if frames > 0 => focus_once_drawn(window, runtime, window_id, id, frames - 1),
             _ => {
                 let _ = push_event(&runtime, NativeEvent::FocusMissed { window_id, id });

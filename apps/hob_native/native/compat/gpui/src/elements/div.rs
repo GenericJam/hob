@@ -2509,9 +2509,15 @@ impl Interactivity {
                             if left_out {
                                 window.a11y.nodes.leave_out();
                             }
+                            // HOB PATCH: what is brought into view in here (`src/reveal.rs`).
+                            let around = window.revealed.take();
                             let result = window.with_element_opacity(style.opacity, |window| {
                                 f(&style, scroll_offset, hitbox, window, cx)
                             });
+                            self.reveal(bounds, &style, window, cx);
+                            if window.revealed.is_none() {
+                                window.revealed = around;
+                            }
                             if left_out {
                                 window.a11y.nodes.leave_out_end();
                             }
@@ -2521,6 +2527,40 @@ impl Interactivity {
                 })
             },
         )
+    }
+
+    // HOB PATCH: bringing an element into view (`src/reveal.rs`).
+    /// Moves this element's content to show the one inside that is brought into view, or says
+    /// that it is this one.
+    fn reveal(&self, bounds: Bounds<Pixels>, style: &Style, window: &mut Window, cx: &mut App) {
+        if window.revealing.is_none() {
+            return;
+        }
+        #[cfg(any(test, all(debug_assertions, feature = "test-support")))]
+        let selector = self.debug_selector.as_deref();
+        #[cfg(not(any(test, all(debug_assertions, feature = "test-support"))))]
+        let selector = None;
+        let focus = self.tracked_focus_handle.as_ref().map(|handle| handle.id);
+
+        if let Some(mut inside) = window.revealed {
+            let Some(mask) = style.overflow_mask(bounds, window.rem_size()) else {
+                return;
+            };
+            if let Some(offset) = &self.scroll_offset
+                && inside.scroll(mask.bounds, style, &mut offset.borrow_mut())
+            {
+                // A refresh while the window is drawn does nothing.
+                window.defer(cx, |window, _cx| window.refresh());
+            }
+            inside.clip(mask.bounds);
+            window.revealed = Some(inside);
+        } else if window.reveals(focus, selector) {
+            window.revealed = Some(crate::reveal::Revealed::new(bounds));
+        } else {
+            return;
+        }
+        // For a `List` around it.
+        window.requested_autoscroll = window.revealed.map(|revealed| revealed.bounds());
     }
 
     fn should_insert_hitbox(&self, style: &Style, window: &Window, cx: &App) -> bool {

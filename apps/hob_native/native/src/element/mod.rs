@@ -690,7 +690,7 @@ fn request_native_focus(
 
 /// Focuses `handle` once the frame's other deferred work has run. A dialog or menu
 /// closing in the same render returns focus to where it opened from (in a deferral of
-/// its own); an element that asked for focus in that render must keep it.
+/// its own); an element that asked for focus in that render must keep it. It comes into view.
 #[cfg(feature = "real-gpui")]
 pub(crate) fn focus_after_frame(
     handle: gpui::FocusHandle,
@@ -698,7 +698,10 @@ pub(crate) fn focus_after_frame(
     cx: &mut gpui::App,
 ) {
     window.defer(cx, move |window, cx| {
-        window.defer(cx, move |window, cx| handle.focus(window, cx));
+        window.defer(cx, move |window, cx| {
+            handle.focus(window, cx);
+            window.reveal_focus();
+        });
     });
 }
 
