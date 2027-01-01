@@ -90,7 +90,9 @@ end
   arrives in `handle_async(name, {:ok, result} | {:exit, reason}, socket)`.
 - **A write can be lost without a word:** a task is stopped when its window closes, and when another starts
   under the same name. Keep `saving: true` in the assigns while any write runs, deletes too. Until it is
-  done, start no other under that name, and let `handle_close/1` return `{:stay, socket}`.
+  done, start no other under that name, and let `handle_close/1` return `{:stay, socket}`. Set it back
+  when the write failed too, in a last clause `handle_async(_name, _failed, socket)`: otherwise the window
+  can never be closed.
 - Files that can block, such as on a network drive: `File.write(path, data, [:raw])`. Without `:raw` a
   write that hangs stops every other use of files in the app.
 - A process that dies keeps its window on the screen, and **loses its assigns**. What mustn't be lost
