@@ -1,9 +1,9 @@
 defmodule Hob.Windows.ReadmeE2ETest do
   use ExUnit.Case, async: false
 
+  import Hob.TestSupport.Desktop.WindowCase, only: [click_at: 4, element: 2, eventually: 1]
+
   alias Hob.Maintainer.Readme
-  alias Hob.Native.Backend
-  alias Hob.Native.GPUI
   alias Hob.Windows
 
   @moduletag :e2e
@@ -19,6 +19,9 @@ defmodule Hob.Windows.ReadmeE2ETest do
     windows = Module.concat(["Counter.Windows"])
 
     assert [%{id: id, assigns: %{count: 0}}] = Windows.list(windows)
+    # As the system knows it. A VM has one identity, so no other test here sets one.
+    assert [%{app_id: "com.example.counter"}] = Hob.Inspector.windows(windows)
+
     click(id, "more")
     assert eventually(fn -> match?([%{assigns: %{count: 1}}], Windows.list(windows)) end)
     click(id, "less")
@@ -27,27 +30,7 @@ defmodule Hob.Windows.ReadmeE2ETest do
   end
 
   defp click(id, element) do
-    {:ok, runtime} = GPUI.runtime(id)
-    {:ok, _window_id} = Backend.await_frame(runtime, id, 5_000)
-    # The first question only makes the frames after it say where things are.
-    assert eventually(fn -> place(runtime, id, element) != nil end)
-    %{x: x, y: y, width: width, height: height} = place(runtime, id, element)
-    at = [x + width / 2, y + height / 2, 0.0, 0.0, 1.0]
-
-    for kind <- ["down", "up"],
-        do: {:ok, _ok} = Backend.inject_input(runtime, id, [kind, "left", ""], at, [])
-  end
-
-  defp place(runtime, id, element) do
-    {:ok, layout} = Backend.inspect_layout(runtime, id)
-    Enum.find(layout.elements, &(&1.id == element))
-  end
-
-  defp eventually(condition, tries \\ 200) do
-    cond do
-      condition.() -> true
-      tries == 0 -> false
-      true -> Process.sleep(25) && eventually(condition, tries - 1)
-    end
+    %{x: x, y: y, width: width, height: height} = element(id, element)
+    click_at(id, x + width / 2, y + height / 2, [])
   end
 end
