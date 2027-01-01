@@ -410,8 +410,27 @@ To fix it, or to let the person choose:
 %{chosen: :system, drawn: :dark} = Hob.Windows.appearance(MyApp.Windows)
 ```
 
-A window hears how it is drawn as `{:window, :appearance, :dark}`, for what no class can say. With a fixed
-appearance a change of the system is no news, and isn't told.
+A window can also know the mode itself. It hears `{:window, :appearance, :dark}` or `:light` after its first
+picture and with each change, as the app is drawn: with a fixed appearance a change of the system isn't told.
+
+```elixir
+def handle_info({:window, :appearance, mode}, socket), do: {:noreply, assign(socket, mode: mode)}
+
+def render(assigns) do
+  ~HOB"""
+  <UI.rich_text id="note" text={@note} runs={runs(@note, @mode)} />
+  """
+end
+```
+
+Which to take:
+
+- **A name** (`bg-card`) for nearly everything.
+- **`dark:`** for a class that has to be another one in the dark. Both are right in the first picture and
+  change at once, also in a window that is busy.
+- **The message** only for what no class can say: colours given as numbers, as in the runs above, what
+  a surface or a stream draws, or a word like "Night". It costs a new `render/1`, and the change shows when that
+  is done, a moment after the rest. The first picture is drawn before it, so `mount/3` gives `mode` a value.
 
 What changes by itself: everything with a named colour, the components with `UI.code_viewer` and
 `UI.data_table`, tooltips, the keyboard focus ring, marked text, the scrollbar of `<scroll>`, and the
