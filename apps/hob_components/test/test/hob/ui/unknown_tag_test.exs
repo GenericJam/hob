@@ -64,7 +64,7 @@ defmodule Hob.UI.UnknownTagTest do
             do: Hob.Window.Tree.encode(tree),
             else: Hob.Element.to_payload(tree)
 
-        assert is_map(drawn)
+        assert drawn.type == tree.type
       end
     end
   end

@@ -71,7 +71,7 @@ defmodule Hob.UI.ControlAttributesTest do
       required = required(@component)
       assigns = Map.new(required, &{&1, value(@component, &1)}) |> Map.merge(inside(@component))
 
-      assert is_map(draw(@module, @name, assigns))
+      assert draw(@module, @name, assigns).type == @component.tag
       assert compile(@module, @name, required, @component) == nil
 
       for name <- required do
