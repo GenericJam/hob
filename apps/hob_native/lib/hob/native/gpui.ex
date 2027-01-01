@@ -35,8 +35,8 @@ defmodule Hob.Native.GPUI do
 
   ### Quitting
 
-  The system isn't held back when the session ends, so `:system` is never said: on macOS and Windows
-  the app is ended at once, on Linux it stops in order without asking the windows. Nobody is told that
+  On macOS the system is held back when the session ends (`:system`), for up to 30 seconds. On Windows
+  the app is ended at once, and on Linux it stops in order: neither asks the windows. Nobody is told that
   the last window has closed. A window whose process hangs without dying can't
   be closed.
   """
