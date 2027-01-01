@@ -17,8 +17,8 @@ defmodule Hob.IconTest do
     def given(assigns), do: ~HOB[<.icon name={@name} label={@label} />]
   end
 
-  # A template in a module of its own, compiled in `dir`.
-  defp compile!(template, dir \\ File.cwd!()) do
+  # A template in a module of its own.
+  defp compile!(template) do
     name = "Hob.IconTest.Made#{System.unique_integer([:positive])}"
 
     code = """
@@ -30,7 +30,7 @@ defmodule Hob.IconTest do
     end
     """
 
-    [{module, _beam}] = File.cd!(dir, fn -> Code.compile_string(code, "made.ex") end)
+    [{module, _beam}] = Code.compile_string(code, "made.ex")
     module
   end
 
@@ -101,27 +101,24 @@ defmodule Hob.IconTest do
   describe "a file" do
     @describetag :tmp_dir
 
-    test "is a part of the module, which is compiled again when it changes", %{tmp_dir: dir} do
-      File.write!(
-        Path.join(dir, "logo.svg"),
-        ~s(<svg viewBox="0 0 9 9"><path d="M0 0h9v9z"/></svg>)
-      )
+    setup %{tmp_dir: dir}, do: %{logo: Path.relative_to_cwd(Path.join(dir, "logo.svg"))}
 
-      module = compile!(~s(<.icon file="logo.svg" />), dir)
-      File.rm!(Path.join(dir, "logo.svg"))
+    test "is a part of the module, which is compiled again when it changes", %{logo: logo} do
+      File.write!(logo, ~s(<svg viewBox="0 0 9 9"><path d="M0 0h9v9z"/></svg>))
+      module = compile!(~s(<.icon file="#{logo}" />))
+      File.rm!(logo)
 
-      assert find!(module.render(%{}), icon: "logo.svg").attrs[:drawing] =~ "M0 0h9v9z"
+      assert find!(module.render(%{}), icon: logo).attrs[:drawing] =~ "M0 0h9v9z"
       assert [[path]] = for({:external_resource, path} <- module.__info__(:attributes), do: path)
-      assert Path.basename(path) == "logo.svg" and Path.type(path) == :absolute
+      assert path == Path.expand(logo)
     end
 
-    test "that isn't there, or can't be drawn, is a compile error", %{tmp_dir: dir} do
-      error = assert_raise(CompileError, fn -> compile!(~s(<.icon file="none.svg" />), dir) end)
-      assert error.description =~ "none.svg: no such file or directory (from #{dir})"
+    test "that isn't there, or can't be drawn, is a compile error", %{logo: logo} do
+      template = ~s(<.icon file="#{logo}" />)
+      assert refused(template) == "#{logo}: no such file or directory (from #{File.cwd!()})"
 
-      File.write!(Path.join(dir, "logo.svg"), ~s(<svg viewBox="0 0 9 9">\n<text/></svg>))
-      error = assert_raise(CompileError, fn -> compile!(~s(<.icon file="logo.svg" />), dir) end)
-      assert error.description == "logo.svg:2: <text>: an icon has no text; turn it into paths"
+      File.write!(logo, ~s(<svg viewBox="0 0 9 9">\n<text/></svg>))
+      assert refused(template) == "#{logo}:2: <text>: an icon has no text; turn it into paths"
     end
 
     test "has to stand in the template" do
