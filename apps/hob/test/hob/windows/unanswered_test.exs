@@ -95,6 +95,31 @@ defmodule Hob.Windows.UnansweredTest do
     assert {:ok, _another_id, _pid} = Windows.open(windows, :main, Scripted)
   end
 
+  test "what the window was saving is saved all the same, and the app ends after it" do
+    test = self()
+
+    save = fn ->
+      send(test, {:saving, self()})
+      receive do: (:save -> send(test, :saved))
+    end
+
+    # The task gets as long too.
+    opts = [close_timeout: 1_000, on_last_window_closed: :quit]
+    {windows, id} = start(%{}, [on_quit: fn -> send(test, :ended) end] ++ opts)
+    start_save = &Hob.Socket.start_async(&1, :save, save, on_close: :finish)
+    send(Windows.whereis(windows, :main), {:run, start_save})
+    assert_receive {:saving, task}
+    hang(windows)
+    click_close(id)
+    assert_receive {:hob_fake, :question, ^id, %{}}, 5_000
+    :ok = Fake.answer_question(id, :close)
+    assert_receive {:hob_fake, :close, ^id, _dropped}
+    refute_receive :ended, 50
+    send(task, :save)
+    assert_receive :saved
+    assert_receive :ended
+  end
+
   test "Close on the last one ends the app, and not as after a crash" do
     test = self()
 
