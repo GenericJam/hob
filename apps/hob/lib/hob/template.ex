@@ -47,8 +47,11 @@ defmodule Hob.Template do
   """
 
   alias Hob.Element
+  alias Hob.Template.Classes
   alias Hob.Template.Control
+  alias Hob.Template.Events
   alias Hob.Template.Text
+  alias Hob.Template.UnknownTag
   alias Phoenix.LiveView.TagEngine.Parser
 
   require Logger
@@ -902,16 +905,17 @@ defmodule Hob.Template do
          %Control{} = control <- controls[function] do
       called = "<#{name(type, name)}>"
       others = for {other, its} <- controls, do: {"<#{prefix}#{other}>", its}
+      drawn_by = Events.drawn_by(caller)
 
       control
-      |> Control.problem(called, written(attrs, slots, children), others)
+      |> Control.problem(called, written(attrs, slots, children, drawn_by), others)
       |> control_error!(attrs, slots, meta, caller)
 
       for slot <- slots do
         {slot_name, attrs, children} = slot_parts(slot)
 
         control.slots[String.to_existing_atom(slot_name)]
-        |> Control.problem("<:#{slot_name}> of #{called}", written(attrs, [], children))
+        |> Control.problem("<:#{slot_name}> of #{called}", written(attrs, [], children, drawn_by))
         |> control_error!(attrs, [], slot_meta(slot), caller)
       end
     end
@@ -938,12 +942,13 @@ defmodule Hob.Template do
   end
 
   # What the template says in any case, whatever the assigns are, is told apart from what it may say.
-  defp written(attrs, slots, children) do
+  defp written(attrs, slots, children, drawn_by) do
     # `compile_attrs/2` has the words for directives and for `{...}`.
     attrs = for {name, _, _} = attr <- attrs, is_binary(name), not directive?(name), do: attr
     always = for slot <- slots, always?(slot), do: slot_name(slot)
 
     %{
+      drawn_by: drawn_by,
       attributes: for({name, _value, _meta} <- attrs, do: name),
       fixed: for({name, value, _meta} <- attrs, fixed?(value), do: name),
       slots: Enum.map(slots, &slot_name/1),
@@ -1085,7 +1090,7 @@ defmodule Hob.Template do
           if String.starts_with?(name, "ui_") do
             "native component tag <#{name}> is internal; use #{component_builder(name)}"
           else
-            "unsupported Hob tag <#{name}>"
+            UnknownTag.message(name, ["template" | Map.keys(@primitive_tag_lookup)])
           end
 
         raise CompileError,
@@ -1126,8 +1131,10 @@ defmodule Hob.Template do
     type = tag_atom(tag, caller, meta)
     compiled = compile_attrs(attrs, caller)
 
+    drawn_by = Events.drawn_by(caller)
+
     for {name, _value, attr_meta} <- attrs,
-        message = Hob.Schema.unknown_attribute(type, name),
+        message = Hob.Schema.unknown_attribute(type, name, drawn_by),
         do: directive_error!(attr_meta, caller, message)
 
     compiled
@@ -1161,6 +1168,8 @@ defmodule Hob.Template do
       )
     end
 
+    Classes.check(attrs, caller)
+
     attrs
     |> Enum.map(fn {name, value, _meta} ->
       {attr_atom(to_string(name)), compile_attr_value(value, caller)}
@@ -1191,7 +1200,6 @@ defmodule Hob.Template do
     case Keyword.fetch(attrs, :class) do
       {:ok, class} when is_binary(class) ->
         %{style: style, unknown: unknown} = Hob.Tailwind.normalize(class)
-        :ok = Hob.Tailwind.handle_unknown!(unknown)
 
         attrs
         |> Keyword.delete(:class)

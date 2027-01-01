@@ -11,14 +11,14 @@ defmodule Examples.ImageLab.View do
   def render(assigns) do
     ~HOB"""
     <div class="flex w-full h-full min-h-0 flex-col bg-white">
-      <div class="flex items-center justify-between px-4 py-3 border-b border-slate-200 bg-slate-50">
+      <div class="flex items-center justify-between px-4 py-3 bg-slate-50">
         <div class="flex flex-col"><text class="text-lg font-semibold text-slate-900">Image Lab</text><text class="text-sm text-slate-500">{source_label(assigns)}</text></div>
         <div class="flex items-center gap-2"><UI.button id="image-file-picker" label="Open image" file_prompt="Choose an image" file_max_bytes={25 * 1_024 * 1_024} phx-file-read="image_file_selected" />{cancel_button(assigns)}<UI.button id="export-palette" label={export_label(@status)} variant="primary" disabled={not palette_interactive?(assigns) or String.trim(@export_path) == ""} phx-click="export_palette" /></div>
       </div>
       {progress(assigns)}
       <div class="flex grow min-h-0">
         <div class="flex grow min-w-0 items-center justify-center p-6 bg-slate-100">{preview(assigns)}</div>
-        <scroll class="flex w-[360px] min-h-0 border-l border-slate-200 p-4 bg-white">{palette_panel(assigns)}</scroll>
+        <scroll class="flex w-[360px] min-h-0 p-4 bg-white">{palette_panel(assigns)}</scroll>
       </div>
       {palette_strip(assigns)}
     </div>
@@ -152,7 +152,7 @@ defmodule Examples.ImageLab.View do
 
   defp progress(%{status: :loading} = assigns) do
     ~HOB"""
-    <div class="flex items-center justify-between px-4 py-2 border-b border-slate-200 bg-white">
+    <div class="flex items-center justify-between px-4 py-2 bg-white">
       <text class="text-sm text-slate-500">{@stage}</text>
       <UI.progress id="image-progress" label={@stage} value={@progress} max={100} class="w-[360px]" />
     </div>
@@ -161,7 +161,7 @@ defmodule Examples.ImageLab.View do
 
   defp progress(assigns) do
     ~HOB"""
-    <div class="flex items-center px-4 py-2 border-b border-slate-200 bg-white">
+    <div class="flex items-center px-4 py-2 bg-white">
       <text class="text-sm text-slate-500">{status_text(assigns)}</text>
     </div>
     """
@@ -198,7 +198,7 @@ defmodule Examples.ImageLab.View do
     ~HOB"""
     <div class="flex flex-col w-full gap-4">
       <div class="flex flex-col gap-1"><text class="font-semibold text-slate-900">File</text><text class="text-sm text-slate-500">{source_label(assigns)}</text><text class="text-sm text-slate-500">{dimensions(assigns)}</text></div>
-      <div class="flex flex-col gap-3 border-t border-slate-200 pt-4">
+      <div class="flex flex-col gap-3 pt-4">
         <text class="font-semibold text-slate-900">Dominant colors</text>
         <text class="text-sm text-slate-500">{palette_empty_text(@status)}</text>
       </div>
@@ -210,14 +210,14 @@ defmodule Examples.ImageLab.View do
     ~HOB"""
     <div class="flex flex-col w-full gap-4">
       <div class="flex flex-col gap-1"><text class="font-semibold text-slate-900">File</text><text class="text-sm text-slate-500">{source_label(assigns)}</text><text class="text-sm text-slate-500">{dimensions(assigns)}</text></div>
-      <div class="flex flex-col gap-3 border-t border-slate-200 pt-4">
+      <div class="flex flex-col gap-3 pt-4">
         <text class="font-semibold text-slate-900">Dominant colors</text>
         <div class="flex flex-col gap-1">
           {Enum.map(@palette, &swatch(&1, assigns))}
         </div>
         {selected_color(assigns)}
       </div>
-      <div class="flex flex-col gap-2 border-t border-slate-200 pt-4">
+      <div class="flex flex-col gap-2 pt-4">
         <text class="text-sm text-slate-500">CSS export path</text>
         <UI.input
           id="export-path"

@@ -216,8 +216,8 @@ instead of `{expr}`, a repeated directive, and any other `:`-attribute.
 
 ## Tags and components
 
-Lowercase tags are renderer primitives such as `div`, `text`, `input`, and
-`img`. Native components are always called through `Hob.UI` or
+Lowercase tags are renderer primitives such as `div`, `text`, `scroll`, and
+`img`. They aren't those of HTML: for `<p>`, `<h1>` or `<input>` the compile error says what to write. Native components are always called through `Hob.UI` or
 `Hob.UI.Overlay`; internal tags such as `<ui_button>` are rejected at template
 compile time instead of bypassing their public builder contracts. Duplicate
 attributes and unknown tags are also compile errors.

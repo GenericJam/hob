@@ -32,7 +32,7 @@ defmodule Hob.Test.WindowTest do
         <Hob.UI.input id="input" label="Name" value={@title} on_change={:title} />
         <Hob.UI.button id="save" label="Save" on_click={{:save, 1}} />
         <Hob.UI.button id="off" label="Off" disabled={true} on_click={:off} />
-        <div id="named" phx-click="named"><text>Named</text></div>
+        <div id="named" on_click="named"><text>Named</text></div>
         <div id="wrong" on_click={:mistyped}><text>Wrong</text></div>
         <div id="raise" on_click={:raise}><text>Raise</text></div>
         <div id="odd" on_click={:odd}><text>Odd</text></div>

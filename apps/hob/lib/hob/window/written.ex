@@ -3,8 +3,7 @@ defmodule Hob.Window.Written do
   The tree of a window as its author wrote it, for tools and tests.
 
   `Hob.Window.Tree` makes the one the native side takes. Every event has a string there, with the
-  tag inside. Here it is `on_click: :save` again, also if the template says `phx-click="save"`:
-  the window hears both the same way.
+  tag inside. Here it is `on_click: :save` again.
   """
 
   alias Hob.Event.Tag
