@@ -17,6 +17,15 @@ defmodule Hob.Window.FinishingTest do
     @impl Hob.Window
     def handle_info({:run, fun}, socket), do: {:noreply, fun.(socket)}
 
+    # A window that takes its time to end, until the test says so.
+    @impl Hob.Window
+    def terminate(_reason, socket) do
+      if socket.assigns[:slow?] do
+        send(socket.assigns.test, {:ending, self()})
+        receive do: (:end -> :ok)
+      end
+    end
+
     @impl Hob.Window
     def handle_async(name, outcome, socket) do
       send(socket.assigns.test, {:heard, name, outcome})
@@ -113,6 +122,52 @@ defmodule Hob.Window.FinishingTest do
       await(fn -> queues(window) == [] end)
       assigns(window)
       refute_received {:heard, _name, _outcome}
+    end
+
+    test "fails while its window is in terminate/2: the log says so, as nobody heard it" do
+      window = open!()
+      fun = task(:delete)
+
+      closes = fn socket ->
+        socket
+        |> Hob.Socket.assign(:slow?, true)
+        |> Hob.Socket.start_async(:delete, fun, on_close: :finish)
+        |> Hob.Socket.close_window()
+      end
+
+      send(process(window), {:run, closes})
+      assert_receive {:ending, pid}, 5_000
+
+      log =
+        capture_log(fn ->
+          go(began(:delete), {:error, :disk_full})
+          assert_receive {:done, :delete}, 5_000
+          send(pid, :end)
+          await(fn -> queues(window) == [] end)
+        end)
+
+      assert log =~ "the task :delete of window :main"
+      assert log =~ "{:error, :disk_full}"
+      refute_received {:heard, _name, _outcome}
+    end
+
+    test "has an outcome that reached a window which was killed before it read it" do
+      window = open!()
+      save(window, 1)
+      task = began(1)
+      pid = process(window)
+      :sys.suspend(pid)
+
+      log =
+        capture_log(fn ->
+          go(task, {:error, :disk_full})
+          assert_receive {:done, 1}, 5_000
+          await(fn -> {:message_queue_len, 1} == Process.info(pid, :message_queue_len) end)
+          Process.exit(pid, :kill)
+          await(fn -> queues(window) == [] end)
+        end)
+
+      assert log =~ "{:error, :disk_full}"
     end
 
     test "is started by the callback that closes the window, and another one isn't" do

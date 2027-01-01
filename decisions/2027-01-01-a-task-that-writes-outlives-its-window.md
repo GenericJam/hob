@@ -25,6 +25,8 @@ note in one, closed the window, and the note was still there. Nothing had said t
 - **A callback that closes its window starts them too.** To delete something and close is one step.
 - **What nobody hears any more goes into the log:** that the task finished, or its error, in production
   without the content.
+- **An outcome is heard when the window says so,** not when it was sent. A window that runs its
+  `terminate/2` is alive and reads nothing any more; an error of that moment would be told to nobody.
 - **Without the option a task ends with its window, as before.** In development the log says so once for each
   name. `Hob.Test.ended_tasks/1` gives the names and fails nothing, as a search that is cut off is right.
 

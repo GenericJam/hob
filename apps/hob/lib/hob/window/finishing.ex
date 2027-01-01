@@ -12,8 +12,9 @@ defmodule Hob.Window.Finishing do
   is known by a reference in the child specification of its `Hob.Windows`, which a restart leaves as it
   is.
 
-  A queue ends with its last task. While the window's process lives it gets each outcome as from
-  `Hob.Window.Async`; afterwards it goes into the log.
+  The window's process gets each outcome as from `Hob.Window.Async`, and says when it has heard it. If it
+  ends before that, the outcome goes into the log. Sent isn't heard: a window that runs its `terminate/2`
+  reads nothing any more. A queue ends when all its tasks have, and all outcomes are heard or logged.
   """
 
   use GenServer, restart: :temporary
@@ -44,6 +45,8 @@ defmodule Hob.Window.Finishing do
       token: token,
       fun: fun,
       owner: self(),
+      # Whether its window has ended.
+      alone?: false,
       # An Ecto sandbox finds the test by them, as with a `Task`.
       callers: [self() | Process.get(:"$callers", [])],
       shown?: CrashReport.reasons_shown?()
@@ -69,6 +72,10 @@ defmodule Hob.Window.Finishing do
   @doc "Ends the task, or takes it out of the queue. Its outcome isn't told."
   @spec cancel(pid(), reference()) :: :ok
   def cancel(queue, token), do: GenServer.cast(queue, {:cancel, token})
+
+  @doc "Says that the calling process has the outcome of the task."
+  @spec heard(pid(), reference()) :: :ok
+  def heard(queue, token), do: GenServer.cast(queue, {:heard, token})
 
   @doc "The queues of an app, or of one window in it, that aren't done."
   @spec running(app(), term()) :: [pid()]
@@ -121,12 +128,15 @@ defmodule Hob.Window.Finishing do
   @impl GenServer
   def init({_app, window, name}) do
     Process.flag(:trap_exit, true)
-    {:ok, %{window: window, name: name, running: nil, waiting: []}}
+    # `unheard` has the tasks whose outcome was sent, with it, the first first.
+    {:ok, %{window: window, name: name, running: nil, waiting: [], unheard: []}}
   end
 
   @impl GenServer
-  def handle_call({:add, task}, _from, state),
-    do: {:reply, true, run_next(%{state | waiting: state.waiting ++ [task]})}
+  def handle_call({:add, task}, _from, state) do
+    task = Map.put(task, :monitor, Process.monitor(task.owner))
+    {:reply, true, run_next(%{state | waiting: state.waiting ++ [task]})}
+  end
 
   @impl GenServer
   def handle_cast({:cancel, token}, %{running: {%{token: token}, worker}} = state) do
@@ -134,27 +144,48 @@ defmodule Hob.Window.Finishing do
     next(state)
   end
 
-  def handle_cast({:cancel, token}, state),
-    do: {:noreply, %{state | waiting: Enum.reject(state.waiting, &(&1.token == token))}}
+  # It may have ended by now.
+  def handle_cast({:cancel, token}, state) do
+    waiting = Enum.reject(state.waiting, &(&1.token == token))
+    handle_cast({:heard, token}, %{state | waiting: waiting})
+  end
+
+  def handle_cast({:heard, token}, state) do
+    {heard, unheard} = Enum.split_with(state.unheard, fn {task, _} -> task.token == token end)
+    for {task, _outcome} <- heard, do: Process.demonitor(task.monitor, [:flush])
+    done(%{state | unheard: unheard})
+  end
 
   def handle_cast(:stop, state), do: {:stop, :shutdown, state}
 
   @impl GenServer
   def handle_info({:outcome, worker, outcome}, %{running: {task, worker}} = state) do
     forget(worker)
-    tell(task, outcome, state)
-    next(state)
+    task |> tell(outcome, state) |> next()
   end
 
   # The function ended its process, or something it was linked to did.
-  def handle_info({:EXIT, worker, reason}, %{running: {task, worker}} = state) do
-    tell(task, {:exit, reason}, state)
-    next(state)
+  def handle_info({:EXIT, worker, reason}, %{running: {task, worker}} = state),
+    do: task |> tell({:exit, reason}, state) |> next()
+
+  # Each task has a monitor, so this comes for each.
+  def handle_info({:DOWN, monitor, :process, _owner, _reason}, state) do
+    alone = &if &1.monitor == monitor, do: %{&1 | alone?: true}, else: &1
+    {lost, unheard} = Enum.split_with(state.unheard, fn {task, _} -> task.monitor == monitor end)
+    for {task, outcome} <- lost, do: log(task, outcome, state)
+    running = with {task, worker} <- state.running, do: {alone.(task), worker}
+    waiting = Enum.map(state.waiting, alone)
+    done(%{state | unheard: unheard, running: running, waiting: waiting})
   end
 
   def handle_info(_late, state), do: {:noreply, state}
 
   @impl GenServer
+  def terminate(reason, %{unheard: [{task, outcome} | unheard]} = state) do
+    log(task, outcome, state)
+    terminate(reason, %{state | unheard: unheard})
+  end
+
   def terminate(_reason, %{running: nil}), do: :ok
 
   def terminate(_reason, %{running: {task, worker}} = state) do
@@ -178,12 +209,10 @@ defmodule Hob.Window.Finishing do
     CrashReport.format_status(status, %{waiting: length(status[:state][:waiting] || [])})
   end
 
-  defp next(state) do
-    case run_next(%{state | running: nil}) do
-      %{running: nil} = state -> {:stop, :normal, state}
-      state -> {:noreply, state}
-    end
-  end
+  defp next(state), do: done(run_next(%{state | running: nil}))
+
+  defp done(%{running: nil, unheard: []} = state), do: {:stop, :normal, state}
+  defp done(state), do: {:noreply, state}
 
   defp run_next(%{running: nil, waiting: [task | waiting]} = state) do
     queue = self()
@@ -201,23 +230,20 @@ defmodule Hob.Window.Finishing do
 
   defp run_next(state), do: state
 
+  defp tell(%{alone?: true} = task, outcome, state) do
+    log(task, outcome, state)
+    state
+  end
+
   defp tell(task, outcome, state) do
-    if Process.alive?(task.owner) do
-      send(task.owner, {Async, task.token, outcome})
-    else
-      CrashReport.show_reasons(task.shown?)
-      log(outcome, described(state))
-    end
+    send(task.owner, {Async, task.token, outcome})
+    %{state | unheard: state.unheard ++ [{task, outcome}]}
   end
 
-  defp log({:ok, result}, what) when result == :error or elem(result, 0) == :error do
-    {result, metadata} = CrashReport.report(fn -> CrashReport.format(result) end)
+  defp log(task, outcome, state), do: log(outcome, described(task, state))
 
-    Logger.error(
-      "[hob] #{what} ended after its window had closed, and gave an error: " <> result,
-      metadata
-    )
-  end
+  defp log({:ok, :error}, what), do: log_error(:error, what)
+  defp log({:ok, result}, what) when elem(result, 0) == :error, do: log_error(result, what)
 
   defp log({:ok, _result}, what),
     do: Logger.info("[hob] #{what} finished after its window had closed")
@@ -226,6 +252,15 @@ defmodule Hob.Window.Finishing do
   defp log({:exit, reason}, what) do
     {reason, metadata} = CrashReport.report(fn -> CrashReport.format(reason) end)
     Logger.error("[hob] #{what} failed after its window had closed: " <> reason, metadata)
+  end
+
+  defp log_error(result, what) do
+    {result, metadata} = CrashReport.report(fn -> CrashReport.format(result) end)
+
+    Logger.error(
+      "[hob] #{what} ended after its window had closed, and gave an error: " <> result,
+      metadata
+    )
   end
 
   defp described(task, state) do

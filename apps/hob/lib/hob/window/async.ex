@@ -139,6 +139,7 @@ defmodule Hob.Window.Async do
   defp deliver(tasks, key, value, outcome, otherwise) do
     case Enum.find(tasks, fn {_name, entry} -> entry[key] == value end) do
       {key, entry} ->
+        if entry.finishes?, do: Finishing.heard(entry.pid, entry.token)
         forget(entry)
         {:deliver, entry.name, outcome, Map.delete(tasks, key)}
 

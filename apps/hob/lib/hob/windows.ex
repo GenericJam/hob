@@ -13,7 +13,8 @@ defmodule Hob.Windows do
   It closes only when it is given up on. If the user closes it before the new process is ready it
   closes at once: there is no state to ask about.
 
-  It hears of what opens, closes and focuses windows, and of nothing else. Clicks, edits, async
+  It hears of what opens, closes and focuses windows, of tasks that were cut off with one, and of
+  nothing else. Clicks, edits, async
   results and renders stay between the window's process and `Hob.Native`.
 
   It never waits for a window either, so one that is stuck, or slow in `mount/3`, holds up no
