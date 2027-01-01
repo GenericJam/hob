@@ -159,6 +159,8 @@
 
 ### Fixed
 
+- F5 and the other function keys reach their shortcut while a text field has the focus, also those of a
+  `Hob.Command`. They did nothing there. (#152)
 - On a Mac a disabled menu item is grey and can't be chosen, also in the menus of a `Hob.Runtime`. It looked
   like any other. (#65)
 - At a UI scale other than 1 the controls of `Hob.UI` take as much room as they are drawn with. Fields,
