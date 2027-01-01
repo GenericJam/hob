@@ -125,14 +125,19 @@ defmodule Hob.Tailwind.UnknownClass do
       {"rounded", value} -> corners(value)
       {"text", value} when is_map_key(@texts, value) -> pixels("text", @texts[value])
       {name, value} when name in ["text", "bg", "border"] -> color(name, value)
-      {name, value} when name in @lengths -> length(name, value)
-      {name, _value} when name in @spacings -> number(name)
-      {name, _value} when name in @places -> "#{number(name)}, or #{example("#{name}-full")}"
       {"opacity", _value} -> "it takes a percentage, as in #{example("opacity-50")}"
       {"leading", value} -> line_height(value)
-      _another -> nil
+      {name, value} -> size(name, value)
     end
   end
+
+  defp size(name, value) when name in @lengths, do: length(name, value)
+  defp size(name, _value) when name in @spacings, do: number(name)
+
+  defp size(name, _value) when name in @places,
+    do: "#{number(name)}, or #{example("#{name}-full")}"
+
+  defp size(_another, _value), do: nil
 
   # At the last "-" before the value: `gap-x-wide` is `gap-x` with `wide`.
   defp split(class) do
