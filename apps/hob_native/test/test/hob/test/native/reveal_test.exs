@@ -126,6 +126,19 @@ defmodule Hob.Test.Native.RevealTest do
     end
   end
 
+  test "a click on what is in view in part doesn't move it", %{ui: ui} do
+    show(ui)
+    click(ui, "row-9")
+    # Of row 7 the lower 20 points are in view: the last 80 of 300 are.
+    row = bounds(ui, "row-7")
+    refute in_view?(ui, "row-7")
+
+    click(ui, {row.x + 20, row.y + 25})
+    assert_receive {:hob, ^ui, {:event, %{type: :click, event: "row-7"}}}
+    settle(ui)
+    assert bounds(ui, "row-7") == row
+  end
+
   test "an element larger than its list shows its start, and stays there", %{ui: ui} do
     show(ui, height: 200)
     press(ui, :tab)

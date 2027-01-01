@@ -141,8 +141,8 @@ defmodule Hob.Socket do
 
       socket |> assign(:editing, true) |> focus("title")
 
-  It happens once what the callback changed is on the screen, so the element may be new. The last
-  one asked for has it in the end. In development the log says so if no element has the ID, or if it
+  It happens once what the callback changed is on the screen, so the element may be new. What
+  scrolls around it scrolls until it is in view. The last one asked for has it in the end. In development the log says so if no element has the ID, or if it
   is one that can't have the focus.
   """
   @spec focus(t(), String.t()) :: t()

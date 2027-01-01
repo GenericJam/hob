@@ -183,6 +183,11 @@
 
 ### Fixed
 
+- What gets the focus by Tab or another key, or by `Hob.Socket.focus/2`, is scrolled into view. The focus
+  could be where nobody saw it. (#156)
+- `Hob.Test.click/2` and `hover/2` on an element out of view scroll to it, or raise if nothing can
+  bring it into view. They did nothing and said nothing. (#156)
+- The inspector reaches a target in a list that is itself out of view in another list. (#156)
 - F5 and the other function keys reach their shortcut while a text field has the focus, also those of a
   `Hob.Command`. They did nothing there. (#152)
 - On Linux, screen readers are told that a button, a tab, a tree, an item of a menu or the sidebar, the head

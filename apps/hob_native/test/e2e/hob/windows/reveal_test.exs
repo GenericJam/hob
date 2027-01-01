@@ -56,7 +56,7 @@ defmodule Hob.Windows.RevealE2ETest do
       assert eventually(fn -> in_view?(live, "row-#{n}") end), "row #{n} is out of view"
     end
 
-    keys(live, "ISO_Left_Tab")
+    keys(live, "shift+Tab")
     assert eventually(fn -> in_view?(live, "row-8") end)
 
     wheel(live, "outer", 300)
