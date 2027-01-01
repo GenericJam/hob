@@ -18,22 +18,34 @@ whatever was there, so `refute find(window, …)` always passed.
 - **`text:` is a part of what an element says,** as in LiveViewTest, or a regex. A text is also in all that is around
   it, so the innermost is meant; for `click`, `change` and `submit` the innermost that has the event. So the text
   in a row clicks the row, and "Delete" in it the button.
-- **Several that fit are an error,** with a list, also for `find!`. The first of three "Delete" buttons would be a
-  guess. `find` and `all` are for looking, and take what there is.
-- **`text:` and `has_element?` go by the screen.** The content of a closed dialog is in the tree. A test that a
-  click opens the dialog would pass without the click. `find!` with `id:` still finds it.
+- **A name no element can have raises,** and a value of another kind too: `txt:`, `id: :save`, `disabled: "true"`. They
+  found nothing, and `refute has_element?(window, …)` passed whatever was there. The schema knows the names. An
+  integer for an id is compared as the text a template makes of it. `type: :button` for a `<UI.button>` isn't refused:
+  there may be both.
+- **Several that fit are an error,** with the first five, also for `find!`. The first of three "Delete" buttons would be
+  a guess. `find` and `all` are for looking, and take what there is. One that says exactly the text is meant before
+  "Save as" for "Save", as a person would read it. The price: if "Save" is gone, "Save as" is clicked. A regex is
+  strict.
+- **`text:` and `has_element?` go by the screen.** The content of a closed dialog is in the tree. A test that a click
+  opens the dialog would pass without the click. `find!` with `id:` still finds it. What the pointer makes visible
+  counts, by `id:` and by `text:`: a person gets at it.
+- **A click by the text of a checkbox, a tab or a dialog's trigger raises and names `change/3`.** The row around it would
+  have got the click, which in a window the control takes.
+- **In a drawn UI a click by a text goes to the nearest element with an `id` around it,** up to the one with the click.
+  Further out is another element. `bounds` and `focus` don't look around: where the row is isn't where its text is.
 - **A list of keywords is always a name,** also for an app with the tag `[sort: :name]`. That one clicks
   `on_click: [sort: :name]`.
-- **The words of other libraries raise and name hob's.** They are defined at the end of a module with
-  `use Hob.Test`, and only if it neither has nor imports a function of that name: an import would clash with a
-  test's own `element/2` or `type/3`, and two of the seven had such a one.
+- **The words of other libraries raise and name hob's.** They are in `Hob.Test.OtherWords`, and defined at the end of a
+  module with `use Hob.Test`, if it neither has nor imports a function of that name. `Hob.Test` has none of them: the
+  test `hob_new` writes has `import Hob.Test` and an `element/2` of its own, and wouldn't compile.
+- **`find` and the like stay in `Hob.Tree`,** for the same reason: that test imports them from there.
 - **`open_window!` returns the window,** not `{:ok, window}`. It raises like the other helpers.
 
 ## Consequences
 
-- `Hob.Test` has hidden functions that only raise. `Hob.Test.OtherWords` is the list. It has what
-  LiveViewTest has and what several authors wrote, and isn't meant to grow with every guess.
-- With `import Hob.Test` alone they clash with a test's own. Only `use Hob.Test` is documented.
+- `Hob.Test.OtherWords` has what LiveViewTest has and what several authors wrote, and isn't meant to grow with every
+  guess. An `import` of such a name inside a `test` or `describe` clashes, and needs `except:`.
+- A control of another package is known by its `Hob.Schema.Provider`, or by being in the tree.
 - `{:ok, window} = open_window!(…)` is Elixir's own match error. It shows the window, and hob can't add to it.
 - Menu items and shortcuts are still clicked by their tag only. A button "Save" and a menu item "Save" are in one
   window often, and would always be two that fit.

@@ -38,7 +38,7 @@ defmodule Hob.Test do
       end
 
   `click(window, :add)` is what `on_click={:add}` sends. `click(window, text: "Add")` and
-  `click(window, id: "add")` click the element, as `find!/2` finds it. Every helper returns once the window has
+  `click(window, id: "add")` click the element, as `Hob.Tree.find!/2` finds it. Every helper returns once the window has
   handled what it was sent, and those that act return the window. They raise if nothing in the
   window has the tag, or only something disabled. If one of the window's callbacks raises, so does
   the helper, with the same exception. The window itself logs it and keeps its state, so a test can
@@ -65,6 +65,7 @@ defmodule Hob.Test do
 
   alias Hob.Element
   alias Hob.Event
+  alias Hob.Event.Tag
   alias Hob.Runtime
   alias Hob.Snapshot
   alias Hob.Test.NativeSession
@@ -73,7 +74,7 @@ defmodule Hob.Test do
   alias Hob.Test.Window
   alias Hob.Tree.Selector
 
-  @typedoc "An element of a native UI: its ID, or keywords as for `find!/2`."
+  @typedoc "An element of a native UI: its ID, or keywords as for `Hob.Tree.find!/2`."
   @type place :: String.t() | integer() | Hob.Tree.selector()
 
   # Those that take nothing but a native UI.
@@ -94,6 +95,8 @@ defmodule Hob.Test do
     type: 2
   ]
 
+  @from_tree [all: 2, find: 2, find!: 2, path: 2]
+
   defmacro __using__(opts) do
     {native_opts, opts} = Keyword.pop(opts, :native)
     {except, case_opts} = Keyword.pop(opts, :except, [])
@@ -101,12 +104,13 @@ defmodule Hob.Test do
     native_opts = session_opts!(:native, native_opts)
 
     left_out =
-      Enum.uniq(except ++ OtherWords.names() ++ if(native_opts, do: [], else: @drawn_only))
+      Enum.uniq((except -- @from_tree) ++ if(native_opts, do: [], else: @drawn_only))
 
     quote do
       use ExUnit.Case, unquote(case_opts)
 
       import Hob.Test, except: unquote(left_out)
+      import Hob.Tree, only: unquote(@from_tree -- except)
 
       @hob_test_except unquote(if(native_opts, do: [type: 2], else: []) ++ except)
       @before_compile Hob.Test
@@ -132,7 +136,7 @@ defmodule Hob.Test do
   defmacro __before_compile__(env) do
     given = Module.get_attribute(env.module, :hob_test_except)
 
-    for {name, arity} = word <- [{:type, 2} | OtherWords.names()],
+    for {name, arity} = word <- OtherWords.names(),
         word not in given,
         not Module.defines?(env.module, word),
         Macro.Env.lookup_import(env, word) == [] do
@@ -141,17 +145,9 @@ defmodule Hob.Test do
       quote do
         @doc false
         def unquote(name)(unquote_splicing(args)),
-          do: Hob.Test.unquote(name)(unquote_splicing(args))
+          do: Hob.Test.OtherWords.unquote(name)(unquote_splicing(args))
       end
     end
-  end
-
-  for {name, arity} <- OtherWords.names() do
-    args = List.duplicate({:_, [], __MODULE__}, arity)
-    @doc false
-    @spec unquote(name)(unquote_splicing(List.duplicate({:term, [], []}, arity))) :: no_return()
-    def unquote(name)(unquote_splicing(args)),
-      do: raise(ArgumentError, OtherWords.instead(unquote(name), unquote(arity)))
   end
 
   @doc "Initializes the supervised native UI handle used by `use Hob.Test, native: ...`."
@@ -214,7 +210,7 @@ defmodule Hob.Test do
   def text(window), do: Window.text(window)
 
   @doc """
-  The words of one element, named as for `find!/2`:
+  The words of one element, named as for `Hob.Tree.find!/2`:
 
       assert text(window, id: "status") == "Saved"
 
@@ -222,55 +218,20 @@ defmodule Hob.Test do
   """
   @spec text(Window.t() | Hob.Tree.element_node(), Hob.Tree.selector()) :: String.t()
   def text(window, selector),
-    do: window |> searched() |> Hob.Tree.one!(selector) |> Hob.Window.Shown.said()
+    do: window |> Hob.Tree.one!(selector) |> Hob.Window.Shown.said()
 
   @doc """
-  The element with these keywords, in a window or a tree:
-
-      find!(window, id: "save").attrs.disabled
-      find!(window, type: :ui_button, text: "Save")
-
-  They are those of `Hob.Tree`: `id:`, `type:`, any other attribute, and `text:`, a part of what it says
-  or a regex. `click/3`, `change/3`, `submit/3`, `text/2` and `has_element?/2` take the same. Raises if
-  there is none, or more than one, and says which there are.
-  """
-  @spec find!(Window.t() | Hob.Tree.element_node(), Hob.Tree.selector()) ::
-          Hob.Tree.element_node()
-  def find!(window, selector), do: window |> searched() |> Hob.Tree.find!(selector)
-
-  @doc "The first element with these keywords, as for `find!/2`, or `nil`."
-  @spec find(Window.t() | Hob.Tree.element_node(), Hob.Tree.selector()) ::
-          Hob.Tree.element_node() | nil
-  def find(window, selector), do: window |> searched() |> Hob.Tree.find(selector)
-
-  @doc "Every element with these keywords, as for `find!/2`, in order."
-  @spec all(Window.t() | Hob.Tree.element_node(), Hob.Tree.selector()) ::
-          [Hob.Tree.element_node()]
-  def all(window, selector), do: window |> searched() |> Hob.Tree.all(selector)
-
-  @doc "The elements from the outermost to the first with these keywords, or `nil`."
-  @spec path(Window.t() | Hob.Tree.element_node(), Hob.Tree.selector()) ::
-          [Hob.Tree.element_node()] | nil
-  def path(window, selector), do: window |> searched() |> Hob.Tree.path(selector)
-
-  @doc """
-  Whether an element with these keywords is on the screen, as for `find!/2`:
+  Whether an element with these keywords is on the screen, as for `Hob.Tree.find!/2`:
 
       assert has_element?(window, id: "task-1", text: "Buy milk")
       refute has_element?(window, text: "Delete this?")
 
-  What is in a closed dialog, or hidden, isn't, though `find/2` finds it by its `id:`.
+  What is in a closed dialog, or hidden, isn't, though `Hob.Tree.find/2` finds it by its `id:`. Ask the window
+  then: a part of its tree doesn't know what it is in, and has no dialog around it that is closed.
   """
   @spec has_element?(Window.t() | Hob.Tree.element_node(), Hob.Tree.selector()) :: boolean()
   def has_element?(window, selector),
-    do: window |> searched() |> Hob.Tree.chosen(selector) |> Enum.any?(&(&1.shut == nil))
-
-  defp searched(%Window{} = window), do: Window.tree(window)
-  defp searched(%{type: _type} = tree), do: tree
-
-  defp searched(other) do
-    raise ArgumentError, "elements are looked for in a window or a tree, not in #{inspect(other)}"
-  end
+    do: window |> Hob.Tree.chosen(selector) |> Enum.any?(&(&1.shut == nil))
 
   @doc """
   Asks a window to close, as its close button does. `:open` means that its `handle_close/1` refused.
@@ -523,14 +484,15 @@ defmodule Hob.Test do
 
   @doc """
   Clicks an element or a point `{x, y}` in an interactive deterministic UI. The element is named by its
-  ID, `click(ui, "save")`, or as for `find!/2`, `click(ui, text: "Save")`. So it is for `hover/2`,
-  `focus/2`, `bounds/2` and `scroll/3`. It needs an ID either way: the UI knows elements by it.
+  ID, `click(ui, "save")`, or as for `Hob.Tree.find!/2`, `click(ui, text: "Save")`. So it is for `hover/2`,
+  `focus/2`, `bounds/2` and `scroll/3`. The UI knows elements by their ID. If the one with that text has
+  none, `click/2`, `hover/2` and `scroll/3` take the nearest around it with one, up to the one with the click.
 
   What scrolls around the element scrolls until it is in view first, as a person would see to. If
   that doesn't bring it into view, because something hides it that can't scroll, it raises.
   """
   @spec click(UI.t(), place() | {number(), number()}) :: UI.t()
-  def click(%UI{} = ui, target), do: NativeSession.click(ui, place!(ui, target))
+  def click(%UI{} = ui, target), do: NativeSession.click(ui, place!(ui, target, true))
 
   @doc """
   Moves the pointer over a stable element ID in an interactive deterministic UI, as a
@@ -538,17 +500,17 @@ defmodule Hob.Test do
   `advance/2`).
   """
   @spec hover(UI.t(), place()) :: UI.t()
-  def hover(%UI{} = ui, target), do: NativeSession.hover(ui, place!(ui, target))
+  def hover(%UI{} = ui, target), do: NativeSession.hover(ui, place!(ui, target, true))
 
   @doc "Scrolls a stable target by a bounded logical-pixel delta."
   @spec scroll(UI.t(), place(), keyword()) :: UI.t()
   def scroll(%UI{} = ui, target, opts),
-    do: NativeSession.scroll(ui, place!(ui, target), opts)
+    do: NativeSession.scroll(ui, place!(ui, target, true), opts)
 
   @doc "Types text into the focused native input."
   @spec type(UI.t(), String.t()) :: UI.t()
   def type(%UI{} = ui, text), do: NativeSession.type(ui, text)
-  def type(_other, _text), do: raise(ArgumentError, OtherWords.instead(:type, 2))
+  def type(_other, _text), do: OtherWords.type(:window, :text)
 
   @doc "Resizes the deterministic native viewport."
   @spec resize(UI.t(), {number(), number()}) :: UI.t()
@@ -645,13 +607,14 @@ defmodule Hob.Test do
   that order) to dispatch a pointer click made while those modifiers are held.
 
   For a `Hob.Window`, takes the tag of `on_click`, of a menu item or of a shortcut, or an element that
-  has an `on_click`, named as for `find!/2`, and returns the window:
+  has an `on_click`, named as for `Hob.Tree.find!/2`, and returns the window:
 
       click(window, {:remove, 3})
       click(window, id: "save")
       click(window, text: "Save", modifiers: [:shift])
 
-  A list of keywords always names an element, also if a tag looks like that.
+  A list of keywords always names an element. For a tag that is one, write
+  `click(window, on_click: [sort: :name])`.
   """
   @spec click(GenServer.server(), String.t(), keyword()) :: Snapshot.t()
   @spec click(Window.t(), term(), keyword()) :: Window.t()
@@ -905,24 +868,55 @@ defmodule Hob.Test do
     Hob.Stub.calls(name, opts)
   end
 
-  # The ID under which the native UI knows an element.
-  defp place!(ui, [{name, _value} | _more] = selector) when is_atom(name) do
+  # The ID under which the native UI knows an element. For the pointer that may be one around it, which
+  # has the click of a person too: a row with that text in it.
+  defp place!(ui, target, around? \\ false)
+
+  defp place!(ui, [{name, _value} | _more] = selector, around?) when is_atom(name) do
+    entries = ui |> NativeSession.tree() |> Hob.Tree.entries()
+    entry = Hob.Tree.one!(entries, selector)
+    whole!(entry, selector)
+
+    case with_id(Enum.reverse(Hob.Tree.to(entries, entry)), around?) do
+      nil ->
+        raise ArgumentError,
+              "the #{entry.element.type} with #{Selector.written(selector)} has no id:, and a native " <>
+                "UI knows elements by it. Give it one"
+
+      id ->
+        id
+    end
+  end
+
+  defp place!(ui, "#" <> _id = target, _around?) do
     tree = NativeSession.tree(ui)
-    %{node: node} = Hob.Tree.one!(tree, selector)
+    if Hob.Tree.find(tree, id: target), do: target, else: Hob.Tree.find(tree, target)
+  end
 
-    node.attrs[:id] ||
+  defp place!(_ui, target, _around?), do: target
+
+  # The element, or the nearest around it, up to the one that a click on the text is for.
+  defp with_id([%{element: %{attrs: %{id: id}}} | _around], _around?) when id != nil, do: id
+
+  defp with_id([%{element: element} | around], true) do
+    if Tag.bound?(element.attrs, :"phx-click") or not Enum.any?(around, &clicked?/1),
+      do: nil,
+      else: with_id(around, true)
+  end
+
+  defp with_id(_entries, _around?), do: nil
+
+  defp clicked?(%{element: element}), do: Tag.bound?(element.attrs, :"phx-click")
+
+  # The UI knows where a tab bar is, and not where one of its tabs is.
+  defp whole!(%{element: element}, selector) do
+    if selector[:text] && Selector.option(Hob.Window.Shown.options(element), selector[:text]) do
       raise ArgumentError,
-            "the #{node.type} with #{Selector.written(selector)} has no id:, and a native UI " <>
-              "knows elements by it. Give it one, or what it is in"
+            "#{Selector.written(selector)} is an option of the #{Hob.Window.Shown.described(element)}, " <>
+              "and a native UI only knows where all of that is. Click a point: click(ui, {x, y}), with " <>
+              "bounds/2"
+    end
   end
-
-  defp place!(ui, "#" <> _id = target) do
-    if Hob.Tree.find(NativeSession.tree(ui), id: target),
-      do: target,
-      else: Selector.check!(target)
-  end
-
-  defp place!(_ui, target), do: target
 
   defp ensure_stub_registry! do
     unless Hob.Stub.running?() do

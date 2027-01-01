@@ -72,36 +72,106 @@ defmodule Hob.Window.Shown do
 
   defp disabled?(%{attrs: attrs}), do: attrs[:disabled] == true
 
-  @doc "The words that are drawn, in order: texts, titles and labels."
+  # Of these every option is drawn, and of a list that unfolds only the chosen one.
+  @with_options [:ui_tabs, :ui_radio_group]
+  @with_choice [:ui_select, :ui_combobox]
+
+  @doc """
+  The words that are drawn, in order: texts, titles and labels, also those of tabs and options. Not what
+  was typed into a field, nor its placeholder.
+  """
   @spec text(term()) :: String.t()
-  def text(tree), do: tree |> words(@top) |> IO.iodata_to_binary() |> words()
+  def text(tree), do: tree |> words(@top, :drawn) |> joined()
 
   @doc "The words that are drawn of an element where it is: none if it is in something closed."
   @spec said(entry()) :: String.t()
-  def said(%{element: element, up: up}),
-    do: element |> words(up) |> IO.iodata_to_binary() |> words()
+  def said(%{element: element, up: up}), do: element |> words(up, :drawn) |> joined()
+
+  @doc "The same, and what the pointer makes visible, as with `invisible group-hover:visible`."
+  @spec reached(entry()) :: String.t()
+  def reached(%{element: element, up: up}), do: element |> words(up, :reached) |> joined()
+
+  @doc "The words an element has, whether they are on the screen or not."
+  @spec held(entry()) :: String.t()
+  def held(%{element: element, up: up}), do: element |> words(up, :held) |> joined()
+
+  @doc "What is always there of a dialog, popover or menu: its label and its trigger."
+  @spec outside(entry()) :: String.t()
+  def outside(%{element: %{type: type} = element, up: up}) do
+    content = @overlays[type]
+    trigger = Enum.reject(element.children, &match?(%{type: ^content}, &1))
+    attrs = Map.delete(element.attrs, :title)
+    %{element | attrs: attrs, children: trigger} |> words(up, :reached) |> joined()
+  end
+
+  @doc "Whether it is a dialog, a popover or a menu."
+  @spec overlay?(atom()) :: boolean()
+  def overlay?(type), do: is_map_key(@overlays, type)
 
   @doc "A text with single spaces, as the others here give theirs."
   @spec words(String.t()) :: String.t()
   def words(text), do: text |> String.split() |> Enum.join(" ")
 
-  defp words(%{type: type, attrs: attrs, children: children} = element, up) do
+  @doc "The options an element has on the screen, `%{label: label, value: value}`."
+  @spec options(map()) :: [map()]
+  def options(%{type: type, attrs: %{options: options}})
+      when type in @with_options and is_list(options),
+      do: options
+
+  def options(%{type: type, attrs: %{options: options} = attrs})
+      when type in @with_choice and is_list(options),
+      do: Enum.filter(options, &(&1.value == attrs[:value]))
+
+  def options(_element), do: []
+
+  defp joined(words), do: words |> IO.iodata_to_binary() |> words()
+
+  defp words(%{type: type, attrs: attrs, children: children} = element, up, which) do
     at = at(element, up)
-    named? = at.drawn? and not (type == :ui_dialog and closed?(element))
-    names = if named?, do: [:title, :label], else: []
-    own = for name <- names, text = attrs[name], is_binary(text), do: [text, " "]
-    [" ", own, Enum.map(children, &words(&1, at)), " "]
+
+    named? =
+      shows?(at, which) and not (which != :held and type == :ui_dialog and closed?(element))
+
+    own =
+      if named? do
+        names = for name <- [:title, :label], text = attrs[name], is_binary(text), do: [text, " "]
+        [names, for(%{label: label} <- options(element), do: [label, " "])]
+      else
+        []
+      end
+
+    [" ", own, Enum.map(children, &words(&1, at, which)), " "]
   end
 
-  defp words(text, up) when is_binary(text) or is_number(text),
-    do: if(up.drawn? and not cut?(nil, up), do: to_string(text), else: "")
+  defp words(text, up, which) when is_binary(text) or is_number(text) do
+    if shows?(up, which) and (which == :held or not cut?(nil, up)), do: to_string(text), else: ""
+  end
 
-  defp words(_other, _up), do: ""
+  defp words(_other, _up, _which), do: ""
+
+  defp shows?(at, :drawn), do: at.drawn?
+  defp shows?(at, :reached), do: at.shut == nil
+  defp shows?(_at, :held), do: true
 
   @doc "Whether an overlay is closed. False for any other element."
   @spec closed?(map()) :: boolean()
   def closed?(%{type: type, attrs: attrs}),
     do: is_map_key(@overlays, type) and attrs[:open] != true
+
+  @doc "An element in a message: `ui_dialog \"ask\"`."
+  @spec described(map()) :: String.t()
+  def described(%{type: type, attrs: %{id: id}}) when id != nil, do: "#{type} #{inspect(id)}"
+  def described(%{type: type}), do: "#{type}"
+
+  @doc "How the `:shut` of an entry hides what is in it: `is closed`."
+  @spec why_shut(map()) :: String.t()
+  def why_shut(%{type: type} = element) do
+    cond do
+      closed?(element) -> "is closed"
+      type in [:ui_accordion_item, :ui_sidebar] -> "is folded"
+      true -> "is hidden"
+    end
+  end
 
   # How things are at `element`, from how they are at what it is in.
   defp at(element, up) do

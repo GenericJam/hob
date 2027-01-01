@@ -1,60 +1,85 @@
 defmodule Hob.Tree do
   @moduledoc """
-  Finds elements in a tree, that of a window or one of `Hob.Element`s.
+  Finds elements in a `Hob.Window` of a test, or in a tree: what `Hob.Test.tree/1` returns, or the
+  `Hob.Element`s of a view. `use Hob.Test` imports `all/2`, `find/2`, `find!/2` and `path/2`.
 
-  An element is named by keywords: `id:`, `type:`, any other attribute, and `text:`.
+  An element is named by keywords: `id:`, `type:`, `text:` and any other attribute it has in the template.
 
-      find!(tree, id: "save")
-      all(tree, type: :ui_button, disabled: true)
-      find!(tree, text: "Delete")
-      find!(tree, id: "tasks", text: ~r/^Buy/)
+      find!(window, id: "save")
+      all(window, type: :ui_button, disabled: true)
+      find!(window, text: "Delete")
+      find!(window, id: "tasks", text: ~r/^Buy/)
 
-  `text:` is what the element says on the screen: the label it has, or the text in it. It is a part of
-  that, or a regex. A text is also in all the elements around it; the innermost is found, or with other
-  keywords the innermost that fits them too. What is closed or hidden, such as the content of a dialog
-  that isn't open, says nothing. By its `id:` it is found.
+  `type:` is `:button` for a `<button>` and `:ui_button` for a `<UI.button>`. A name that no element can
+  have raises, and so does a value of another kind, such as `disabled: "true"`. Otherwise a test that
+  something isn't there would pass whatever is there.
+
+  `text:` is what the element says on the screen: its label, the text in it, the labels of tabs and of the
+  options that are drawn. It is a part of that, or a regex. Not what was typed into a field, nor its
+  placeholder: those are `value:` and `placeholder:`.
+
+  A text is also in all the elements around it; the innermost is found, or with other keywords the innermost
+  that fits them too. What is closed or hidden, such as the content of a dialog that isn't open, says
+  nothing. By its `id:` it is found. What shows while the pointer is over it, as with
+  `invisible group-hover:visible`, counts.
+
+  Where one element is meant, as in `find!/2` and `Hob.Test.click/3`, one that says exactly the text is
+  meant before those that say more.
   """
 
   alias Hob.Element
+  alias Hob.Test
   alias Hob.Tree.Selector
   alias Hob.Window.Shown
 
   @type element_node :: Element.t() | map()
   @type selector :: keyword()
+  @type source :: Test.Window.t() | element_node()
 
   @doc "Returns all nodes in depth-first order."
   @spec walk(element_node()) :: [element_node()]
   def walk(%{type: _type} = node), do: [node | node |> children() |> Enum.flat_map(&walk/1)]
   def walk(_leaf), do: []
 
-  @doc "Returns every node matching a selector, in order."
-  @spec all(element_node(), selector()) :: [element_node()]
+  @doc "Returns every node of a window or a tree matching a selector, in order."
+  @spec all(source(), selector()) :: [element_node()]
   def all(tree, selector), do: tree |> chosen(selector) |> Enum.map(& &1.node)
 
   @doc "Returns the first matching node, or nil."
-  @spec find(element_node(), selector()) :: element_node() | nil
-  def find(tree, selector), do: tree |> all(selector) |> List.first()
-
-  @doc "Returns the matching node. Raises if there is none or more than one, and says which there are."
-  @spec find!(element_node(), selector()) :: element_node()
-  def find!(tree, selector), do: one!(tree, selector).node
-
-  @doc "Returns the root-to-node path for the first match."
-  @spec path(element_node(), selector()) :: [element_node()] | nil
-  def path(tree, selector) do
-    case chosen(tree, selector) do
+  @spec find(source(), selector()) :: element_node() | nil
+  def find(tree, selector) do
+    case tree |> chosen(selector) |> Selector.exact(selector) do
       [] -> nil
-      [%{place: place} | _others] -> tree |> entries() |> Enum.take(place + 1) |> path()
+      [entry | _others] -> entry.node
     end
   end
 
-  # To the last of these. What comes before it and is less deep than all between them is around it.
-  defp path(entries) do
+  @doc "Returns the matching node. Raises if there is none or more than one, and says which there are."
+  @spec find!(source(), selector()) :: element_node()
+  def find!(tree, selector), do: one!(tree, selector).node
+
+  @doc "Returns the root-to-node path for the first match."
+  @spec path(source(), selector()) :: [element_node()] | nil
+  def path(source, selector) do
+    entries = entries(source)
+
+    case Selector.choose(entries, Selector.check!(selector, entries)) do
+      [] -> nil
+      found -> entries |> to(hd(Selector.exact(found, selector))) |> Enum.map(& &1.node)
+    end
+  end
+
+  @doc false
+  # An entry and those around it, the outermost first. What comes before it and is less deep than all
+  # between them is around it.
+  @spec to([map()], map()) :: [map()]
+  def to(entries, %{place: place}) do
     {path, _depth} =
       entries
+      |> Enum.take(place + 1)
       |> Enum.reverse()
       |> Enum.reduce({[], :infinity}, fn
-        %{depth: depth, node: node}, {path, below} when depth < below -> {[node | path], depth}
+        %{depth: depth} = entry, {path, below} when depth < below -> {[entry | path], depth}
         _beside, found -> found
       end)
 
@@ -64,40 +89,58 @@ defmodule Hob.Tree do
   @doc "Returns whether an element node matches every selector attribute."
   @spec matches?(element_node(), selector()) :: boolean()
   def matches?(node, selector) do
-    [entry | _inside] = entries(node)
-    counts? = &(&1.depth == 0)
-    Selector.choose([entry], Selector.check!(selector), counts?) != []
+    [entry | _inside] = entries = entries(node)
+    Selector.choose([entry], Selector.check!(selector, entries)) != []
   end
 
   @doc false
   # The one entry of `Hob.Window.Shown` that is meant, with the `:node` it is for.
-  @spec one!(element_node(), selector()) :: map()
-  def one!(tree, selector) do
-    case chosen(tree, selector) do
+  @spec one!(source() | [map()], selector()) :: map()
+  def one!(source, selector) do
+    entries = if is_list(source), do: source, else: entries(source)
+    selector = Selector.check!(selector, entries)
+
+    case entries |> Selector.choose(selector) |> Selector.exact(selector) do
       [entry] ->
         entry
 
       [] ->
         raise ArgumentError,
-              "no element has #{Selector.written(selector)}" <>
-                near(tree |> entries() |> Selector.nearest(selector))
+              "no element has #{Selector.written(selector)}" <> instead(entries, selector)
 
       several ->
         raise ArgumentError,
-              "#{length(several)} elements have #{Selector.written(selector)}; say which:" <>
-                Selector.lines(several)
+              "#{length(several)} elements have #{Selector.written(selector)}" <>
+                Selector.which(several, selector)
     end
   end
 
-  defp near([]), do: ", and none has an id or a text"
-  defp near(entries), do: "; the nearest there are:" <> Selector.lines(entries)
+  defp instead(entries, selector) do
+    with nil <- Selector.shut(entries, selector),
+         [] <- Selector.nearest(entries, selector) do
+      ", and none has an id or a text"
+    else
+      {_entry, shut} ->
+        " on the screen: it is in the #{Shown.described(shut)}, which #{Shown.why_shut(shut)}"
+
+      nearest ->
+        "; the nearest there are:" <> Selector.lines(nearest)
+    end
+  end
 
   @doc false
-  @spec chosen(element_node(), selector()) :: [map()]
-  def chosen(tree, selector), do: tree |> entries() |> Selector.choose(Selector.check!(selector))
+  @spec chosen(source(), selector()) :: [map()]
+  def chosen(source, selector) do
+    entries = entries(source)
+    Selector.choose(entries, Selector.check!(selector, entries))
+  end
 
   # `walk/1` and `Shown.entries/1` go through the tree in the same order.
-  defp entries(tree) do
+  @doc false
+  @spec entries(source()) :: [map()]
+  def entries(%Test.Window{} = window), do: window |> Test.Window.tree() |> entries()
+
+  def entries(%{type: _type} = tree) do
     [walk(tree), tree |> plain() |> Shown.entries()]
     |> Enum.zip()
     |> Enum.with_index(fn {node, entry}, place ->
@@ -105,9 +148,14 @@ defmodule Hob.Tree do
     end)
   end
 
-  # Elements have their attributes as a list.
+  def entries(other) do
+    raise ArgumentError,
+          "elements are looked for in a window or a tree, not in #{Hob.ValueKind.name(other)}"
+  end
+
+  # Elements have their attributes as a list, and an `id` may be an integer there.
   defp plain(%{type: type} = node) do
-    attrs = node |> Map.get(:attrs, %{}) |> Map.new()
+    attrs = node |> Map.get(:attrs, %{}) |> Map.new() |> Hob.Schema.text_ids()
     %{type: type, attrs: attrs, children: node |> children() |> Enum.map(&plain/1)}
   end
 

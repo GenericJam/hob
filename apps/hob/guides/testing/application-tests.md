@@ -124,17 +124,25 @@ What to know:
   `await_async/2` or `await_window/3`.
 - **The tag must be there.** `click(window, :sav)` raises, and lists the tags the window has. So does a
   click on something that is disabled.
-- **An element has one kind of name, in every helper: keywords.** `id:`, `type:` and any other attribute
-  are as in the template. `text:` is the label an element has or the text in it: a part of it, or a regex.
-  `click/3`, `change/3` and `submit/3` mean only elements with that event, so
-  `click(window, text: "Buy milk")` clicks the row with that text if the row has the `on_click`. If several
-  fit, the helper raises and lists them, and if none does, those that come near. Two keywords narrow it:
-  `click(window, id: "delete-2", text: "Delete")`. There are no CSS selectors.
+- **An element has one kind of name, in every helper: keywords.** `id:`, `type:` and any other attribute are as
+  in the template, without `class:` and `options:`. `type:` is `:button` for a `<button>` and `:ui_button` for
+  a `<UI.button>`. A name or a value that no element can have raises: `refute has_element?(window, txt: "Saved")`
+  would pass whatever is there.
+- **`text:` is what an element says on the screen**: its label, the text in it, the labels of tabs and of the
+  chosen option. It is a part of that, or a regex. Not what was typed into a field: that is `value:`.
+  `click/3`, `change/3` and `submit/3` mean only elements with that event, so `click(window, text: "Buy milk")`
+  clicks the row with that text if the row has the `on_click`. On a checkbox or a tab a click changes it, and
+  the helper names `change/3`.
+- **If several fit, the helper raises and lists them,** and if none does, those that come near. An element that says
+  exactly the text is meant before those that say more. So `text: "Save"` is the button "Save" and not
+  "Save as", but if "Save" is gone, it is "Save as": `text: ~r/^Save$/` is never that. Two keywords narrow it, as
+  in `click(window, id: "delete-2", text: "Delete")`. There are no CSS selectors.
 - **What is shut can't be read or clicked**: the content of a closed dialog, popover or menu, a folded
   part of an accordion, a sidebar that is away, anything `hidden`. `text/1` leaves it out, and a click
   in it raises and says what is closed. So open it first, as a person would. `tree/1` still has it.
   What the pointer makes visible, as with `invisible group-hover:visible`, isn't text, and can be
-  clicked. `text:` and `has_element?/2` go by the screen too, and `find!(window, id: "ask")` by the tree.
+  clicked. `has_element?/2` and `text:` count that too, and
+  nothing that is shut. `find!(window, id: "ask")` finds that as well.
 - **Behind an open dialog the window's shortcuts and menu items rest,** as on the screen, unless they have
   `in_dialog: true`. `press_shortcut/2` and `click/3` raise for them.
 - **An event must be one the element sends.** `dispatch(window, {:keydown, :find, "k"})` raises and says
@@ -205,8 +213,9 @@ can't be `async: true`.
 | – | `assigns(window)`: the state can be read directly |
 
 The helpers return the window and not its HTML, so they can be piped. In a test with `use Hob.Test` the
-words on the left raise and name those on the right. If the test has a helper of its own with such a name, or
-imports one, that one is called.
+words on the left raise and name those on the right. If the test module has a helper of its own with such a name,
+or imports one, that one is called. With an `import` inside a `test` or `describe`, leave hob's out:
+`use Hob.Test, except: [element: 2]`.
 
 ## Test an application of views
 

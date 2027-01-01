@@ -71,7 +71,7 @@ defmodule Hob.Test.NamesTest do
       end
 
       assert message(fn -> find(:window, id: "add") end) =~
-               "in a window or a tree, not in :window"
+               "in a window or a tree, not in "
     end
 
     test "text: is a part of what an element says, and the innermost is meant" do
@@ -115,6 +115,7 @@ defmodule Hob.Test.NamesTest do
         assert message(fn -> look.(window, ".task") end) =~ ~s|by its id, its text or its type|
         assert message(fn -> look.(window, :add) end) =~ "named by keywords"
         assert message(fn -> look.(window, text: " ") end) =~ "a string with words in it"
+        assert message(fn -> look.(window, []) end) =~ "which element?"
       end
     end
   end
@@ -185,7 +186,7 @@ defmodule Hob.Test.NamesTest do
                  ~s|    id: "add", type: :ui_button, text: "Add"\n|
 
       assert message(fn -> click(window, id: "new-task") end) =~
-               ~s|has id: "new-task" and on_click (ui_input "new-task" has no on_click); the|
+               ~s|(typing in the ui_input "new-task" sends on_change, and no on_click. Write change(window, :draft, …)); the|
     end
 
     test "say why it can't be done" do
@@ -238,10 +239,212 @@ defmodule Hob.Test.NamesTest do
 
     test "each has an answer of its own" do
       for {name, arity} <- Hob.Test.OtherWords.names() do
-        said = message(fn -> apply(Hob.Test, name, List.duplicate(nil, arity)) end)
+        said = message(fn -> apply(Hob.Test.OtherWords, name, List.duplicate(nil, arity)) end)
         assert said =~ "#{name}/#{arity} isn't a helper for a Hob.Window. Write: "
       end
     end
+  end
+
+  defmodule Controls do
+    @moduledoc false
+    use Hob.Window
+
+    alias Hob.UI
+
+    @impl Hob.Window
+    def mount(args, _session, socket),
+      do: {:ok, Socket.assign(socket, Map.merge(%{both: true, rows: 0, heard: nil}, args))}
+
+    @impl Hob.Window
+    def render(assigns) do
+      ~HOB"""
+      <div id="all">
+        <text id="status" class="text-red-500">Saved</text>
+        <button :if={@both} on_click={:save}>Save</button>
+        <button on_click={:save_as}>Save as</button>
+        <div id="row" on_click={:row}>
+          <UI.checkbox id="done" label="Buy milk" checked={false} on_change={:done} />
+          <text>Today</text>
+        </div>
+        <UI.input id="name" label="Name" value="Ada" placeholder="Who" on_change={:name} />
+        <UI.tabs id="tabs" value="a" options={[{"First", "a"}, {"Second", "b"}]} on_change={:tab} />
+        <UI.select id="colour" label="Colour" value="red" options={[{"Red", "red"}, {"Blue", "blue"}]} on_change={:col} />
+        <UI.virtual_list id="list" label="Notes" item_height={20} selected={2} on_change={:pick}>
+          <UI.virtual_list_item :for={n <- 1..3} id={n}><text>Note {n}</text></UI.virtual_list_item>
+        </UI.virtual_list>
+        <div class="group"><button id="gone" class="invisible group-hover:visible" on_click={:gone}>Remove</button></div>
+        <button id="sort" on_click={[sort: :name]}>Sort</button>
+        <button :for={n <- 1..@rows//1} id={"delete-#{n}"} on_click={{:delete, n}}>Delete</button>
+        <UI.accordion id="parts" expanded={[]} on_change={:parts}>
+          <UI.accordion_item id="part" title="Part"><button id="erase" on_click={:erase}>Erase</button></UI.accordion_item>
+        </UI.accordion>
+      </div>
+      """
+    end
+
+    @impl Hob.Window
+    def handle_info(event, socket), do: {:noreply, Socket.assign(socket, :heard, event)}
+  end
+
+  describe "a name that no element can have" do
+    test "raises everywhere, and doesn't pass as nothing found" do
+      window = open_window!(Controls)
+
+      for {selector, said} <- [
+            {[txt: "Saved"], "no element has an attribute txt:"},
+            {[id: "status", disabld: nil], "did you mean disabled:?"},
+            {[id: :status], ~s|write id: "status", not :status|},
+            {[id: nil], "a text or an integer"},
+            {[type: "text"], "type: is an atom"},
+            {[type: :ui_buton], "did you mean :ui_button?"},
+            {[id: "status", class: "text-red-500"], "attrs.style"},
+            {[type: :text, disabled: true], "a text has no disabled:"},
+            {[disabled: "true"], "disabled: must be a boolean"},
+            {[type: :ui_checkbox, checked: 1], "checked: must be a boolean"},
+            {[options: [{"First", "a"}]], "isn't found by its options:"},
+            {["phx-click": "save"], "it is that of a Hob.Window"},
+            {[], "which element?"}
+          ],
+          look <- [&has_element?/2, &find/2, &find!/2, &all/2, &path/2, &text/2, &click/2] do
+        # No tag, an empty list may be one.
+        unless selector == [] and look == (&click/2),
+          do: assert(message(fn -> look.(window, selector) end) =~ said)
+      end
+
+      view = %Hob.Element{type: :button, attrs: ["phx-click": "save"]}
+      assert find(view, "phx-click": "save")
+      assert message(fn -> find(view, on_click: "save") end) =~ "it is that of a Hob.View"
+    end
+
+    test "what an element can have is compared as the template has it" do
+      window = open_window!(Controls)
+      assert has_element?(window, selected: 2)
+      assert has_element?(window, selected: "2")
+      refute has_element?(window, selected: 3)
+      assert has_element?(window, id: 2, type: :ui_virtual_list_item)
+      assert has_element?(window, type: :ui_checkbox, checked: false)
+      assert has_element?(window, type: :ui_select, disabled: false)
+      refute has_element?(window, type: :ui_select, disabled: true)
+      assert has_element?(window, id: "name", value: "Ada", placeholder: "Who")
+      assert find!(window, on_change: :tab).type == :ui_tabs
+
+      view = %Hob.Element{type: :text, attrs: [id: 7]}
+      assert has_element?(view, id: 7) and has_element?(view, id: "7")
+    end
+  end
+
+  test "a window is looked through as its tree is, also by Hob.Tree itself" do
+    window = open_window!(Controls)
+    assert Hob.Tree.find(window, id: "status")
+    assert [_all, _status] = Hob.Tree.path(window, id: "status")
+
+    assert message(fn -> Hob.Tree.find(nil, id: "status") end) =~
+             "in a window or a tree, not in "
+  end
+
+  describe "text: is what is on the screen" do
+    test "with the labels of tabs and of the chosen option, and without what a field holds" do
+      window = open_window!(Controls)
+      assert has_element?(window, id: "tabs", text: "Second")
+      assert has_element?(window, text: "Red")
+      refute has_element?(window, text: "Blue")
+      refute has_element?(window, text: "Ada")
+      refute has_element?(window, text: "Who")
+      assert text(window, id: "tabs") == "First Second"
+      assert text(window) =~ "First Second Colour Red"
+    end
+
+    test "and what the pointer makes visible, as by id:" do
+      window = open_window!(Controls)
+      assert has_element?(window, id: "gone")
+      assert has_element?(window, text: "Remove")
+      assert window |> click(text: "Remove") |> assigns() |> Map.get(:heard) |> elem(1) == :gone
+      refute text(window) =~ "Remove"
+    end
+
+    test "and what is folded is named as that" do
+      window = open_window!(Controls)
+      refute has_element?(window, text: "Erase")
+      folded = ~s|in the ui_accordion_item "part", which is folded|
+      assert message(fn -> find!(window, text: "Erase") end) =~ folded
+
+      assert message(fn -> click(window, text: "Erase") end) =~
+               ~s|in reach: the button "erase" has, and the|
+
+      assert message(fn -> click(window, text: "Erase") end) =~ ~s|"part" is folded|
+    end
+  end
+
+  describe "one that says exactly the text" do
+    test "is meant before one that says more" do
+      window = open_window!(Controls)
+      assert %{type: :button} = find!(window, text: "Save")
+
+      assert {:click, :save, _info} =
+               window |> click(text: "Save") |> assigns() |> Map.get(:heard)
+
+      assert length(all(window, text: "Save")) == 3
+      assert %{attrs: %{on_click: :save}} = find(window, type: :button, text: "Save")
+
+      assert window |> path(type: :button, text: "Save") |> List.last() |> Map.get(:children) == [
+               "Save"
+             ]
+    end
+
+    test "is asked for with a regex, as the message says" do
+      window = open_window!(Controls, %{both: false})
+
+      assert message(fn -> find!(window, text: "ave") end) =~
+               "They have more words than that. Only these are text: ~r/^ave$/"
+
+      refute has_element?(window, text: ~r/^Save$/)
+    end
+  end
+
+  test "a long list ends after five" do
+    window = open_window!(Controls, %{rows: 1_995})
+    said = message(fn -> click(window, text: "Delete") end)
+    assert said =~ "1995 elements in window :main"
+    assert said =~ ~s|id: "delete-5", type: :button, text: "Delete"\n    and 1,990 more|
+    refute said =~ "delete-6"
+    assert message(fn -> find!(window, type: :button) end) =~ "more"
+  end
+
+  describe "a click by a text" do
+    test "on a control in a clickable row names change/3" do
+      window = open_window!(Controls)
+
+      assert message(fn -> click(window, text: "Buy milk") end) ==
+               ~s|a click on the ui_checkbox "done" sends on_change, and no on_click. | <>
+                 "Write change(window, :done, true)"
+
+      refute match?({:click, _tag, _info}, assigns(window).heard)
+
+      assert {:click, :row, _info} =
+               window |> click(text: "Today") |> assigns() |> Map.get(:heard)
+    end
+
+    test "on a tab names the tab" do
+      window = open_window!(Controls)
+      assert message(fn -> click(window, text: "Second") end) =~ ~s|change(window, :tab, "b")|
+      assert message(fn -> click(window, id: "done") end) =~ "change(window, :done, true)"
+      assert message(fn -> click(window, text: "Note 2") end) =~ "change(window, :pick, …)"
+    end
+
+    test "on the trigger of a dialog names change/3" do
+      window = open_window!(Tasks)
+      assert message(fn -> click(window, text: "Ask") end) =~ "change(window, :asking, true)"
+    end
+  end
+
+  test "a tag that is keywords is clicked as on_click:" do
+    window = open_window!(Controls)
+
+    assert message(fn -> click(window, sort: :name) end) =~
+             "For the tag write click(window, [on_click: [sort: :name]])"
+
+    assert {:click, [sort: :name], _info} =
+             window |> click(on_click: [sort: :name]) |> assigns() |> Map.get(:heard)
   end
 
   property "text: finds an element by any part of what it says, and no element around it" do
@@ -266,6 +469,26 @@ defmodule Hob.Test.NamesTest do
   end
 end
 
+defmodule Hob.Test.ImportedTest do
+  # As `hob_new` writes the test of a new app: with `import` and not `use`, and with its own `element/2`.
+  use ExUnit.Case, async: true
+
+  import Hob.Test
+  import Hob.Tree, only: [all: 2, find!: 2]
+
+  test "both modules can be imported, and a helper be called element/2" do
+    window = open_window!(Hob.Test.NamesTest.Tasks)
+    assert %{label: "Add"} = element(window, "add")
+    assert "2 open" in texts(window)
+  end
+
+  defp texts(window) do
+    for %{children: children} <- all(tree(window), type: :text), do: Enum.join(children)
+  end
+
+  defp element(window, id), do: Map.new(find!(tree(window), id: id).attrs)
+end
+
 defmodule Hob.Test.OwnWordsTest.Helpers do
   @moduledoc false
   def fill_in(window, name, value), do: Hob.Test.change(window, [id: name], value)
@@ -275,6 +498,7 @@ defmodule Hob.Test.OwnWordsTest do
   use Hob.Test, async: true, except: [live: 2]
 
   import Hob.Test.OwnWordsTest.Helpers
+  import Hob.Tree, only: [find!: 2]
 
   defp element(window, id), do: find!(window, id: id)
   defp type(window, id, text), do: change(window, [id: id], text)

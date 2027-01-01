@@ -1,7 +1,8 @@
 defmodule Hob.Test.OtherWords do
   @moduledoc false
-  # Helpers that `Phoenix.LiveViewTest` and its like have and hob hasn't, and what does the same here.
-  # `Hob.Test` has a function for each that raises with this.
+  # Helpers that `Phoenix.LiveViewTest` and its like have and hob hasn't. Here is a function for each, that
+  # raises and says what does the same. A test with `use Hob.Test` calls these, and `Hob.Test` has none of
+  # them: who imports that one may have an `element/2` of their own.
 
   @open "window = open_window!(MyApp.Main) opens a window, and returns it alone, without :ok"
   @name ~s|click(window, id: "add") or find!(window, id: "add"): an element is named where it is used|
@@ -15,7 +16,6 @@ defmodule Hob.Test.OtherWords do
   @key ~s|press_shortcut(window, "primary-s") for a shortcut, or | <>
          ~s|dispatch(window, {:keydown, tag, %{key: "a"}}) where on_keydown is|
 
-  # type/2 is there, for a native UI.
   @words [
     live: {[2, 3], @open},
     live_isolated: {[2, 3], @open},
@@ -27,7 +27,7 @@ defmodule Hob.Test.OtherWords do
     click_button: {[2, 3], @click},
     render_change: {[1, 2, 3], @change},
     fill_in: {[3, 4], @change},
-    type: {[3], @change <> ". type/2 is for a UI of a test with native:"},
+    type: {[2, 3], @change <> ". type/2 is for a UI of a test with native:"},
     render_submit: {[1, 2, 3], @submit},
     render_keydown: {[2, 3], @key},
     render_async: {[1, 2], "await_async(window) waits until the tasks have ended"},
@@ -39,6 +39,12 @@ defmodule Hob.Test.OtherWords do
   @doc "Their names, with each number of arguments."
   @spec names() :: [{atom(), arity()}]
   def names, do: for({name, {arities, _text}} <- @words, arity <- arities, do: {name, arity})
+
+  for {name, {arities, _text}} <- @words, arity <- arities do
+    @spec unquote(name)(unquote_splicing(List.duplicate({:term, [], []}, arity))) :: no_return()
+    def unquote(name)(unquote_splicing(List.duplicate({:_, [], __MODULE__}, arity))),
+      do: raise(ArgumentError, instead(unquote(name), unquote(arity)))
+  end
 
   @doc "What to write in place of one."
   @spec instead(atom(), arity()) :: String.t()
