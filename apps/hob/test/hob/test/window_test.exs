@@ -487,8 +487,8 @@ defmodule Hob.Test.WindowTest do
 
     test "one that fails to open says why" do
       window = open_window!(Notes, %{other: %{fail: fn -> raise "no other" end}})
-      click(window, :other)
-      assert_raise RuntimeError, "no other", fn -> window!(window, :other) end
+      # The click doesn't wait for the other window, and says it if that has failed by then.
+      assert_raise RuntimeError, "no other", fn -> window |> click(:other) |> window!(:other) end
     end
 
     test "one is opened beside another, under a name of its own" do
