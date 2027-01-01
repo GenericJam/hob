@@ -142,6 +142,28 @@ defmodule Hob.Native.InspectorAgentE2ETest do
              "- checkbox \"Send copy\" #copy [checked]\n"
   end
 
+  # Once a click didn't scroll "Row 15" into view (#91): an open select over the list took the
+  # wheel, and after twenty turns nothing more was tried.
+  test "a click scrolls to its target once what covered the list is gone", %{desktop: desktop} do
+    runtime = start_runtime!(desktop, app: AgentApp)
+    Inspector.click(runtime, "language")
+    assert [_rust, _elixir, _zig] = Inspector.find(runtime, role: "option")
+
+    assert_raise ArgumentError, ~r/Is something open over it\?/, fn ->
+      Inspector.click(runtime, [text: "Row 15", exact: true], timeout: 300)
+    end
+
+    closing =
+      Task.async(fn ->
+        Process.sleep(3_000)
+        Inspector.press(runtime, "escape")
+      end)
+
+    Inspector.click(runtime, [text: "Row 15", exact: true], timeout: 10_000)
+    Task.await(closing)
+    assert %{pass: true} = Inspector.expect(runtime, "status", text: "Picked: 15")
+  end
+
   test "buttons inside an open dialog are clickable and the page behind it is not",
        %{desktop: desktop} do
     runtime = start_runtime!(desktop, app: AgentApp)

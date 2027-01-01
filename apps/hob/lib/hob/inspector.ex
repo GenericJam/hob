@@ -4216,7 +4216,7 @@ defmodule Hob.Inspector do
     checks = if opts[:force], do: [], else: checks
     timeout = Keyword.get(opts, :timeout, @timeout)
     deadline = System.monotonic_time(:millisecond) + timeout
-    state = %{previous: nil, scrolls: 0, target: target, timeout: timeout}
+    state = %{previous: nil, scrolls: 0, area_scroll: nil, target: target, timeout: timeout}
     await_actionable(runtime, window_id, Locator.parse(target), checks, deadline, state)
   end
 
@@ -4229,8 +4229,28 @@ defmodule Hob.Inspector do
 
       {:scroll, area, element} when state.scrolls < @scroll_attempts ->
         scroll_step(runtime, window_id, model, area, element)
-        state = %{state | scrolls: state.scrolls + 1, previous: nil}
-        await_actionable(runtime, window_id, locator, checks, deadline, state)
+
+        # A turn that moved nothing proves nothing: what covers the area, as a select that is still
+        # closing, can have taken the wheel. It doesn't count, and the next may reach the area.
+        moved? = area.scroll != state.area_scroll
+        state = %{state | previous: nil, area_scroll: area.scroll}
+
+        if moved? do
+          state = %{state | scrolls: state.scrolls + 1}
+          await_actionable(runtime, window_id, locator, checks, deadline, state)
+        else
+          retry(
+            runtime,
+            window_id,
+            locator,
+            checks,
+            deadline,
+            state,
+            :visible,
+            "#{Model.describe(element)} won't scroll into view in #{Model.describe(area)}: the " <>
+              "wheel doesn't move it. Is something open over it?"
+          )
+        end
 
       {:scroll, area, element} ->
         retry(
