@@ -1,0 +1,268 @@
+defmodule Hob.Storage.Start do
+  @moduledoc false
+  # The process of `{Hob.Storage, repo: ..., windows: ..., then: [...]}`.
+  #
+  # It runs one supervisor at a time: the repo with the app's own children, or only the windows with
+  # what is wrong with the data. It is the one that knows how far things are, so a choice goes on
+  # whatever happens to the window, and a window that comes back hears where things stand.
+
+  use GenServer
+
+  alias Hob.Storage
+  alias Hob.Storage.Problem
+  alias Hob.Storage.Window
+
+  require Logger
+
+  @names [:repo, :windows, :then, :texts, :migrations_path]
+
+  # How long a repo of the process before this one may take to end.
+  @repo_ends 10_000
+
+  # Before the repo ends, and after everything that may still change a setting.
+  defmodule LastSettings do
+    @moduledoc false
+    use GenServer, shutdown: 10_000
+
+    require Logger
+
+    @spec start_link(term()) :: GenServer.on_start()
+    def start_link(_arg), do: GenServer.start_link(__MODULE__, nil)
+
+    @impl GenServer
+    def init(nil) do
+      Process.flag(:trap_exit, true)
+      {:ok, nil}
+    end
+
+    @impl GenServer
+    def terminate(_reason, nil) do
+      with {:error, reason} when reason != :no_repo <- Hob.Settings.flush(),
+           do: Logger.error("The last settings weren't saved: #{inspect(reason)}")
+    end
+  end
+
+  @spec child_spec(keyword()) :: Supervisor.child_spec()
+  def child_spec(opts) do
+    opts = check!(opts)
+
+    %{
+      id: {Storage, opts[:repo]},
+      start: {__MODULE__, :start_link, [opts]},
+      type: :supervisor,
+      shutdown: :infinity
+    }
+  end
+
+  @spec start_link(keyword()) :: GenServer.on_start()
+  def start_link(opts), do: GenServer.start_link(__MODULE__, check!(opts))
+
+  defp check!(opts) do
+    unless Keyword.keyword?(opts),
+      do: raise(ArgumentError, "Hob.Storage takes a keyword list, got: #{inspect(opts)}")
+
+    with [name | _] <- Keyword.keys(opts) -- @names do
+      raise ArgumentError,
+            "Hob.Storage has no option #{inspect(name)}. It has #{inspect(@names)}"
+    end
+
+    for name <- [:repo, :windows], not (is_atom(opts[name]) and opts[name] != nil) do
+      raise ArgumentError, "Hob.Storage needs #{inspect(name)}, a module"
+    end
+
+    unless is_list(Keyword.get(opts, :then, [])),
+      do: raise(ArgumentError, "then: takes a list of children, got: #{inspect(opts[:then])}")
+
+    unless is_function(Keyword.get(opts, :texts, & &1), 1),
+      do: raise(ArgumentError, "texts: takes a function with one argument, a Hob.Storage.Problem")
+
+    opts
+  end
+
+  # ── For the window ────────────────────────────────────────────────────────
+
+  # Casts, because this process waits for the window while that one opens. The answer to each, and
+  # what comes later, is `{:hob_storage, %{problem: _, doing: _, failed: _}}`.
+
+  @spec watch(pid()) :: :ok
+  def watch(server), do: GenServer.cast(server, {:watch, self()})
+
+  @spec choose(pid(), Problem.t(), Problem.choice()) :: :ok
+  def choose(server, problem, choice), do: GenServer.cast(server, {:choose, problem, choice})
+
+  # The person wants the app to end, and a choice is being carried out.
+  @spec quit_when_done(pid()) :: :ok
+  def quit_when_done(server), do: GenServer.cast(server, :quit_when_done)
+
+  # ── The process ───────────────────────────────────────────────────────────
+
+  @impl GenServer
+  def init(opts) do
+    Process.flag(:trap_exit, true)
+
+    state = %{
+      repo: opts[:repo],
+      windows: opts[:windows],
+      then: Keyword.get(opts, :then, []),
+      texts: Keyword.get(opts, :texts, & &1),
+      storage: Keyword.take(opts, [:migrations_path]),
+      stage: nil,
+      problem: nil,
+      task: nil,
+      failed: false,
+      quit: false,
+      window: nil
+    }
+
+    wait_for_the_last(state.repo)
+
+    case state.repo |> Storage.migrate(state.storage) |> go_on(state) do
+      {:ok, state} -> {:ok, state}
+      {:error, reason} -> {:stop, reason}
+    end
+  end
+
+  # If the process before this one was killed, its children end by themselves, the repo last.
+  defp wait_for_the_last(repo) do
+    with pid when is_pid(pid) <- Process.whereis(repo) do
+      ref = Process.monitor(pid)
+
+      receive do
+        {:DOWN, ^ref, :process, _pid, _reason} -> :ok
+      after
+        # Then Hob.Storage says what is the matter.
+        @repo_ends -> Process.demonitor(ref, [:flush])
+      end
+    end
+  end
+
+  @impl GenServer
+  def handle_cast({:watch, window}, state), do: {:noreply, tell(%{state | window: window})}
+
+  # The second click of a double click, or one on a problem that has made place for another, does
+  # nothing.
+  def handle_cast({:choose, problem, choice}, %{task: nil, problem: problem} = state)
+      when problem != nil do
+    if List.keymember?(problem.choices, choice, 0) do
+      %{repo: repo, storage: opts} = state
+      task = Task.async(fn -> Storage.solve(repo, problem, choice, opts) end)
+      {:noreply, tell(%{state | task: task, failed: false})}
+    else
+      {:noreply, state}
+    end
+  end
+
+  def handle_cast({:choose, _problem, _choice}, state), do: {:noreply, state}
+
+  def handle_cast(:quit_when_done, %{task: nil} = state), do: {:noreply, quit(state)}
+  def handle_cast(:quit_when_done, state), do: {:noreply, %{state | quit: true}}
+
+  @impl GenServer
+  def handle_info({ref, result}, %{task: %{ref: ref}} = state) do
+    Process.demonitor(ref, [:flush])
+    done(result, %{state | task: nil})
+  end
+
+  def handle_info({:DOWN, ref, :process, _pid, reason}, %{task: %{ref: ref}} = state) do
+    Logger.error("A choice about the data crashed")
+    # It can have some of the person's data in it.
+    Logger.debug(Exception.format_exit(reason))
+    state = %{state | task: nil, failed: true}
+    {:noreply, if(state.quit, do: quit(state), else: tell(state))}
+  end
+
+  # The supervisor has given up, or an app ended it. The one above starts all of it again, and with
+  # it looks at the data again.
+  def handle_info({:EXIT, stage, reason}, %{stage: stage} = state),
+    do: {:stop, reason, %{state | stage: nil}}
+
+  # A stage or a task that is done with.
+  def handle_info(_message, state), do: {:noreply, state}
+
+  @impl GenServer
+  def terminate(_reason, state) do
+    # Not waited for: while the system stops, a choice can't be finished, because hob starts
+    # applications for it. Wherever it is cut off, the next start finishes it or finds the old data.
+    if state.task, do: Task.shutdown(state.task, :brutal_kill)
+    stop_stage(state)
+  end
+
+  # The app ends now, so what the choice led to waits for the next start.
+  defp done(_result, %{quit: true} = state), do: {:noreply, quit(state)}
+
+  defp done(result, state) do
+    case go_on(result, state) do
+      {:ok, state} -> {:noreply, state}
+      {:error, reason} -> {:stop, reason, %{state | stage: nil}}
+    end
+  end
+
+  defp quit(state) do
+    # The window hears first that it may close.
+    state = tell(%{state | quit: true})
+    # It can be gone for a moment, if it has just crashed.
+    if Process.whereis(state.windows), do: state.windows.quit()
+    %{state | quit: false}
+  end
+
+  # ── What runs ─────────────────────────────────────────────────────────────
+
+  defp go_on({:ok, _updated}, state) do
+    state = stop_stage(state)
+
+    start_stage(
+      [state.repo | last_settings(state.repo)] ++ state.then,
+      %{state | problem: nil, failed: false, window: nil}
+    )
+  end
+
+  defp go_on({:error, problem}, state) do
+    problem = state.texts.(problem)
+    Logger.error(problem.title)
+    # It can have some of the person's data in it, and an installed app logs from :info up.
+    Logger.debug(problem.detail)
+    # The same again: the choice didn't help, and nothing else in the window would say so.
+    same? = state.problem != nil and state.problem.kind == problem.kind
+    state = %{state | problem: problem, failed: same?}
+
+    if state.stage do
+      {:ok, tell(state)}
+    else
+      args = %{storage: self(), problem: problem}
+      start_stage([{state.windows, open: [{:hob_storage_problem, Window, args}]}], state)
+    end
+  end
+
+  # An app may keep its settings elsewhere, or not at all.
+  defp last_settings(repo),
+    do: if(Application.get_env(:hob, :repo) == repo, do: [LastSettings], else: [])
+
+  # In order, and they end in the reverse order: the windows before the repo.
+  defp start_stage(children, state) do
+    with {:ok, stage} <- Supervisor.start_link(children, strategy: :rest_for_one),
+         do: {:ok, %{state | stage: stage}}
+  end
+
+  defp stop_stage(%{stage: nil} = state), do: state
+
+  defp stop_stage(%{stage: stage} = state) do
+    # It can have ended by itself a moment ago.
+    try do
+      Supervisor.stop(stage, :shutdown, :infinity)
+    catch
+      :exit, _reason -> :ok
+    end
+
+    receive do: ({:EXIT, ^stage, _reason} -> :ok)
+    %{state | stage: nil}
+  end
+
+  defp tell(state) do
+    if state.window do
+      news = %{problem: state.problem, doing: state.task != nil, failed: state.failed}
+      send(state.window, {:hob_storage, news})
+    end
+
+    state
+  end
+end

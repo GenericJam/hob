@@ -1,0 +1,415 @@
+defmodule Hob.Storage.StartTest do
+  # HOB_HOME, the repo, its config and the app's are the whole VM's.
+  use ExUnit.Case, async: false
+
+  import ExUnit.CaptureLog
+  import Hob.Test
+  import Hob.TestSupport.Database
+
+  alias Exqlite.Sqlite3
+  alias Hob.Storage
+  alias Hob.Storage.Files
+  alias Hob.TestSupport.Gate
+  alias Hob.TestSupport.OwnSettings
+  alias Hob.TestSupport.TestRepo
+
+  # As in `Hob.StorageTest`: the tests of the database have never run on Windows (#163).
+  @moduletag :unix
+  @moduletag :tmp_dir
+  @moduletag :capture_log
+
+  defmodule Notes do
+    use Hob.Windows, otp_app: :notes_of_start_test, name: "Notes"
+  end
+
+  defmodule Main do
+    use Hob.Window, title: "Notes"
+
+    @impl Hob.Window
+    def mount(%{fail: true}, _session, _socket), do: raise("no window today")
+
+    def mount(_args, _session, socket) do
+      {:ok, assign(socket, notes: TestRepo.query!("SELECT body FROM notes").rows)}
+    end
+
+    @impl Hob.Window
+    def render(assigns), do: ~HOB"<text>{inspect(@notes)}</text>"
+  end
+
+  defmodule Witness do
+    # A child of the app that needs the data, and says when it starts and ends.
+    use GenServer
+
+    def start_link(test), do: GenServer.start_link(__MODULE__, test)
+
+    @impl GenServer
+    def init(test) do
+      Process.flag(:trap_exit, true)
+      send(test, {:witness, :started, TestRepo.query!("SELECT body FROM notes").rows})
+      {:ok, test}
+    end
+
+    @impl GenServer
+    def terminate(_reason, test) do
+      facts = %{repo: Process.whereis(TestRepo) != nil, windows: Process.whereis(Notes) != nil}
+      send(test, {:witness, :ended, facts})
+    end
+  end
+
+  setup %{tmp_dir: tmp_dir} do
+    ignore_conflict = Code.get_compiler_option(:ignore_module_conflict)
+    Code.put_compiler_option(:ignore_module_conflict, true)
+    System.put_env("HOB_HOME", tmp_dir)
+    test = self()
+
+    Application.put_env(:notes_of_start_test, Notes,
+      native: Hob.Test.Native,
+      on_quit: fn -> send(test, :app_quit) end
+    )
+
+    Application.put_env(:hob, TestRepo, busy_timeout: 200)
+    gate = start_supervised!(%{id: Gate, start: {Gate, :start_link, []}})
+    :persistent_term.put(__MODULE__, {gate, test})
+    migrations = Path.join(tmp_dir, "migrations")
+    database = Storage.database_path(:hob)
+    File.mkdir_p!(migrations)
+    File.mkdir_p!(Path.dirname(database))
+
+    on_exit(fn ->
+      Files.leave(%{database: database})
+      :persistent_term.erase(__MODULE__)
+      Code.put_compiler_option(:ignore_module_conflict, ignore_conflict)
+      System.delete_env("HOB_HOME")
+      Application.delete_env(:hob, TestRepo)
+      Application.delete_env(:notes_of_start_test, Notes)
+    end)
+
+    %{migrations: migrations, database: database, gate: gate}
+  end
+
+  # A migration calls this: the choice stands still here until the test opens the gate.
+  def hold do
+    {gate, test} = :persistent_term.get(__MODULE__)
+    send(test, :held)
+    Gate.wait(gate, :choice)
+  end
+
+  defp migration(migrations, version, up) do
+    File.write!(Path.join(migrations, "#{version}_step.exs"), """
+    defmodule Hob.Storage.StartTest.Step#{version} do
+      use Ecto.Migration
+      def up do
+        #{up}
+      end
+    end
+    """)
+  end
+
+  @notes ~s|execute("CREATE TABLE notes AS SELECT 'first' AS body")|
+  @hold "Hob.Storage.StartTest.hold()"
+
+  defp child(migrations, opts \\ []) do
+    main = {:main, Main, Keyword.get(opts, :args, %{})}
+
+    {Storage,
+     Keyword.merge(
+       [
+         repo: TestRepo,
+         windows: Notes,
+         migrations_path: migrations,
+         then: [{Witness, self()}, {Notes, open: [main]}]
+       ],
+       Keyword.delete(opts, :args)
+     )}
+  end
+
+  defp start!(migrations, opts \\ []), do: start_supervised!(child(migrations, opts))
+
+  defp eventually(fun, tries \\ 400) do
+    cond do
+      result = quietly(fun) ->
+        result
+
+      tries == 0 ->
+        flunk("it never came to that")
+
+      true ->
+        Process.sleep(10)
+        eventually(fun, tries - 1)
+    end
+  end
+
+  # While the windows change, the one asked for is gone for a moment.
+  defp quietly(fun) do
+    fun.()
+  rescue
+    ArgumentError -> nil
+    ExUnit.AssertionError -> nil
+  catch
+    :exit, _reason -> nil
+  end
+
+  defp names, do: Enum.map(Notes.list(), & &1.name)
+  defp problem, do: window!(Notes, :hob_storage_problem)
+  defp main, do: eventually(fn -> names() == [:main] and window!(Notes, :main) end)
+  defp waiting_for(words), do: eventually(fn -> text(problem()) =~ words end)
+
+  defp replaced(database) do
+    Path.wildcard(Path.join([Path.dirname(database), "backups", "app-replaced-*.db"]))
+  end
+
+  # Brings the data into a state that `choice` is for, with a migration that holds it half way.
+  defp trouble(:retry, %{migrations: migrations}) do
+    migration(migrations, 1, @notes)
+    migration(migrations, 2, ~s|raise "not with this data"|)
+    fn -> migration(migrations, 2, @hold) end
+  end
+
+  defp trouble(:start_empty, %{migrations: migrations, database: database}) do
+    File.write!(database, String.duplicate("not a database ", 500))
+    migration(migrations, 1, @notes <> "\n" <> @hold)
+    fn -> :ok end
+  end
+
+  defp trouble(:restore, %{migrations: migrations, database: database}) do
+    backups = Path.join(Path.dirname(database), "backups")
+    File.mkdir_p!(backups)
+    copy = Path.join(backups, "app-1-20260101T101112000000.db")
+    sql!(copy, "CREATE TABLE notes AS SELECT 'from the copy' AS body")
+    sql!(copy, "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, inserted_at TEXT)")
+    sql!(copy, "INSERT INTO schema_migrations VALUES (1, '2026-01-01T10:11:12')")
+    File.write!(database, String.duplicate("not a database ", 500))
+    migration(migrations, 1, @notes)
+    migration(migrations, 2, @hold)
+    fn -> :ok end
+  end
+
+  defp notes_after(:restore), do: [["from the copy"]]
+  defp notes_after(_choice), do: [["first"]]
+
+  # Opens the app on that trouble, and clicks. The choice is held then.
+  defp in_the_middle(choice, context) do
+    before_click = trouble(choice, context)
+    server = start!(context.migrations)
+    before_click.()
+    click(problem(), {:choose, choice})
+    assert_receive :held, 5_000
+    waiting_for("Working on it")
+    server
+  end
+
+  describe "data that can be used" do
+    test "the app's children start with it, in order, before the supervisor goes on", context do
+      migration(context.migrations, 1, @notes)
+      start!(context.migrations)
+      assert_received {:witness, :started, [["first"]]}
+      assert names() == [:main]
+      assert assigns(window!(Notes, :main)).notes == [["first"]]
+    end
+
+    test "they end before the repo, the windows first", context do
+      migration(context.migrations, 1, @notes)
+      start!(context.migrations)
+      stop_supervised!({Storage, TestRepo})
+      assert_received {:witness, :ended, %{repo: true, windows: false}}
+      refute Process.whereis(TestRepo)
+    end
+
+    test "the last settings are saved before the repo ends", context do
+      Application.put_env(:hob, :repo, TestRepo)
+      Application.put_env(:hob, TestRepo, busy_timeout: 3_000)
+      on_exit(fn -> Application.delete_env(:hob, :repo) end)
+      OwnSettings.stop_hobs()
+      start_supervised!(Hob.Settings)
+      migration(context.migrations, 1, @notes)
+      start!(context.migrations)
+      :ok = Hob.Settings.put(:theme, :light)
+      :ok = Hob.Settings.flush()
+
+      # Another program keeps the database for a moment, so saving takes a while.
+      {:ok, db} = Sqlite3.open(context.database)
+      :ok = Sqlite3.execute(db, "BEGIN IMMEDIATE")
+      :ok = Hob.Settings.put(:theme, :dark)
+
+      release =
+        Task.async(fn ->
+          Process.sleep(500)
+          :ok = Sqlite3.execute(db, "COMMIT")
+          :ok = Sqlite3.close(db)
+        end)
+
+      stop_supervised!({Storage, TestRepo})
+      Task.await(release)
+      stop_supervised!(Hob.Settings)
+      [[value]] = sql!(context.database, "SELECT value FROM hob_settings WHERE key = 'theme'")
+      assert :erlang.binary_to_term(value) == :dark
+    end
+
+    test "after a crash of the windows the app's own open again", context do
+      migration(context.migrations, 1, @notes)
+      server = start!(context.migrations)
+      pid = Process.whereis(Notes)
+      Process.exit(pid, :kill)
+      eventually(fn -> Process.whereis(Notes) not in [nil, pid] end)
+      assert assigns(main()).notes == [["first"]]
+      assert Process.alive?(server)
+    end
+
+    test "after a crash of Hob.Storage's own process everything starts again", context do
+      migration(context.migrations, 1, @notes)
+      server = start!(context.migrations)
+      Process.exit(server, :kill)
+      assert_receive {:witness, :started, _notes}
+      assert_receive {:witness, :started, _notes}, 5_000
+      assert assigns(main()).notes == [["first"]]
+    end
+
+    test "a window that can't open is no problem with the data", context do
+      migration(context.migrations, 1, @notes)
+      assert {:error, reason} = start_supervised(child(context.migrations, args: %{fail: true}))
+      assert inspect(reason) =~ "no window today"
+      refute Process.whereis(TestRepo)
+    end
+  end
+
+  describe "a problem with the data" do
+    test "is shown, and nothing that needs the data starts", context do
+      trouble(:retry, context)
+      log = capture_log(fn -> start!(context.migrations) end)
+      assert names() == [:hob_storage_problem]
+      assert text(problem()) =~ "The update didn't work with your data"
+      assert text(problem()) =~ "Try again"
+      assert log =~ "The update didn't work with your data"
+      refute_received {:witness, _what, _facts}
+      refute Process.whereis(TestRepo)
+    end
+
+    test "can have the app's own words", context do
+      trouble(:retry, context)
+
+      start!(context.migrations,
+        texts: &%{&1 | title: "Das ging nicht", choices: [retry: "Nochmal"]}
+      )
+
+      assert text(problem()) =~ "Das ging nicht"
+      assert text(problem()) =~ "Nochmal"
+      migration(context.migrations, 2, ":ok")
+      click(problem(), {:choose, :retry})
+      assert main()
+    end
+
+    test "that is still there after the choice is said again, also aloud", context do
+      trouble(:retry, context)
+      start!(context.migrations)
+      click(problem(), {:choose, :retry})
+      waiting_for("That didn't work. Try again.")
+      assert List.last(announced(problem())) == "That didn't work. Try again."
+      assert names() == [:hob_storage_problem]
+    end
+
+    test "that makes place for another is shown in the same window", context do
+      trouble(:start_empty, context)
+      migration(context.migrations, 1, ~s|raise "nor with none"|)
+      start!(context.migrations)
+      window = problem()
+      click(window, {:choose, :start_empty})
+      waiting_for("The update didn't work with your data")
+      assert List.last(announced(window)) == "The update didn't work with your data"
+      refute text(window) =~ "That didn't work"
+    end
+
+    test "closed without a choice leaves the data alone", context do
+      trouble(:start_empty, context)
+      before = File.read!(context.database)
+      start!(context.migrations)
+      assert close_window(problem()) == :closed
+      assert File.read!(context.database) == before
+    end
+  end
+
+  for choice <- [:retry, :restore, :start_empty] do
+    describe "#{choice}, in the middle" do
+      @describetag choice: choice
+
+      test "two clicks do it once, and the app goes on", %{choice: choice} = context do
+        in_the_middle(choice, context)
+        # The button is gone by now, but this click was on its way already.
+        send(Notes.whereis(:hob_storage_problem), {:click, {:choose, choice}, %{}})
+        Gate.open_all(context.gate)
+        assert assigns(main()).notes == notes_after(choice)
+        assert_received {:witness, :started, _notes}
+        refute_received {:witness, :started, _notes}
+        assert length(replaced(context.database)) == if(choice == :retry, do: 0, else: 1)
+      end
+
+      test "the window stays when it is closed, and then the app ends",
+           %{choice: choice} = context do
+        in_the_middle(choice, context)
+        window = problem()
+        assert close_window(window) == :open
+        assert text(window) =~ "The app closes when this is done."
+        assert List.last(announced(window)) == "The app closes when this is done."
+        refute_received :app_quit
+        Gate.open_all(context.gate)
+        assert_receive :app_quit, 5_000
+        refute_received {:witness, :started, _notes}
+        assert sql!(context.database, "SELECT body FROM notes") == notes_after(choice)
+      end
+
+      test "Quit waits for it too", %{choice: choice} = context do
+        in_the_middle(choice, context)
+        assert quit_app(problem()) == :open
+        refute_received :app_quit
+        Gate.open_all(context.gate)
+        assert_receive :app_quit, 5_000
+        assert sql!(context.database, "SELECT body FROM notes") == notes_after(choice)
+      end
+
+      test "a crash of the window doesn't touch it", %{choice: choice} = context do
+        in_the_middle(choice, context)
+        pid = Notes.whereis(:hob_storage_problem)
+        Process.exit(pid, :kill)
+        eventually(fn -> Notes.whereis(:hob_storage_problem) not in [nil, pid] end)
+        waiting_for("Working on it")
+        Gate.open_all(context.gate)
+        assert assigns(main()).notes == notes_after(choice)
+      end
+
+      test "nor does one of the app's windows", %{choice: choice} = context do
+        server = in_the_middle(choice, context)
+        pid = Process.whereis(Notes)
+        Process.exit(pid, :kill)
+        eventually(fn -> Process.whereis(Notes) not in [nil, pid] end)
+        waiting_for("Working on it")
+        assert Process.alive?(server)
+        Gate.open_all(context.gate)
+        assert assigns(main()).notes == notes_after(choice)
+      end
+
+      test "the system may end the app, and the next start goes on",
+           %{choice: choice} = context do
+        in_the_middle(choice, context)
+        stop_supervised!({Storage, TestRepo})
+        Gate.open_all(context.gate)
+        eventually(fn -> Process.whereis(TestRepo) == nil end)
+        Files.leave(%{database: context.database})
+        start!(context.migrations)
+        assert assigns(main()).notes == notes_after(choice)
+      end
+    end
+  end
+
+  test "says what is wrong with its options" do
+    good = [repo: TestRepo, windows: Notes]
+
+    for {opts, words} <- [
+          {[windows: Notes], ":repo"},
+          {[repo: TestRepo], ":windows"},
+          {good ++ [open: []], ":open"},
+          {good ++ [then: Notes], "then:"},
+          {good ++ [texts: "words"], "texts:"}
+        ] do
+      assert_raise ArgumentError, ~r/#{words}/, fn -> Storage.child_spec(opts) end
+    end
+  end
+end

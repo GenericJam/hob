@@ -2,7 +2,18 @@ defmodule Hob.Storage do
   @moduledoc """
   Where the app's database is, how it is opened, and how it is updated when the app starts.
 
-  Needs the optional dependency `:ecto_sqlite3`. What may surprise:
+  Needs the optional dependency `:ecto_sqlite3`. In the app's list of children:
+
+      {Hob.Storage,
+       repo: Notes.Repo,
+       windows: Notes.Windows,
+       then: [{Notes.Windows, open: [{:main, Notes.Window}]}]}
+
+  This updates the database, and starts the repo and then the children in `then:`. If the data can't
+  be used, it opens a window that says why, with a button for each thing the person can do, and
+  starts the rest once that is solved. `child_spec/1` has the options.
+
+  What may surprise:
 
     * An update is all or nothing. `migrate/2` first runs the pending migrations on a copy of the
       database, and touches the database itself only if all of them succeed there. Then it runs
@@ -45,6 +56,29 @@ defmodule Hob.Storage do
   @type result ::
           {:ok, %{migrated: [version :: integer()], copy: String.t() | nil}}
           | {:error, Problem.t()}
+
+  @doc """
+  The app's data and everything that needs it, as one child of the app's supervisor.
+
+    * `:repo` - the app's repo. Don't start it anywhere else.
+    * `:windows` - the app's module with `use Hob.Windows`, for the window that shows a problem.
+    * `:then` - the children that need the data, in order, the app's windows among them. They end in
+      the reverse order, the windows before the repo, with the last settings saved in between.
+    * `:texts` - a function that gets the `Hob.Storage.Problem` and returns it with other words in
+      `:title`, `:text` and the labels of `:choices`.
+    * `:migrations_path` - as for `migrate/2`.
+
+  The supervisor goes on once the app's children run, or the window with the problem is open. If one
+  of the app's children can't start, that is no problem with the data, and the app doesn't start.
+
+  While there is a problem `:windows` runs with that one window only. Options that both need, such as
+  its colours, belong in the app's config for that module, not in `then:`.
+
+  A choice goes on if the window crashes. If the person closes the window meanwhile, it stays, says
+  that the app closes when this is done, and then quits the app.
+  """
+  @spec child_spec(keyword()) :: Supervisor.child_spec()
+  def child_spec(opts), do: Hob.Storage.Start.child_spec(opts)
 
   @doc "The app's database: `app.db` in `Hob.Paths.data/2`. The folder isn't made here."
   @spec database_path(Hob.Paths.app()) :: String.t()
