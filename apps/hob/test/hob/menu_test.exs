@@ -268,6 +268,27 @@ defmodule Hob.MenuTest do
       assert Enum.all?(messages, &String.starts_with?(&1, "File > Run has"))
     end
 
+    test "an icon is looked up, and a wrong name told with the nearest" do
+      icons = [icon: "trash", icon: :save, icon: Hob.Icon.get!("x"), icon: nil]
+      items = for {icon, n} <- Enum.with_index(icons), do: item("Item #{n}", {:item, n}, [icon])
+      more = submenu("More", [item("A", :a)], icon: "folder")
+
+      assert %{items: [trash, save, x, none, more | _hobs]} =
+               menu([{"File", items ++ [more]}], "File", :macos)
+
+      assert Enum.map([trash, save, x, more], & &1.icon.name) == ~w(trash save x folder)
+      assert none.icon == nil
+
+      assert {:error, [message]} = Menu.validate([{"File", [item("A", :a, icon: "trahs")]}])
+      assert message =~ ~s(there is no icon "trahs"; did you mean "trash"?)
+
+      # Bytes that are no text are told too, and the menus still come.
+      for icon <- [<<255>>, "", true, 1] do
+        assert {:error, [message]} = Menu.validate([{"File", [item("A", :a, icon: icon)]}])
+        assert message =~ "has icon: #{inspect(icon)}"
+      end
+    end
+
     test "an option that can't be used falls back" do
       save = item("Save", :save, disabled: nil, checked: "yes", icon: 1, os_action: :fly, nope: 1)
       assert {[file | _rest], problems} = Menu.normalize([{"File", [save]}], system: :linux)
@@ -876,7 +897,7 @@ defmodule Hob.MenuTest do
       refute Menu.changed?(base, menus.([]))
       assert Menu.changed?(nil, base)
 
-      for opts <- [[disabled: true], [checked: true], [key: "f2"], [icon: :disk]] do
+      for opts <- [[disabled: true], [checked: true], [key: "f2"], [icon: "save"]] do
         assert Menu.changed?(base, menus.(opts))
         assert Menu.changed?(normal(base, :linux), normal(menus.(opts), :linux))
       end

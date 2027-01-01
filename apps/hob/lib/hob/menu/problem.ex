@@ -28,7 +28,7 @@ defmodule Hob.Menu.Problem do
     bad_disabled: "The option disabled: must be true or false.",
     bad_in_dialog: "The option in_dialog: must be true or false.",
     bad_repeat: "The option repeat: must be true or false.",
-    bad_icon: "The option icon: must be an atom or a non-empty string; there is no icon.",
+    bad_icon: "The option icon: must be the name of an icon that Hob.Icon has; there is no icon.",
     bad_letter:
       "The option letter: must be one letter or digit that a keyboard types by itself; hob finds one.",
     bad_os_action: "The option os_action: is none that hob knows; it is ignored.",

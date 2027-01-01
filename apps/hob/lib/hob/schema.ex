@@ -801,6 +801,15 @@ defmodule Hob.Schema do
     end
   end
 
+  @doc "What is wrong with a value for this attribute of a component, or `nil`."
+  @spec attribute_problem(Component.t(), atom(), term()) :: String.t() | nil
+  def attribute_problem(%Component{tag: tag, attrs: attrs}, name, value) do
+    validate_attr!(tag, name, Keyword.fetch!(attrs, name), value)
+    nil
+  rescue
+    error in ArgumentError -> Exception.message(error)
+  end
+
   # What `class` takes is checked where it is read, in `Hob.Element`.
   defp validate_primitive!(types, tag, name, value) do
     case types do

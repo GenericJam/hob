@@ -478,7 +478,7 @@ pub(crate) fn window_process_ask_for_paths_impl<'a>(
     window.command(WindowCommand::AskForPaths {
         runtime_id: window.runtime.id,
         window_id,
-        owner: window.owner,
+        asker: env.pid(),
         asked,
     })?;
     Ok(atoms::ok().encode(env))
@@ -498,6 +498,23 @@ pub(crate) fn window_process_announce_impl(
         text,
         assertive,
         reply: nobody(),
+    })?;
+    Ok(atoms::ok().encode(env))
+}
+
+/// Asks the user whether to close a window whose process doesn't answer, or takes the question away
+/// (`crate::unanswered`). Whoever calls.
+pub(crate) fn window_process_question_impl<'a>(
+    env: Env<'a>,
+    window_id: u64,
+    texts: Term<'a>,
+) -> NifResult<Term<'a>> {
+    let texts = texts.decode::<Option<crate::unanswered::Texts>>()?;
+    let window = find(window_id)?;
+    window.command(WindowCommand::Question {
+        runtime_id: window.runtime.id,
+        window_id,
+        texts,
     })?;
     Ok(atoms::ok().encode(env))
 }

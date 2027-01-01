@@ -2143,6 +2143,7 @@ defmodule Hob.WindowsTest do
     :hob_window_failed,
     :hob_window_closed,
     :hob_window_request,
+    :hob_close_clicked,
     :hob_close_asked,
     :hob_close_refused,
     :hob_window_crashed,
@@ -2151,7 +2152,7 @@ defmodule Hob.WindowsTest do
     :hob_tasks_ended,
     :EXIT
   ]
-  @from_itself [:close_timeout, :kill, :ack]
+  @from_itself [:close_timeout, :unanswered, :kill, :ack]
   @from_this_test [:system]
 
   # How a trace shows a `receive` that timed out; nothing was sent.

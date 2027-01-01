@@ -16,11 +16,6 @@ defmodule Hob.Native.GPUI.Menus do
     for menu <- menus, do: %{label: menu.label, letter: letter(menu), items: entries(menu.items)}
   end
 
-  @doc "Whether an entry has an icon, which isn't drawn yet."
-  @spec icon?([Hob.Menu.normal_menu() | Hob.Menu.normal_entry()]) :: boolean()
-  def icon?(entries),
-    do: Enum.any?(entries, &(Map.get(&1, :icon) != nil or icon?(Map.get(&1, :items, []))))
-
   defp entries(entries), do: Enum.map(entries, &entry/1)
 
   defp entry(%{kind: :separator}), do: :separator
@@ -32,6 +27,7 @@ defmodule Hob.Native.GPUI.Menus do
        label: submenu.label,
        letter: letter(submenu),
        disabled: submenu.disabled,
+       drawing: drawing(submenu),
        items: entries(submenu.items)
      }}
   end
@@ -45,9 +41,13 @@ defmodule Hob.Native.GPUI.Menus do
        key: item.key,
        checked: item.checked,
        disabled: item.disabled,
+       drawing: drawing(item),
        does: item.os_action && Atom.to_string(item.os_action)
      }}
   end
+
+  defp drawing(%{icon: nil}), do: nil
+  defp drawing(%{icon: icon}), do: icon.drawing
 
   defp letter(%{mnemonic: nil}), do: nil
   defp letter(%{mnemonic: letter, mnemonic_at: at}), do: {at, letter}

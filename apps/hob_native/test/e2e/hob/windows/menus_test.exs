@@ -1,8 +1,9 @@
 defmodule Hob.Windows.MenusE2ETest do
   use Hob.TestSupport.Desktop.WindowCase, async: false
 
-  import ExUnit.CaptureLog
   import Hob.Menu, only: [item: 2, item: 3, submenu: 2]
+
+  require Hob.Icon
 
   alias Hob.Native.Backend
   alias Hob.Native.GPUI
@@ -250,15 +251,54 @@ defmodule Hob.Windows.MenusE2ETest do
     assert Windows.list(windows) == []
   end
 
+  # Each menu is open when it is looked at. Only the icon of the first item is another.
   @tag x11()
-  test "an icon is told of once", %{windows: windows} do
-    log =
-      capture_log(fn ->
-        editor = open_editor(windows, [{"File", [item("Open", :open, icon: :folder)]}])
-        set(windows, editor, %{menus: [{"File", [item("Close it", :x, icon: :folder)]}]})
-      end)
+  test "an item shows its icon, in the light and in the dark, at each scale", %{windows: windows} do
+    bar = Hob.Icon.from_file("test/support/fixtures/wide.svg")
 
-    assert length(String.split(log, "has an icon, which isn't drawn yet")) == 2
+    menus = fn icon ->
+      [{"File", [item("Open", :open, icon: icon), item("Save", :save, icon: bar)]}]
+    end
+
+    for scale <- [1, 1.5], mode <- [:light, :dark] do
+      :ok = Windows.set_ui_scale(windows, scale)
+      :ok = Windows.set_appearance(windows, mode)
+      [with_icon, without] = for icon <- [bar, nil], do: file_menu(windows, menus.(icon))
+      changed = for {one, other} <- Enum.zip(with_icon, without), one != other, do: one
+
+      # 16 points wide and 8 high, if the menu draws it as large as a button does; a small one has 12 or 14.
+      assert length(changed) in round(12 * 6 * scale * scale)..round(17 * 9 * scale * scale),
+             "#{mode}, #{scale}: #{length(changed)}"
+
+      {red, _green, _blue} = changed |> Enum.frequencies() |> Enum.max_by(&elem(&1, 1)) |> elem(0)
+      assert red < 0x40 == (mode == :light)
+    end
+  end
+
+  @tag x11()
+  test "a checked item shows its tick, and no icon that hides it", %{windows: windows} do
+    shown = fn opts ->
+      file_menu(windows, [{"File", [item("Save Automatically", :auto, opts)]}])
+    end
+
+    ticked = shown.(checked: true)
+
+    assert shown.(checked: true, icon: "save") == ticked
+    assert shown.([]) != ticked
+  end
+
+  # The pixels of the window with its first menu open.
+  defp file_menu(windows, menus) do
+    {id, _pid} = open_editor(windows, menus)
+    press(~w(alt+f))
+    runtime = await_drawn(id)
+    {:ok, _ok} = Backend.clock(runtime, "finish", 0, "hide")
+    Process.sleep(500)
+    {:ok, %{png: png}} = Backend.capture_window(await_drawn(id), id, [0.0, 0.0, 400.0, 300.0])
+    {:ok, _width, _height, pixels} = Backend.decode_image(png)
+    :ok = Windows.close(windows, :editor)
+    assert eventually(fn -> Windows.list(windows) == [] end)
+    for <<red, green, blue, _alpha <- pixels>>, do: {red, green, blue}
   end
 
   @tag x11()

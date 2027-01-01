@@ -184,7 +184,9 @@ takes the height that is left:
 ```
 
 - `overflow-x-auto` scrolls sideways, and `overflow-auto` both ways. `-scroll` is the same as
-  `-auto`. hob has no scrollbar for sideways.
+  `-auto`.
+- While the content is wider than the view there is a scrollbar at the bottom, and while it is taller one at the
+  right. Each takes 10 points of the view then. With both, neither is in the corner.
 - It works on a `div`, `button`, `span`, `list` and `item`. On a control it does nothing, and the compiler
   says so: a `UI.virtual_list` scrolls by itself, and in a dialog the element goes inside.
 - **It keeps its position without an `id`,** also when something before it comes or goes. Two from the same place
@@ -205,9 +207,9 @@ takes the height that is left:
 
 `<scroll>` is the element to use when the app steers the scrolling or hears of it: it has
 `on_scroll`, `scroll_request`, `scroll_to`, `scroll_top` and `scrollbar`. Its content scrolls
-vertically, and a scrollbar shows while the content is taller than the view. The scrollbar takes a 10-point gutter on the right (UI-scaled) only then;
-dragging its thumb scrolls, and a press above or below the thumb pages.
-`scrollbar={false}` leaves it out.
+vertically, and with `overflow-x-auto` sideways too. A scrollbar takes its 10 points (UI-scaled) only while there is
+something to scroll; dragging its thumb scrolls, and a press beside the thumb pages.
+`scrollbar={false}` leaves the scrollbars out.
 
 `scrollbar="always"` draws it over the content instead, so the content keeps the whole
 width and nothing moves when it starts to overflow: a thumb 6 points wide, 4 from the

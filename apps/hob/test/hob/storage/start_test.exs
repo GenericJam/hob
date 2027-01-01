@@ -13,8 +13,6 @@ defmodule Hob.Storage.StartTest do
   alias Hob.TestSupport.OwnSettings
   alias Hob.TestSupport.TestRepo
 
-  # As in `Hob.StorageTest`: the tests of the database have never run on Windows (#163).
-  @moduletag :unix
   @moduletag :tmp_dir
   @moduletag :capture_log
 

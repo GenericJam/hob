@@ -53,6 +53,7 @@ defmodule Hob.TestSupport.Desktop.WindowCase do
   alias Hob.Native.Backend
   alias Hob.Native.GPUI
   alias Hob.TestSupport.Desktop.Linux
+  alias Hob.TestSupport.Desktop.OwnVM
   alias Hob.Windows
 
   using do
@@ -72,6 +73,10 @@ defmodule Hob.TestSupport.Desktop.WindowCase do
   @doc "The tag of a test that types, clicks or looks through X11."
   @spec x11() :: keyword()
   def x11, do: [skip: not match?({:unix, :linux}, :os.type()) && "goes through X11"]
+
+  @doc "The tag of a test that reads what a screen reader would (`OwnVM.screen_reader!/1`)."
+  @spec screen_reader() :: keyword()
+  def screen_reader, do: [skip: is_nil(OwnVM.registry()) && "needs at-spi2-core"]
 
   @doc "Opens a window with the title `name`. Its `:test` is the calling process."
   def open(windows, name, module, args) do

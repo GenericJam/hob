@@ -307,6 +307,14 @@ fn window_process_announce<'a>(
 ) -> NifResult<Term<'a>> {
     real_gpui_disabled()
 }
+#[rustler::nif]
+#[allow(unused_variables)]
+fn window_process_question<'a>(
+    _window_id: u64,
+    _texts: Term<'a>,
+) -> NifResult<Term<'a>> {
+    real_gpui_disabled()
+}
 #[rustler::nif(schedule = "DirtyIo")]
 #[allow(unused_variables)]
 fn window_process_quit_answer<'a>(_yes: bool) -> NifResult<Term<'a>> {

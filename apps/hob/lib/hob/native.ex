@@ -203,6 +203,17 @@ defmodule Hob.Native do
   On macOS an app goes on without a window. A click on its icon in the Dock while none is to be seen is
   told to the same process, as `:hob_reopen`. The system brings back a minimized window by itself.
 
+  ## A window that doesn't answer
+
+  A window whose process hangs hears nothing, its close button neither. So each time the user asks to
+  close a window that has a process, the one given to `c:follow_focus/1` is told too, as
+  `{:hob_close_clicked, window_id}`. That is sent before the event is queued, so that it comes before
+  anything the window does about it.
+
+  `Hob.Windows` keeps the time, and calls `c:ask_unanswered/2` when it is over. The native side draws the
+  question, without the window's process, and sends `{:hob_question_answered, window_id, :wait | :close}`
+  once it is answered. It closes nothing itself.
+
   ## The notice
 
   When a queue goes from empty to not empty, `notify` is sent `{:hob_events, window_id}`, once.
@@ -544,6 +555,22 @@ defmodule Hob.Native do
   Has screen readers say `text`: when they have finished with `:polite`, at once with `:assertive`.
   """
   @callback announce(window_id(), text :: String.t(), :polite | :assertive) :: :ok | error()
+
+  @typedoc "The question about a window that doesn't answer, and the names of its two buttons."
+  @type unanswered :: %{
+          title: String.t(),
+          text: String.t(),
+          wait: String.t(),
+          close: String.t()
+        }
+
+  @doc """
+  Asks the user, over the window, whether to wait for it or to close it ("A window that doesn't answer"
+  above), or takes the question away with `nil`. Any process may call it. The question has the keyboard:
+  Tab goes from one button to the other, Enter takes the one that has the focus, which is the one to wait
+  at first, and Escape waits. Screen readers read it out.
+  """
+  @callback ask_unanswered(window_id(), unanswered() | nil) :: :ok | error()
 
   @doc """
   Answers `{:hob_quit, :system, within_ms}`: whether the app lets the session end. `:yes` can end the VM

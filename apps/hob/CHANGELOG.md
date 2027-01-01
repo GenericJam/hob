@@ -4,6 +4,14 @@
 
 ### Added
 
+- In a test an element is named by keywords, in every helper the same: `click(window, text: "Save")`,
+  `change(window, [id: "name"], "Ada")`, `text(window, id: "status")`. `text:` is a part of what it says, or a
+  regex. If several fit or none does, the message lists those there are. New is
+  `has_element?(window, id: "status", text: "Saved")`, and `find`, `find!`, `all` and `path` of `Hob.Tree` take a
+  window as well as a tree. `find(window, id: "save")` gave `nil` whatever was in the window. (#83)
+- In a test with `use Hob.Test` the words of `Phoenix.LiveViewTest`, such as `render_click` or `element`, raise and
+  name hob's, and so do `render(window)` and `"#add"`. The guide
+  [Application tests](https://hob.hexdocs.pm/application-tests.html) has a table. (#83)
 - `use Hob.Windows, otp_app: :notes, name: "Notes", id: "com.example.notes"` makes the module that says who
   the app is, as an `Ecto.Repo` is for a database. The menus, the system, `mix hob.doctor`, `mix hob.icon`
   and `mix hob.gen.flow_test` take it from there, and a release has it too. (#67, #83)
@@ -36,6 +44,7 @@
   `file="priv/icons/logo.svg"` for the app's own. They have the colour of the text around them, also under the
   pointer and in the dark. A wrong name, and a file that can't be drawn in one colour, is a compile error. A
   `label` is for screen readers, which aren't told of an icon without one. (#123)
+- `icon: "trash"` draws an icon beside an item of `menus/1`, or a submenu, on all three systems. (#123)
 - `Hob.Icon.from_file/1`: the app's own file as an icon for a control. (#123)
 - `Hob.Template.Control` has `:icons` and `:icon_files`, for packages whose controls take an icon. (#123)
 - In development the log names a background like `bg-white` on which a text without a colour, or a control, can't be
@@ -49,6 +58,9 @@
   that runs the app. (#67)
 - `Hob.Windows.list/2` has the status `:restarting`, and a window whose process has just died is no longer
   missing from it, nor from the inspector. (#67)
+- A window whose process hangs can be closed. If it doesn't answer its close button within 5 seconds, the
+  user is asked whether to wait or to close it. (#67)
+- `Hob.Windows.list/2` has the status `:not_responding`, while the user is asked that. (#67)
 - `shortcuts/1`: a window's shortcuts described from its assigns. Each sends a click with its
   tag, and so does the shortcut of a menu item. (#62)
 - A window is told when the system goes dark, when it is minimized, maximized or fullscreen, and
@@ -226,13 +238,29 @@
   `aria_snapshot`. They clashed with a test's own helpers of these names. (#83)
 - In a `Hob.Window`, a dialog, popover or menu with a trigger and without `on_change` raises
   `Hob.Element.RefusedError`. It never opened. (#66)
-- `use Hob.Test` imports new names: `open_window!`, `window!`, `close_window`, `text`, `await_window`,
+- `find!` of `Hob.Tree` raises if several elements fit. It took the first, as `find` does. (#83)
+- `find`, `find!`, `all` and `path` raise for an attribute or a type that no element can have, for a value of
+  another kind, as `id: :save` or `disabled: "true"`, for no keywords at all, and for what is neither a window nor
+  a tree, as `nil`. They found nothing, so a test that something isn't there passed. (#83)
+- In `click/3`, `change/3`, `dispatch/2` and the others for a `Hob.Window` a list of keywords names an element. An app
+  with the tag `[sort: :name]` writes `click(window, on_click: [sort: :name])`. (#83)
+- `text/1` has the labels of tabs, of a radio group's options and of the chosen option of a select or combobox, and
+  the text of a `code_line` and a `rich_text`. (#83)
+- `use Hob.Test` imports new names: `open_window!`, `window!`, `close_window`, `text`, `has_element?`, `await_window`,
   `await_async`, `press_shortcut`, `focused`, `quit_app`, `answer_dialog` and
   `announced`. A test module with a function `text/1` of its own no longer compiles. Leave the
-  helper out: `use Hob.Test, except: [text: 1]`. (#66)
+  helper out: `use Hob.Test, except: [text: 1]`. The same goes for `text/2` and `has_element?/2`, with
+  `except: [text: 2, has_element?: 2]`. (#66, #83)
 
 ### Fixed
 
+- A window that crashed and came back hears the answer to a dialog for files it opens at once. The answer was
+  lost if it came before the window was drawn again. (#197)
+- `Hob.Storage` on Windows: a database that another program has open can't be replaced there, and the person read
+  that the app may not write to the folder. Now hob tries for two seconds, for a virus scanner that holds it for a
+  moment, and then says that the data is in use. (#162)
+- A database or a copy whose path is too long for SQLite was called a fault of the update. Now the problem is
+  `:unreadable`. (#162)
 - A very large text size, such as `text-[99999px]`, ended the program with all its windows. A text is drawn at 2,000
   points at most now, with the UI scale counted in, and the first larger one is told on standard error. A very high `ui_scale` of a display did the same. (#155)
 - What gets the focus by Tab or another key, or by `Hob.Socket.focus/2`, is scrolled into view. The focus
