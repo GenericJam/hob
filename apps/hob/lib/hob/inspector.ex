@@ -156,7 +156,8 @@ defmodule Hob.Inspector do
   identity gave it; macOS: the bundle identifier, `nil` for an unbundled app).
 
   A window of `Hob.Windows` whose process gave no answer has `busy: true`, and `not_responding: true` too
-  while the user is asked whether to close it. Keys go to that question then (`press/3`).
+  while the user is asked whether to close it. `press/3` answers that question, but what reads the
+  window's layout says that it is busy.
   """
   @spec windows(GenServer.server()) :: [map()]
   def windows(runtime) do

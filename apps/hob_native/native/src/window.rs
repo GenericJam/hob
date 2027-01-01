@@ -1023,10 +1023,10 @@ impl ElixirRoot {
         }));
     }
 
-    /// Before anything else sees a key: all keys are for the question about a window that
-    /// doesn't answer, while it is there (`crate::unanswered`). Then Esc with a `title` tooltip showing in the window
-    /// only hides it (the WAI-ARIA tooltip pattern), so the focused control, the window's
-    /// shortcuts and focus release see the next Esc. Then window commands with
+    /// Before anything else sees a key. While the question about a window that doesn't answer is
+    /// there (`crate::unanswered`), all keys are for it. Then Esc with a `title` tooltip showing
+    /// in the window only hides it (the WAI-ARIA tooltip pattern), so the focused control, the
+    /// window's shortcuts and focus release see the next Esc. Then window commands with
     /// `priority: :window` run: a focused button, link or radio doesn't take Space / Enter
     /// from them. They still leave a focused text field its typing (and its editing
     /// chords), and keys to an open dialog.
