@@ -347,6 +347,10 @@ defmodule Hob.Element do
       {:clipboard_text, text} ->
         {:clipboard_text, text}
 
+      # `Hob.Icon` made it.
+      {:drawing, drawing} ->
+        {:drawing, drawing}
+
       {key, value} ->
         {key, if(key in @event_names, do: value, else: attr_value_to_payload(value))}
     end)

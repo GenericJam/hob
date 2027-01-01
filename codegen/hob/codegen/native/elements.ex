@@ -86,6 +86,13 @@ defmodule Hob.Codegen.Native.Elements do
           required(:label) => R.option(String.t())
         }
 
+  @type icon_node :: %{
+          required(:id) => R.option(String.t()),
+          required(:drawing) => IconDrawing.t(),
+          required(:style) => StyleAttrs.t(),
+          required(:label) => R.option(String.t())
+        }
+
   @type text_node :: %{
           required(:text) => String.t(),
           required(:style) => StyleAttrs.t()
@@ -396,6 +403,21 @@ defmodule Hob.Codegen.Native.Elements do
      )}
   end
 
+  @spec decode_icon_node(term(), GeneratedElementTag.t()) :: R.nif_result(ElementNode.t())
+  defrust decode_icon_node(term, _tag) do
+    {:ok,
+     enum_variant(
+       ElementNode,
+       :icon,
+       struct_literal(IconNode,
+         id: non_empty_string_attr(term, Atoms.id()),
+         drawing: unwrap!(decode_drawing_attr(term, Atoms.drawing())),
+         style: unwrap!(decode_style(term)),
+         label: non_empty_string_attr(term, Atoms.label())
+       )
+     )}
+  end
+
   @spec non_empty_string_attr(term(), atom()) :: R.option(String.t())
   defrustp non_empty_string_attr(term, attr) do
     string_attr(term, attr).filter(fn value -> not value.is_empty() end)
@@ -602,6 +624,7 @@ defmodule Hob.Codegen.Native.Elements do
             :container_node,
             :anchored_layer_node,
             :image_node,
+            :icon_node,
             :text_node,
             :input_node
           ],

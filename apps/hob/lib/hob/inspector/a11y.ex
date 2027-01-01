@@ -37,7 +37,7 @@ defmodule Hob.Inspector.A11y do
       goes nowhere, each control is one stop and every stop can be identified (has an
       id);
     * `contrast` (1.4.3, error) - text contrast is at least 4.5:1, or 3:1 for large text
-      (24 points, or 18.66 bold).
+      (24 points, or 18.66 bold), and that of an icon with a label 3:1 (1.4.11).
   """
 
   alias Hob.Inspector.Model
@@ -923,11 +923,13 @@ defmodule Hob.Inspector.A11y do
     end
   end
 
-  # Visible text: text runs, and the labels components draw themselves.
+  # Visible text: text runs, and the labels components draw themselves. An icon that says something
+  # has to be seen like one.
   # WCAG exempts inactive controls: disabled ones, and text inside them, are left out.
   defp contrast_subject?(element) do
     element.visible and element.enabled and
       ((element.tag == "text" and not blank?(element[:text])) or
+         (element.tag == "ui_icon" and not blank?(element.name)) or
          (element.tag in @component_tags and not blank?(element.name) and
             not empty_input?(element)))
   end
@@ -945,7 +947,8 @@ defmodule Hob.Inspector.A11y do
   # `{:ok, text, background}` from the recorded styles, or `:unknown`: the text run's own
   # background and the colors painted before it under its centre, down to the first
   # opaque one.
-  defp style_colors(model, %{tag: "text", color: [_, _, _, _] = color} = element) do
+  defp style_colors(model, %{tag: tag, color: [_, _, _, _] = color} = element)
+       when tag in ["text", "ui_icon"] do
     point = Model.center(element)
     below = model |> Model.stack(point) |> Enum.filter(&(&1.order < element.order))
 
@@ -1006,17 +1009,22 @@ defmodule Hob.Inspector.A11y do
 
   defp contrast_finding(element, fg, bg, source) do
     ratio = contrast_ratio(fg, bg)
-    large = large_text?(element[:font_size], element[:font_weight])
-    required = if large, do: 3.0, else: 4.5
+
+    {required, subject} =
+      cond do
+        element.tag == "ui_icon" -> {3.0, "an icon"}
+        large_text?(element[:font_size], element[:font_weight]) -> {3.0, "large text"}
+        true -> {4.5, "normal text"}
+      end
 
     if ratio < required do
       finding(
         "contrast",
         element,
         "#{what(element)} has contrast #{Float.round(ratio, 2)}:1 (#{hex(fg)} on #{hex(bg)}, " <>
-          "#{if large, do: "large", else: "normal"} text needs #{required}:1; measured from #{source})",
+          "#{subject} needs #{required}:1; measured from #{source})",
         fix:
-          "darken or lighten the text or its background until the ratio is at least " <>
+          "darken or lighten the #{if element.tag == "ui_icon", do: "icon", else: "text"} or its background until the ratio is at least " <>
             "#{required}:1",
         ratio: Float.round(ratio, 2),
         required: required,

@@ -29,6 +29,11 @@
 - `dark:` before a class has it count only while the app is drawn dark: `dark:bg-slate-900`, `dark:hidden`,
   `dark:hover:bg-slate-800`. It takes every class but `group`. In a tree without it nothing is slower. `Hob.Test` and
   the inspector show the tree of the mode that is drawn. (#109)
+- Icons: `<.icon name="trash" class="size-4" />` after `import Hob.UI`, with every name of Lucide, and
+  `file="priv/icons/logo.svg"` for the app's own. They have the colour of the text around them, also under the
+  pointer and in the dark. A wrong name, and a file that can't be drawn in one colour, is a compile error. A
+  `label` is for screen readers, which aren't told of an icon without one. (#123)
+- `Hob.Template.Control` has `:icons` and `:icon_files`, for packages whose controls take an icon. (#123)
 - In development the log names a background like `bg-white` on which a text without a colour, or a control, can't be
   read once the system is dark, or light. (#109)
 - `Hob.Test` has `system_appearance/2` and `appearance/1`, and `tree/1` and the inspector say what a named
@@ -218,6 +223,11 @@
 
 ### Fixed
 
+- What gets the focus by Tab or another key, or by `Hob.Socket.focus/2`, is scrolled into view. The focus
+  could be where nobody saw it. (#156)
+- `Hob.Test.click/2` and `hover/2` on an element out of view scroll to it, or raise if nothing can
+  bring it into view. They did nothing and said nothing. (#156)
+- The inspector reaches a target in a list that is itself out of view in another list. (#156)
 - F5 and the other function keys reach their shortcut while a text field has the focus, also those of a
   `Hob.Command`. They did nothing there. (#152)
 - On Linux, screen readers are told that a button, a tab, a tree, an item of a menu or the sidebar, the head

@@ -40,13 +40,13 @@ mod atoms {
         "decorations", delay = "delay", disabled = "disabled", display = "display",
         drag_enter = "drag_enter", drag_id = "drag_id", drag_image = "drag_image",
         drag_label = "drag_label", drag_leave = "drag_leave", drag_move = "drag_move",
-        drop = "drop", drop_axis = "drop_axis", edges = "edges", error = "error", event =
-        "event", expanded = "expanded", fallback = "fallback", file_max_bytes =
-        "file_max_bytes", file_prompt = "file_prompt", file_read = "file_read", first =
-        "first", fit = "fit", fit_padding = "fit_padding", flex = "flex", flex_basis =
-        "flex_basis", flex_direction = "flex_direction", flex_grow = "flex_grow",
-        flex_shrink = "flex_shrink", flex_wrap = "flex_wrap", focus = "focus",
-        focus_request = "focus_request", follow = "follow", follow_request =
+        drawing = "drawing", drop = "drop", drop_axis = "drop_axis", edges = "edges",
+        error = "error", event = "event", expanded = "expanded", fallback = "fallback",
+        file_max_bytes = "file_max_bytes", file_prompt = "file_prompt", file_read =
+        "file_read", first = "first", fit = "fit", fit_padding = "fit_padding", flex =
+        "flex", flex_basis = "flex_basis", flex_direction = "flex_direction", flex_grow =
+        "flex_grow", flex_shrink = "flex_shrink", flex_wrap = "flex_wrap", focus =
+        "focus", focus_request = "focus_request", follow = "follow", follow_request =
         "follow_request", font_size = "font_size", font_style = "font_style",
         font_variant_numeric = "font_variant_numeric", font_weight = "font_weight",
         format = "format", gap = "gap", gap_x = "gap_x", gap_y = "gap_y", geometry =
@@ -58,7 +58,7 @@ mod atoms {
         header_height = "header_height", headless = "headless", height = "height",
         hit_test = "hit_test", hob_close_request = "hob_close_request", hob_events =
         "hob_events", hob_focus = "hob_focus", hob_quit = "hob_quit", hob_reopen =
-        "hob_reopen", hoverable = "hoverable", id = "id", indeterminate =
+        "hob_reopen", hoverable = "hoverable", icon = "icon", id = "id", indeterminate =
         "indeterminate", inline_projections = "inline_projections", inset = "inset",
         inset_x = "inset_x", inset_y = "inset_y", invalid_position = "invalid_position",
         invalid_range = "invalid_range", invalid_selection = "invalid_selection",
