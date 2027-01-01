@@ -73,10 +73,10 @@ defmodule Hob.Window.Overflow do
 
   # "2nd of 3" among those with its tag.
   defp place(element, parent) do
-    alike = Enum.filter(parent.children, &match?(%{type: type} when type == element.type, &1))
-    number = Enum.find_index(alike, &(&1 === element))
-
-    if length(alike) > 1, do: "#{ordinal(number + 1)} ", else: ""
+    case Enum.filter(parent.children, &match?(%{type: type} when type == element.type, &1)) do
+      [_only] -> ""
+      alike -> "#{ordinal(Enum.find_index(alike, &(&1 === element)) + 1)} "
+    end
   end
 
   defp ordinal(1), do: "1st"
