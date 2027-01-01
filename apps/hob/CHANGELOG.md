@@ -36,6 +36,7 @@
   `file="priv/icons/logo.svg"` for the app's own. They have the colour of the text around them, also under the
   pointer and in the dark. A wrong name, and a file that can't be drawn in one colour, is a compile error. A
   `label` is for screen readers, which aren't told of an icon without one. (#123)
+- `icon: "trash"` draws an icon beside an item of `menus/1`, or a submenu, on all three systems. (#123)
 - `Hob.Icon.from_file/1`: the app's own file as an icon for a control. (#123)
 - `Hob.Template.Control` has `:icons` and `:icon_files`, for packages whose controls take an icon. (#123)
 - In development the log names a background like `bg-white` on which a text without a colour, or a control, can't be
@@ -140,6 +141,12 @@
   lengths in `rem`, and more cursors. The guide "Layout, styling and presentation" has them all. (#83)
 - A border without a colour has the theme's in a `Hob.Window`, light and dark, and was invisible. It still is in a
   `Hob.View`. (#83)
+- **What an app may notice:** the outermost element of a `Hob.Window` fills the window, as with `w-full h-full`. So
+  `flex-1` and `overflow-y-auto` in it work, and its background reaches the edges. A size of its own stays:
+  `h-auto` is as it was. In a row (`flex`) its children become as high as the window too, and `items-center` is
+  the middle of the window; `items-start` or `h-auto` keep a tool bar at the top. (#83)
+- In development the log says once if the content of a `Hob.Window` is larger than the window and nothing scrolls:
+  by how much, and which element to give `overflow-y-auto`. Before, the rest was out of reach without a word. (#83)
 - **What an app may notice:** `rounded-sm` is 4 pixels, as in Tailwind 4, and was 2. What was `rounded-sm` is
   `rounded-xs`. (#83)
 - A component that `Hob.UI` doesn't have, as `<Hob.UI.row>` or `<UI.Button>`, is a compile error that says what to

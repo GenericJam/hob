@@ -6,20 +6,10 @@ defmodule Hob.Native.GPUI.Gaps do
 
   require Logger
 
-  alias Hob.Native.GPUI.Menus
-
   @doc "Runs in the window's process, and says it once for each window."
   @spec warn_of_event(atom()) :: :ok
   def warn_of_event(type),
     do: warn_once(type, "a native event #{inspect(type)} has no place in Hob.Native; left out")
-
-  @doc "Runs in the window's process, and says it once for each window, when a menu first has an icon."
-  @spec warn_of_icons(Hob.Native.window_id(), [map()]) :: :ok
-  def warn_of_icons(window_id, menus) do
-    if Menus.icon?(menus),
-      do: warn_once(:icons, "a menu of window #{window_id} has an icon, which isn't drawn yet"),
-      else: :ok
-  end
 
   defp warn_once(what, message) do
     if Process.put({__MODULE__, what}, true) == nil,

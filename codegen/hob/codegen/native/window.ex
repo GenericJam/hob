@@ -13,7 +13,7 @@ defmodule Hob.Codegen.Native.Window do
   alias RustQ.Type, as: R
 
   @type chrome :: :system | :content
-  @type lifecycle :: :close_request | :focus | :blur | :appearance | :state
+  @type lifecycle :: :close_request | :focus | :blur | :appearance | :state | :overflow
   @type theme :: :light | :dark
 
   @type close_request :: %{
@@ -475,6 +475,7 @@ defmodule Hob.Codegen.Native.Window do
           required(:blur) => boolean(),
           required(:appearance) => boolean(),
           required(:state) => boolean(),
+          required(:overflow) => boolean(),
           required(:commands) => [{String.t(), String.t(), boolean(), boolean()}],
           required(:release_focus) => boolean(),
           required(:tree) => term()
@@ -506,7 +507,8 @@ defmodule Hob.Codegen.Native.Window do
         appearance =
           Enum.any?(decoded.lifecycle.clone(), fn event -> event == lifecycle_appearance() end)
 
-        state = Enum.any?(decoded.lifecycle, fn event -> event == lifecycle_state() end)
+        state = Enum.any?(decoded.lifecycle.clone(), fn event -> event == lifecycle_state() end)
+        overflow = Enum.any?(decoded.lifecycle, fn event -> event == lifecycle_overflow() end)
 
         {:ok,
          %{
@@ -523,6 +525,7 @@ defmodule Hob.Codegen.Native.Window do
            blur: blur,
            appearance: appearance,
            state: state,
+           overflow: overflow,
            commands: decoded.commands,
            release_focus: decoded.release_focus,
            tree: decoded.root.tree

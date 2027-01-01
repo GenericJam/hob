@@ -316,6 +316,7 @@ fn open<'a>(
     let state = Arc::new(
         WindowState::new(tree, commands)
             .with_release_focus(config.release_focus)
+            .telling_overflow(config.overflow)
             .with_menus(menus)
             .opening_at(place),
     );

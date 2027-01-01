@@ -131,6 +131,8 @@ defmodule Hob.Native do
     * `{:window, :appearance, appearance}` - the app is drawn `:light` or `:dark`. With
       `appearance: :system` of `Hob.Windows` that is as the system is set. What the app fixes stays, and
       a change of the system isn't told then.
+    * `{:window, :overflow, excess}` - the content is larger than the window and nothing scrolls. Only if
+      the window was opened with `tells_overflow: true`, as it is in development, and once.
     * `{:window, :state, state}` - whether it is minimized, maximized or fullscreen, and the scale of
       its display, which has nothing to do with the UI scale.
     * `{:window, :place, placement}` - where it is and how large (`Hob.WindowPlacement`): the
@@ -319,15 +321,17 @@ defmodule Hob.Native do
   How a window is opened; `Hob.Window.Options` says what each means. All of them are always there,
   and checked. A `place` counts instead of `size`, and says where to open and whether maximized; it
   is on one of the `c:displays/0`. `nil` for `size` leaves it to the native side, and for `min_size` means none. Sizes
-  are in points before the UI scale.
+  are in points before the UI scale. With `tells_overflow: true` the window hears once if its content is larger
+  than it is (`{:window, :overflow, excess}`).
   """
   @type options :: %{
-          title: String.t(),
-          size: {pos_integer(), pos_integer()} | nil,
-          min_size: {pos_integer(), pos_integer()} | nil,
-          resizable: boolean(),
-          chrome: :system | :content,
-          place: Hob.WindowPlacement.t() | nil
+          optional(:tells_overflow) => boolean(),
+          required(:title) => String.t(),
+          required(:size) => {pos_integer(), pos_integer()} | nil,
+          required(:min_size) => {pos_integer(), pos_integer()} | nil,
+          required(:resizable) => boolean(),
+          required(:chrome) => :system | :content,
+          required(:place) => Hob.WindowPlacement.t() | nil
         }
 
   @type modifier :: :primary | :ctrl | :alt | :shift
@@ -406,8 +410,19 @@ defmodule Hob.Native do
           | {:window, :ui_scale, float()}
           | {:window, :appearance, :light | :dark}
           | {:window, :state, window_state()}
+          | {:window, :overflow, excess()}
           | {:window, :place, Hob.WindowPlacement.t()}
           | {:window, :focus_missed, id :: String.t()}
+
+  @typedoc """
+  By how many points the content is larger than the window across and down. Then how many of them are left of
+  it or above it, where no scrolling gets to, and the number of the element to scroll: its place in the
+  tree, counted from 0 as the tree is written.
+  """
+  @type excess :: %{
+          across: {float(), float(), non_neg_integer()} | nil,
+          down: {float(), float(), non_neg_integer()} | nil
+        }
 
   @typedoc "`minimized` is `nil` where the system doesn't tell, and `scale` that of the display."
   @type window_state :: %{
