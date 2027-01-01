@@ -543,17 +543,18 @@ fn button_observer(
 ) -> Option<impl Fn(gpui::SharedString) -> gpui::AnyElement + 'static> {
     use crate::inspect::InspectMeta;
 
+    if !context.runtime.inspector.enabled() {
+        return None;
+    }
     let (runtime, window_id) = (context.runtime.clone(), context.window_id);
-    runtime.inspector.enabled().then(|| {
-        move |label: gpui::SharedString| {
-            let meta = InspectMeta {
-                owner: Some(element_id as u32),
-                features: vec!["click".to_string()],
-                role: Some("button".to_string()),
-                ..InspectMeta::leaf(0, "field_button", Some(label.to_string()), None)
-            };
-            crate::inspect::element_observer(meta, runtime.clone(), window_id)
-        }
+    Some(move |label: gpui::SharedString| {
+        let meta = InspectMeta {
+            owner: Some(element_id as u32),
+            features: vec!["click".to_string()],
+            role: Some("button".to_string()),
+            ..InspectMeta::leaf(0, "field_button", Some(label.to_string()), None)
+        };
+        crate::inspect::element_observer(meta, runtime.clone(), window_id)
     })
 }
 

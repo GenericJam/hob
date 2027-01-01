@@ -186,7 +186,7 @@ defmodule Hob.Native.InspectorMaskedE2ETest do
 
     {:ok, recorder} = Inspector.record_start(runtime, name: "masked option")
 
-    [element] = Inspector.find(runtime, %{id: "password"})
+    [element] = Inspector.find(runtime, %{role: "textbox", name: "Password"})
     center = {round(element.x + element.width / 2), round(element.y + element.height / 2)}
     Desktop.click!(desktop, window, at: center)
     Desktop.press!(desktop, window, "alt+a")
