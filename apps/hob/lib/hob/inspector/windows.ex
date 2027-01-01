@@ -483,6 +483,9 @@ defmodule Hob.Inspector.Windows do
     {:noreply, %{state | frames: Map.put(state.frames, id, frames)}}
   end
 
+  # Nothing went wrong, and the window is gone.
+  def handle_info({:hob_window, _id, _pid, {:tasks_ended, _names}}, state), do: {:noreply, state}
+
   # The window has logged it. Here it goes with its event.
   def handle_info({:hob_window, id, _pid, what}, state) do
     failure =

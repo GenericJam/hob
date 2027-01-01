@@ -269,10 +269,26 @@ defmodule Hob.Test do
   def await_window(%Window{} = window, fun, timeout \\ 1_000) when is_function(fun, 1),
     do: Window.await(window, "didn't become as expected", &fun.(&1.assigns), timeout)
 
-  @doc "Waits until no task of `Hob.Socket.start_async/3` runs in the window, and returns the window."
+  @doc """
+  Waits until no task of `Hob.Socket.start_async/4` runs in the window, and returns the window. After
+  the window has closed those with `on_close: :finish` still run, and it waits for them too:
+
+      assert window |> click(:delete_and_close) |> await_async() |> ended_tasks() == []
+      assert Repo.get(Note, note.id) == nil
+  """
   @spec await_async(Window.t(), timeout()) :: Window.t()
-  def await_async(%Window{} = window, timeout \\ 1_000),
-    do: Window.await(window, "its tasks didn't end", &(&1.async_count == 0), timeout)
+  def await_async(%Window{} = window, timeout \\ 1_000), do: Window.await_async(window, timeout)
+
+  @doc """
+  The names of the tasks of `Hob.Socket.start_async/4` that were cut off as the window closed.
+
+      assert close_window(window) == :closed
+      assert ended_tasks(window) == []
+
+  For a search that is right. One that writes something needs `on_close: :finish`.
+  """
+  @spec ended_tasks(Window.t()) :: [term()]
+  def ended_tasks(%Window{} = window), do: Window.ended_tasks(window)
 
   @doc "Starts a supervised runtime backed by `Hob.Test.Display`."
   @spec start_runtime!(module(), keyword()) :: pid()
