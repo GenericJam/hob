@@ -5,20 +5,17 @@ defmodule Mix.Tasks.Hob.SmokeTest do
   alias Hob.TestSupport.DevServer.FakeInspector
 
   @moduletag :capture_log
+  @moduletag :tmp_dir
   @moduletag timeout: 120_000
 
   @fake_app Path.expand("../support/fake_app.exs", __DIR__)
 
-  setup do
+  setup %{tmp_dir: tmp} do
     shell = Mix.shell()
     Mix.shell(Mix.Shell.Process)
-    tmp = Path.join(System.tmp_dir!(), "hob-smoke-test-#{System.unique_integer([:positive])}")
     File.mkdir_p!(Path.join(tmp, "flows"))
 
-    on_exit(fn ->
-      Mix.shell(shell)
-      File.rm_rf(tmp)
-    end)
+    on_exit(fn -> Mix.shell(shell) end)
 
     %{tmp: tmp, flows: Path.join(tmp, "flows")}
   end
@@ -221,7 +218,8 @@ defmodule Mix.Tasks.Hob.SmokeTest do
     refute "a_crash" in covered_flows(report)
   end
 
-  test "a secret the app printed is masked when it stops, and when it doesn't start",
+  # Its name is in the path of the folder, and that in a command line: no quote in it.
+  test "a secret the app printed is masked when it stops, and when it never starts",
        %{tmp: tmp, flows: flows} do
     flow!(flows, "a_crash", [%{cmd: "settle", args: %{fake_crash: true}}])
     secret = ["--secret", "password=hunter\r\nsecond \"line\""]

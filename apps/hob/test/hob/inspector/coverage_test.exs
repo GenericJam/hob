@@ -462,20 +462,14 @@ defmodule Hob.Inspector.CoverageTest do
   end
   """
 
-  # Compiles the probe app into `dir`, starts a runtime of it and runs `scenario` (code
+  # Compiles the probe app into `dir`, the test's `:tmp_dir`, starts a runtime of it and runs `scenario` (code
   # with `runtime` bound); returns its value.
-  defp in_peer(scenario) do
-    dir = Path.join(System.tmp_dir!(), "hob-cover-#{System.unique_integer([:positive])}")
-    File.mkdir_p!(dir)
+  defp in_peer(dir, scenario) do
     source = Path.join(dir, "probe.ex")
     File.write!(source, @probe)
 
-    try do
-      {:ok, peer, _node} = :peer.start_link(%{connection: :standard_io})
-      run_in_peer(peer, scenario, source, dir)
-    after
-      File.rm_rf(dir)
-    end
+    {:ok, peer, _node} = :peer.start_link(%{connection: :standard_io})
+    run_in_peer(peer, scenario, source, dir)
   end
 
   defp run_in_peer(peer, scenario, source, dir) do
@@ -516,9 +510,12 @@ defmodule Hob.Inspector.CoverageTest do
     do: Enum.find(report["cover"]["modules"], &(&1["module"] == module))
 
   describe "cover: true" do
-    test "stopping leaves the app's processes running and a :cover already running as it was" do
+    @tag :tmp_dir
+    test "stopping leaves the app's processes running and a :cover already running as it was", %{
+      tmp_dir: tmp
+    } do
       result =
-        in_peer("""
+        in_peer(tmp, """
         # A :cover someone else started (mix test --cover) has counted one of the app's
         # modules already.
         {:ok, _} = :cover.start()
@@ -561,9 +558,12 @@ defmodule Hob.Inspector.CoverageTest do
       assert view["lines"] > 0 and view["covered"] < view["lines"]
     end
 
-    test "a :cover owner resetting its counters mid-collection doesn't make code look run" do
+    @tag :tmp_dir
+    test "a :cover owner resetting its counters mid-collection doesn't make code look run", %{
+      tmp_dir: tmp
+    } do
       result =
-        in_peer("""
+        in_peer(tmp, """
         {:ok, _} = :cover.start()
         {:ok, CoverProbe.Counted} = :cover.compile_beam(CoverProbe.Counted)
         {:ok, CoverProbe.View} = :cover.compile_beam(CoverProbe.View)
@@ -586,9 +586,10 @@ defmodule Hob.Inspector.CoverageTest do
       refute "ping/1" in cover_module(result, "CoverProbe.View")["functions_never_called"]
     end
 
-    test "a collection with cover restarts, and runs alongside another one" do
+    @tag :tmp_dir
+    test "a collection with cover restarts, and runs alongside another one", %{tmp_dir: tmp} do
       result =
-        in_peer("""
+        in_peer(tmp, """
         alias Hob.Inspector.Coverage
         Coverage.start(runtime, name: "s", cover: true)
         Hob.Test.click(runtime, "pong")

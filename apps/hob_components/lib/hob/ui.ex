@@ -16,8 +16,11 @@ defmodule Hob.UI do
   guide "Events of a window" has them all.
   """
 
+  @behaviour Hob.Template.Control
+
   alias Hob.Components.Schema, as: ComponentsSchema
   alias Hob.Element
+  alias Hob.Template.Control
   alias Hob.Template.Text
   alias Hob.UI.Collection.Validation
 
@@ -733,8 +736,6 @@ defmodule Hob.UI do
 
     item_ids = Validation.collection_item_ids!(:ui_tree, :ui_tree_item, children)
     Validation.validate_virtual_collection!(:ui_tree, assigns, item_ids)
-    Validation.validate_event!(:ui_tree, assigns, :"phx-change")
-    Validation.validate_event!(:ui_tree, assigns, :"phx-toggle")
 
     component(:ui_tree, assigns)
   end
@@ -1194,4 +1195,16 @@ defmodule Hob.UI do
     name = type |> Atom.to_string() |> String.trim_leading("ui_")
     "Hob.UI.#{name}/1"
   end
+
+  # `field/1` is put together from elements, so the schema doesn't have it.
+  @controls __MODULE__
+            |> ComponentsSchema.controls()
+            |> Map.put(:field, %Control{
+              attributes: [:label, :help, :error, :required],
+              required: [:label],
+              inside: :required
+            })
+
+  @impl Control
+  def __controls__, do: @controls
 end

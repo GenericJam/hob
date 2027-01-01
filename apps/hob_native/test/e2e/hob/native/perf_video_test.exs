@@ -9,14 +9,13 @@ defmodule Hob.Native.PerfVideoE2ETest do
   alias Hob.TestSupport.Desktop.HeadlessProcess
 
   @moduletag :e2e
+  @moduletag :tmp_dir
   @moduletag timeout: 240_000
 
   @count %{"target" => %{"role" => "button", "name" => "Count"}}
 
-  setup do
+  setup %{tmp_dir: tmp} do
     id = System.unique_integer([:positive])
-    tmp = Path.join(System.tmp_dir!(), "hob-perf-e2e-#{id}")
-    on_exit(fn -> File.rm_rf(tmp) end)
     %{wire: HeadlessProcess.start!("Hob Perf E2E #{id}", tmp), tmp: tmp}
   end
 

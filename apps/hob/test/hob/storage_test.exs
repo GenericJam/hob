@@ -1420,7 +1420,8 @@ defmodule Hob.StorageTest do
       assert {:ok, %{migrated: migrated}} = migrate(migrations)
       assert migrated == Enum.to_list(1..earlier//1) ++ [9]
       ended()
-      File.rm_rf!(folder)
+      # To save space. Windows may still hold a file.
+      File.rm_rf(folder)
     end
   end
 end

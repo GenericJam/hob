@@ -11,16 +11,14 @@ defmodule Hob.Native.ScreenshotCompareE2ETest do
   alias Hob.TestSupport.Desktop.HeadlessProcess
 
   @moduletag :e2e
+  @moduletag :tmp_dir
   @moduletag timeout: 240_000
 
   # Headless mode is per OS process, so the app runs in its own (`mix run`, this MIX_ENV,
   # already compiled).
-  setup do
+  setup %{tmp_dir: tmp} do
     id = System.unique_integer([:positive])
-    tmp = Path.join(System.tmp_dir!(), "hob-screenshot-e2e-#{id}")
     baselines = Path.join(tmp, "baselines")
-    # Registered first, so it runs after the app is gone.
-    on_exit(fn -> File.rm_rf(tmp) end)
 
     wire =
       HeadlessProcess.start!("Hob Screenshot E2E #{id}", tmp,
