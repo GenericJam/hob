@@ -8,6 +8,40 @@ defmodule Hob.Test.WindowTest do
 
   @moduletag :capture_log
 
+  defmodule Zoomed do
+    @moduledoc false
+    use Hob.Window
+
+    @impl Hob.Window
+    def render(assigns) do
+      ~HOB"""
+      <div><img raster={@page} /><img raster={Hob.ResourceRef.new("camera", :raster)} /></div>
+      """
+    end
+
+    @impl Hob.Window
+    def handle_info({:window, :ui_scale, scale}, socket),
+      do: {:noreply, Socket.assign(socket, :scale, scale)}
+  end
+
+  test "a picture and a stream are in the tree as they were given" do
+    page = %Hob.Picture{width: 2, height: 1, handle: make_ref()}
+    window = open_window!(Zoomed, %{page: page})
+    assert %{children: [first, second]} = tree(window)
+    assert first.attrs.raster === page
+    assert second.attrs.raster == Hob.ResourceRef.new("camera", :raster)
+  end
+
+  test "a window hears of a new UI scale, and not of one it has" do
+    window = open_window!(Zoomed, %{page: nil, scale: nil})
+    :ok = Windows.set_ui_scale(window.windows, 1)
+    assert assigns(window).scale == nil
+    :ok = Windows.set_ui_scale(window.windows, 1.5)
+    assert assigns(window).scale == 1.5
+    :ok = Windows.set_ui_scale(window.windows, :system)
+    assert assigns(window).scale == 1.0
+  end
+
   defmodule Notes do
     @moduledoc false
     use Hob.Window

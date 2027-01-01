@@ -121,6 +121,11 @@ where it was when it was last closed, on the displays there are. Opening a name 
   clauses you don't need.
 - **To refuse an edit, change nothing.** After a `{:change, tag, value}` the tree is sent even
   if it is the same, and the field goes back to it.
+- **Windows are as large as the user wants text to be.** Someone who has set larger text for all apps
+  gets the whole window larger, text and boxes alike, and it follows the setting. So write sizes as
+  for anybody, and let a window scroll: at 200 % half as much fits. For a setting of the app's own,
+  as a zoom, there is `Hob.Windows.set_ui_scale/2`. A window hears `{:window, :ui_scale, scale}` and
+  needn't handle it.
 - **`on_submit={tag}` arrives as `{:submit, tag, value}`,** and so for every other event:
   [Events of a window](events.md) has them all.
 - **A tag is any term,** and comes back as it was: `on_click={{:open, path}}`. `on_click={nil}` is

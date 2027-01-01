@@ -292,8 +292,6 @@ defmodule Hob.Windows.InspectorE2ETest do
   end
 
   test "what these windows don't have yet is refused by name", %{windows: app} do
-    assert_raise ArgumentError, ~r/have no UI scale yet/, fn -> Inspector.ui_scale(app, 2) end
-    assert %{ui_scale: 1.0, system: false} = Inspector.ui_scale(app)
     assert_raise ArgumentError, ~r/no native menus/, fn -> Inspector.file_chooser(app) end
   end
 

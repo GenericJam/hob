@@ -1,68 +1,171 @@
+//! Encoded images to pixels, and the one limit on how many of them hob makes.
+
+use image::{
+    metadata::Orientation, DynamicImage, ImageDecoder, ImageError, ImageReader, Limits, Rgba,
+    RgbaImage,
+};
+use std::io::Cursor;
+
 const MAX_ENCODED_BYTES: usize = 100 * 1_024 * 1_024;
-const MAX_IMAGE_DIMENSION: u32 = 16_384;
+/// As large as a texture can be.
+const MAX_SIDE: u32 = 16_384;
+/// What the pixels of one image may take, whatever it was made of.
 const MAX_DECODED_BYTES: u64 = 256 * 1_024 * 1_024;
 
-pub fn decode(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), image::ImageError> {
-    use image::{error::LimitError, error::LimitErrorKind, ImageError, ImageReader, Limits};
-    use std::io::Cursor;
+/// An image hob makes no pixels of. `width` and `height` are 0 if its file alone is too large.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TooLarge {
+    pub width: u32,
+    pub height: u32,
+    pub bytes: u64,
+    pub limit: u64,
+}
 
-    if bytes.len() > MAX_ENCODED_BYTES {
-        return Err(ImageError::Limits(LimitError::from_kind(
-            LimitErrorKind::InsufficientMemory,
-        )));
+#[derive(Debug)]
+pub enum DecodeError {
+    Invalid,
+    TooLarge(TooLarge),
+}
+
+impl From<ImageError> for DecodeError {
+    fn from(_error: ImageError) -> Self {
+        Self::Invalid
     }
+}
 
-    let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
+impl From<TooLarge> for DecodeError {
+    fn from(too_large: TooLarge) -> Self {
+        Self::TooLarge(too_large)
+    }
+}
+
+/// The bytes of an image as it is drawn, 4 a pixel.
+pub fn pixel_bytes(width: u32, height: u32) -> u64 {
+    u64::from(width) * u64::from(height) * 4
+}
+
+/// Whether an image that takes `bytes` may be made. To be asked before memory is taken.
+pub fn check(width: u32, height: u32, bytes: u64) -> Result<(), TooLarge> {
+    if width.max(height) > MAX_SIDE || bytes > MAX_DECODED_BYTES {
+        return Err(TooLarge {
+            width,
+            height,
+            bytes,
+            limit: MAX_DECODED_BYTES,
+        });
+    }
+    Ok(())
+}
+
+/// A decoder that has read the image's size and not its pixels, which fit the limit.
+fn decoder(bytes: &[u8]) -> Result<impl ImageDecoder + '_, DecodeError> {
+    if bytes.len() > MAX_ENCODED_BYTES {
+        return Err(DecodeError::TooLarge(TooLarge {
+            width: 0,
+            height: 0,
+            bytes: bytes.len() as u64,
+            limit: MAX_ENCODED_BYTES as u64,
+        }));
+    }
+    let mut reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|_error| DecodeError::Invalid)?;
     let mut limits = Limits::default();
-    limits.max_image_width = Some(MAX_IMAGE_DIMENSION);
-    limits.max_image_height = Some(MAX_IMAGE_DIMENSION);
     limits.max_alloc = Some(MAX_DECODED_BYTES);
     reader.limits(limits);
+    let decoder = reader.into_decoder()?;
+    let (width, height) = decoder.dimensions();
+    check(width, height, decoder.total_bytes())?;
+    Ok(decoder)
+}
 
-    let image = reader.decode()?.into_rgba8();
-    let width = image.width();
-    let height = image.height();
+/// Decodes an image to RGBA8 pixels.
+pub fn decode(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), DecodeError> {
+    let decoder = decoder(bytes)?;
+    let (width, height) = decoder.dimensions();
+    check(width, height, pixel_bytes(width, height))?;
+    let image = DynamicImage::from_decoder(decoder)?.into_rgba8();
     Ok((width, height, image.into_raw()))
 }
 
 /// Decodes an image, applies its EXIF orientation, and shrinks it to fit within
-/// `max_width` x `max_height` (never enlarging). Returns RGBA8 pixels.
+/// `max_width` x `max_height` (never enlarging). Returns RGBA8 pixels. `bytes_of` says what an
+/// image of a size takes in the end, which the limit is for too.
 pub fn decode_thumbnail(
     bytes: &[u8],
     max_width: u32,
     max_height: u32,
-) -> Result<(u32, u32, Vec<u8>), image::ImageError> {
-    use image::{
-        error::LimitError, error::LimitErrorKind, DynamicImage, ImageDecoder, ImageError,
-        ImageReader, Limits,
-    };
-    use std::io::Cursor;
-
-    if bytes.len() > MAX_ENCODED_BYTES {
-        return Err(ImageError::Limits(LimitError::from_kind(
-            LimitErrorKind::InsufficientMemory,
-        )));
+    bytes_of: impl FnOnce(u32, u32) -> u64,
+) -> Result<(u32, u32, Vec<u8>), DecodeError> {
+    let mut decoder = decoder(bytes)?;
+    let orientation = decoder.orientation()?;
+    let (max_width, max_height) = (max_width.max(1), max_height.max(1));
+    let (width, height) = fitted(
+        upright(decoder.dimensions(), orientation),
+        (max_width, max_height),
+    );
+    check(width, height, bytes_of(width, height))?;
+    if decoder.color_type().has_alpha() {
+        let (width, height) = decoder.dimensions();
+        check(width, height, pixel_bytes(width, height))?;
     }
 
-    let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
-    let mut limits = Limits::default();
-    limits.max_image_width = Some(MAX_IMAGE_DIMENSION);
-    limits.max_image_height = Some(MAX_IMAGE_DIMENSION);
-    limits.max_alloc = Some(MAX_DECODED_BYTES);
-    reader.limits(limits);
-
-    let mut decoder = reader.into_decoder()?;
-    let orientation = decoder.orientation()?;
     let mut image = DynamicImage::from_decoder(decoder)?;
     image.apply_orientation(orientation);
-
-    let image = if image.width() > max_width.max(1) || image.height() > max_height.max(1) {
-        image.thumbnail(max_width.max(1), max_height.max(1))
+    let image = if image.width() <= max_width && image.height() <= max_height {
+        image.into_rgba8()
+    } else if image.color().has_alpha() {
+        shrunk(&image.into_rgba8(), width, height)
     } else {
-        image
+        image.thumbnail(max_width, max_height).into_rgba8()
     };
-    let image = image.into_rgba8();
     Ok((image.width(), image.height(), image.into_raw()))
+}
+
+/// The image at a smaller size, each pixel the mean of those it stands for, in which a clear
+/// pixel's colour counts for nothing: `thumbnail` lets it in, which is a dark edge.
+fn shrunk(image: &RgbaImage, width: u32, height: u32) -> RgbaImage {
+    let span = |at: u32, of: u32, from: u32| {
+        let edge = |at: u32| u64::from(at) * u64::from(from);
+        let end = edge(at + 1).div_ceil(u64::from(of)) as u32;
+        (edge(at) / u64::from(of)) as u32..end
+    };
+    RgbaImage::from_fn(width, height, |x, y| {
+        let (mut color, mut alpha, mut count) = ([0u64; 3], 0u64, 0u64);
+        for from_y in span(y, height, image.height()) {
+            for from_x in span(x, width, image.width()) {
+                let [red, green, blue, opacity] = image.get_pixel(from_x, from_y).0;
+                let opacity = u64::from(opacity);
+                for (sum, value) in color.iter_mut().zip([red, green, blue]) {
+                    *sum += u64::from(value) * opacity;
+                }
+                alpha += opacity;
+                count += 1;
+            }
+        }
+        let mean = |sum: u64, count: u64| (sum + count / 2).checked_div(count).unwrap_or(0) as u8;
+        let [red, green, blue] = color.map(|sum| mean(sum, alpha));
+        Rgba([red, green, blue, mean(alpha, count)])
+    })
+}
+
+fn upright((width, height): (u32, u32), orientation: Orientation) -> (u32, u32) {
+    match orientation {
+        Orientation::Rotate90
+        | Orientation::Rotate270
+        | Orientation::Rotate90FlipH
+        | Orientation::Rotate270FlipH => (height, width),
+        _ => (width, height),
+    }
+}
+
+/// The size of an image shrunk to fit in a box.
+fn fitted((width, height): (u32, u32), (max_width, max_height): (u32, u32)) -> (u32, u32) {
+    let ratio = (f64::from(max_width) / f64::from(width))
+        .min(f64::from(max_height) / f64::from(height))
+        .min(1.0);
+    let side = |side: u32| ((f64::from(side) * ratio).round() as u32).max(1);
+    (side(width), side(height))
 }
 
 #[cfg(test)]
@@ -76,10 +179,8 @@ mod tests {
 
     #[test]
     fn rejects_images_beyond_the_dimension_limit() {
-        use image::{DynamicImage, ImageFormat, RgbaImage};
-        use std::io::Cursor;
-
-        let image = RgbaImage::new(MAX_IMAGE_DIMENSION + 1, 1);
+        use image::ImageFormat;
+        let image = RgbaImage::new(MAX_SIDE + 1, 1);
         let mut encoded = Cursor::new(Vec::new());
         DynamicImage::ImageRgba8(image)
             .write_to(&mut encoded, ImageFormat::Bmp)
@@ -90,17 +191,53 @@ mod tests {
 
     #[test]
     fn thumbnails_fit_within_the_requested_box() {
-        use image::{DynamicImage, ImageFormat, RgbaImage};
-        use std::io::Cursor;
-
+        use image::ImageFormat;
         let image = RgbaImage::new(400, 200);
         let mut encoded = Cursor::new(Vec::new());
         DynamicImage::ImageRgba8(image)
             .write_to(&mut encoded, ImageFormat::Png)
             .expect("test image should encode");
 
-        let (width, height, data) = decode_thumbnail(encoded.get_ref(), 100, 100).unwrap();
+        let (width, height, data) =
+            decode_thumbnail(encoded.get_ref(), 100, 100, pixel_bytes).unwrap();
         assert_eq!((width, height), (100, 50));
         assert_eq!(data.len(), 100 * 50 * 4);
+    }
+
+    /// A BMP of gray pixels, 1 byte each, whose pixels aren't there.
+    fn header_only(width: u32, height: u32) -> Vec<u8> {
+        let mut file = b"BM".to_vec();
+        for field in [0, 0, 54 + 1_024, 40, width, height] {
+            file.extend(u32::to_le_bytes(field));
+        }
+        file.extend([1, 0, 8, 0]);
+        file.resize(54 + 1_024, 0);
+        file
+    }
+
+    #[test]
+    fn an_image_over_the_limit_is_refused_by_its_header_with_its_size() {
+        let too_large = |result| match result {
+            Err(DecodeError::TooLarge(too_large)) => too_large,
+            other => panic!("{other:?}"),
+        };
+        // 3 bytes a pixel as it is decoded, and 4 as it is drawn.
+        let file = header_only(9_000, 9_000);
+        let expected = TooLarge {
+            width: 9_000,
+            height: 9_000,
+            bytes: 324_000_000,
+            limit: MAX_DECODED_BYTES,
+        };
+        assert_eq!(too_large(decode(&file)), expected);
+        let whole = decode_thumbnail(&file, MAX_SIDE, MAX_SIDE, pixel_bytes);
+        assert_eq!(too_large(whole), expected);
+
+        // Shrunk it would do. It fails only for the pixels that are missing.
+        let shrunk = decode_thumbnail(&file, 100, 100, pixel_bytes);
+        assert!(matches!(shrunk, Err(DecodeError::Invalid)));
+        // What the caller makes of it counts.
+        let shrunk = decode_thumbnail(&file, 100, 100, |_width, _height| u64::MAX);
+        assert_eq!(too_large(shrunk).width, 100);
     }
 }

@@ -35,6 +35,7 @@ defmodule Hob.Codegen.Native.Event.ContractTest do
              :WindowPlace,
              :Paths,
              :FocusMissed,
+             :UiScale,
              :VirtualRange,
              :FileDialog,
              :MissingResource

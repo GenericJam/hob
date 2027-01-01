@@ -100,9 +100,9 @@ The window is a process. Its state is in its assigns, a click arrives as a messa
 and the window is drawn again from what the callback returns. Every window has a process of its own, so
 one that is slow or crashes leaves the others alone.
 
-`Hob.Window` is new. It is tried on Linux (X11) only, and has no menus or file dialogs yet:
-`Hob.Native.GPUI` lists what is missing. An app that needs those now, or a display on another machine,
-uses `Hob.Application` and `Hob.View`, which are in the same packages:
+`Hob.Window` is new. It is tried on Linux (X11), its menus and file dialogs on a Mac too, and some
+things are still missing: `Hob.Native.GPUI` lists them. An app that needs those now, or a display on
+another machine, uses `Hob.Application` and `Hob.View`, which are in the same packages:
 [Your first application](guides/getting-started/first-application.md) shows both.
 
 `hob_native` downloads its library ready-made for macOS on Apple silicon, for Linux on x86-64

@@ -96,6 +96,11 @@ defmodule Hob.Test.Native do
     :ok
   end
 
+  # The person who runs a test has no text size of their own.
+  @impl Hob.Native
+  def set_ui_scale(:system), do: set_ui_scale(1.0)
+  def set_ui_scale(scale), do: ask({:ui_scale, scale})
+
   @impl Hob.Native
   def open(window_id, _options, _frame, notify) do
     # The window's process was started by the coordinator.
@@ -158,6 +163,7 @@ defmodule Hob.Test.Native do
      %{
        coordinator: windows,
        windows: %{},
+       ui_scale: 1.0,
        # The windows that have had the focus, the one that has it first.
        focus: [],
        # What went wrong and nobody was told of yet, newest first.
@@ -200,6 +206,20 @@ defmodule Hob.Test.Native do
 
   def handle_call(:take_failures, _from, state),
     do: {:reply, Enum.reverse(state.failures), %{state | failures: []}}
+
+  def handle_call({:ui_scale, scale}, _from, %{ui_scale: scale} = state),
+    do: {:reply, :ok, state}
+
+  # A window without a process is drawn at it when the next one gives it a tree.
+  def handle_call({:ui_scale, scale}, _from, state) do
+    windows =
+      Map.new(state.windows, fn
+        {id, %{process: nil} = window} -> {id, window}
+        {id, window} -> {id, give(window, id, {:events, [{:window, :ui_scale, scale}]})}
+      end)
+
+    {:reply, :ok, %{state | windows: windows, ui_scale: scale}}
+  end
 
   def handle_call({:open, id, process}, _from, state) do
     case state.windows do

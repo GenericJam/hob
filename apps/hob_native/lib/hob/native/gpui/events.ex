@@ -6,6 +6,8 @@ defmodule Hob.Native.GPUI.Events do
   place that knows both.
   """
 
+  require Logger
+
   alias Hob.Event.Tag
   alias Hob.Event.Value
   alias Hob.Native.GPUI.Gaps
@@ -64,6 +66,15 @@ defmodule Hob.Native.GPUI.Events do
   # ── About the window ──────────────────────────────────────────────────────
 
   defp event(%{type: :window_close_request}), do: [{:window, :close_request}]
+  defp event(%{type: :ui_scale, value: scale}), do: [{:window, :ui_scale, scale}]
+
+  # ── Pictures ──────────────────────────────────────────────────────────────
+
+  # The native side says it once for each window and name.
+  defp event(%{type: :missing_resource, id: id}) do
+    Logger.warning("[hob] window #{inspect(self())} shows a grey box: " <> missing(id))
+    []
+  end
 
   defp event(%{type: :window_appearance, value: appearance}),
     do: [{:window, :appearance, appearance}]
@@ -82,6 +93,16 @@ defmodule Hob.Native.GPUI.Events do
   defp event(%{type: type}) do
     Gaps.warn_of_event(type)
     []
+  end
+
+  defp missing("#Hob.Picture<" <> _size = picture) do
+    "the pixels of #{picture} aren't in this VM. A picture can't be sent to another node, or " <>
+      "stored; send the file it was made of"
+  end
+
+  defp missing(name) do
+    "no stream is called #{inspect(name)}. It shows as soon as one is (Hob.Stream.open/2). A " <>
+      "picture has no name: show the Hob.Picture itself"
   end
 
   # ── Values ────────────────────────────────────────────────────────────────

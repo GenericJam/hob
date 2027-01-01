@@ -104,6 +104,56 @@ defmodule Hob.Windows.PlaceE2ETest do
     end
   end
 
+  # How large it is on the screen each time it is opened, with the UI scale of each.
+  defp rounds(windows, name, scales, options \\ []) do
+    for {scale, n} <- Enum.with_index(scales) do
+      :ok = Windows.set_ui_scale(windows, scale)
+      {_id, pid} = shows(windows, :"round #{n}", [remember: name] ++ options)
+      at = place(last_told(pid, :place))
+      assert at == on_screen("round #{n}")
+      :ok = Windows.close(windows, :"round #{n}")
+      at
+    end
+  end
+
+  @tag x11()
+  test "at another UI scale it comes back as large as it was, and doesn't grow", %{
+    windows: windows
+  } do
+    name = remembered()
+    # Only the size of the options is scaled, the first time.
+    assert [{_, _, 600, 450} = at, at, at, at] = rounds(windows, name, [1.5, 1.5, 1.5, 1.5])
+    # Saved at one scale and opened at another.
+    assert rounds(windows, name, [1, 2, 1, 1.5]) == [at, at, at, at]
+  end
+
+  @tag x11()
+  test "a minimum that has grown wins over the place, and the display over both", %{
+    windows: windows
+  } do
+    name = remembered()
+    min = [min_size: {320, 240}]
+    assert [{x, y, 400, 300}] = rounds(windows, name, [1], min)
+    assert [{^x, ^y, 640, 480}] = rounds(windows, name, [2], min)
+    # And stays so, as if the user had made it that large.
+    assert [{^x, ^y, 640, 480}] = rounds(windows, name, [1], min)
+
+    # It filled a display that is smaller now.
+    {:ok, [display]} = GPUI.displays()
+    large = %{display | width: 5_000, height: 4_000}
+    placement = %WindowPlacement{x: 0, y: 0, width: 5_000, height: 4_000, display: large}
+    name = remembered()
+    :ok = WindowPlacement.save(name, placement)
+    huge = [min_size: {3_000, 3_000}]
+
+    assert [{_, _, width, height} = at, {_, _, width, height}] =
+             rounds(windows, name, [1.5, 1.5], huge)
+
+    assert width <= display.width and height <= display.height
+    assert width > display.width - 50 and height > display.height - 100
+    assert elem(at, 0) >= 0
+  end
+
   @tag x11()
   test "one whose display is gone opens on the screen", %{windows: windows} do
     gone = %{id: "gone", x: 9_000, y: 0, width: 800, height: 600}

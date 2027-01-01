@@ -260,8 +260,28 @@ defmodule Hob.Native.Backend do
   @doc "Drops a renderer resource from a native runtime."
   def drop_resource(runtime, resource_id), do: call(:drop_resource, [runtime, resource_id])
 
+  @doc """
+  Makes a picture (`Hob.Picture`) of pixels: `format` is `"rgba"` or `"bgra"`, `stride` the bytes
+  from one row to the next (`0`: unpadded).
+  """
+  def picture_new(data, format, width, height, stride),
+    do: call(:picture_new, [data, format, width, height, stride])
+
+  @doc "Makes a picture of an image file's bytes, shrunk to fit a box."
+  def picture_decode(bytes, max_width, max_height),
+    do: call(:picture_decode, [bytes, max_width, max_height])
+
+  @doc "How many pictures there are, held by a process or shown by a window, and their bytes."
+  def picture_memory, do: call(:picture_memory, [])
+
   @doc "Opens a streamed image resource in a native runtime; returns its handle."
   def stream_open(runtime, stream_id), do: call(:stream_open, [runtime, stream_id])
+
+  @doc """
+  Opens a stream that every window of `Hob.Native.GPUI` can show by `name`; returns its handle. It
+  ends with the process `owner`.
+  """
+  def stream_open_shared(name, owner), do: call(:stream_open_shared, [name, owner])
 
   @doc """
   Pushes a frame to a streamed image resource: `format` is `"rgba"`, `"bgra"`, `"nv12"`,
@@ -325,6 +345,14 @@ defmodule Hob.Native.Backend do
 
   @doc "Keeps the window of a process that has died, for the next one to open the same ID."
   def window_process_keep(window_id), do: call(:window_process_keep, [window_id])
+
+  @doc """
+  The UI scale of every window that has a process, now open or later. `action` is `"set"`, with a
+  `scale` of `0.0` to follow the system's text size, or `"read"`. Returns `{:ok, {scale, follows?}}`:
+  the scale they have now, and whether it follows the system's.
+  """
+  def window_process_ui_scale(action, scale),
+    do: call(:window_process_ui_scale, [action, scale])
 
   @doc "Closes a window that has a process. Returns how many of its events nobody saw."
   def window_process_close(window_id), do: call(:window_process_close, [window_id])

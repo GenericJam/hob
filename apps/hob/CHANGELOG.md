@@ -14,8 +14,8 @@
 - `shortcuts/1`: a window's shortcuts described from its assigns. Each sends a click with its
   tag, and so does the shortcut of a menu item. (#62)
 - A window is told when the system goes dark, when it is minimized, maximized or fullscreen, and
-  where it is. Opened with `remember: :main` it comes back where it was; the name can be any
-  term a window's name can be. (#17, #62)
+  where it is. Opened with `remember: :main` it comes back where it was, and as large as it was at
+  any UI scale; the name can be any term a window's name can be. (#17, #62)
 - A focused text field keeps all its editing keys, word movement too, whatever shortcut or command
   has them. On a dark Linux desktop the first window is dark from the start.
 - `Hob.Socket.focus/2` gives an element the focus by its `id`. In development the log names an `id`
@@ -27,6 +27,11 @@
   `in_dialog: true` keeps one. (#65)
 - `Hob.Test` has `press_shortcut/2`, `focused/1` and `quit_app/2` for a `Hob.Window`, and `Hob.Inspector.menus/2` and
   `menu/3` take its menus. (#65)
+- `Hob.Picture`: a picture as a value, for `img` in a `Hob.Window`. Any process makes one, any window
+  shows it, and it is freed when nobody holds or shows it. (#64)
+- The windows of `Hob.Windows` are drawn at the text size the user has set for all apps, and follow it.
+  `Hob.Windows.set_ui_scale/2` and the option `:ui_scale` give an app a setting of its own. (#64)
+- `Hob.Stream.open/2`: a stream for the windows of `Hob.Windows`. (#64)
 - The windows of `Hob.Window` are on the screen: `Hob.Native.GPUI` in `hob_native` shows them. A window
   stays on the screen while its process is restarted. What it can't do yet is refused by name. (#12)
 - `on_click={tag}` and `on_change={tag}` in `~HOB`, with any term as the tag.
@@ -50,6 +55,9 @@
 
 ### Changed
 
+- An image whose pixels take more than 256 MiB is refused before memory is taken for it, with
+  `{:error, :too_large}`. `Hob.Image` said `:invalid_image` for some of these and made others.
+  `Hob.Raster.new/4` raises for one, and `Hob.Stream.push/3` refuses such a frame. (#64)
 - A name that a control of `Hob.UI` or `Hob.UI.Overlay` doesn't have is a compile error at its line, as it is
   for a lowercase tag: `a <UI.button> has no on_clck; did you mean on_click?`. So are an unknown slot, and a
   control without an attribute, event, slot or content it can't be without. They raised when the window was
@@ -143,6 +151,14 @@
 
 - On a Mac a disabled menu item is grey and can't be chosen, also in the menus of a `Hob.Runtime`. It looked
   like any other. (#65)
+- At a UI scale other than 1 the controls of `Hob.UI` take as much room as they are drawn with. Fields,
+  selects, comboboxes and sliders kept the height of scale 1, so they overlapped and a click could land in
+  the next one. The default padding of a `<button>`, a dialog and a field, the font of a code viewer, a
+  sidebar's default width and others grow too, also under `Hob.Runtime`. (#64, #108)
+- `Hob.Picture.decode/2` with `:fit` and `Hob.Image.decode_thumbnail/3` give clear pictures no dark edges.
+  (#64)
+- What appears under a resting pointer, as a button in the place of the one that was clicked, loses its
+  `hover:` look when the pointer leaves. It kept it until something else drew the window. (#111)
 - `disabled` on a `UI.virtual_list`, `UI.data_table`, `UI.tree` or `UI.code_viewer` stops the mouse too: no row is
   chosen, opened or folded and no column sorted. It stopped the keys only. Such a list is drawn faint and
   says to screen readers that it is disabled, and so does a disabled row. It still scrolls, now with the

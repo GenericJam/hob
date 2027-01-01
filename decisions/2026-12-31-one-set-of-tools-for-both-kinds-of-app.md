@@ -52,7 +52,7 @@ Turned down:
 - A tag is any term. The tools show the tag, never the string it travels as.
 - A window that is busy says so, with the state before its callback, and holds up no other.
 - `close` asks `handle_close/1`.
-- What these windows can't do yet (menus, file dialogs, the UI scale) the tools refuse by name.
+- What these windows can't do yet (menus, file dialogs) the tools refuse by name.
 - A test names the tag, `click(window, :save)`, and an element that can be clicked must have it. With
   a `Hob.View` any name was sent, whether an element had it or not. A callback that raises, or a UI
   event without a clause, fails the test: the window itself would only log it.

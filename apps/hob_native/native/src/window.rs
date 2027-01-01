@@ -758,7 +758,7 @@ impl ElixirRoot {
         cx: &gpui::App,
     ) -> crate::window_place::Place {
         let before = self.told_place.as_ref();
-        crate::window_place::place(window, cx, state, self.runtime.ui_scale(), before)
+        crate::window_place::place(window, cx, state, before)
     }
 
     /// Tells each process the window gets how the window is, once its first tree is drawn: before
@@ -785,9 +785,7 @@ impl ElixirRoot {
         let state = crate::window_state::state(window, cx);
         let opens_at = self.window_state.opens_at.as_ref();
         let place = match opens_at.filter(|_| self.told.is_none()) {
-            Some(at) => {
-                crate::window_place::opening(window, cx, &state, self.runtime.ui_scale(), at)
-            }
+            Some(at) => crate::window_place::opening(window, cx, &state, at),
             None => self.place(&state, window, cx),
         };
         self.told = Some(owner);
@@ -2218,6 +2216,13 @@ fn handle_window_command(
 
             // The template's sizes are template points, as its lengths are.
             let scale = runtime.ui_scale();
+            let scaled_min = min_size.map(|(width, height)| (width * scale, height * scale));
+            let (width, height) = opening_size(
+                (width, height),
+                scale,
+                scaled_min,
+                window_state.opens_at.is_some(),
+            );
             // Read before the window opens: `attach` below borrows the icon again.
             let icon = app_icon
                 .borrow()
@@ -2227,9 +2232,9 @@ fn handle_window_command(
                 WindowOpenConfig {
                     title: title.clone(),
                     window_id,
-                    width: width * scale,
-                    height: height * scale,
-                    min_size: min_size.map(|(width, height)| (width * scale, height * scale)),
+                    width,
+                    height,
+                    min_size: scaled_min,
                     resizable,
                     content_chrome,
                     close_request,
@@ -2722,20 +2727,10 @@ fn redraw_stream(
     cx: &mut gpui::App,
 ) {
     for (&(runtime_id, window_id), window) in windows {
-        if runtime_id != redraw.runtime_id
-            || redraw
-                .windows
-                .as_ref()
-                .is_some_and(|ids| !ids.contains(&window_id))
-        {
+        if !redraw.is_for(runtime_id, &window.runtime, window_id) {
             continue;
         }
-        let released: Vec<_> = redraw
-            .release
-            .iter()
-            .filter(|(id, _image)| *id == window_id)
-            .map(|(_id, image)| image.clone())
-            .collect();
+        let released = redraw.released(&window.runtime, window_id);
         let view = window.view.clone();
         let _ = window.handle.update(cx, |_root, native_window, cx| {
             view.update(cx, |_view, cx| cx.notify());
@@ -3545,6 +3540,24 @@ fn close_managed_window(window: ManagedWindow, cx: &mut gpui::App) -> Result<(),
         .map_err(|error| error.to_string())
 }
 
+/// The size a window opens with, in points. That of a place is in points already
+/// (`crate::window_place`), but may be less than the minimum has become since. `fit_to_work_area` has the
+/// last word.
+#[cfg(feature = "real-gpui")]
+fn opening_size(
+    (width, height): (f32, f32),
+    scale: f32,
+    min_size: Option<(f32, f32)>,
+    placed: bool,
+) -> (f32, f32) {
+    if placed {
+        let (min_width, min_height) = min_size.unwrap_or_default();
+        (width.max(min_width), height.max(min_height))
+    } else {
+        (width * scale, height * scale)
+    }
+}
+
 #[cfg(feature = "real-gpui")]
 struct WindowOpenConfig {
     title: String,
@@ -3785,6 +3798,25 @@ pub(crate) fn fit_to_work_area(
             (width.min(max_width), height.min(max_height), min_size)
         }
         _ => (width, height, min_size),
+    }
+}
+
+#[cfg(all(test, feature = "real-gpui"))]
+mod opening_size_tests {
+    use super::opening_size;
+
+    #[test]
+    fn a_place_is_not_scaled_and_the_minimum_is() {
+        let min = Some((600.0, 200.0));
+        assert_eq!(
+            opening_size((400.0, 300.0), 1.5, None, false),
+            (600.0, 450.0)
+        );
+        assert_eq!(
+            opening_size((400.0, 300.0), 1.5, None, true),
+            (400.0, 300.0)
+        );
+        assert_eq!(opening_size((400.0, 300.0), 1.5, min, true), (600.0, 300.0));
     }
 }
 

@@ -608,6 +608,7 @@ defmodule Examples.ImageLab.Coordinator do
     do: notify(state.owner, {:image_lab, :task_exit, kind, reason})
 
   defp load_error(path, :invalid_image), do: "#{path} is not a supported image"
+  defp load_error(path, :too_large), do: "#{path} is too large"
   defp load_error(path, reason), do: file_error(path, reason)
   defp file_error(path, reason), do: "#{path}: #{:file.format_error(reason)}"
   defp notify(nil, _message), do: :ok
