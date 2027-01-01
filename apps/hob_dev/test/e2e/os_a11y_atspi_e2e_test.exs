@@ -342,11 +342,12 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
     end)
   end
 
-  # A `<div>` with a click and no role isn't told, and a row by another name.
+  # A `<div>` with a click and no role isn't told, and a row by another name. "More" is what opens
+  # the popover: a button for screen readers, and for the inspector only the text in it.
   defp things(nodes) do
     for {role, name, state} <- usable(nodes),
         role in ~w(button checkbox listbox tree treeitem option listitem),
-        name != nil or role not in ["button"],
+        name not in [nil, "More"] or role != "button",
         do: {if(role == "option", do: "listitem", else: role), name, state}
   end
 

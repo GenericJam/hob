@@ -119,7 +119,7 @@
 
 - On Linux, screen readers are told that a button, a tab, a tree, an item of a menu or the sidebar, the head
   of an accordion or a row is disabled. AccessKit's adapter said it of some kinds of control only. And the
-  trigger of a disabled `UI.Overlay.dropdown_menu` says it on all systems. (#124)
+  trigger of a disabled `UI.Overlay.dropdown_menu` and a `UI.button` with `loading` say it on all systems. (#124)
 - Screen readers aren't told of what is `hidden` or `invisible`, nor of what is in it. With `invisible
   group-hover:visible` they are, since it can be clicked. (#125)
 - `Hob.Test` refuses a click on a control of `Hob.UI` with `invisible group-hover:visible`. Controls take no
