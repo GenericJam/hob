@@ -554,13 +554,18 @@ defmodule Hob.Test.WindowTest do
 
     @impl Hob.Window
     def mount(args, _session, socket),
-      do: {:ok, Socket.assign(socket, Map.merge(%{asking: false, done: [], stay: false}, args))}
+      do:
+        {:ok,
+         Socket.assign(
+           socket,
+           Map.merge(%{asking: false, done: [], field: "name", stay: false}, args)
+         )}
 
     @impl Hob.Window
     def render(assigns) do
       ~HOB"""
       <div>
-        <Hob.UI.input id="name" label="Name" value="" on_change={:name} />
+        <Hob.UI.input id={@field} label="Name" value="" on_change={:name} />
         <Hob.UI.input id="off" label="Off" value="" disabled={true} on_change={:off} />
         <Hob.UI.Overlay.dialog id="ask" open={@asking} title="Really delete?" on_change={:asking}>
           <:content><Hob.UI.input id="why" label="Why" value="" on_change={:why} /></:content>
@@ -632,6 +637,12 @@ defmodule Hob.Test.WindowTest do
       assert assigns(window).done == [{:sure, 1}, :yes]
       window |> change(:asking, false) |> press_shortcut("delete")
       assert List.last(assigns(window).done) == :trash
+    end
+
+    test "an element with a file's name as its id gets the focus too" do
+      name = <<"caf", 233, ".jpg">>
+      window = open_window!(Keys, %{field: name})
+      assert window |> send_view({:focus, name}) |> focused() == name
     end
 
     test "the focus is where the window put it, if that is on the screen" do

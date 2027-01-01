@@ -18,6 +18,8 @@
 - These windows show pictures (`Hob.Picture`) and streams (`Hob.Stream.open/2`), and are drawn at the
   user's text size. `Hob.Native.GPUI.pictures/0` says how many pictures there are and how much
   memory they take. (#64)
+- On macOS a `Hob.Window` is asked before the user logs out, restarts or shuts down, and one that stays keeps
+  the session open. Quit in the Dock asks too. Before, both ended the app without asking. (#94)
 
 ### Changed
 

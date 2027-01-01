@@ -7,6 +7,7 @@ defmodule Hob.Test.Window do
   """
 
   alias Hob.Element
+  alias Hob.Element.Name
   alias Hob.Event.Tag
   alias Hob.Event.Value
   alias Hob.Menu.Shortcut
@@ -170,14 +171,15 @@ defmodule Hob.Test.Window do
   @spec focused(t()) :: String.t() | nil
   def focused(window) do
     info = info!(window)
+    asked = info.asked_focus && Name.decode(info.asked_focus)
 
     there? =
       info.tree
       |> Written.tree()
       |> Shown.entries()
-      |> Enum.any?(&(&1.shut == nil and &1.element.attrs[:id] == info.asked_focus))
+      |> Enum.any?(&(&1.shut == nil and &1.element.attrs[:id] == asked))
 
-    if there?, do: info.asked_focus
+    if there?, do: asked
   end
 
   # ── Acting ────────────────────────────────────────────────────────────────
