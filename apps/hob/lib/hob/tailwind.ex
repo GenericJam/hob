@@ -43,7 +43,54 @@ defmodule Hob.Tailwind do
     "lg" => 18.0,
     "xl" => 20.0,
     "2xl" => 24.0,
-    "3xl" => 30.0
+    "3xl" => 30.0,
+    "4xl" => 36.0,
+    "5xl" => 48.0,
+    "6xl" => 60.0,
+    "7xl" => 72.0,
+    "8xl" => 96.0,
+    "9xl" => 128.0
+  }
+
+  @radii %{
+    "none" => 0.0,
+    "xs" => 2.0,
+    "sm" => 4.0,
+    "" => 4.0,
+    "md" => 6.0,
+    "lg" => 8.0,
+    "xl" => 12.0,
+    "2xl" => 16.0,
+    "3xl" => 24.0,
+    "4xl" => 32.0
+  }
+
+  @corners %{
+    "t" => :border_radius_top,
+    "r" => :border_radius_right,
+    "b" => :border_radius_bottom,
+    "l" => :border_radius_left,
+    "tl" => :border_radius_top_left,
+    "tr" => :border_radius_top_right,
+    "br" => :border_radius_bottom_right,
+    "bl" => :border_radius_bottom_left
+  }
+
+  # Widths with a name, for `w-`, `max-w-` and the others.
+  @widths %{
+    "3xs" => 256.0,
+    "2xs" => 288.0,
+    "xs" => 320.0,
+    "sm" => 384.0,
+    "md" => 448.0,
+    "lg" => 512.0,
+    "xl" => 576.0,
+    "2xl" => 672.0,
+    "3xl" => 768.0,
+    "4xl" => 896.0,
+    "5xl" => 1024.0,
+    "6xl" => 1152.0,
+    "7xl" => 1280.0
   }
 
   @line_heights %{
@@ -68,7 +115,23 @@ defmodule Hob.Tailwind do
     inset_x: ~w(left right)a,
     inset_y: ~w(top bottom)a,
     gap: ~w(gap_x gap_y)a,
-    flex: ~w(flex_grow flex_shrink flex_basis)a
+    flex: ~w(flex_grow flex_shrink flex_basis)a,
+    overflow: ~w(overflow_x overflow_y)a,
+    grid_column_span: [:grid_column_span_full],
+    grid_column_span_full: [:grid_column_span],
+    grid_row_span: [:grid_row_span_full],
+    grid_row_span_full: [:grid_row_span],
+    border_width:
+      ~w(border_x_width border_y_width border_top_width border_right_width border_bottom_width border_left_width)a,
+    border_x_width: ~w(border_left_width border_right_width)a,
+    border_y_width: ~w(border_top_width border_bottom_width)a,
+    border_radius:
+      ~w(border_radius_top border_radius_right border_radius_bottom border_radius_left
+         border_radius_top_left border_radius_top_right border_radius_bottom_right border_radius_bottom_left)a,
+    border_radius_top: ~w(border_radius_top_left border_radius_top_right)a,
+    border_radius_right: ~w(border_radius_top_right border_radius_bottom_right)a,
+    border_radius_bottom: ~w(border_radius_bottom_right border_radius_bottom_left)a,
+    border_radius_left: ~w(border_radius_top_left border_radius_bottom_left)a
   }
 
   @state_variants %{
@@ -96,6 +159,8 @@ defmodule Hob.Tailwind do
     "block" => {:display, :block},
     "grid" => {:display, :grid},
     "hidden" => {:display, :none},
+    "col-span-full" => {:grid_column_span_full, true},
+    "row-span-full" => {:grid_row_span_full, true},
     "flex-col" => {:flex_direction, :column},
     "flex-col-reverse" => {:flex_direction, :column_reverse},
     "flex-row" => {:flex_direction, :row},
@@ -108,11 +173,29 @@ defmodule Hob.Tailwind do
     "grow-0" => {:flex_grow, 0.0},
     "shrink" => {:flex_shrink, 1.0},
     "shrink-0" => {:flex_shrink, 0.0},
+    "flex-grow" => {:flex_grow, 1.0},
+    "flex-grow-0" => {:flex_grow, 0.0},
+    "flex-shrink" => {:flex_shrink, 1.0},
+    "flex-shrink-0" => {:flex_shrink, 0.0},
     "items-center" => {:align_items, :center},
     "items-start" => {:align_items, :start},
     "items-end" => {:align_items, :end},
     "items-baseline" => {:align_items, :baseline},
     "items-stretch" => {:align_items, :stretch},
+    "self-start" => {:align_self, :start},
+    "self-end" => {:align_self, :end},
+    "self-center" => {:align_self, :center},
+    "self-baseline" => {:align_self, :baseline},
+    "self-stretch" => {:align_self, :stretch},
+    "content-start" => {:align_content, :start},
+    "content-end" => {:align_content, :end},
+    "content-center" => {:align_content, :center},
+    "content-between" => {:align_content, :between},
+    "content-around" => {:align_content, :around},
+    "content-evenly" => {:align_content, :evenly},
+    "content-stretch" => {:align_content, :stretch},
+    "aspect-square" => {:aspect_ratio, 1.0},
+    "aspect-video" => {:aspect_ratio, 16 / 9},
     "justify-center" => {:justify_content, :center},
     "justify-start" => {:justify_content, :start},
     "justify-end" => {:justify_content, :end},
@@ -120,18 +203,48 @@ defmodule Hob.Tailwind do
     "justify-around" => {:justify_content, :around},
     "justify-evenly" => {:justify_content, :evenly},
     "overflow-hidden" => {:overflow, :hidden},
+    "overflow-x-hidden" => {:overflow_x, :hidden},
+    "overflow-y-hidden" => {:overflow_y, :hidden},
+    "overflow-x-auto" => {:overflow_x, :scroll},
+    "overflow-x-scroll" => {:overflow_x, :scroll},
+    "overflow-y-auto" => {:overflow_y, :scroll},
+    "overflow-y-scroll" => {:overflow_y, :scroll},
+    "overflow-auto" => {:overflow, :scroll},
+    "overflow-scroll" => {:overflow, :scroll},
     "whitespace-normal" => {:white_space, :normal},
     "whitespace-nowrap" => {:white_space, :nowrap},
+    "text-wrap" => {:white_space, :normal},
+    "text-nowrap" => {:white_space, :nowrap},
     "text-ellipsis" => {:text_overflow, :ellipsis},
     "text-left" => {:text_align, :left},
     "text-center" => {:text_align, :center},
     "text-right" => {:text_align, :right},
     "truncate" => {:truncate, true},
+    "cursor-grab" => {:cursor, :grab},
+    "cursor-grabbing" => {:cursor, :grabbing},
+    "cursor-crosshair" => {:cursor, :crosshair},
+    "cursor-copy" => {:cursor, :copy},
+    "cursor-alias" => {:cursor, :alias},
+    "cursor-context-menu" => {:cursor, :context_menu},
+    "cursor-no-drop" => {:cursor, :no_drop},
+    "cursor-vertical-text" => {:cursor, :vertical_text},
+    "cursor-col-resize" => {:cursor, :col_resize},
+    "cursor-row-resize" => {:cursor, :row_resize},
+    "cursor-n-resize" => {:cursor, :n_resize},
+    "cursor-e-resize" => {:cursor, :e_resize},
+    "cursor-s-resize" => {:cursor, :s_resize},
+    "cursor-w-resize" => {:cursor, :w_resize},
+    "cursor-ew-resize" => {:cursor, :ew_resize},
+    "cursor-ns-resize" => {:cursor, :ns_resize},
+    "cursor-nesw-resize" => {:cursor, :nesw_resize},
+    "cursor-nwse-resize" => {:cursor, :nwse_resize},
     "cursor-default" => {:cursor, :default},
     "cursor-pointer" => {:cursor, :pointer},
     "cursor-text" => {:cursor, :text},
     "cursor-move" => {:cursor, :move},
     "cursor-not-allowed" => {:cursor, :not_allowed},
+    "font-thin" => {:font_weight, :thin},
+    "font-extralight" => {:font_weight, :extra_light},
     "font-light" => {:font_weight, :light},
     "font-normal" => {:font_weight, :normal},
     "font-medium" => {:font_weight, :medium},
@@ -139,10 +252,38 @@ defmodule Hob.Tailwind do
     "font-bold" => {:font_weight, :bold},
     "font-extrabold" => {:font_weight, :extra_bold},
     "font-black" => {:font_weight, :black},
+    "italic" => {:font_style, :italic},
+    "not-italic" => {:font_style, :normal},
+    "underline" => {:text_decoration, :underline},
+    "line-through" => {:text_decoration, :line_through},
+    "no-underline" => {:text_decoration, :none},
     "tabular-nums" => {:font_variant_numeric, :tabular_nums},
     "normal-nums" => {:font_variant_numeric, :normal},
     "shadow-none" => {:shadow, :none},
+    "shadow" => {:shadow, :sm},
+    "shadow-2xs" => {:shadow, :"2xs"},
+    "shadow-xs" => {:shadow, :xs},
+    "shadow-sm" => {:shadow, :sm},
+    "shadow-md" => {:shadow, :md},
+    "shadow-lg" => {:shadow, :lg},
+    "shadow-xl" => {:shadow, :xl},
+    "shadow-2xl" => {:shadow, :"2xl"},
     "border" => {:border_width, {:px, 1.0}},
+    "border-none" => {:border_width, {:px, 0.0}},
+    "border-dashed" => {:border_style, :dashed},
+    "border-x" => {:border_x_width, {:px, 1.0}},
+    "border-y" => {:border_y_width, {:px, 1.0}},
+    "border-t" => {:border_top_width, {:px, 1.0}},
+    "border-r" => {:border_right_width, {:px, 1.0}},
+    "border-b" => {:border_bottom_width, {:px, 1.0}},
+    "border-l" => {:border_left_width, {:px, 1.0}},
+    "m-auto" => {:margin, :auto},
+    "mx-auto" => {:margin_x, :auto},
+    "my-auto" => {:margin_y, :auto},
+    "mt-auto" => {:margin_top, :auto},
+    "mr-auto" => {:margin_right, :auto},
+    "mb-auto" => {:margin_bottom, :auto},
+    "ml-auto" => {:margin_left, :auto},
     "inset-auto" => {:inset, :auto},
     "inset-x-auto" => {:inset_x, :auto},
     "inset-y-auto" => {:inset_y, :auto},
@@ -295,10 +436,12 @@ defmodule Hob.Tailwind do
     {dark, plain} = Enum.split_with(tokens, &dark?/1)
     light = Enum.reduce(plain, %{style: [], unknown: []}, &normalize_token/2)
     %{unknown: unknown} = over = Enum.reduce(dark, light, &dark_token/2)
-    style = Enum.reverse(light.style)
-    style = if dark == [], do: style, else: style ++ [dark: Enum.reverse(over.style)]
+    style = finished(light.style)
+    style = if dark == [], do: style, else: style ++ [dark: finished(over.style)]
     %{style: style, unknown: Enum.reverse(unknown)}
   end
+
+  defp finished(style), do: style |> spaced() |> Enum.reverse()
 
   # `dark:` stands before or after a state.
   defp dark?(class), do: class |> String.split(":") |> Enum.drop(-1) |> Enum.member?("dark")
@@ -334,6 +477,20 @@ defmodule Hob.Tailwind do
     case put_state(Keyword.get(acc.style, :states, %{}), state, refinement) do
       {:ok, states} -> put_style(acc, :states, states)
       :error -> unknown(acc, token)
+    end
+  end
+
+  # `space-y-4` is a gap, and so needs a column. Where a template gives the element no display, it is one.
+  defp spaced(style) do
+    case {Keyword.pop(style, :space), style[:display]} do
+      {{nil, style}, _display} ->
+        style
+
+      {{_space, style}, display} when display != nil ->
+        style
+
+      {{direction, style}, nil} ->
+        Keyword.merge([flex_direction: direction, display: :flex], style)
     end
   end
 
@@ -402,19 +559,36 @@ defmodule Hob.Tailwind do
 
   defp valued_class("basis-" <> value, acc), do: length_value(acc, :flex_basis, value)
 
-  defp valued_class("border-" <> width, acc) when width in ["0", "2", "4", "8"],
-    do: put_style(acc, :border_width, {:px, String.to_integer(width) / 1})
+  defp valued_class("border-x-" <> width, acc),
+    do: border(acc, :border_x_width, "border-x-", width)
 
-  defp valued_class("border-" <> color, acc), do: color(acc, :border_color, color, "border-")
+  defp valued_class("border-y-" <> width, acc),
+    do: border(acc, :border_y_width, "border-y-", width)
+
+  defp valued_class("border-t-" <> width, acc),
+    do: border(acc, :border_top_width, "border-t-", width)
+
+  defp valued_class("border-r-" <> width, acc),
+    do: border(acc, :border_right_width, "border-r-", width)
+
+  defp valued_class("border-b-" <> width, acc),
+    do: border(acc, :border_bottom_width, "border-b-", width)
+
+  defp valued_class("border-l-" <> width, acc),
+    do: border(acc, :border_left_width, "border-l-", width)
+
+  defp valued_class("border-" <> value, acc) do
+    case parse_border(value) do
+      {:ok, px} -> put_style(acc, :border_width, {:px, px})
+      :error -> color(acc, :border_color, value, "border-")
+    end
+  end
 
   defp valued_class("rounded" <> suffix = class, acc) do
-    radius =
-      if suffix == "",
-        do: {:ok, {:px, 4.0}},
-        else: rounded_radius(String.trim_leading(suffix, "-"))
+    {key, size} = corners(suffix)
 
-    case radius do
-      {:ok, value} -> put_style(acc, :border_radius, value)
+    case rounded_radius(size) do
+      {:ok, value} -> put_style(acc, key, value)
       :error -> unknown(acc, class)
     end
   end
@@ -427,6 +601,27 @@ defmodule Hob.Tailwind do
 
   defp valued_class("-inset-" <> value, acc),
     do: negative_length(acc, :inset, value, "-" <> class_name(:inset, value))
+
+  defp valued_class("-m-" <> value, acc),
+    do: negative_length(acc, :margin, value, "-" <> class_name(:margin, value))
+
+  defp valued_class("-mx-" <> value, acc),
+    do: negative_length(acc, :margin_x, value, "-" <> class_name(:margin_x, value))
+
+  defp valued_class("-my-" <> value, acc),
+    do: negative_length(acc, :margin_y, value, "-" <> class_name(:margin_y, value))
+
+  defp valued_class("-mt-" <> value, acc),
+    do: negative_length(acc, :margin_top, value, "-" <> class_name(:margin_top, value))
+
+  defp valued_class("-mr-" <> value, acc),
+    do: negative_length(acc, :margin_right, value, "-" <> class_name(:margin_right, value))
+
+  defp valued_class("-mb-" <> value, acc),
+    do: negative_length(acc, :margin_bottom, value, "-" <> class_name(:margin_bottom, value))
+
+  defp valued_class("-ml-" <> value, acc),
+    do: negative_length(acc, :margin_left, value, "-" <> class_name(:margin_left, value))
 
   defp valued_class("-top-" <> value, acc),
     do: negative_length(acc, :top, value, "-" <> class_name(:top, value))
@@ -450,6 +645,35 @@ defmodule Hob.Tailwind do
   defp valued_class("gap-x-" <> value, acc), do: spacing(acc, :gap_x, value)
   defp valued_class("gap-y-" <> value, acc), do: spacing(acc, :gap_y, value)
   defp valued_class("gap-" <> value, acc), do: spacing(acc, :gap, value)
+
+  defp valued_class("grid-cols-" <> value, acc),
+    do: count(acc, :grid_columns, "grid-cols-", value)
+
+  defp valued_class("grid-rows-" <> value, acc), do: count(acc, :grid_rows, "grid-rows-", value)
+
+  defp valued_class("col-span-" <> value, acc),
+    do: count(acc, :grid_column_span, "col-span-", value)
+
+  defp valued_class("row-span-" <> value, acc), do: count(acc, :grid_row_span, "row-span-", value)
+
+  defp valued_class("line-clamp-" <> value, acc),
+    do: count(acc, :line_clamp, "line-clamp-", value)
+
+  defp valued_class("aspect-" <> value = class, acc) do
+    sides = value |> String.trim_leading("[") |> String.trim_trailing("]") |> String.split("/")
+
+    with [width, height] <- sides,
+         {width, ""} when width > 0 <- Float.parse(width),
+         {height, ""} when height > 0 <- Float.parse(height),
+         ratio when ratio > 0.0001 and ratio < 10_000 <- width / height do
+      put_style(acc, :aspect_ratio, ratio)
+    else
+      _no_ratio -> unknown(acc, class)
+    end
+  end
+
+  defp valued_class("space-x-" <> value, acc), do: space(acc, :gap_x, :row, "space-x-", value)
+  defp valued_class("space-y-" <> value, acc), do: space(acc, :gap_y, :column, "space-y-", value)
   defp valued_class("p-" <> value, acc), do: spacing(acc, :padding, value)
   defp valued_class("px-" <> value, acc), do: spacing(acc, :padding_x, value)
   defp valued_class("py-" <> value, acc), do: spacing(acc, :padding_y, value)
@@ -457,19 +681,22 @@ defmodule Hob.Tailwind do
   defp valued_class("pr-" <> value, acc), do: spacing(acc, :padding_right, value)
   defp valued_class("pb-" <> value, acc), do: spacing(acc, :padding_bottom, value)
   defp valued_class("pl-" <> value, acc), do: spacing(acc, :padding_left, value)
-  defp valued_class("m-" <> value, acc), do: spacing(acc, :margin, value)
-  defp valued_class("mx-" <> value, acc), do: spacing(acc, :margin_x, value)
-  defp valued_class("my-" <> value, acc), do: spacing(acc, :margin_y, value)
-  defp valued_class("mt-" <> value, acc), do: spacing(acc, :margin_top, value)
-  defp valued_class("mr-" <> value, acc), do: spacing(acc, :margin_right, value)
-  defp valued_class("mb-" <> value, acc), do: spacing(acc, :margin_bottom, value)
-  defp valued_class("ml-" <> value, acc), do: spacing(acc, :margin_left, value)
+  defp valued_class("m-" <> value, acc), do: position_length(acc, :margin, value)
+  defp valued_class("mx-" <> value, acc), do: position_length(acc, :margin_x, value)
+  defp valued_class("my-" <> value, acc), do: position_length(acc, :margin_y, value)
+  defp valued_class("mt-" <> value, acc), do: position_length(acc, :margin_top, value)
+  defp valued_class("mr-" <> value, acc), do: position_length(acc, :margin_right, value)
+  defp valued_class("mb-" <> value, acc), do: position_length(acc, :margin_bottom, value)
+  defp valued_class("ml-" <> value, acc), do: position_length(acc, :margin_left, value)
   defp valued_class("w-" <> value, acc), do: length_value(acc, :width, value)
   defp valued_class("h-" <> value, acc), do: length_value(acc, :height, value)
   defp valued_class("min-w-" <> value, acc), do: length_value(acc, :min_width, value)
   defp valued_class("max-w-" <> value, acc), do: length_value(acc, :max_width, value)
   defp valued_class("min-h-" <> value, acc), do: length_value(acc, :min_height, value)
   defp valued_class("max-h-" <> value, acc), do: length_value(acc, :max_height, value)
+
+  defp valued_class("size-auto", acc),
+    do: acc |> put_style(:width, :auto) |> put_style(:height, :auto)
 
   defp valued_class("size-" <> value, acc) do
     case parse_length(value) do
@@ -498,9 +725,25 @@ defmodule Hob.Tailwind do
     end
   end
 
+  defp border(acc, side, prefix, width) do
+    case parse_border(width) do
+      {:ok, px} -> put_style(acc, side, {:px, px})
+      :error -> unknown(acc, prefix <> width)
+    end
+  end
+
+  # A width is a number of pixels, and not of steps as elsewhere.
+  defp parse_border(width) do
+    case Integer.parse(width) do
+      {px, ""} when px in 0..1000 -> {:ok, px / 1}
+      _no_number -> parse_size(width)
+    end
+  end
+
+  # A number is steps of 4 pixels here too.
   defp line_height(value, acc) do
-    case {Map.fetch(@line_heights, value), parse_arbitrary_px(value)} do
-      {{:ok, px}, _arbitrary} -> put_style(acc, :line_height, {:px, px})
+    case {Map.fetch(@line_heights, value), parse_spacing(value)} do
+      {{:ok, px}, _number} -> put_style(acc, :line_height, {:px, px})
       {:error, {:ok, px}} -> put_style(acc, :line_height, {:px, px})
       {:error, :error} -> unknown(acc, "leading-#{value}")
     end
@@ -603,6 +846,21 @@ defmodule Hob.Tailwind do
     end
   end
 
+  defp space(acc, key, direction, prefix, value) do
+    case parse_spacing(value) do
+      {:ok, px} -> acc |> put_style(key, {:px, px}) |> put_style(:space, direction)
+      :error -> unknown(acc, prefix <> value)
+    end
+  end
+
+  # More columns than anybody sees would only take time to lay out.
+  defp count(acc, key, prefix, value) do
+    case Integer.parse(value) do
+      {number, ""} when number in 1..1000 -> put_style(acc, key, number)
+      _other -> unknown(acc, prefix <> value)
+    end
+  end
+
   defp position_length(acc, key, "-" <> value),
     do: negative_length(acc, key, value, class_name(key, "-" <> value))
 
@@ -627,6 +885,17 @@ defmodule Hob.Tailwind do
   defp parse_position_length("[" <> _rest = value), do: parse_arbitrary_length(value)
 
   defp parse_position_length(value), do: parse_length(value)
+
+  # What an element is without the class. It is a value, so that it wins over a class before it.
+  defp length_value(acc, key, "auto") when key in [:width, :height, :min_width, :min_height],
+    do: put_style(acc, key, :auto)
+
+  defp length_value(acc, key, "none") when key in [:max_width, :max_height],
+    do: put_style(acc, key, :none)
+
+  defp length_value(acc, key, name)
+       when is_map_key(@widths, name) and key not in [:height, :min_height, :max_height],
+       do: put_style(acc, key, {:px, @widths[name]})
 
   defp length_value(acc, key, value) do
     case parse_length(value) do
@@ -701,6 +970,8 @@ defmodule Hob.Tailwind do
     end
   end
 
+  defp parse_spacing("px"), do: {:ok, 1.0}
+
   defp parse_spacing(value) do
     case Float.parse(value) do
       {number, ""} when number >= 0.0 and number <= @max_spacing -> {:ok, number * @spacing_unit}
@@ -731,6 +1002,11 @@ defmodule Hob.Tailwind do
     end
   end
 
+  # Of what can't be less than nothing: a border, a corner.
+  defp parse_size(value) do
+    with {:ok, px} when px < 0 <- parse_arbitrary_px(value), do: :error
+  end
+
   defp parse_arbitrary_number("[" <> rest) do
     with value when value != rest <- String.trim_trailing(rest, "]"),
          {number, ""} <- Float.parse(value) do
@@ -750,6 +1026,7 @@ defmodule Hob.Tailwind do
       value ->
         cond do
           String.ends_with?(value, "px") -> parse_unit(value, "px", :px)
+          String.ends_with?(value, "rem") -> parse_rem(value)
           String.ends_with?(value, "%") -> parse_unit(value, "%", :percent)
           true -> :error
         end
@@ -757,6 +1034,16 @@ defmodule Hob.Tailwind do
   end
 
   defp parse_arbitrary(_value), do: :error
+
+  # 16 pixels, as in a browser with its usual text size. A larger text scales them as all others.
+  defp parse_rem(value) do
+    with {:ok, {:px, number}} <- parse_unit(value, "rem", :px),
+         pixels when abs(pixels) <= @max_length <- number * 16 do
+      {:ok, {:px, pixels}}
+    else
+      _too_large -> :error
+    end
+  end
 
   defp parse_unit(value, suffix, unit) do
     value = String.trim_trailing(value, suffix)
@@ -767,20 +1054,38 @@ defmodule Hob.Tailwind do
     end
   end
 
+  # `-tl-lg`, `-tl`, `-lg` or nothing: which corners, and how round.
+  defp corners(suffix) do
+    case String.split(suffix, "-", parts: 3) do
+      ["", corner, size] when is_map_key(@corners, corner) and size != "" ->
+        {@corners[corner], size}
+
+      ["", corner] when is_map_key(@corners, corner) ->
+        {@corners[corner], ""}
+
+      ["", size] when size != "" ->
+        {:border_radius, size}
+
+      [""] ->
+        {:border_radius, ""}
+
+      _no_class ->
+        {:border_radius, "-"}
+    end
+  end
+
   defp rounded_radius("[" <> _rest = value) do
-    case parse_arbitrary_px(value) do
+    case parse_size(value) do
       {:ok, px} -> {:ok, {:px, px}}
       :error -> :error
     end
   end
 
-  defp rounded_radius("none"), do: {:ok, {:px, 0.0}}
-  defp rounded_radius("sm"), do: {:ok, {:px, 2.0}}
-  defp rounded_radius("md"), do: {:ok, {:px, 6.0}}
-  defp rounded_radius("lg"), do: {:ok, {:px, 8.0}}
   defp rounded_radius("full"), do: {:ok, :full}
-  defp rounded_radius(value) when value in ["", "DEFAULT"], do: {:ok, {:px, 4.0}}
-  defp rounded_radius(_value), do: :error
+
+  defp rounded_radius(size) do
+    with {:ok, px} <- Map.fetch(@radii, size), do: {:ok, {:px, px}}
+  end
 
   defp put_style(acc, key, value),
     do: update_in(acc.style, &[{key, value} | Keyword.delete(&1, key)])

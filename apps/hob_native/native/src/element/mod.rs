@@ -32,8 +32,10 @@ pub(crate) const TEXT_SURFACE_CONTEXT: &str = "HobTextSurface";
 
 #[cfg(feature = "real-gpui")]
 pub(crate) use hob_core::theme::StyleColor;
+#[cfg(feature = "real-gpui")]
+pub(crate) use hob_core::word::Word;
 pub(crate) use state_style::{
-    color_value, group_value, states_value, InteractionProbe, StateStyles,
+    color_value, group_value, states_value, word_value, InteractionProbe, StateStyles,
 };
 
 #[cfg(feature = "real-gpui")]
@@ -479,6 +481,7 @@ impl ContainerNode {
             tag: GeneratedElementTag::Div,
             style,
             id: None,
+            place: 0,
             accessibility: AccessibilitySemantics::default(),
             children,
             click: None,
@@ -849,6 +852,41 @@ const MISSING_SIDE: f32 = 24.0;
 #[cfg(feature = "real-gpui")]
 const MISSING_COLOR: u32 = 0x8080_8066;
 
+/// How round each corner of an element is, as its classes say: all, those of a side, or one. A
+/// later one wins, as in `apply_generated_render_styles`.
+#[cfg(feature = "real-gpui")]
+fn corners(style: &StyleAttrs) -> gpui::Corners<gpui::Pixels> {
+    let corner = |one: Option<f32>, second: Option<f32>, first: Option<f32>| {
+        gpui::px(
+            one.or(second)
+                .or(first)
+                .or(style.border_radius)
+                .unwrap_or_default(),
+        )
+    };
+    let (top, right, bottom, left) = (
+        style.border_radius_top,
+        style.border_radius_right,
+        style.border_radius_bottom,
+        style.border_radius_left,
+    );
+    gpui::Corners {
+        top_left: corner(style.border_radius_top_left, left, top),
+        top_right: corner(style.border_radius_top_right, right, top),
+        bottom_right: corner(style.border_radius_bottom_right, bottom, right),
+        bottom_left: corner(style.border_radius_bottom_left, left, bottom),
+    }
+}
+
+#[cfg(feature = "real-gpui")]
+fn round<T: gpui::Styled>(element: T, corners: gpui::Corners<gpui::Pixels>) -> T {
+    element
+        .rounded_tl(corners.top_left)
+        .rounded_tr(corners.top_right)
+        .rounded_br(corners.bottom_right)
+        .rounded_bl(corners.bottom_left)
+}
+
 #[cfg(feature = "real-gpui")]
 pub(crate) fn render_image_primitive(
     image: ImageData,
@@ -893,18 +931,14 @@ pub(crate) fn render_image_primitive(
         _ => image,
     };
     // `rounded-*` rounds the picture itself, also when it's letterboxed inside the element.
-    let radius = style.border_radius;
+    let corners = corners(&style);
     let fit = move |image: gpui::Img, size: gpui::Size<gpui::DevicePixels>| {
-        let image = match radius {
-            Some(radius) => image.rounded(gpui::px(radius)),
-            None => image,
-        };
-        fit_sized(image, size)
+        fit_sized(round(image, corners), size)
     };
 
     let image = match image.image(runtime, window_id, context.window, context.cx) {
         Shown::Picture(picture) => {
-            crate::picture::element(picture, (width, height), radius, ui_scale)
+            crate::picture::element(picture, (width, height), corners, ui_scale)
         }
         Shown::Image(render_image) => {
             let size = render_image.size(0);
@@ -912,11 +946,10 @@ pub(crate) fn render_image_primitive(
         }
         // Only a window with a process of its own shows that something is missing: a view of
         // `Hob.Runtime` may name a picture before it is there.
-        Shown::Missing if runtime.own_window.is_some() => div()
+        Shown::Missing if runtime.own_window.is_some() => round(div(), corners)
             .size_full()
             .min_w(gpui::px(MISSING_SIDE * ui_scale))
             .min_h(gpui::px(MISSING_SIDE * ui_scale))
-            .rounded(gpui::px(radius.unwrap_or_default()))
             .bg(gpui::rgba(MISSING_COLOR))
             .into_any_element(),
         Shown::Missing | Shown::Nothing => div().into_any_element(),
@@ -1579,6 +1612,7 @@ pub(crate) fn render_container_primitive(
         style,
         id: stable_id,
         accessibility,
+        place,
         children,
         click,
         bounds_change,
@@ -1614,13 +1648,24 @@ pub(crate) fn render_container_primitive(
     let runtime = context.runtime.clone();
     let window_id = context.window_id;
     // A scroll container's state (`scroll`): the offset it keeps and the view asks for.
-    let scroll_id = (tag == GeneratedElementTag::Scroll).then(|| {
-        stable_id.clone().unwrap_or_else(|| {
-            format!(
-                "hob-scroll-{window_id}-{}-{element_id}",
-                context.id_namespace
-            )
-        })
+    // `<scroll>` scrolls up and down; any container does what its classes say
+    // (`overflow-y-auto`).
+    let scrolls = |overflow: &Option<Word>| overflow.as_deref() == Some("scroll");
+    let scroll_y = tag == GeneratedElementTag::Scroll
+        || scrolls(&style.overflow_y)
+        || (scrolls(&style.overflow) && style.overflow_y.is_none());
+    let scroll_x =
+        scrolls(&style.overflow_x) || (scrolls(&style.overflow) && style.overflow_x.is_none());
+    // Without an ID it is known by its place in the templates (`Hob.Element.Places`), whether it
+    // scrolls now or not, and else by its number in the tree.
+    let anonymous_id = match place {
+        0 => format!("{}-{element_id}", context.id_namespace),
+        place => format!("place-{place}"),
+    };
+    let scroll_id = (scroll_x || scroll_y).then(|| {
+        stable_id
+            .clone()
+            .unwrap_or_else(|| format!("hob-scroll-{window_id}-{anonymous_id}"))
     });
     let scroll_state = scroll_id.as_ref().map(|id| {
         let state = scroll::state(id, context.window);
@@ -1633,6 +1678,7 @@ pub(crate) fn render_container_primitive(
         .map(|state| state.borrow().handle.clone());
     let scrollbar = scroll_state
         .as_ref()
+        .filter(|_state| scroll_y)
         .map_or(scroll::Scrollbar::Hidden, |state| {
             scroll::scrollbar(state, scrollbar, scrollbar_always, runtime.ui_scale())
         });
@@ -1715,9 +1761,7 @@ pub(crate) fn render_container_primitive(
                 })
                 .unwrap_or(fresh)
         });
-        let key = stable_id
-            .clone()
-            .unwrap_or_else(|| format!("{}-{element_id}", context.id_namespace));
+        let key = stable_id.clone().unwrap_or_else(|| anonymous_id.clone());
         let tracked = registered.is_none();
         let (styled, handle) = state_style::apply_focus_within(
             element,
@@ -1794,7 +1838,8 @@ pub(crate) fn render_container_primitive(
                 focus_request > 0 || focus.is_some() || blur.is_some() || keyboard_control,
                 "focus",
             ),
-            (tag == GeneratedElementTag::Scroll, "scroll"),
+            (scroll_id.is_some(), "scroll"),
+            (scroll_x, "scroll_x"),
         ]
         .into_iter()
         .filter(|(has, _name)| *has)
@@ -1845,9 +1890,7 @@ pub(crate) fn render_container_primitive(
         matches!(accessibility.role, Some(AccessibilityRole::Group)).then(|| {
             let group = radio_group::RadioGroup::of(&children);
             if let Some(group) = &group {
-                let key = stable_id
-                    .clone()
-                    .unwrap_or_else(|| format!("{}-{element_id}", context.id_namespace));
+                let key = stable_id.clone().unwrap_or_else(|| anonymous_id.clone());
                 group.follow_check(key, context);
             }
             std::mem::replace(&mut context.radio_group, group)
@@ -1860,7 +1903,7 @@ pub(crate) fn render_container_primitive(
     };
     // Inside a node, its name speaks for the text runs it says; a role-less wrapper has no
     // node, so the node around it still does.
-    let outer_said = ((accessibility.role.is_some() || tag == GeneratedElementTag::Scroll)
+    let outer_said = ((accessibility.role.is_some() || scroll_id.is_some())
         && context.window.is_a11y_active())
     .then(|| std::mem::replace(&mut context.said, accessibility.label.clone()));
     // What a scrollbar drawn over the content covers.
@@ -1957,9 +2000,7 @@ pub(crate) fn render_container_primitive(
             let handles = runtime.focus_handles.lock().ok()?;
             handles.get(&(window_id, id.clone())).cloned()
         });
-        let key = stable_id
-            .clone()
-            .unwrap_or_else(|| format!("{}-{element_id}", context.id_namespace));
+        let key = stable_id.clone().unwrap_or_else(|| anonymous_id.clone());
         // Recorded past the window's tree positions, so it joins none of its nodes.
         let inspect_index = inspecting.then(|| u32::MAX - tree_index as u32);
         element = element.child(tooltip::tooltip_layer(
@@ -1971,28 +2012,49 @@ pub(crate) fn render_container_primitive(
         ));
     }
 
-    if let (Some(scroll_id), Some(state)) = (scroll_id, scroll_state) {
-        use gpui::Styled;
-
+    // Last, so the scrollbar is drawn over the content.
+    let scrolling = scroll_state.map(|state| {
         let handle = state.borrow().handle.clone();
-        // Last, so the scrollbar is drawn over the content.
-        let overlay = scroll::overlay(scroll::Overlay {
-            state,
-            columns: None,
-            event: scroll_event,
-            scrollbar,
-            content: covered,
-            runtime: runtime.clone(),
-            window_id,
+        let overlay = scroll_y.then(|| {
+            scroll::overlay(scroll::Overlay {
+                state,
+                columns: None,
+                event: scroll_event,
+                scrollbar,
+                content: covered,
+                runtime: runtime.clone(),
+                window_id,
+            })
         });
+        (
+            overlay,
+            scroll::Scrolling {
+                handle,
+                scroll_x,
+                scroll_y,
+            },
+        )
+    });
+    let (element, scrolling) = match scrolling {
+        Some((overlay, scrolling)) => {
+            use gpui::Styled;
+
+            let element = element
+                .children(overlay)
+                .scrollbar_width(gpui::px(scrollbar.gutter()));
+            (element, Some(scrolling))
+        }
+        None => (element, None),
+    };
+
+    if let (GeneratedElementTag::Scroll, Some(scroll_id), Some(scrolling)) =
+        (tag, scroll_id.clone(), scrolling.clone())
+    {
         let selector = scroll_id.clone();
         let element = element
-            .child(overlay)
-            .scrollbar_width(gpui::px(scrollbar.gutter()))
             .debug_selector(move || selector)
-            .id(scroll_id.clone())
-            .overflow_y_scroll()
-            .track_scroll(&handle);
+            .id(scroll_id.clone());
+        let element = scrolling.apply(element, accessibility.role.is_none());
         let element = state_style::apply_press_states(element, states.press());
         let element = apply_window_control(element, window_control, runtime.clone(), window_id);
         let element = if let Some(event) = click {
@@ -2010,30 +2072,16 @@ pub(crate) fn render_container_primitive(
         } else {
             element
         };
-        // A scroll container gets a real accessibility node unless the template gives it
-        // another role; keep its author id strictly from `stable_id` so anonymous scroll
-        // areas don't expose their synthetic `scroll_id`. AccessKit's pinned macOS
-        // adapter (accesskit_macos 0.26.3) maps `Role::ScrollView` to `AXUnknown`, which
-        // VoiceOver skips, so macOS falls back to `Role::Group`.
+        // Its author's id, strictly from `stable_id`, so anonymous scroll areas don't expose
+        // their synthetic `scroll_id`.
         let element = match stable_id {
             Some(id) => element.accessibility_id(id),
             None => element,
         };
-        let element = if accessibility.role.is_none() {
-            let role = if cfg!(target_os = "macos") {
-                gpui::Role::Group
-            } else {
-                gpui::Role::ScrollView
-            };
-            element.role(role)
-        } else {
-            element
-        };
         apply_container_motion(element, motion(scroll_id), accessibility)
     } else {
         let accessibility_id = stable_id.clone();
-        let element_id =
-            stable_id.unwrap_or_else(|| format!("{}-{element_id}", context.id_namespace));
+        let element_id = stable_id.unwrap_or(anonymous_id);
         let element_motion = motion(element_id.clone());
         apply_click_event(
             element,
@@ -2047,6 +2095,7 @@ pub(crate) fn render_container_primitive(
             window_control,
             item_drag_source,
             states.press(),
+            scrolling,
         )
     }
 }

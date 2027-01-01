@@ -2,17 +2,18 @@ defmodule Hob.Socket do
   @moduledoc """
   State passed through `Hob.Window` callbacks. A `Hob.View` has no socket, only its assigns.
 
-  Adapted from `Mob.Socket`. What is surprising: nothing here acts at once. `start_async/3`,
+  Adapted from `Mob.Socket`. What is surprising: nothing here acts at once. `start_async/4`,
   `cancel_async/3`, `focus/2`, `open_files/3`, `announce/3`, `open_window/5`, `focus_window/2` and `close_window/2` only note a request
   in the socket. The window's process carries the requests out, in the order they were made,
   once the callback has returned and what it changed has been rendered. A callback that
   raises, or whose result can't be rendered, therefore leaves nothing behind: no task, no
   window and no state. Only one that closes its own window is not rendered, as there is
-  nothing left to show. The tasks it starts are not started.
+  nothing left to show. Of the tasks it starts only those with `on_close: :finish` are started.
 
   `use Hob.Window` imports all of this but `new/2`.
   """
 
+  alias Hob.Window.Finishing
   alias Hob.Window.Options
 
   @typedoc """
@@ -28,7 +29,7 @@ defmodule Hob.Socket do
           | {:announce, String.t(), :polite | :assertive}
           | {:focus_window, target()}
           | {:close_window, target()}
-          | {:start_async, term(), (-> term())}
+          | {:start_async, term(), (-> term()), on_close :: :stop | :finish}
           | {:cancel_async, term(), term()}
 
   @type t :: %__MODULE__{
@@ -97,18 +98,59 @@ defmodule Hob.Socket do
   Runs `fun` in a task of its own and gives `{:ok, result}` or `{:exit, reason}` to
   `handle_async/3`. Raises if the window doesn't define `handle_async/3`.
 
-  A task already running under `name` is stopped and reports nothing. Tasks stop with their
-  window.
+  A task already running under `name` is stopped and reports nothing, and a task stops with its window.
+  That is right for a search or a download.
+
+  For a task that writes something give `on_close: :finish`:
+
+      start_async(socket, :save, fn -> Notes.save(text) end, on_close: :finish)
+
+    * It runs to its end when the window closes or crashes, and also when it is started in the same
+      callback that closes the window. What it gives then goes into the log.
+    * The app stops only when all of them are done, but after the `:close_timeout` of `Hob.Windows` at
+      the latest (5 seconds if that is `:infinity`). The log names what was cut off. If the VM is
+      killed, or the system ends the session, they end too.
+    * Those with the same name run one after the other, in the order they were started, and
+      `handle_async/3` gets the outcome of each. So no save overtakes a newer one, but a save for each
+      key that is pressed waits in a long queue. Start the next one only when the last has answered:
+
+          def handle_info({:change, :text, text}, socket),
+            do: {:noreply, socket |> assign(text: text, changed?: true) |> save()}
+
+          def handle_async(:save, _outcome, socket),
+            do: {:noreply, socket |> assign(saving?: false) |> save()}
+
+          defp save(%{assigns: %{changed?: true, saving?: false, text: text}} = socket) do
+            socket
+            |> assign(changed?: false, saving?: true)
+            |> start_async(:save, fn -> Notes.save(text) end, on_close: :finish)
+          end
+
+          defp save(socket), do: socket
+
+  A short write to SQLite takes a millisecond or two and needs no task: do it in `handle_info/2`.
   """
-  @spec start_async(t(), term(), (-> term())) :: t()
-  def start_async(%__MODULE__{} = socket, name, fun) when is_function(fun, 0) do
+  @spec start_async(t(), term(), (-> term()), on_close: :stop | :finish) :: t()
+  def start_async(%__MODULE__{} = socket, name, fun, opts \\ []) when is_function(fun, 0) do
     ensure_handle_async!(socket.__hob__.window)
-    request(socket, {:start_async, name, fun})
+    :ok = Options.check_names!(opts, [:on_close])
+    on_close = Keyword.get(opts, :on_close, :stop)
+
+    unless on_close in [:stop, :finish],
+      do: raise(ArgumentError, "the option :on_close must be :stop or :finish")
+
+    if on_close == :finish and not Finishing.started?() do
+      raise "start_async/4 with on_close: :finish needs hob's application, which isn't started: " <>
+              "call Application.ensure_all_started(:hob) first"
+    end
+
+    request(socket, {:start_async, name, fun, on_close})
   end
 
   @doc """
   Stops the task running under `name` and gives `{:exit, reason}` to `handle_async/3`. Does
-  nothing if no such task runs.
+  nothing if no such task runs. With `on_close: :finish` that is each one this window started under
+  the name, also those that wait.
   """
   @spec cancel_async(t(), term(), term()) :: t()
   def cancel_async(%__MODULE__{} = socket, name, reason \\ {:shutdown, :cancel}) do
@@ -314,7 +356,7 @@ defmodule Hob.Socket do
   defp ensure_handle_async!(window) do
     unless Code.ensure_loaded?(window) and function_exported?(window, :handle_async, 3) do
       raise ArgumentError,
-            "start_async/3 gives its result to handle_async/3, which #{inspect(window)} " <>
+            "start_async/4 gives its result to handle_async/3, which #{inspect(window)} " <>
               "does not define"
     end
   end

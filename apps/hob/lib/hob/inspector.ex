@@ -4032,8 +4032,8 @@ defmodule Hob.Inspector do
   into view first) of just that element. The window renders its last frame again
   offscreen for it, so it works
   the same on every platform and whether or not the window is covered by others. A large
-  `Hob.Picture` is drawn in tiles that arrive over a few frames; the PNG is made once those
-  in view are there, or after 5 seconds.
+  `Hob.Picture` is drawn in tiles that arrive over a few frames; the PNG has all those in
+  view, also of a minimized window.
 
   With a `path` the PNG is written there and `%{path:, width:, height:}` returned; with
   `nil`, `%{png: bytes, mime: "image/png", width:, height:}`. Sizes are in pixels (points
