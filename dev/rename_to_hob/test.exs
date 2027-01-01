@@ -189,9 +189,9 @@ defmodule RenameToHobTest do
   end
 
   describe "in a checkout" do
-    setup do
-      root = Path.join(System.tmp_dir!(), "rename-to-hob-#{System.unique_integer([:positive])}")
-      on_exit(fn -> File.rm_rf!(root) end)
+    @describetag :tmp_dir
+
+    setup %{tmp_dir: root} do
       File.mkdir_p!(Path.join(root, "apps/gpui/lib"))
       File.write!(Path.join(root, "apps/gpui/lib/gpui.ex"), "defmodule GPUI do\nend\n")
       {_out, 0} = System.cmd("git", ["init", "-q"], cd: root)

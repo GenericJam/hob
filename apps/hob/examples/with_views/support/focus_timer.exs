@@ -1,4 +1,4 @@
-defmodule GettingStarted.FocusTimer.View do
+defmodule WithViews.FocusTimer.View do
   use Hob.View
 
   alias Hob.UI
@@ -65,7 +65,7 @@ defmodule GettingStarted.FocusTimer.View do
   defp status_label(:complete), do: "Session complete"
 end
 
-defmodule GettingStarted.FocusTimer.App do
+defmodule WithViews.FocusTimer.App do
   use Hob.Application
 
   @impl Hob.Application
@@ -81,7 +81,7 @@ defmodule GettingStarted.FocusTimer.App do
        window "Focus Timer" do
          size(480, 360)
 
-         root(GettingStarted.FocusTimer.View,
+         root(WithViews.FocusTimer.View,
            duration: duration,
            remaining: duration,
            status: :ready
@@ -91,7 +91,7 @@ defmodule GettingStarted.FocusTimer.App do
   end
 end
 
-defmodule GettingStarted.FocusTimer.Ticker do
+defmodule WithViews.FocusTimer.Ticker do
   use GenServer
 
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts)

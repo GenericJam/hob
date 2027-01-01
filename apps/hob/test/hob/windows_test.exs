@@ -41,7 +41,9 @@ defmodule Hob.WindowsTest do
 
       assert_receive {:hob_window, ^a, _, {:step, %{events: ^events, tree: %{count: 3}} = step}}
       assert step.assigns == %{count: 3}
-      assert step.menus == []
+      # A Mac always has the app's own menu.
+      own = if match?({:unix, :darwin}, :os.type()), do: ["App"], else: []
+      assert Enum.map(step.menus, & &1.label) == own
 
       send(pid, {:run, &Socket.assign(&1, :count, 4)})
       assert_receive {:hob_window, ^a, _, {:step, %{events: [], assigns: %{count: 4}}}}

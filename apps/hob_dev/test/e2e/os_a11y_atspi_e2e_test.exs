@@ -47,8 +47,10 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
   @moduletag skip: @skip_reason
 
   @root Path.expand("../../../..", __DIR__)
-  @form "mix run --no-halt apps/hob/examples/getting_started/04_controlled_form.exs"
+  @form "mix run --no-halt apps/hob/examples/with_views/controlled_form.exs"
   @dialog "mix run --no-halt apps/hob_native/test/support/desktop/dialog_app.exs"
+
+  @controls "mix run --no-halt apps/hob_native/test/support/desktop/controls_app.exs"
 
   # The heading, the field's label and the status line are AT-SPI labels named by their
   # text (#102), and the text box gives its value through the Text interface (#108).
@@ -151,6 +153,7 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
   end
 
   defp with_atspi_bus(fun) do
+    # Not ExUnit's :tmp_dir: there are sockets in it, and a socket's path may have 107 bytes.
     tmp = Path.join(System.tmp_dir!(), "hob-atspi-e2e-#{System.unique_integer([:positive])}")
     on_exit(fn -> File.rm_rf(tmp) end)
 
@@ -308,6 +311,39 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
   defp request!(endpoint, command, args \\ %{}) do
     assert {:ok, result} = Client.request(endpoint, command, args, 60_000)
     result
+  end
+
+  # Only a plain container and a popover recorded the controls directly in them (#97).
+  test "a button is there for an agent and for a screen reader wherever it stands" do
+    with_atspi_bus(fn env ->
+      with_app(@controls, "controls-atspi", env, fn endpoint ->
+        report = request!(endpoint, "os_a11y", %{"format" => "tree"})
+        %{"nodes" => shown} = request!(endpoint, "aria_snapshot", %{"format" => "tree"})
+
+        places = ~w(list table tree collection accordion drop fade frost status)
+
+        assert for(place <- places, ("in-" <> place) not in buttons(report["nodes"]), do: place) ==
+                 []
+
+        assert for(place <- places, ("in-" <> place) not in buttons(shown), do: place) == []
+
+        for place <- places do
+          request!(endpoint, "click", %{"target" => "in-" <> place})
+          request!(endpoint, "settle")
+          assert request!(endpoint, "aria_snapshot")["snapshot"] =~ "Pressed: in-" <> place
+        end
+
+        ids = Enum.map(report["differences"], & &1["element"]["id"])
+        assert for(place <- places, ("in-" <> place) in ids, do: place) == []
+      end)
+    end)
+  end
+
+  defp buttons(nodes) do
+    Enum.flat_map(nodes, fn node ->
+      own = if node["role"] == "button", do: [node["id"]], else: []
+      own ++ buttons(node["children"] || [])
+    end)
   end
 
   test "AT-SPI follows the form, its text and the field's value included" do

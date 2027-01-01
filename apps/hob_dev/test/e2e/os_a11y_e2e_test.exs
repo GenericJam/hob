@@ -14,7 +14,7 @@ defmodule Hob.DevServer.OSA11yE2ETest do
   @moduletag skip: not match?({:win32, _}, :os.type()) && "UI Automation: Windows only"
 
   @root Path.expand("../../../..", __DIR__)
-  @command "mix run --no-halt apps/hob/examples/getting_started/04_controlled_form.exs"
+  @command "mix run --no-halt apps/hob/examples/with_views/controlled_form.exs"
 
   # The form's standalone text (its heading, the field's visible label and the status
   # line) is a UI Automation Text element each, named by its text (#102: AccessKit

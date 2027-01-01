@@ -145,13 +145,10 @@ defmodule Hob.Native.WindowStatesE2ETest do
   describe "headless" do
     # Headless mode is per OS process: the app runs in its own and is driven over its
     # inspector endpoint.
-    setup do
+    @describetag :tmp_dir
+
+    setup %{tmp_dir: tmp} do
       title = "Hob Window States Headless E2E #{System.unique_integer([:positive])}"
-
-      tmp =
-        Path.join(System.tmp_dir!(), "hob-states-headless-#{System.unique_integer([:positive])}")
-
-      on_exit(fn -> File.rm_rf(tmp) end)
       %{wire: HeadlessProcess.start!(title, tmp, app: "window_states_app.exs")}
     end
 

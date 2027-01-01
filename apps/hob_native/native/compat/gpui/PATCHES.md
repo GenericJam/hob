@@ -75,6 +75,11 @@ makes the app and its windows report light or dark and runs the appearance obser
 change of the system's setting does. `App::set_window_appearance` isn't that: it sets the
 window chrome, on macOS only. Tested in `src/hob_patch_tests.rs` and `environment_test.exs`.
 
+**`ListState::visible_range`** (`src/elements/list.rs`). The items in the view as last laid out. 0.3.0 tells
+them only in a scroll event, as they were before the scroll, and gives no place for the items of a list
+that hangs at its end (`ListAlignment::Bottom`). Used by and tested in `hob_nif`'s
+`virtual_collection.rs`.
+
 **`ExternalPaths::too_large`** (`src/interactive.rs`). Stands for files whose list was longer than the
 platform takes, so that a drop target can say so. It is one path with a zero in it, which no real one has:
 the crates for macOS and Windows build the struct, so it can't have another field. Used by

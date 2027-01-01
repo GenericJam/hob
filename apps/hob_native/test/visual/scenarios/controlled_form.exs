@@ -7,7 +7,7 @@ defmodule Hob.TestSupport.Visual.ControlledForm.Scenario do
   def id, do: :controlled_form
 
   @impl Hob.Maintainer.Visual.Scenario
-  def app, do: GettingStarted.ControlledForm.App
+  def app, do: WithViews.ControlledForm.App
 
   @impl Hob.Maintainer.Visual.Scenario
   def args(_theme), do: %{}

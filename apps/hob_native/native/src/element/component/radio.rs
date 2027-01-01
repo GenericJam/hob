@@ -39,7 +39,6 @@ pub(crate) fn render(
             .collect::<Vec<_>>();
         Box::new(crate::inspect::children_recorder(
             metas,
-            None,
             context.runtime.clone(),
             context.window_id,
         )) as hob_components::radio::OptionBoundsRecorder

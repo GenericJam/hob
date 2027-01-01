@@ -98,7 +98,7 @@ pub(crate) fn render(
                 text: line.text,
                 number: line.number,
                 kind: line.kind.unwrap_or_else(|| "context".to_string()),
-                disabled: line.disabled,
+                disabled: line.disabled || node.disabled,
                 style: line.style,
             }),
             _other => None,
@@ -216,6 +216,8 @@ pub(crate) fn render(
     let copy_event = node.click.clone();
     let key_lines = keys.clone();
     let key_scroll = vertical_scroll.clone();
+    let key_sideways = horizontal_scroll.clone();
+    let key_row = context.points(node.item_height).max(1.0);
     let selected_position = selected_index
         .and_then(|selected_index| keys.iter().position(|key| key.index == selected_index));
     let disabled = node.disabled;
@@ -247,13 +249,22 @@ pub(crate) fn render(
         ))
         .horizontal_scrollbar(&horizontal_scroll);
 
-    apply_generated_render_styles(gpui::div(), node.style)
+    apply_generated_render_styles(super::uniform_collection::base(disabled), node.style)
         .id(code_id)
         .role(Role::ListBox)
+        .a11y_synthetic_children(super::uniform_collection::say_disabled(disabled))
         .aria_label(node.label.unwrap_or_else(|| "Code viewer".to_string()))
-        .track_focus(&focus_handle.tab_stop(!disabled))
+        .track_focus(&focus_handle.tab_stop(true))
         .on_key_down(move |event, window, cx| {
             if disabled {
+                super::uniform_collection::scroll_by_key(
+                    event,
+                    &key_scroll.0.borrow().base_handle,
+                    Some(&key_sideways),
+                    key_row,
+                    window,
+                    cx,
+                );
                 return;
             }
             let key = event.keystroke.key.as_str();
@@ -401,6 +412,7 @@ fn render_loaded_line(
         .w_full()
         .id(format!("hob-code-line-{window_id}-{}-{}", code.id, line.id))
         .role(Role::ListBoxOption)
+        .a11y_synthetic_children(super::uniform_collection::say_disabled(line.disabled))
         .aria_label(accessibility_label)
         .aria_position_in_set(index.saturating_add(1))
         .aria_size_of_set(code.total_count)

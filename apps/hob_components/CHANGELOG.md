@@ -4,6 +4,10 @@
 
 ### Changed
 
+- The attributes, events and slots of the controls are checked when a template is compiled. (#83)
+- `UI.rich_text` says so if `runs` is missing. It raised a `KeyError`.
+- The documentation of `UI.tree` has `phx-change` and `phx-toggle` as required, which they were, and that of
+  `UI.paint` has `id` as optional.
 - `<UI.button id="add">Add</UI.button>`: the text between the tags is the label, also with expressions in it.
   The same goes for the checkbox, switch, sidebar item, table column and separator. `label=` works as
   before. Both at once raise: the control drew both. (#83)

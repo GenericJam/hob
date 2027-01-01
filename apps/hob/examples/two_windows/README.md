@@ -1,8 +1,7 @@
 # Two windows
 
-The first example on hob's new core, where every window has a process of its own
-([`guides/concepts/processes.md`](../../guides/concepts/processes.md)). The other examples use
-`Hob.Application` and one process for all windows.
+Every window has a process of its own
+([`guides/concepts/processes.md`](../../guides/concepts/processes.md)). This example shows what that is good for.
 
 ```bash
 RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/two_windows/run.exs

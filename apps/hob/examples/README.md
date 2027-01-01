@@ -5,22 +5,22 @@ scripts.
 
 ## Getting started
 
-The five small lessons introduce one concept at a time:
+Five small windows (`Hob.Window`), each about one thing:
 
 ```bash
 RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/01_hello_window.exs
 RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/02_events.exs
-RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/03_supervised_updates.exs
-RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/04_controlled_form.exs
-RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/05_multiple_windows.exs
+RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/03_timer.exs
+RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/04_form.exs
+RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/05_windows.exs
 ```
 
-See [`getting_started/README.md`](getting_started/README.md) for the learning
-sequence and live-reload workflow.
+See [`getting_started/README.md`](getting_started/README.md) for what each shows. Small apps of
+`Hob.Application` and `Hob.View` are in [`with_views`](with_views/README.md).
 
 ## Two windows, each with a process of its own
 
-The first example on the new core (`Hob.Window`, `Hob.Windows`): a text field that keeps up with
+A text field that keeps up with
 fast typing while its own window is slow and another one is busy.
 
 ```bash

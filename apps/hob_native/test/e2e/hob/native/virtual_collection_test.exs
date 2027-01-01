@@ -122,7 +122,7 @@ defmodule Hob.Native.VirtualCollectionE2ETest do
     Desktop.await_frame!(desktop, runtime, 1, native_window_id)
 
     initial = await_range(runtime, &(&1.last == 30))
-    assert initial.first > 0
+    assert initial.first in 1..29
     Desktop.capture_fixture!(desktop, native_window_id, "virtual-collection")
 
     Desktop.scroll!(desktop, native_window_id, at: {200, 180}, delta: {0, 720})

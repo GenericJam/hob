@@ -9,6 +9,7 @@ defmodule Hob.Native.HeadlessE2ETest do
   import HeadlessProcess, only: [request!: 2, request!: 3]
 
   @moduletag :e2e
+  @moduletag :tmp_dir
   @moduletag timeout: 240_000
 
   # Headless mode is per OS process, so the app runs in its own (`mix run`, this MIX_ENV,
@@ -16,9 +17,7 @@ defmodule Hob.Native.HeadlessE2ETest do
   setup context do
     id = System.unique_integer([:positive])
     title = "Hob Headless E2E #{id}"
-    opener = opener!(id)
-    # Registered first, so it runs after the app is gone.
-    on_exit(fn -> File.rm_rf(opener.dir) end)
+    opener = opener!(context.tmp_dir, id)
 
     wire =
       HeadlessProcess.start!(title, Path.join(opener.dir, "app"),
@@ -37,8 +36,7 @@ defmodule Hob.Native.HeadlessE2ETest do
   # Whatever a URL or path handed to the system would run, logging to `log`: `xdg-open`
   # (Linux URLs, files and, without a portal, reveals) and `open` (macOS files) first on
   # the app's PATH, and `target`, an app bundle macOS launches when a URL or open names it.
-  defp opener!(id) do
-    dir = Path.join(System.tmp_dir!(), "hob-headless-open-#{id}")
+  defp opener!(dir, id) do
     bin = Path.join(dir, "bin")
     target = Path.join(dir, "Opener.app")
     log = Path.join(dir, "opened.log")
