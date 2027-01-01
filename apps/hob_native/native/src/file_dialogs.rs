@@ -68,6 +68,8 @@ impl Request<'_> {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Answer {
     Paths(Vec<Vec<u8>>),
+    /// Nothing to tell, for `crate::external`.
+    Done,
     Cancelled,
     Failed(String),
 }
@@ -118,7 +120,7 @@ fn bytes_of(path: &Path) -> Result<Vec<u8>, String> {
 }
 
 #[cfg(unix)]
-fn path_of(bytes: &[u8]) -> PathBuf {
+pub(crate) fn path_of(bytes: &[u8]) -> PathBuf {
     use std::os::unix::ffi::OsStrExt;
     std::ffi::OsStr::from_bytes(bytes).into()
 }
@@ -132,7 +134,7 @@ fn bytes_of(path: &Path) -> Result<Vec<u8>, String> {
 }
 
 #[cfg(not(unix))]
-fn path_of(bytes: &[u8]) -> PathBuf {
+pub(crate) fn path_of(bytes: &[u8]) -> PathBuf {
     String::from_utf8_lossy(bytes).into_owned().into()
 }
 
@@ -155,6 +157,7 @@ pub(crate) fn encode_paths_event<'a>(
                 .collect::<NifResult<Vec<Term>>>()?;
             (atoms::ok(), paths).encode(env)
         }
+        Answer::Done => atoms::ok().encode(env),
         Answer::Cancelled => atoms::cancelled().encode(env),
         Answer::Failed(reason) => (atoms::error(), reason).encode(env),
     };

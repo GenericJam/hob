@@ -4,6 +4,8 @@ mod headless;
 mod keyboard;
 // HOB PATCH
 #[cfg(any(feature = "wayland", feature = "x11"))]
+mod open_external;
+#[cfg(any(feature = "wayland", feature = "x11"))]
 mod path_dialog;
 mod platform;
 #[cfg(any(feature = "wayland", feature = "x11"))]

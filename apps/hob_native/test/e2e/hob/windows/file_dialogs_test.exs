@@ -43,7 +43,9 @@ defmodule Hob.Windows.FileDialogsE2ETest do
     Port.open({:spawn_executable, System.find_executable("cargo")}, [
       :binary,
       line: 1_024,
-      args: ["run", "--quiet", "--manifest-path", System.fetch_env!("DRIVER"), "--", "file-portal"]
+      args:
+        ["run", "--quiet", "--manifest-path", System.fetch_env!("DRIVER"), "--"] ++
+          String.split(System.fetch_env!("PORTAL"))
     ])
 
   line = fn ->
@@ -218,10 +220,196 @@ defmodule Hob.Windows.FileDialogsE2ETest do
            ) =~ "all as expected"
   end
 
-  defp run!(script) do
+  describe "what the system opens" do
+    @describetag :tmp_dir
+
+    @tag x11()
+    test "a link and a file go to the portal, for the window that asks, and its answer comes back",
+         %{
+           tmp_dir: dir
+         } do
+      file = Path.join(dir, "a é.pdf")
+      File.write!(file, "%PDF")
+
+      assert run!("""
+             file = #{inspect(file)}
+             a = open.(windows, :a)
+             b = open.(windows, :b)
+             Process.sleep(500)
+             link = "https://example.com/a%20b?c=d&e=$(f)"
+             a.(&Hob.Socket.open_url(&1, link, tag: {:help, 1}))
+             {asked, "x11:" <> of_a} = ask.()
+             true = String.starts_with?(asked, "ask 1 uri " <> link)
+             b.(&Hob.Socket.open_file(&1, file, tag: :export))
+             {asked, "x11:" <> of_b} = ask.()
+             true = String.starts_with?(asked, "ask 2 file " <> inspect(file))
+             true = of_a != of_b
+
+             answer.("2 2")
+             {:b, {:open_file, :export, {:error, "the desktop has no program that opens it"}}} = next.()
+             answer.("1 0")
+             {:a, {:open_url, {:help, 1}, :ok}} = next.()
+
+             # Somebody was asked for a program, and took none.
+             a.(&Hob.Socket.open_url(&1, "mailto:a@example.com", tag: :mail))
+             {"ask 3 uri mailto:a@example.com" <> _, _} = ask.()
+             answer.("3 1")
+             {:a, {:open_url, :mail, :ok}} = next.()
+
+             a.(&Hob.Socket.open_url(&1, "https://example.com/", tag: :dies))
+             ask.()
+             answer.("die")
+             {:a, {:open_url, :dies, {:error, "the desktop's portal has died"}}} = next.()
+             """) =~ "all as expected"
+    end
+
+    @tag x11()
+    test "a window that came back hears the answer to what it opens at once" do
+      assert run!("""
+             open.(windows, :main)
+
+             again = fn again, old ->
+               case Hob.Windows.whereis(windows, :main) do
+                 new when is_pid(new) and new != old -> new
+                 _ -> Process.sleep(1) && again.(again, old)
+               end
+             end
+
+             # As for the dialogs, before the window has drawn anything for its new process.
+             for n <- 1..4 do
+               old = Hob.Windows.whereis(windows, :main)
+               Process.exit(old, :kill)
+               new = again.(again, old)
+               send(new, {:run, &Hob.Socket.open_url(&1, "https://example.com/", tag: n)})
+               "ask " <> _ = line.()
+               answer.("\#{n} 0")
+               {:main, {:open_url, ^n, :ok}} = next.()
+             end
+             """) =~ "all as expected"
+    end
+
+    @tag x11()
+    test "a headless app opens nothing, and hears that it did" do
+      assert run!(
+               """
+               run = open.(windows, :main)
+               run.(&Hob.Socket.open_url(&1, "https://example.com/", tag: 1))
+               {:main, {:open_url, 1, :ok}} = next.()
+               run.(&Hob.Socket.show_file(&1, "/", tag: 2))
+               {:main, {:show_file, 2, :ok}} = next.()
+
+               receive do
+                 {^portal, asked} -> raise inspect(asked)
+               after
+                 500 -> :ok
+               end
+               """,
+               "file-portal file-manager",
+               [{"HOB_HEADLESS", "1"}]
+             ) =~ "all as expected"
+    end
+
+    @tag x11()
+    test "a file is shown by the file manager on the bus", %{tmp_dir: dir} do
+      file = Path.join(dir, "a b.txt")
+      File.write!(file, "text")
+
+      assert run!(
+               """
+               file = #{inspect(file)}
+               run = open.(windows, :main)
+               run.(&Hob.Socket.show_file(&1, file, tag: :show))
+               shown = "show file://" <> URI.encode(file)
+               ^shown = line.()
+               {:main, {:show_file, :show, :ok}} = next.()
+               """,
+               "file-portal file-manager"
+             ) =~ "all as expected"
+    end
+
+    @tag x11()
+    test "without a file manager the portal shows the file", %{tmp_dir: dir} do
+      file = Path.join(dir, "a b.txt")
+      File.write!(file, "text")
+
+      assert run!("""
+             file = #{inspect(file)}
+             run = open.(windows, :main)
+             run.(&Hob.Socket.show_file(&1, file, tag: :show))
+             {asked, "x11:" <> _} = ask.()
+             true = String.starts_with?(asked, "ask 1 directory " <> inspect(file))
+             answer.("1 0")
+             {:main, {:show_file, :show, :ok}} = next.()
+             """) =~ "all as expected"
+    end
+
+    @tag x11()
+    test "without either xdg-open gets one argument, and that it started is the answer", %{
+      tmp_dir: dir
+    } do
+      bin = Path.join(dir, "bin")
+      File.mkdir!(bin)
+      file = Path.join(dir, "a b;$(c).txt")
+      File.write!(file, "text")
+      stand_in = Path.join(bin, "xdg-open")
+
+      File.write!(stand_in, """
+      #!/bin/sh
+      printf '%s|%s\\n' "$#" "$1" >> "$OPENED"
+      case "$1" in
+        *none) exit 3 ;;
+        *stays) exec sleep 8 ;;
+      esac
+      """)
+
+      File.chmod!(stand_in, 0o755)
+      opened = Path.join(dir, "opened")
+
+      assert OwnVM.run!(
+               @window <>
+                 """
+                 {:ok, windows} = Hob.Windows.start_link(native: Hob.Native.GPUI)
+                 file = #{inspect(file)}
+                 run = open.(windows, :main)
+                 run.(&Hob.Socket.open_url(&1, "https://example.com/?a=b&c", tag: 1))
+                 {:main, {:open_url, 1, :ok}} = next.()
+                 run.(&Hob.Socket.open_file(&1, file, tag: 2))
+                 {:main, {:open_file, 2, :ok}} = next.()
+                 run.(&Hob.Socket.show_file(&1, file, tag: 3))
+                 {:main, {:show_file, 3, :ok}} = next.()
+                 run.(&Hob.Socket.open_url(&1, "https://example.com/none", tag: 4))
+                 # It ends with an error, which the BEAM can't see.
+                 {:main, {:open_url, 4, :ok}} = next.()
+                 # As where it stays for as long as the browser runs: nothing waits for it.
+                 run.(&Hob.Socket.open_url(&1, "https://example.com/stays", tag: 5))
+                 {:main, {:open_url, 5, :ok}} = next.()
+                 Process.sleep(500)
+                 IO.puts("all as expected")
+                 System.halt(0)
+                 """,
+               [
+                 {"DBUS_SESSION_BUS_ADDRESS", OwnVM.session_bus!()},
+                 {"PATH", bin <> ":" <> System.fetch_env!("PATH")},
+                 {"OPENED", opened}
+               ]
+             ) =~ "all as expected"
+
+      assert opened |> File.read!() |> String.split("\n", trim: true) == [
+               "1|https://example.com/?a=b&c",
+               "1|" <> file,
+               "1|" <> dir,
+               "1|https://example.com/none",
+               "1|https://example.com/stays"
+             ]
+    end
+  end
+
+  defp run!(script, portal \\ "file-portal", more \\ []) do
     env = [
+      {"PORTAL", portal},
       {"DBUS_SESSION_BUS_ADDRESS", OwnVM.session_bus!()},
       {"DRIVER", Linux.driver_manifest()}
+      | more
     ]
 
     OwnVM.run!(

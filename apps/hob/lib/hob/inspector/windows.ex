@@ -16,6 +16,7 @@ defmodule Hob.Inspector.Windows do
   alias Hob.Display.Support
   alias Hob.Event.Tag
   alias Hob.Inspector
+  alias Hob.Inspector.NativeUI
   alias Hob.Inspector.WindowMenus
   alias Hob.Runtime.Subscriptions
   alias Hob.Window.CrashReport
@@ -110,6 +111,8 @@ defmodule Hob.Inspector.Windows do
        known: %{},
        # What failed in the step a window is in, as `{input, text}`.
        failed: %{},
+       # Of it only what the app opened.
+       native_ui: %NativeUI{},
        events: [],
        revision: 0,
        subscribers: %{},
@@ -307,6 +310,14 @@ defmodule Hob.Inspector.Windows do
     {:reply, reply, state}
   end
 
+  def handle_call({:display_call, :native_ui, [:opened]}, _from, state),
+    do: {:reply, {:ok, Enum.reverse(state.native_ui.opened)}, state}
+
+  def handle_call({:display_call, :native_ui, [:take_opened]}, _from, state) do
+    {opened, native_ui} = NativeUI.take_opened(state.native_ui)
+    {:reply, {:ok, opened}, %{state | native_ui: native_ui}}
+  end
+
   def handle_call({:display_call, _request, _args}, _from, state),
     do: {:reply, {:error, :unsupported}, state}
 
@@ -483,6 +494,11 @@ defmodule Hob.Inspector.Windows do
 
     frames = Enum.take([{number, tree, since} | kept], @kept_trees)
     {:noreply, %{state | frames: Map.put(state.frames, id, frames)}}
+  end
+
+  def handle_info({:hob_window, _id, _pid, {:opened, kind, target}}, state) do
+    kind = %{open_url: :url, open_file: :path, show_file: :reveal}[kind]
+    {:noreply, %{state | native_ui: NativeUI.record_opened(state.native_ui, kind, target)}}
   end
 
   # Nothing went wrong, and the window is gone.

@@ -4,6 +4,11 @@
 
 ### Added
 
+- `open_url/3`, `open_file/3` and `show_file/3` in a `Hob.Window` open a link or a file in the program the
+  system has for it, and show a file in the file manager. With `tag: :export` the answer comes as
+  `{:open_file, :export, :ok | {:error, reason}}`. Only `https`, `http` and `mailto` are opened unless the
+  app names more, and no programs without `programs: true`. `Hob.Test` has `opened/1` and `fail_open/3`.
+  (#169)
 - In a test an element is named by keywords, in every helper the same: `click(window, text: "Save")`,
   `change(window, [id: "name"], "Ada")`, `text(window, id: "status")`. `text:` is a part of what it says, or a
   regex. If several fit or none does, the message lists those there are. New is
@@ -18,6 +23,8 @@
 - `{Hob.Storage, repo: Notes.Repo, windows: Notes.Windows, then: [...]}` updates the database, starts the repo and
   then the children in `then:`. If the data can't be used, it opens a window that says why and what the person
   can do. Every app had to write that itself, with the last settings saved as it stops. (#141)
+- An update of the database that takes longer than a second shows a window, "Your data is being updated", with the
+  step it is at. Before, nothing was on the screen until it was done. `Hob.Storage.migrate/2` takes `:on_step`. (#161)
 - `open:` of `Hob.Windows` lists the windows to open first. They come back after a crash of `Hob.Windows`,
   which left the app running with nothing to see. (#67, #83)
 - `start_async(socket, name, fun, on_close: :finish)` for a task that writes something: it runs to its end

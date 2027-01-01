@@ -246,6 +246,10 @@ defmodule Hob.Native.Facade do
         apply(Hob.Native.Backend.module(), :window_process_ask_for_paths, [_window_id, _request])
       end
 
+      def window_process_open_external(_window_id, _request) do
+        apply(Hob.Native.Backend.module(), :window_process_open_external, [_window_id, _request])
+      end
+
       def window_process_announce(_window_id, _text, _assertive) do
         apply(Hob.Native.Backend.module(), :window_process_announce, [
           _window_id,

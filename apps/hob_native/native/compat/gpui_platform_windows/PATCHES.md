@@ -9,6 +9,8 @@ The published crate `gpui_platform_windows` 0.3.0 from crates.io, substituted th
 - **`path_dialog`** (`src/platform.rs`): the dialogs for files, as the patch to `gpui` describes them.
   Upstream's owner is the window that is active just then; here it is the one that asks. Tried by
   hand on Windows 11.
+- **`open_external`** (`src/platform.rs`): as the patch to `gpui` describes it, by upstream's `open_target` and
+  `open_target_in_explorer`, whose errors upstream only logs.
 - **A window is created on its display** (`src/window.rs`, `opening_bounds`): at the place and in the
   size it opens with. Upstream creates it at `CW_USEDEFAULT`, mostly on the primary display, and moves
   it. If the two displays have different scales, Windows sends `WM_DPICHANGED` on the way with a size

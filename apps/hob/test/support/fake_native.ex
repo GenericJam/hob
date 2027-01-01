@@ -97,7 +97,7 @@ defmodule Hob.TestSupport.FakeNative do
   defp checked({:change, _tag, _value} = event), do: event
 
   defp checked({kind, _tag, _answer} = event)
-       when kind in [:open_files, :open_folders, :save_file],
+       when kind in [:open_files, :open_folders, :save_file, :open_url, :open_file, :show_file],
        do: event
 
   defp checked({:window, :close_request} = event), do: event
@@ -186,6 +186,10 @@ defmodule Hob.TestSupport.FakeNative do
   @impl Hob.Native
   def ask_for_paths(window_id, kind, tag, options),
     do: call(window_id, {:asked, {:ask_for_paths, kind, tag, options}})
+
+  @impl Hob.Native
+  def open_external(window_id, kind, tag, target),
+    do: call(window_id, {:asked, {:open_external, kind, tag, target}})
 
   @impl Hob.Native
   def announce(window_id, text, politeness),

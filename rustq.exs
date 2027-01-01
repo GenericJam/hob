@@ -313,6 +313,8 @@ generate "native-stubs", "apps/hob/lib/hob/native/generated.ex" do
             MetaAST.function!(Hob.Codegen.Native.Window, :window_process_quit_answer),
           window_process_ask_for_paths:
             MetaAST.function!(Hob.Codegen.Native.Window, :window_process_ask_for_paths),
+          window_process_open_external:
+            MetaAST.function!(Hob.Codegen.Native.Window, :window_process_open_external),
           window_process_announce:
             MetaAST.function!(Hob.Codegen.Native.Window, :window_process_announce),
           window_process_question:

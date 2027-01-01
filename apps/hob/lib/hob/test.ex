@@ -278,6 +278,28 @@ defmodule Hob.Test do
   def announced(%Window{} = window), do: Window.announced(window)
 
   @doc """
+  What a `Hob.Window` handed to the system with `Hob.Socket.open_url/3`, `open_file/3` and `show_file/3`, the
+  first first. In a test nothing opens:
+
+      assert window |> click(:help) |> opened() == [{:open_url, "https://example.com/help"}]
+
+  What hob refuses isn't among them: a program, a file that isn't there, or a link with another scheme.
+  The answer with a tag is `:ok`, unless `fail_open/3` says otherwise.
+  """
+  @spec opened(Window.t()) :: [{:open_url | :open_file | :show_file, binary()}]
+  def opened(%Window{} = window), do: Window.opened(window)
+
+  @doc """
+  Has the system fail at the next link or file that a `Hob.Window` opens with `tag`, and returns the window:
+
+      window |> fail_open(:export, "no program for it") |> click(:export)
+      assert text(window) =~ "couldn't be opened"
+  """
+  @spec fail_open(Window.t(), term(), String.t()) :: Window.t()
+  def fail_open(%Window{} = window, tag, reason) when is_binary(reason),
+    do: Window.fail_open(window, tag, reason)
+
+  @doc """
   Presses a shortcut of a `Hob.Window`, one of `shortcuts/1` or of a menu item, and returns the window:
 
       press_shortcut(window, "primary-s")

@@ -22,7 +22,7 @@ defmodule Hob.Test.Native.StorageWindowTest do
     do: open_window!(ui, Window, %{storage: self(), problem: problem})
 
   defp told(window, ui, news) do
-    send_view(window, {:hob_storage, Map.merge(%{doing: false, failed: false}, news)})
+    send_view(window, {:hob_storage, Map.merge(%{doing: false, step: nil, failed: false}, news)})
     settle(ui)
   end
 
@@ -65,6 +65,18 @@ defmodule Hob.Test.Native.StorageWindowTest do
     click(ui, "copy")
     settle(ui)
     assert aria_snapshot(ui) =~ ~s(button "Copied")
+  end
+
+  test "an update says how far it is, if there is more than one step", %{ui: ui} do
+    update = problem(kind: :updating)
+    window = open(ui, update)
+    tree = aria_snapshot(ui)
+    assert tree =~ "Your data is being updated"
+    refute tree =~ "button"
+    told(window, ui, %{problem: update, doing: true, step: {1, 1}})
+    refute aria_snapshot(ui) =~ "Step"
+    told(window, ui, %{problem: update, doing: true, step: {2, 5}})
+    assert aria_snapshot(ui) =~ "Step 2 of 5"
   end
 
   test "the button to copy has the app's words", %{ui: ui} do

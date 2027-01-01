@@ -123,6 +123,12 @@ defmodule Hob.Native do
       binaries and needn't be UTF-8. It is all that was chosen or an error, never a part without a word.
       Every dialog gets one, unless the window closes first or another process has it by then.
 
+  ### From what the system was to open
+
+    * `{:open_url, tag, answer}`, `{:open_file, tag, answer}` and `{:show_file, tag, answer}` - the answer
+      to `c:open_external/4`: `:ok` once the system has taken it, or `{:error, reason}`. `tag` is `nil` if
+      the app didn't give one; the window's process keeps that answer to itself.
+
   ### About the window
 
     * `{:window, :ui_scale, scale}` - the window is drawn at another UI scale from now on.
@@ -550,6 +556,18 @@ defmodule Hob.Native do
   """
   @callback ask_for_paths(window_id(), paths_kind(), tag :: term(), paths_options()) ::
               :ok | error()
+
+  @doc """
+  Hands a link or a file to the system, or has the file manager show one. It returns at once, and the
+  answer is an event. `Hob.Window.External` has checked `target`; a path is a binary and needn't be UTF-8.
+  Nothing may go through a shell.
+  """
+  @callback open_external(
+              window_id(),
+              Hob.Window.External.kind(),
+              tag :: term(),
+              target :: binary()
+            ) :: :ok | error()
 
   @doc """
   Has screen readers say `text`: when they have finished with `:polite`, at once with `:assertive`.

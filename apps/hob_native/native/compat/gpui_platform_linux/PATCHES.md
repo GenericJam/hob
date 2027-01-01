@@ -108,6 +108,9 @@ No patch was dropped: 0.3.0 has none of them.
   as the patch to `gpui` describes them. Besides the window that asks, the types and the folder: a
   portal that dies is an answer, so is a dialog that ended by itself, which upstream tells as
   cancelled, and of files without a path on this computer upstream leaves some out without a word.
+- **`open_external`** (`src/linux/open_external.rs`, which is wholly ours; `platform.rs`): the portal, with the
+  window that asks and with its answer, the file manager on the bus to show a file, and only without
+  them `xdg-open`. Upstream runs `xdg-open` first for a link, and nobody hears how it went.
 
 ## Tests
 
