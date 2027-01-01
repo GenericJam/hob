@@ -98,7 +98,8 @@ defmodule Hob.Window.OpeningTest do
           assert opened(window) == [{:open_url, @help}]
         end)
 
-      assert length(String.split(log, "did not open")) == 4
+      # Of this window only: the log has what tests beside this one write too.
+      assert length(String.split(log, "window #{inspect(Opener)}: open_")) == 4
       assert log =~ "open_url/3 did not open"
       assert log =~ "scheme_not_allowed"
       assert log =~ "not_found"
