@@ -187,10 +187,26 @@ defmodule Hob.Windows.TestHelpersE2ETest do
          )}
 
     @impl Hob.Window
-    def render(%{around: :rows} = assigns) do
+    def render(%{around: around} = assigns) when around in [:rows, :table, :tree, :code] do
       ~HOB"""
       <div class="flex flex-col w-full h-full bg-white">
-        <Hob.UI.virtual_list id="rows" label="Rows" item_height={120} class="h-[260px] shrink-0" on_change={:row} disabled={@disabled == :list}>
+        <Hob.UI.data_table :if={@around == :table} id="table" label="Table" item_height={120} header_height={24} total_count={1} offset={0} class="h-[260px] shrink-0" on_change={:row} disabled={@disabled == :list}>
+          <Hob.UI.table_column id="name" label="Name" width={400} />
+          <Hob.UI.table_row id="target-row" disabled={@disabled == :item}>
+            <Hob.UI.button id="target-button" label="Button" on_click={:button} />
+          </Hob.UI.table_row>
+        </Hob.UI.data_table>
+        <Hob.UI.tree :if={@around == :tree} id="tree" label="Tree" item_height={120} total_count={1} offset={0} class="h-[260px] shrink-0" on_change={:row} on_toggle={:fold} disabled={@disabled == :list}>
+          <Hob.UI.tree_item id="target-row" level={1} disabled={@disabled == :item}>
+            <Hob.UI.button id="target-button" label="Button" on_click={:button} />
+          </Hob.UI.tree_item>
+        </Hob.UI.tree>
+        <div :if={@around == :code} id="target-row" class="w-full h-[120px]">
+          <Hob.UI.code_viewer id="code" label="Code" item_height={120} total_count={1} offset={0} class="h-[120px]" on_change={:row} disabled={@disabled == :list}>
+            <Hob.UI.code_line id="line" text="Line" disabled={@disabled == :item} />
+          </Hob.UI.code_viewer>
+        </div>
+        <Hob.UI.virtual_list :if={@around == :rows} id="rows" label="Rows" item_height={120} class="h-[260px] shrink-0" on_change={:row} disabled={@disabled == :list}>
           <Hob.UI.virtual_list_item id="target-row" disabled={@disabled == :item}>
             <Hob.UI.button id="target-button" label="Button" on_click={:button} />
           </Hob.UI.virtual_list_item>
@@ -260,7 +276,16 @@ defmodule Hob.Windows.TestHelpersE2ETest do
     %{around: :away},
     %{around: :rows},
     %{around: :rows, disabled: :list},
-    %{around: :rows, disabled: :item}
+    %{around: :rows, disabled: :item},
+    %{around: :table},
+    %{around: :table, disabled: :list},
+    %{around: :table, disabled: :item},
+    %{around: :tree},
+    %{around: :tree, disabled: :list},
+    %{around: :tree, disabled: :item},
+    %{around: :code},
+    %{around: :code, disabled: :list},
+    %{around: :code, disabled: :item}
   ]
 
   test "what a real click reaches is what a test can click", %{app: app} do
@@ -268,7 +293,14 @@ defmodule Hob.Windows.TestHelpersE2ETest do
       for args <- @table do
         {:ok, id, _pid} = Windows.open(app, args, Things, args, size: {500, 400})
         Inspector.settle(app, window: id)
-        tags = if args.around == :rows, do: [:row, :button], else: [:button, :div, :checkbox, :in]
+
+        tags =
+          cond do
+            args.around in [:rows, :table, :tree] -> [:row, :button]
+            args.around == :code -> [:row]
+            true -> [:button, :div, :checkbox, :in]
+          end
+
         clicked = for tag <- tags, clicked?(app, id, tag), do: tag
         :ok = Windows.close(app, args)
 
@@ -319,6 +351,7 @@ defmodule Hob.Windows.TestHelpersE2ETest do
 
     {kind, value} =
       case tag do
+        :row when args.around == :code -> {:change, "line"}
         :row -> {:change, "target-row"}
         :checkbox -> {:change, true}
         _button -> {:click, %{modifiers: []}}

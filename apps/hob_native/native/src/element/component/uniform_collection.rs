@@ -329,6 +329,46 @@ pub(crate) fn linear_key_target<T>(
     }
 }
 
+/// The keys of a disabled collection, which choose nothing in it: they scroll it by `row`
+/// points, by what is in view, or to an end, and by `row` `sideways` if it has a handle for it.
+pub(crate) fn scroll_by_key(
+    event: &gpui::KeyDownEvent,
+    handle: &gpui::ScrollHandle,
+    sideways: Option<&gpui::ScrollHandle>,
+    row: f32,
+    window: &mut gpui::Window,
+    cx: &mut gpui::App,
+) {
+    if event.keystroke.modifiers.modified() {
+        return;
+    }
+    let row = gpui::px(row);
+    let mut offset = handle.offset();
+    match event.keystroke.key.as_str() {
+        "up" => offset.y += row,
+        "down" => offset.y -= row,
+        "pageup" => offset.y += handle.bounds().size.height,
+        "pagedown" => offset.y -= handle.bounds().size.height,
+        "home" => offset.y = gpui::px(0.0),
+        "end" => offset.y = -handle.max_offset().y,
+        key @ ("left" | "right") => {
+            let Some(sideways) = sideways else { return };
+            let mut offset = sideways.offset();
+            let step = if key == "left" { row } else { -row };
+            offset.x = (offset.x + step).clamp(-sideways.max_offset().x, gpui::px(0.0));
+            sideways.set_offset(offset);
+            window.refresh();
+            cx.stop_propagation();
+            return;
+        }
+        _other => return,
+    }
+    offset.y = offset.y.clamp(-handle.max_offset().y, gpui::px(0.0));
+    handle.set_offset(offset);
+    window.refresh();
+    cx.stop_propagation();
+}
+
 /// Whether a key press answers the element of `focus` (a collection's `phx-activate`, a
 /// dialog's `phx-confirm`): a plain Enter, once per press however long it is held, while
 /// the element itself has the focus and not a control in it.
@@ -484,6 +524,29 @@ pub(crate) fn schedule_range(
             requested_range.end,
         );
     });
+}
+
+/// What a collection is drawn on. A disabled one is faint, as a disabled control is, unless
+/// the app's own style says otherwise.
+pub(crate) fn base(disabled: bool) -> gpui::Div {
+    use gpui::Styled;
+
+    if disabled {
+        // `DISABLED_OPACITY` of gpui-component, which is private.
+        gpui::div().opacity(0.5)
+    } else {
+        gpui::div()
+    }
+}
+
+/// Tells screen readers that a collection or an item in it is disabled. GPUI has no builder
+/// for it: it goes onto the AccessKit node.
+pub(crate) fn say_disabled(disabled: bool) -> impl FnOnce(&mut gpui::A11ySubtreeBuilder) {
+    move |builder| {
+        if disabled {
+            builder.parent_node().set_disabled();
+        }
+    }
 }
 
 pub(crate) fn emit_change(
