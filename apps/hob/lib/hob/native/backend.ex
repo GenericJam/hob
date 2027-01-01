@@ -200,9 +200,23 @@ defmodule Hob.Native.Backend do
   def capture_support, do: call(:capture_support, [])
 
   @doc """
+  What the app should look like from now on (`Hob.Windows`): `appearance` is "system", "light" or
+  "dark", `light` and `dark` the colours and the overlay's opacity for each. Doesn't start the
+  native application.
+  """
+  def app_theme(appearance, light, dark), do: call(:app_theme, [appearance, light, dark])
+
+  @doc """
+  What it looks like now: `{"light" | "dark", [{name, 0xRRGGBBAA}]}` with the colours templates
+  name, or `nil` before the first theme.
+  """
+  def app_theme_drawn, do: call(:app_theme_drawn, [])
+
+  @doc """
   The light or dark appearance the app's windows report (`Hob.Inspector.appearance/2`):
   `mode` `""` reads it, `"light"` or `"dark"` simulates it, `"system"` follows the
-  system's again. Returns `{:ok, {"light" | "dark", simulated}}`.
+  system's again. Returns `{:ok, {"light" | "dark", simulated, drawn}}`, `drawn` being "light" or
+  "dark" as the app's theme is.
   """
   def appearance(runtime, mode), do: call(:appearance, [runtime, mode])
 
@@ -329,6 +343,14 @@ defmodule Hob.Native.Backend do
   def window_process_focus_element(window_id, id),
     do: call(:window_process_focus_element, [window_id, id])
 
+  @doc "Shows a dialog for files, for the calling process's window. The answer is an event."
+  def window_process_ask_for_paths(window_id, request),
+    do: call(:window_process_ask_for_paths, [window_id, request])
+
+  @doc "Has screen readers say `text`, for the calling process's window."
+  def window_process_announce(window_id, text, assertive),
+    do: call(:window_process_announce, [window_id, text, assertive])
+
   @doc "Tells the system whether the app lets the session end, if it waits for that."
   def window_process_quit_answer(yes), do: call(:window_process_quit_answer, [yes])
 
@@ -377,6 +399,10 @@ defmodule Hob.Native.Backend do
   @doc "Resizes a deterministic native-test session."
   def native_test_resize(session, width, height),
     do: call(:native_test_resize, [session, width, height])
+
+  @doc "Draws a deterministic native-test session light or dark, with an app's own colours."
+  def native_test_theme(session, dark, colors, overlay_opacity),
+    do: call(:native_test_theme, [session, dark, colors, overlay_opacity])
 
   @doc "Returns target bounds from a deterministic native-test session."
   def native_test_bounds(session, target), do: call(:native_test_bounds, [session, target])

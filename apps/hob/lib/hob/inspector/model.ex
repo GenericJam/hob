@@ -98,7 +98,7 @@ defmodule Hob.Inspector.Model do
     elements =
       laid_out
       |> Enum.map(&enrich(&1, nodes, viewport))
-      |> with_states(nodes)
+      |> with_states(nodes, palette(layout))
       |> Enum.sort_by(& &1.order)
 
     # Open dialogs in paint order (outermost first, topmost last), from what was laid out.
@@ -322,7 +322,7 @@ defmodule Hob.Inspector.Model do
   # them), the states that hold now (`interaction`: its own as recorded, and its groups'
   # from the group's element) and, where a state style hides it or an ancestor
   # (`visibility: :hidden`), `visible: false`: it keeps its place but isn't drawn.
-  defp with_states(elements, nodes) do
+  defp with_states(elements, nodes, palette) do
     by_index = Map.new(elements, &{&1.index, &1})
     held = Map.new(elements, &{&1.index, interaction(&1, nodes, by_index)})
 
@@ -331,21 +331,22 @@ defmodule Hob.Inspector.Model do
         Enum.any?([element.index | element.ancestors], &invisible?(&1, nodes, held))
 
       element
-      |> Map.put(:states, Hob.StateStyle.describe(states(nodes[element.index])))
+      |> Map.put(:states, Hob.StateStyle.describe(states(nodes[element.index]), palette))
+      |> Map.put(:colors, Hob.Theme.describe(style(nodes[element.index]), palette))
       |> Map.put(:interaction, held[element.index])
       |> Map.update!(:visible, &(&1 and not hidden?))
-      |> resolve_background(nodes[element.index], held[element.index])
+      |> resolve_background(nodes[element.index], held[element.index], palette)
     end)
   end
 
   # The background a state paints over the recorded (base) one, so what reads it (the
   # contrast audit) sees the element as it is drawn now.
-  defp resolve_background(element, node, holding) do
+  defp resolve_background(element, node, holding, palette) do
     node
     |> held_refinements(holding || [])
     |> Enum.reduce(element, fn {_state, refinement}, element ->
       case refinement do
-        %{background: color} -> Map.put(element, :background, rgba(color))
+        %{background: color} -> Map.put(element, :background, rgba(color, palette))
         _other -> element
       end
     end)
@@ -358,10 +359,23 @@ defmodule Hob.Inspector.Model do
     |> Enum.sort_by(fn {state, _refinement} -> state_rank(state) end)
   end
 
-  defp rgba({:rgb, rgb}), do: rgba({:rgba, rgb * 256 + 255})
-  defp rgba([unit, value]), do: rgba({unit, value})
+  # The named colours as the window has them now (`Hob.Theme`).
+  defp palette(%{palette: [_ | _] = colors}),
+    do: Map.new(colors, fn {name, rgba} -> {String.to_existing_atom(name), rgba} end)
 
-  defp rgba({:rgba, value}) do
+  defp palette(_layout) do
+    {:ok, none} = Hob.Theme.parse(nil)
+    Hob.Theme.palette(:light, none)
+  end
+
+  defp rgba({:theme, _name, _percent} = color, palette),
+    do: rgba({:rgba, Hob.Theme.drawn(color, palette)}, palette)
+
+  defp rgba({:rgb, rgb}, palette), do: rgba({:rgba, rgb * 256 + 255}, palette)
+  defp rgba([:theme, name, percent], palette), do: rgba({:theme, name, percent}, palette)
+  defp rgba([unit, value], palette), do: rgba({unit, value}, palette)
+
+  defp rgba({:rgba, value}, _palette) do
     <<r, g, b, a>> = <<value::32>>
     Enum.map([r, g, b, a], &(&1 / 255))
   end

@@ -116,6 +116,17 @@ defmodule Hob.Codegen.Native.TestBoundary do
   end
 
   @nif schedule: :dirty_io
+  @spec native_test_theme(
+          R.resource(NativeTest.NativeTestSessionResource.t()),
+          boolean(),
+          R.vec({String.t(), R.u32()}),
+          R.option(R.f64())
+        ) :: R.nif_result(term())
+  defnif native_test_theme(session, dark, colors, overlay_opacity) do
+    native_test_theme_impl(nif_env(), session, dark, colors, overlay_opacity)
+  end
+
+  @nif schedule: :dirty_io
   @spec native_test_bounds(
           R.resource(NativeTest.NativeTestSessionResource.t()),
           String.t()

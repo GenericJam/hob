@@ -27,7 +27,7 @@ defmodule MyApp.ImportWindow do
         <.button id="choose" file_prompt="Choose a file" on_file={:picked}>Choose a file</.button>
       </div>
       <text :if={@file}>{@file.name}: {byte_size(@file.data)} bytes</text>
-      <text :if={@error} class="text-red-600">{@error}</text>
+      <text :if={@error} class="text-destructive">{@error}</text>
     </div>
     """
   end

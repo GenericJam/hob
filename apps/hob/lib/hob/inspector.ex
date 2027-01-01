@@ -3039,11 +3039,13 @@ defmodule Hob.Inspector do
   new value, and what follows it (a theme the view picks, say) follows. `:system` reports
   the system's again. The operating system's setting is never touched, and the window
   frame the system draws keeps the system's look. Returns `%{appearance: :light | :dark,
-  simulated:}`, after a change once the app is quiet and drawn.
+  simulated:, drawn: :light | :dark}`, after a change once the app is quiet and drawn. `drawn`
+  is the theme: an app with a fixed one (`Hob.Windows`) stays as it is.
   """
   @spec appearance(GenServer.server(), :light | :dark | :system | nil) :: %{
-          appearance: :light | :dark,
-          simulated: boolean()
+          required(:appearance) => :light | :dark,
+          required(:simulated) => boolean(),
+          optional(:drawn) => :light | :dark
         }
   def appearance(runtime, mode \\ nil)
   def appearance(runtime, nil), do: environment!(runtime, :appearance)

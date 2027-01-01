@@ -60,6 +60,8 @@ The published crate `gpui_platform_linux` 0.3.0 from crates.io, substituted thro
   `src/gpui_platform_linux.rs`): whether the desktop portal has yet to say if the desktop is dark.
   `hob_nif`'s `window.rs` holds the first window for the answer, a moment at most: upstream opens
   it light and turns it dark.
+- **Changes of the desktop's settings** (`src/linux/xdg_desktop_portal.rs`): hob listens before it asks for
+  the first values. Upstream asks for five first, and misses a change that comes meanwhile.
 - **Files dragged over X11** (`src/linux/x11/xdnd.rs`, which is wholly ours; `client.rs`; `INCR` in
   `window.rs`): upstream reads the first 4 KB of the list of files a drag brings, asks for the list again at
   each move until it is there, takes nothing from a source that sends it in pieces (INCR), forgets a drop
@@ -101,6 +103,11 @@ No patch was dropped: 0.3.0 has none of them.
 - `current_platform(false)` is headless whenever `GPUI_HEADLESS` is set, to any value. Use
   `linux_platform(WindowingModes::all())` for real windows regardless.
 - `compositor_name()` says `headless` until `Application::run` has connected.
+- **`path_dialog`** (`src/linux/path_dialog.rs`, which is wholly ours; `platform.rs`,
+  `display_connection.rs`, `window_identifier_of` in both clients): the dialogs for files of the portal,
+  as the patch to `gpui` describes them. Besides the window that asks, the types and the folder: a
+  portal that dies is an answer, so is a dialog that ended by itself, which upstream tells as
+  cancelled, and of files without a path on this computer upstream leaves some out without a word.
 
 ## Tests
 

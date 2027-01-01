@@ -104,6 +104,14 @@ defmodule Hob.Native.Facade do
         ])
       end
 
+      def app_theme(_appearance, _light, _dark) do
+        apply(Hob.Native.Backend.module(), :app_theme, [_appearance, _light, _dark])
+      end
+
+      def app_theme_drawn() do
+        apply(Hob.Native.Backend.module(), :app_theme_drawn, [])
+      end
+
       def set_fonts(_runtime, _paths, _family) do
         apply(Hob.Native.Backend.module(), :set_fonts, [_runtime, _paths, _family])
       end
@@ -234,6 +242,18 @@ defmodule Hob.Native.Facade do
         apply(Hob.Native.Backend.module(), :window_process_quit_answer, [_yes])
       end
 
+      def window_process_ask_for_paths(_window_id, _request) do
+        apply(Hob.Native.Backend.module(), :window_process_ask_for_paths, [_window_id, _request])
+      end
+
+      def window_process_announce(_window_id, _text, _assertive) do
+        apply(Hob.Native.Backend.module(), :window_process_announce, [
+          _window_id,
+          _text,
+          _assertive
+        ])
+      end
+
       def window_process_follow_focus(_process) do
         apply(Hob.Native.Backend.module(), :window_process_follow_focus, [_process])
       end
@@ -342,6 +362,15 @@ defmodule Hob.Native.Facade do
 
       def native_test_resize(_session, _width, _height) do
         apply(Hob.Native.Backend.module(), :native_test_resize, [_session, _width, _height])
+      end
+
+      def native_test_theme(_session, _dark, _colors, _overlay_opacity) do
+        apply(Hob.Native.Backend.module(), :native_test_theme, [
+          _session,
+          _dark,
+          _colors,
+          _overlay_opacity
+        ])
       end
 
       def native_test_bounds(_session, _target) do

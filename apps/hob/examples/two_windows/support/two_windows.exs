@@ -19,7 +19,7 @@ defmodule Examples.TwoWindows.Writing do
   @impl Hob.Window
   def render(assigns) do
     ~HOB"""
-    <div class="flex flex-col w-full h-full gap-3 p-4 bg-white text-slate-900">
+    <div class="flex flex-col w-full h-full gap-3 p-4">
       <Hob.UI.input id="text" label="Text" focus_request={1} value={@text} on_change={:text} />
       <text id="handled">Handled: {String.length(@text)} characters</text>
       <text id="ticks">Ticks: {@ticks}</text>
@@ -67,10 +67,10 @@ defmodule Examples.TwoWindows.Busy do
   @impl Hob.Window
   def render(assigns) do
     ~HOB"""
-    <div class="flex flex-col w-full h-full gap-3 p-4 bg-slate-900 text-white">
+    <div class="flex flex-col w-full h-full gap-3 p-4 bg-muted">
       <text id="count">Messages handled: {@count}</text>
       <div class="flex flex-wrap gap-1">
-        <text :for={number <- 1..60} class="text-slate-400">{@count + number}</text>
+        <text :for={number <- 1..60} class="text-muted-foreground">{@count + number}</text>
       </div>
     </div>
     """

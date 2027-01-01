@@ -202,6 +202,29 @@ pub(crate) fn native_test_resize_impl<'a>(
     Ok((atoms::error(), "native_test_disabled").encode(env))
 }
 #[cfg(feature = "native-test")]
+pub(crate) fn native_test_theme_impl<'a>(
+    env: Env<'a>,
+    session: ResourceArc<native_test::NativeTestSessionResource>,
+    dark: bool,
+    colors: Vec<(String, u32)>,
+    overlay_opacity: Option<f64>,
+) -> NifResult<Term<'a>> {
+    match theme(&session, dark, colors, overlay_opacity) {
+        Ok(_unit) => Ok((atoms::ok(), atoms::ok()).encode(env)),
+        Err(reason) => Ok((atoms::error(), reason).encode(env)),
+    }
+}
+#[cfg(not(feature = "native-test"))]
+pub(crate) fn native_test_theme_impl<'a>(
+    env: Env<'a>,
+    _session: ResourceArc<native_test::NativeTestSessionResource>,
+    _dark: bool,
+    _colors: Vec<(String, u32)>,
+    _overlay_opacity: Option<f64>,
+) -> NifResult<Term<'a>> {
+    Ok((atoms::error(), "native_test_disabled").encode(env))
+}
+#[cfg(feature = "native-test")]
 pub(crate) fn native_test_idle_impl<'a>(
     env: Env<'a>,
     session: ResourceArc<native_test::NativeTestSessionResource>,

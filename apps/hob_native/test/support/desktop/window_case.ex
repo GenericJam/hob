@@ -132,6 +132,15 @@ defmodule Hob.TestSupport.Desktop.WindowCase do
     :ok
   end
 
+  @doc "Ends a simulated appearance after the test. The windows, and their runtimes, are gone by then."
+  def follow_system_at_exit do
+    ExUnit.Callbacks.on_exit(fn ->
+      {:ok, runtime} = Backend.start_runtime()
+      {:ok, {_appearance, false, _drawn}} = Backend.appearance(runtime, "system")
+      Backend.stop_runtime(runtime)
+    end)
+  end
+
   @doc "Whether no window on the screen has this title."
   def gone?(title), do: Linux.window_presence!(nil, title).window == :missing
 

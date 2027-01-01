@@ -2,6 +2,9 @@ mod dispatcher;
 mod display_connection;
 mod headless;
 mod keyboard;
+// HOB PATCH
+#[cfg(any(feature = "wayland", feature = "x11"))]
+mod path_dialog;
 mod platform;
 #[cfg(any(feature = "wayland", feature = "x11"))]
 mod power;

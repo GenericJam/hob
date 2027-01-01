@@ -587,6 +587,11 @@ defmodule Hob.Test.WindowTest do
     def handle_info({:change, :asking, asking}, socket),
       do: {:noreply, Socket.assign(socket, :asking, asking)}
 
+    def handle_info({:run, fun}, socket), do: {:noreply, fun.(socket)}
+
+    def handle_info({kind, tag, answer}, socket) when kind in [:open_files, :save_file],
+      do: {:noreply, Socket.update(socket, :done, &(&1 ++ [{kind, tag, answer}]))}
+
     def handle_info({:focus, id}, socket), do: {:noreply, Socket.focus(socket, id)}
 
     def handle_info({:click, tag, _info}, socket),
@@ -636,6 +641,39 @@ defmodule Hob.Test.WindowTest do
       # It stays there.
       assert window |> send_view({:focus, "off"}) |> focused() == "name"
       assert window |> send_view({:focus, "why"}) |> focused() == nil
+    end
+
+    test "dialogs for files are answered by their tag, in any order" do
+      asks = fn socket ->
+        socket |> Socket.open_files(:one) |> Socket.open_files({:many, 1}, multiple: true)
+      end
+
+      window = Keys |> open_window!() |> send_view({:run, asks})
+      paths = ["/a", <<"/", 255>>]
+
+      assert_raise ArgumentError, ~r/and one unless/, fn ->
+        answer_dialog(window, :one, {:ok, paths})
+      end
+
+      assert_raise ArgumentError, ~r/and one unless/, fn ->
+        answer_dialog(window, :one, {:ok, []})
+      end
+
+      assert_raise ArgumentError, ~r/full path/, fn ->
+        answer_dialog(window, :one, {:ok, ["a"]})
+      end
+
+      window |> answer_dialog({:many, 1}, {:ok, paths}) |> answer_dialog(:one, :cancelled)
+      answers = [{:open_files, {:many, 1}, {:ok, paths}}, {:open_files, :one, :cancelled}]
+      assert assigns(window).done == answers
+      assert_raise ArgumentError, ~r/no dialog/, fn -> answer_dialog(window, :one, :cancelled) end
+    end
+
+    test "what screen readers were given" do
+      says = &(&1 |> Socket.announce("Saved") |> Socket.announce("Full", :assertive))
+      window = Keys |> open_window!() |> send_view({:run, says})
+      # What can't wait is said first.
+      assert announced(window) == ["Full", "Saved"]
     end
 
     test "every window is asked to quit" do

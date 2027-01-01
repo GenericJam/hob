@@ -86,8 +86,8 @@ one process of Erlang, and one that doesn't come back, as on a pipe or a network
 stops all the others.
 
 `use Hob.Window` takes the options of `Hob.Window.Options` as the window's own, and imports `~HOB`,
-`assign`, `update`, `assign_new`, `start_async`, `cancel_async`, `focus`, `open_window`, `focus_window` and
-`close_window` from `Hob.Socket`.
+`assign`, `update`, `assign_new`, `start_async`, `cancel_async`, `focus`, `open_files`, `open_folders`,
+`save_file`, `announce`, `open_window`, `focus_window` and `close_window` from `Hob.Socket`.
 
 Start one `Hob.Windows` under your supervisor (a second one isn't started) and open windows by name:
 
@@ -118,7 +118,8 @@ where it was when it was last closed, on the displays there are. Opening a name 
   `{"primary-r", :refresh}` sends `{:click, :refresh, info}`.
 - **A window is told how it is:** `{:window, :appearance, :dark}`, `{:window, :state, state}` and
   `{:window, :place, placement}` come when it is on the screen and with each change. Leave out the
-  clauses you don't need.
+  clauses you don't need. Classes like `bg-background` and `text-muted-foreground` turn dark without it
+  ([Light and dark](../ui/layout-styling-and-presentation.md#light-and-dark)).
 - **To refuse an edit, change nothing.** After a `{:change, tag, value}` the tree is sent even
   if it is the same, and the field goes back to it.
 - **Windows are as large as the user wants text to be.** Someone who has set larger text for all apps
@@ -138,6 +139,12 @@ where it was when it was last closed, on the displays there are. Opening a name 
   menus is logged once, in development too, by its place and kind.
 - **`focus(socket, "title")` puts the caret in the field with that `id`,** also in one that this very
   change brings to the screen. It is the way in a `Hob.Window`; `focus_request` is for `Hob.Runtime`.
+- **A dialog for files answers with a message.** `open_files(socket, :import)` shows it, and
+  `{:open_files, :import, answer}` comes when the user is done: `{:ok, paths}`, `:cancelled` or
+  `{:error, reason}`. The window goes on meanwhile. `open_folders/3` and `save_file/3` work the same.
+  `types: [{"Pictures", ["png", "jpg"]}]` offers only those, which checks nothing: look at what you got.
+- **`announce(socket, "3 files copied")` has screen readers say it,** for what a user who can't see the
+  window would miss.
 - **`Hob.Windows.quit(MyApp.Windows)` asks every window,** through `handle_close/1`, and closes none
   before all have agreed. Then the app stops. While developing it only says so in the log
   (`:on_quit`).

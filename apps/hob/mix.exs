@@ -211,6 +211,7 @@ defmodule Hob.MixProject do
           Hob.Schema.Extension.Support,
           Hob.StateStyle,
           Hob.Tailwind,
+          Hob.Theme,
           Hob.Template,
           Hob.WindowSpec
         ],
@@ -339,6 +340,7 @@ defmodule Hob.MixProject do
       Hob.Stream,
       Hob.StateStyle,
       Hob.Tailwind,
+      Hob.Theme,
       Hob.Template,
       Hob.Template.Control,
       Hob.WindowSpec,
