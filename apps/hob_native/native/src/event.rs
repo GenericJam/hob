@@ -17,6 +17,52 @@ use crate::element::component::display::FileDialogResult;
 
 include!("generated/events.rs");
 
+/// A path as the system has it, in Elixir a binary. Not a string: a file's name needn't be UTF-8.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "components"), allow(dead_code))]
+pub(crate) struct ExternalPath(pub(crate) Vec<u8>);
+
+impl Encoder for ExternalPath {
+    fn encode<'a>(&self, env: Env<'a>) -> Term<'a> {
+        let mut binary = rustler::NewBinary::new(env, self.0.len());
+        binary.as_mut_slice().copy_from_slice(&self.0);
+        binary.into()
+    }
+}
+
+impl<'a> rustler::Decoder<'a> for ExternalPath {
+    fn decode(term: Term<'a>) -> NifResult<Self> {
+        rustler::Binary::from_term(term).map(|binary| Self(binary.as_slice().to_vec()))
+    }
+}
+
+/// Why nothing of a paste or a drop is given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, rustler::NifUnitEnum)]
+#[cfg_attr(not(feature = "components"), allow(dead_code))]
+pub(crate) enum TransferRefusal {
+    TooLarge,
+}
+
+#[cfg(feature = "components")]
+impl TransferPayload {
+    /// What was pasted or dropped, or that it was too large.
+    pub(crate) fn of(
+        given: Result<(Option<String>, Vec<Vec<u8>>), hob_core::transfer::TooLarge>,
+    ) -> Self {
+        let (refused, (text, paths)) = match given {
+            Ok(given) => (None, given),
+            Err(hob_core::transfer::TooLarge) => {
+                (Some(TransferRefusal::TooLarge), Default::default())
+            }
+        };
+        Self {
+            text,
+            external_paths: paths.into_iter().map(ExternalPath).collect(),
+            refused,
+        }
+    }
+}
+
 include!("generated/event_payloads.rs");
 
 include!("generated/event_contract.rs");
@@ -262,7 +308,7 @@ fn encode_file_dialog_result(
             encode_file_dialog_selected(
                 env,
                 operation_id,
-                name,
+                ExternalPath(name),
                 size,
                 binary.release(env).encode(env),
             )

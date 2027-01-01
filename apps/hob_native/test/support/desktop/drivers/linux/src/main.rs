@@ -1,3 +1,5 @@
+mod drag;
+
 use std::{
     collections::HashMap,
     env,
@@ -47,12 +49,19 @@ fn main() -> Result<(), Box<dyn Error>> {
         [command, delay] if command == "dark-portal" => dark_portal(delay.parse()?),
         [command] if command == "file-portal" => file_portal(),
         [command] if command == "screen-reader" => screen_reader(),
+        [command, window, x, y, list, how @ ..] if command == "drag-files" => drag::files(
+            window.parse()?,
+            (x.parse()?, y.parse()?),
+            &std::fs::read(list)?,
+            how.first().map_or("at-once", String::as_str),
+        ),
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "usage: hob-e2e-driver close-window WINDOW_ID | minimum-size WINDOW_ID | \
              capture-window WINDOW_ID PATH | window-manager | stale-window-manager | \
              clear-window-manager | keys (down|up KEY)... | watch-keys WINDOW_ID | \
-             tap-keys DELAY_MS KEY... | dark-portal DELAY_MS | file-portal | screen-reader",
+             tap-keys DELAY_MS KEY... | dark-portal DELAY_MS | file-portal | screen-reader | \
+             drag-files WINDOW_ID X Y LIST_PATH [HOW]",
         )
         .into()),
     }

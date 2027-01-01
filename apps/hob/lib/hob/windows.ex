@@ -29,11 +29,13 @@ defmodule Hob.Windows do
 
   `quit/1`, or Quit in the menus, asks the windows one after the other through `handle_close/1`. None
   closes before all have agreed. The first that stays ends it: it gets the focus, and every window
-  is as before. Windows that are opened meanwhile are asked too. Once all have agreed they are closed,
-  and when their processes have ended, `terminate/2` included, the app stops (`:on_quit`).
+  is as before. A window that is opened meanwhile is asked too, also one that the last window opens in
+  its `handle_close/1`. Once all have agreed they are closed, and from then on no window opens:
+  `open/5` returns `{:error, :closed}`. When their processes have ended, `terminate/2` included, the
+  app stops (`:on_quit`).
 
   A window that crashes as it is asked stays closed, and so doesn't stand in the way. One that gives no
-  answer within the `:close_timeout` ends the quit. If it still hasn't answered when the user asks to
+  answer within the `:close_timeout`, or 5 seconds if that is `:infinity`, ends the quit. If it still hasn't answered when the user asks to
   quit again, it is not asked any more, and closed with the others.
 
   When the system ends the session, a window that gives no answer in the short time there is counts as
@@ -56,6 +58,11 @@ defmodule Hob.Windows do
   @default_max_restarts 5
   @default_restart_window_ms 10_000
   @default_close_timeout_ms 5_000
+  # Also with a `:close_timeout` of `:infinity`. A window may have for ever to save, but a stuck one
+  # mustn't make it impossible to quit.
+  @quit_answer_ms 5_000
+  # How long a quit waits for a `terminate/2` before the log says for whose.
+  @quit_patience_ms 5_000
 
   @options [
     :native,
@@ -84,6 +91,7 @@ defmodule Hob.Windows do
     :dev_warnings,
     # `nil`, or how far a quit is: `{:asking, asked}` or `{:closing, ids}`.
     quit: nil,
+    quit_patience: nil,
     # When the system wants to be done with the app, in monotonic time, if it is what quits it.
     system_waits_until: nil,
     # The windows that didn't answer a quit in time, and still haven't.
@@ -94,7 +102,11 @@ defmodule Hob.Windows do
     wanted: [],
     # The window that has the focus, as the native side says. `nil` while another app has it. It
     # doesn't change when a window's process dies: the window is still there.
-    focused: nil
+    focused: nil,
+    # Who is told what the windows handle (`observe/2`).
+    observers: [],
+    # The process that answers the tools, once one has asked (`Hob.Inspector.Windows`).
+    inspector: nil
   ]
 
   @typedoc """
@@ -108,6 +120,7 @@ defmodule Hob.Windows do
   @type window_info :: %{
           id: Hob.Native.window_id(),
           name: Socket.window_name(),
+          title: String.t(),
           module: module(),
           pid: pid(),
           focused: boolean(),
@@ -206,7 +219,7 @@ defmodule Hob.Windows do
 
   If a window with that name is open already it is focused instead, and `module`, `args` and
   `opts` are ignored. `{:error, :closed}` means that it was closed before it was open, by
-  itself in `mount/3` or by someone else.
+  itself in `mount/3` or by someone else, or that the app is quitting and closes its windows.
 
   What else can go wrong comes back in the same shape in development and in production: of an error of
   the app's or the system's only the atoms, as in `{:enoent, :redacted}`, and of an exception a
@@ -337,6 +350,29 @@ defmodule Hob.Windows do
 
   defp busy(window), do: window |> Map.merge(@no_state) |> Map.put(:status, :busy)
 
+  @doc """
+  Tells `pid` from now on what every window handles, for tools and tests. Ends with either process.
+
+  It is sent `{:hob_window, window_id, window_pid, what}`, with `what` one of:
+
+    * `{:step, %{events: events, assigns: assigns, tree: tree, menus: menus}}` after a window has
+      opened and each time it has handled something: the native events among it, and how the
+      window is now. Windows that are open already send one at once.
+    * `{:failed, callback, args, failure}` for a callback that raised or returned something wrong.
+      `callback` is `:open` for all that runs before the window is shown, and `:render` for
+      `menus/1` too. `args` are without the socket. `failure` is `{kind, reason, stacktrace}` or
+      `{:bad_return_value, value}`.
+    * `{:frame, number, tree}` when the native side has taken a tree, if it numbers them
+      (`c:Hob.Native.tool/3`).
+    * `{:unhandled, event}` for a UI event no clause of `handle_info/2` matched.
+
+  An event with what was typed into a masked field is `{:masked, event}` in all of these: show no one
+  its value (`t:Hob.Native.drained/0`). What went wrong in a step comes before the step, and what went
+  wrong in `terminate/2` before the process ends. Nothing is redacted: keep it out of logs.
+  """
+  @spec observe(GenServer.server(), pid()) :: :ok
+  def observe(server, pid), do: GenServer.cast(server, {:observe, pid})
+
   @doc false
   @spec record_restart([integer()], non_neg_integer(), pos_integer(), integer()) ::
           {boolean(), [integer()]}
@@ -372,16 +408,24 @@ defmodule Hob.Windows do
     CrashReport.show_reasons(state.dev_warnings)
 
     case native.follow_focus(self()) do
-      :ok -> {:ok, state}
+      :ok -> {:ok, inspected_from_the_start(state)}
       {:error, reason} -> {:stop, not_followed(reason)}
     end
+  end
+
+  defp inspected_from_the_start(state),
+    do: if(Hob.Inspector.Server.enabled?(), do: inspected(state), else: state)
+
+  defp log_reason(what, reason) do
+    {reason, metadata} = CrashReport.report(fn -> CrashReport.format(reason) end)
+    Logger.error(what <> reason, metadata)
   end
 
   defp not_followed(reason) do
     returned = CrashReport.returned(reason)
 
     if CrashReport.reasons_shown?() and returned != reason,
-      do: Logger.error("[hob] Hob.Windows did not start: " <> CrashReport.format(reason))
+      do: log_reason("[hob] Hob.Windows did not start: ", reason)
 
     returned
   end
@@ -421,6 +465,15 @@ defmodule Hob.Windows do
   end
 
   @impl GenServer
+  def handle_cast({:observe, pid}, state) do
+    if pid in state.observers do
+      {:noreply, state}
+    else
+      Process.monitor(pid)
+      {:noreply, observed_by([pid | state.observers], state)}
+    end
+  end
+
   def handle_cast(request, state) do
     log_unknown("cast", request)
     {:noreply, state}
@@ -499,6 +552,7 @@ defmodule Hob.Windows do
         %{
           id: id,
           name: entry.spec.name,
+          title: entry.spec.options.title,
           module: entry.spec.module,
           pid: entry.pid,
           focused: state.focused == id,
@@ -509,11 +563,28 @@ defmodule Hob.Windows do
     {:reply, windows, state}
   end
 
-  # Crashing on it would take every window down.
-  defp answer_call(request, _from, state) do
-    log_unknown("call", request)
-    {:noreply, state}
+  # `Hob.Inspector` asks as it asks a `Hob.Runtime`. Crashing on any other call would take every
+  # window down.
+  defp answer_call(request, from, state) do
+    if Hob.Inspector.Windows.answers?(request) do
+      state = inspected(state)
+      Hob.Inspector.Windows.forward(state.inspector, request, from)
+      {:noreply, state}
+    else
+      log_unknown("call", request)
+      {:noreply, state}
+    end
   end
+
+  defp inspected(%{inspector: nil} = state) do
+    {:registered_name, name} = Process.info(self(), :registered_name)
+    app = if name == [], do: __MODULE__, else: name
+    {:ok, pid} = Hob.Inspector.Windows.start(state.native, app, state.dev_warnings)
+    Process.monitor(pid)
+    %{state | inspector: pid}
+  end
+
+  defp inspected(state), do: state
 
   defp log_unknown(kind, request) do
     Logger.error(
@@ -624,6 +695,17 @@ defmodule Hob.Windows do
     call_off(%{state | silent: MapSet.put(state.silent, id)}, id)
   end
 
+  defp handle_message(:quit_waits, %{quit: {:closing, [_ | _] = ids}} = state) do
+    names = Enum.map_join(ids, ", ", &describe(Map.fetch!(state.windows, &1)))
+
+    Logger.warning(
+      "[hob] the app can't quit yet: terminate/2 has been running for over " <>
+        "#{div(@quit_patience_ms, 1_000)} s in #{names}"
+    )
+
+    %{state | quit_patience: nil}
+  end
+
   defp handle_message({:close_timeout, id, pid, ref}, state) do
     with_entry(state, id, pid, &close_timeout(state, &1, ref))
   end
@@ -637,7 +719,18 @@ defmodule Hob.Windows do
     end
   end
 
+  defp handle_message({:DOWN, monitor, :process, pid, reason}, %{inspector: pid} = state),
+    do: handle_message({:DOWN, monitor, :process, pid, reason}, %{state | inspector: nil})
+
+  defp handle_message({:DOWN, _monitor, :process, pid, _reason}, state),
+    do: observed_by(List.delete(state.observers, pid), state)
+
   defp handle_message(_message, state), do: state
+
+  defp observed_by(observers, state) do
+    for {_id, entry} <- state.windows, do: Server.observed_by(entry.pid, observers)
+    %{state | observers: observers}
+  end
 
   # ── Opening ───────────────────────────────────────────────────────────────
 
@@ -650,6 +743,18 @@ defmodule Hob.Windows do
     # not close a new window with the same ID.
     id = System.unique_integer([:positive, :monotonic])
     open_window(%{state | wanted: [id | state.wanted]}, {id, spec, opener, []})
+  end
+
+  # Nobody would ask it, and the app stops as soon as the others are gone.
+  defp open_window(%{quit: {:closing, _ids}} = state, {id, spec, opener, _closes}) do
+    if opener == :request and CrashReport.reasons_shown?() do
+      Logger.warning(
+        "[hob] window #{describe(%{id: id, spec: spec})} did not open: the app is quitting"
+      )
+    end
+
+    answer(opener, %{id: id, spec: spec}, {:error, :closed})
+    %{state | wanted: List.delete(state.wanted, id)}
   end
 
   # `id` is the window's if there is none of that name yet.
@@ -696,7 +801,8 @@ defmodule Hob.Windows do
         native: state.native,
         coordinator: self(),
         read_menus: state.read_menus,
-        dev_warnings: state.dev_warnings
+        dev_warnings: state.dev_warnings,
+        observers: state.observers
       )
 
     pid
@@ -717,9 +823,7 @@ defmodule Hob.Windows do
     call_native(state.native, :close, entry.id)
 
     if is_nil(entry.opener) do
-      Logger.error(
-        "[hob] window #{describe(entry)} could not be restarted: " <> CrashReport.format(reason)
-      )
+      log_reason("[hob] window #{describe(entry)} could not be restarted: ", reason)
     end
 
     answer(entry.opener, entry, {:error, reason})
@@ -742,7 +846,7 @@ defmodule Hob.Windows do
   defp answer(:request, entry, {:error, reason}), do: log_not_opened(entry, reason)
 
   defp log_not_opened(entry, reason) do
-    Logger.error("[hob] window #{describe(entry)} did not open: " <> CrashReport.format(reason))
+    log_reason("[hob] window #{describe(entry)} did not open: ", reason)
   end
 
   # Opens that waited for the window to settle: they focus it now, or, once it is gone, the
@@ -890,10 +994,13 @@ defmodule Hob.Windows do
     timeout =
       if state.system_waits_until,
         do: div(time_left(state), 2 * asked.left),
-        else: state.close_timeout
+        else: answer_time(state)
 
     %{asked | timer: start_timer({:quit_timeout, asked.ref}, timeout)}
   end
+
+  defp answer_time(%{close_timeout: :infinity}), do: @quit_answer_ms
+  defp answer_time(state), do: state.close_timeout
 
   defp time_left(state), do: max(state.system_waits_until - now(), 0)
   defp now, do: System.monotonic_time(:millisecond)
@@ -935,7 +1042,12 @@ defmodule Hob.Windows do
         do: min(state.close_timeout, time_left(state)),
         else: state.close_timeout
 
-    Enum.reduce(ids, %{state | quit: {:closing, ids}}, fn id, state ->
+    # Before that the log says which one is killed.
+    patience = if timeout > @quit_patience_ms, do: start_timer(:quit_waits, @quit_patience_ms)
+
+    Enum.reduce(ids, %{state | quit: {:closing, ids}, quit_patience: patience}, fn id, state ->
+      # One that didn't answer is stuck, and won't end by itself.
+      timeout = if id in state.silent, do: min(timeout, answer_time(state)), else: timeout
       close_entry(state, state.windows[id], {true, timeout}, make_ref(), nil)
     end)
     |> stop_if_closed()
@@ -949,12 +1061,12 @@ defmodule Hob.Windows do
         do: fn -> state.native.quit_answer(:yes) end,
         else: fn -> :ok end
 
-    on_quit(
-      if(state.on_quit == :stop and mix_env() == :test, do: :log, else: state.on_quit),
-      answer
-    )
-
-    %{state | quit: nil, system_waits_until: nil}
+    cancel_timer(state.quit_patience)
+    how = if state.on_quit == :stop and mix_env() == :test, do: :log, else: state.on_quit
+    on_quit(how, answer)
+    # While the app stops no window opens any more.
+    quit = if how == :stop, do: state.quit
+    %{state | quit: quit, quit_patience: nil, system_waits_until: nil}
   end
 
   defp stop_if_closed(state), do: state
@@ -1054,9 +1166,10 @@ defmodule Hob.Windows do
       entry.asks != %{} ->
         call_native(state.native, :close, entry.id)
 
-        Logger.error(
+        log_reason(
           "[hob] window #{describe(entry)} crashed while it was asked to close, and stays " <>
-            "closed. Reason: " <> CrashReport.format(entry.crash || reason)
+            "closed. Reason: ",
+          entry.crash || reason
         )
 
         gone(state, entry)
@@ -1075,7 +1188,7 @@ defmodule Hob.Windows do
   defp call_native(native, function, id) do
     case apply(native, function, [id]) do
       {:error, reason} when reason != :unknown_window ->
-        native_failed(function, id, CrashReport.format(reason))
+        native_failed(function, id, fn -> CrashReport.format(reason) end)
 
       {:error, :unknown_window} ->
         :unknown_window
@@ -1085,11 +1198,18 @@ defmodule Hob.Windows do
     end
   catch
     kind, reason ->
-      native_failed(function, id, CrashReport.format_caught(kind, reason, __STACKTRACE__))
+      stacktrace = __STACKTRACE__
+      native_failed(function, id, fn -> CrashReport.format_caught(kind, reason, stacktrace) end)
   end
 
   defp native_failed(function, id, failure) do
-    Logger.error("[hob] Hob.Native.#{function}/1 failed for window #{id}: " <> failure)
+    {failure, metadata} = CrashReport.report(failure)
+
+    Logger.error(
+      "[hob] Hob.Native.#{function}/1 failed for window #{id}: " <> failure,
+      metadata
+    )
+
     :failed
   end
 
@@ -1102,9 +1222,10 @@ defmodule Hob.Windows do
       record_restart(entry.restarts, state.max_restarts, state.restart_window_ms, now)
 
     if allowed? do
-      Logger.error(
+      log_reason(
         "[hob] window #{describe(entry)} crashed and is being restarted; its assigns are lost. " <>
-          "Reason: " <> CrashReport.format(reason)
+          "Reason: ",
+        reason
       )
 
       kept = call_native(state.native, :keep, entry.id)
@@ -1122,10 +1243,10 @@ defmodule Hob.Windows do
           crash: nil
       })
     else
-      Logger.error(
+      log_reason(
         "[hob] window #{describe(entry)} crashed after #{state.max_restarts} restarts in " <>
-          "#{state.restart_window_ms} ms and is being given up on. Reason: " <>
-          CrashReport.format(reason)
+          "#{state.restart_window_ms} ms and is being given up on. Reason: ",
+        reason
       )
 
       call_native(state.native, :close, entry.id)

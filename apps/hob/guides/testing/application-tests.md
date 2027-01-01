@@ -4,6 +4,174 @@ Renderer-independent tests prove Elixir application behavior without compiling
 or loading GPUI. They are the default for state transitions, callbacks,
 validation, snapshots, topology, event policy, and supervised integration.
 
+An app of `Hob.Window`s and one of `Hob.View`s are tested with the same `use Hob.Test` and mostly the
+same helpers. The first part of this guide is for windows, the second for views.
+
+## Test a window
+
+Take this window:
+
+```elixir
+defmodule MyApp.Counter do
+  use Hob.Window
+
+  alias Hob.Socket
+
+  @impl Hob.Window
+  def mount(args, _session, socket) do
+    {:ok, Socket.assign(socket, count: Map.get(args, :count, 0), name: "", saved: nil)}
+  end
+
+  @impl Hob.Window
+  def render(assigns) do
+    ~HOB"""
+    <div class="flex flex-col gap-2 p-4">
+      <text id="count">Count: {@count}</text>
+      <Hob.UI.button id="add" label="Add" on_click={:add} />
+      <Hob.UI.input id="name" label="Name" value={@name} on_change={:name} />
+      <Hob.UI.button id="save" label="Save" disabled={@name == ""} on_click={:save} />
+    </div>
+    """
+  end
+
+  @impl Hob.Window
+  def handle_info({:click, :add, %{modifiers: [:shift]}}, socket),
+    do: {:noreply, Socket.update(socket, :count, &(&1 + 10))}
+
+  def handle_info({:click, :add, _info}, socket),
+    do: {:noreply, Socket.update(socket, :count, &(&1 + 1))}
+
+  def handle_info({:change, :name, name}, socket),
+    do: {:noreply, Socket.assign(socket, :name, name)}
+
+  def handle_info({:click, :save, _info}, socket) do
+    name = socket.assigns.name
+    {:noreply, Socket.start_async(socket, :save, fn -> String.upcase(name) end)}
+  end
+
+  def handle_info(:reset, socket), do: {:noreply, Socket.assign(socket, :count, 0)}
+
+  @impl Hob.Window
+  def handle_async(:save, {:ok, saved}, socket),
+    do: {:noreply, Socket.assign(socket, :saved, saved)}
+
+  @impl Hob.Window
+  def handle_close(%{assigns: %{name: ""}} = socket), do: {:close, socket}
+  def handle_close(socket), do: {:stay, socket}
+end
+```
+
+This is a test of it:
+
+```elixir
+defmodule MyApp.CounterTest do
+  use Hob.Test, async: true
+
+  test "adds" do
+    window = open_window!(MyApp.Counter, %{count: 1})
+
+    click(window, :add)
+    assert assigns(window).count == 2
+    assert text(window) =~ "Count: 2"
+
+    window |> click(:add, modifiers: [:shift]) |> send_view(:reset)
+    assert assigns(window).count == 0
+  end
+
+  test "saves the name, and stays open while there is one" do
+    window = open_window!(MyApp.Counter)
+    assert find!(tree(window), id: "save").attrs.disabled
+
+    window |> change(:name, "Ada") |> click(:save) |> await_async()
+    assert assigns(window).saved == "ADA"
+
+    assert close_window(window) == :open
+    change(window, :name, "")
+    assert close_window(window) == :closed
+  end
+end
+```
+
+`open_window!/3` runs the real thing: a `Hob.Windows`, and a process for the window. Only the screen
+is missing. `Hob.Test.Native` stands there, so nothing native is built or loaded.
+
+| Helper | What it does |
+|---|---|
+| `open_window!(module, args, opts)` | Opens a window; `args`, a map, go to `mount/3`, and `:session` and `:title` are options |
+| `click(window, tag)`, `change(window, tag, value)` | What `on_click={tag}` and `on_change={tag}` send. Menu items and shortcuts are clicked by their tag too |
+| `press_shortcut(window, "primary-s")` | Presses a shortcut, of `shortcuts/1` or of a menu item |
+| `dispatch(window, {:change, tag, value})` | Any event an element sends, in the shape `handle_info/2` gets |
+| `send_view(window, message)` | An ordinary message, as from a timer or `Phoenix.PubSub` |
+| `assigns(window)`, `text(window)`, `tree(window)` | The state, the words, and the elements, for `find/2`, `find!/2` and `all/2` |
+| `await_async(window)` | Waits until the tasks of `start_async/3` have ended |
+| `await_window(window, &(&1.count > 2))` | Waits for something another process causes |
+| `close_window(window)` | The close button: `:closed`, or `:open` if `handle_close/1` refused |
+| `focused(window)` | The element `focus/2` gave the focus |
+| `answer_dialog(window, tag, {:ok, paths})` | What the user does in the dialog of `open_files/3`, `open_folders/3` or `save_file/3`; also `:cancelled` |
+| `announced(window)` | What `announce/3` had screen readers say |
+| `quit_app(window)` | Quit in the menus: `:quit`, or `:open` if a window refused |
+| `window!(window, name)` | Another window of the app, such as one a click has opened |
+
+What to know:
+
+- **The helpers wait.** Each returns once the window has handled what it was sent and rendered. You
+  need no `Process.sleep/1`. What a task or another process does later has to be waited for, with
+  `await_async/2` or `await_window/3`.
+- **The tag must be there.** `click(window, :sav)` raises, and lists the tags the window has. So does a
+  click on something that is disabled. To click what a person would look for, give the element:
+  `click(window, find!(tree(window), id: "save"))`.
+- **What is shut can't be read or clicked**: the content of a closed dialog, popover or menu, a folded
+  part of an accordion, a sidebar that is away, anything `hidden`. `text/1` leaves it out, and a click
+  in it raises and says what is closed. So open it first, as a person would. `tree/1` still has it.
+  What the pointer makes visible, as with `invisible group-hover:visible`, isn't text, and can be
+  clicked.
+- **Behind an open dialog the window's shortcuts and menu items rest,** as on the screen, unless they have
+  `in_dialog: true`. `press_shortcut/2` and `click/3` raise for them.
+- **An event must be one the element sends.** `dispatch(window, {:keydown, :find, "k"})` raises and says
+  that it is `%{key: "k"}`. A choice must be offered and enabled, a row must be there, and a checkbox
+  only changes to what it isn't. `select` in a menu also sends the `{:change, tag, false}` with which
+  the menu closes.
+- **A callback that raises fails the test,** with its own exception and line. So does an event that no
+  clause of `handle_info/2` takes, a wrong return value and a tree that can't be drawn. In the app the
+  window logs these and keeps its state. To test that, use `assert_raise`, and then `assigns(window)`.
+  If a window fails while no helper waits for it, the next helper raises. So end a test with a look,
+  such as `assigns(window)`: after the last helper nobody would notice. `terminate/2` counts too, but
+  only when the test closes the window with `close_window/1`.
+- **A list isn't asked for its rows.** On a screen a list with `on_range` sends that event as soon as it
+  is open, for the rows that fit. Here you send it: `range(window, :rows, 0, 20)`.
+- **Tests can run at the same time**: each has a `Hob.Windows` of its own.
+- **A name of your own.** If a helper clashes with a function of your test, leave it out:
+  `use Hob.Test, async: true, except: [text: 1]`.
+- **Where elements are isn't known here**, nor what is scrolled away or behind something else. That is for
+  [the same window drawn by GPUI](native-tests.html).
+
+### Several windows
+
+```elixir
+window = open_window!(MyApp.Library)
+note = window |> click({:open, 7}) |> window!("note 7")
+other = open_window!(MyApp.Settings, %{}, in: window, name: :settings)
+```
+
+`:in` opens a window beside another, in the same `Hob.Windows`.
+
+### An app that starts its own windows
+
+Have the app take the native side from its configuration:
+
+```elixir
+# lib/my_app/application.ex
+{Hob.Windows, name: MyApp.Windows, native: Application.fetch_env!(:my_app, :native)}
+
+# config/config.exs
+config :my_app, native: if(config_env() == :test, do: Hob.Test.Native, else: Hob.Native.GPUI)
+```
+
+Then `window!(MyApp.Windows, :main)` is the app's own window. Such tests share it, so they
+can't be `async: true`.
+
+## Test an application of views
+
 Use asynchronous ExUnit where the application under test permits it:
 
 ```elixir
@@ -93,7 +261,8 @@ background-process behavior deterministic without running timers in a test.
 
 Application tests should own:
 
-- `mount/1`, `handle_event/3`, `handle_info/2`, and window callback behavior;
+- `mount/1`, `handle_event/3`, `handle_info/2`, and window callback behavior, of a view and of a
+  `Hob.Window`;
 - controlled assigns and authoritative rerenders;
 - schema, template, and payload validation;
 - snapshot topology and dynamic windows;

@@ -12,7 +12,7 @@ defmodule Hob.Native.GPUI.ShortcutsTest do
 
     for {tag, key, priority, repeat} <-
           Shortcuts.to_payload(%{menus: menus, shortcuts: shortcuts}),
-        do: {Tag.decode(tag), key, priority, repeat}
+        do: {elem(Tag.decode(tag), 1), key, priority, repeat}
   end
 
   test "the items that can be chosen come first, then the window's own" do

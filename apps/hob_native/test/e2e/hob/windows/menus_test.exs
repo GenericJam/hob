@@ -14,21 +14,29 @@ defmodule Hob.Windows.MenusE2ETest do
     @moduledoc "Has the `:menus` it is given and a field. `{:set, assigns}` changes any."
     use Hob.Window
 
+    @defaults %{text: "", focus: 0, close: :close, asking: false, shortcuts: []}
+
     @impl Hob.Window
     def mount(args, _session, socket),
-      do: {:ok, assign(socket, Map.merge(%{text: "", focus: 0, close: :close}, args))}
+      do: {:ok, assign(socket, Map.merge(@defaults, args))}
 
     @impl Hob.Window
     def render(assigns) do
       ~HOB"""
       <div id="all" class="flex flex-col w-full h-full bg-white text-black">
         <Hob.UI.input id="field" label="Text" focus_request={@focus} value={@text} on_change={:text} />
+        <Hob.UI.Overlay.dialog id="ask" open={@asking} title="Really delete?" on_change={:asking}>
+          <:content><text>It is gone then.</text></:content>
+        </Hob.UI.Overlay.dialog>
       </div>
       """
     end
 
     @impl Hob.Window
     def menus(assigns), do: assigns.menus
+
+    @impl Hob.Window
+    def shortcuts(assigns), do: assigns.shortcuts
 
     @impl Hob.Window
     def handle_close(socket) do
@@ -98,6 +106,50 @@ defmodule Hob.Windows.MenusE2ETest do
     # What is disabled can't be chosen, and Escape leaves the menus.
     press(~w(alt+f n Escape alt+f m o Escape Escape Escape))
     assert clicked() == []
+  end
+
+  @tag x11()
+  test "an item that is disabled or gone does nothing in a menu that is still open", %{
+    windows: windows
+  } do
+    file = fn items -> [{"File", items ++ [item("Print", :print)]}] end
+    editor = open_editor(windows, file.([item("Open", :open)]))
+
+    for menus <- [file.([item("Open", :open, disabled: true)]), file.([])] do
+      set(windows, editor, %{menus: file.([item("Open", :open)])})
+      press(~w(alt+f))
+      set(windows, editor, %{menus: menus})
+      press(~w(o))
+      assert clicked() == []
+      press(~w(Escape Escape alt+f p))
+      assert clicked() == [:print]
+    end
+  end
+
+  @tag x11()
+  test "behind a dialog the page's keys rest, and Close and the dialog's own go on", %{
+    windows: windows
+  } do
+    items = [item("Save", :save, key: "primary-s"), item("Yes", :yes, key: "f5", in_dialog: true)]
+    shortcuts = [{"delete", :trash}, {"r", :r, priority: :window}, {"y", :y, in_dialog: true}]
+    args = %{shortcuts: shortcuts, close: :stay}
+    editor = open_editor(windows, [{"File", items}, :window], args)
+    keys = ~w(ctrl+s F5 Delete r y ctrl+w)
+
+    press(keys)
+    assert clicked() == [:save, :yes, :trash, :r, :y]
+    assert_received :asked_to_close
+
+    set(windows, editor, %{asking: true})
+    press(keys)
+    assert clicked() == [:yes, :y]
+    assert_received :asked_to_close
+
+    press(~w(Escape))
+    assert_receive {:heard, {:change, :asking, false}}, 5_000
+    set(windows, editor, %{asking: false})
+    press(~w(ctrl+s Delete))
+    assert clicked() == [:save, :trash]
   end
 
   @tag x11()
@@ -187,7 +239,7 @@ defmodule Hob.Windows.MenusE2ETest do
     args = %{tag: :all, stay: false}
     {:ok, before, _pid} = open(windows, :before, Told, args)
     Linux.move_window!(Linux.window_id!("before"), 500, 0)
-    top = element(before, "all").y
+    top = top(before, "before")
 
     {:ok, runtime} = Backend.start_runtime()
     {:ok, lines} = Hob.Display.Native.menu_lines([{"File", [{"Save", "save", nil}]}])
@@ -200,7 +252,17 @@ defmodule Hob.Windows.MenusE2ETest do
     # They are drawn above the contents of a window, at once and in every later one.
     {:ok, _} = Backend.set_menus(runtime, lines)
     {:ok, later, _pid} = open(windows, :later, Told, args)
-    assert element(later, "all").y == top
-    refute eventually(fn -> element(before, "all").y != top end, 20)
+    assert top(later, "later") == top
+    refute eventually(fn -> top(before, "before") != top end, 20)
+  end
+
+  # How far down the contents of a `Told` begin.
+  defp top(id, title) do
+    {:ok, runtime} = GPUI.runtime(id)
+
+    # Only the frames after this say where things are, and a window that nothing happens to draws none.
+    {:ok, _layout} = Backend.inspect_layout(runtime, id)
+    Linux.resize!(Linux.window_id!(title), 410, 300)
+    element(id, "all").y
   end
 end

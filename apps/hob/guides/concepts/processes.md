@@ -104,6 +104,9 @@ over those after `use Hob.Window`.
 where it was when it was last closed, on the displays there are. Opening a name that is open focuses that window. From inside a window use
 `Hob.Socket.open_window/5`, `focus_window/2` and `close_window/2`.
 
+[Application tests](application-tests.html) shows how to test one, without a screen, and
+[Inspecting a running app](inspector.html) how to look at it and drive it while it runs.
+
 ## What to know
 
 - **Requests wait for the callback.** `start_async`, `open_window` and the others happen, in
@@ -118,6 +121,8 @@ where it was when it was last closed, on the displays there are. Opening a name 
   clauses you don't need.
 - **To refuse an edit, change nothing.** After a `{:change, tag, value}` the tree is sent even
   if it is the same, and the field goes back to it.
+- **`on_submit={tag}` arrives as `{:submit, tag, value}`,** and so for every other event:
+  [Events of a window](events.md) has them all.
 - **A tag is any term,** and comes back as it was: `on_click={{:open, path}}`. `on_click={nil}` is
   no click at all.
 - **A slow window gets every edit, late.** The field shows what is typed at once. The window's
@@ -166,7 +171,7 @@ are left. The reason in full is in the log.
 Two exceptions keep their message everywhere, and come as they are. They hold names from the app's code
 and no value. `Hob.Template.MissingAssignError` is a `@name` that isn't in the assigns.
 `Hob.Element.RefusedError` is an element that waits for an event it never gets, as `on_click` on a
-`<text>`, or one that can't work in a window yet, as a dropdown menu.
+`<text>`, or one that can't work in a window yet, as an image by reference.
 
 ## Closing
 

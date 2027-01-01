@@ -240,5 +240,5 @@ defmodule Hob.Windows.ContractE2ETest do
     for number <- numbers, do: {:ok, _ok} = Backend.inject_event(runtime, click(id, number))
   end
 
-  defp click(id, tag), do: %{type: :click, window_id: id, event: Tag.encode(tag)}
+  defp click(id, tag), do: %{type: :click, window_id: id, event: Tag.encode(:click, tag)}
 end

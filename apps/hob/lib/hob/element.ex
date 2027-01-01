@@ -26,14 +26,19 @@ defmodule Hob.Element do
     %{element | attrs: attrs}
   end
 
-  @doc "Converts an element tree into plain serializable maps/lists."
+  @doc """
+  Converts an element tree into plain serializable maps/lists.
+
+  A text needn't be UTF-8, as the name of a file isn't always: what isn't is shown as `\uFFFD`. An ID
+  must be, and raises `Hob.Element.RefusedError`: it would come back as another one.
+  """
   @spec to_payload(t() | child()) :: map() | String.t()
   def to_payload(%__MODULE__{} = element) do
     validate_component_ids!(element)
     payload(element)
   end
 
-  def to_payload(text) when is_binary(text), do: text
+  def to_payload(text) when is_binary(text), do: shown(text)
   def to_payload(value) when is_number(value) or is_atom(value), do: to_string(value)
 
   def to_payload(value) do
@@ -52,6 +57,7 @@ defmodule Hob.Element do
       |> name_live_region()
       |> validated_primitive_attrs()
       |> normalize_class_attr(element.type)
+      |> refuse_unreadable_names!(element.type)
       |> attrs_to_payload()
       |> put_extension_version(element.type)
 
@@ -67,7 +73,7 @@ defmodule Hob.Element do
 
   # `Hob.Window.Tree` has named them by now. A `Hob.View` would get a click it can't read.
   defp refuse_tags!(%__MODULE__{type: type, attrs: attrs} = element) do
-    for {on, name} <- Hob.Event.Tag.names(), {^on, tag} when tag != nil <- attrs do
+    for {on, tag} when tag != nil <- attrs, name = Hob.Event.Tag.native_name(on, type) do
       raise ArgumentError, "#{on} on a #{type} is for a Hob.Window; a Hob.View takes #{name}"
     end
 
@@ -273,6 +279,36 @@ defmodule Hob.Element do
 
   defp collect_component_ids(_primitive, ids), do: ids
 
+  # The native side takes only UTF-8.
+  defp shown(text), do: if(String.valid?(text), do: text, else: String.replace_invalid(text))
+
+  # What the native side compares, or gives back in an event.
+  @names MapSet.new(
+           [:drag_image | Hob.Schema.id_attributes()] ++ Keyword.values(Hob.Event.Tag.names())
+         )
+  # Of these the value is the ID of a choice, and not a text.
+  @choices [:ui_dropdown_menu_item, :ui_select, :ui_combobox, :ui_radio_group, :ui_tabs]
+
+  defp refuse_unreadable_names!(attrs, type) do
+    for {key, value} <- attrs, name <- names(key, value, type) do
+      if is_binary(name) and not String.valid?(name) do
+        raise Hob.Element.RefusedError,
+              "#{key} on a #{type} isn't UTF-8. Only a text may be anything, for it isn't " <>
+                "given back. A file's path belongs in the tag, which carries any bytes"
+      end
+    end
+
+    attrs
+  end
+
+  defp names(:value, value, type) when type in @choices, do: [value]
+
+  defp names(:options, options, type) when type in @choices and is_list(options),
+    do: Enum.map(options, &(is_map(&1) && &1[:value]))
+
+  defp names(:runs, runs, :ui_rich_text) when is_list(runs), do: Enum.map(runs, & &1.link)
+  defp names(key, value, _type), do: if(key in @names, do: List.wrap(value), else: [])
+
   defp attrs_to_payload(attrs) do
     attrs
     |> Enum.map(fn
@@ -353,7 +389,16 @@ defmodule Hob.Element do
     end)
   end
 
-  defp attr_value_to_payload(value) when is_tuple(value), do: Tuple.to_list(value)
+  defp attr_value_to_payload(value) when is_tuple(value),
+    do: value |> Tuple.to_list() |> Enum.map(&if(is_binary(&1), do: shown(&1), else: &1))
+
+  defp attr_value_to_payload(value) when is_binary(value), do: shown(value)
+
+  # An option of a select, or a paint command.
+  defp attr_value_to_payload(value) when is_map(value) and not is_struct(value) do
+    Map.new(value, fn {key, item} -> {key, if(is_binary(item), do: shown(item), else: item)} end)
+  end
+
   defp attr_value_to_payload(value), do: value
 
   defp map_struct_values(struct) do

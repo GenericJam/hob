@@ -30,8 +30,12 @@ and for a shortcut. A shortcut without a menu item goes in `shortcuts/1`
 ([Commands and keyboard shortcuts](commands-and-shortcuts.md)).
 A tag is an atom, a number, bytes (a string, or a path that isn't UTF-8), or a tuple of those.
 
-Items take `:key`, `:checked`, `:disabled`, `:icon`, `:letter` and `:os_action`; submenus take
-`:disabled`, `:icon` and `:letter`. `[]` means no menu bar; a Mac still shows the app menu.
+Items take `:key`, `:checked`, `:disabled`, `:icon`, `:letter`, `:os_action` and `:in_dialog`; submenus
+take `:disabled`, `:icon` and `:letter`. `[]` means no menu bar; a Mac still shows the app menu.
+
+While a dialog is open in the window, items that send a click are grey, unless they have
+`in_dialog: true` ([Commands and keyboard shortcuts](commands-and-shortcuts.md)). An item that the window
+disables or removes while its menu is open does nothing when it is chosen.
 
 ## What hob adds
 
@@ -65,6 +69,7 @@ window through `handle_close/1`, and Quit asks every window before it stops the 
 (`Hob.Windows.quit/1`).
 
 On Windows and Linux Alt goes to the bar, Alt with a letter opens a menu, and a letter chooses in it.
+The arrow that points at a submenu goes into it: Left, when there was only room on the left.
 Icons aren't drawn yet; the log says so once.
 
 To name one of these in another language, or put it elsewhere, write an item with the tag `:about`,

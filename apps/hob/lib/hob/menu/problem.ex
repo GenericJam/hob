@@ -26,6 +26,7 @@ defmodule Hob.Menu.Problem do
     repeated_option: "An option is given more than once; the first counts.",
     bad_checked: "The option checked: must be true or false.",
     bad_disabled: "The option disabled: must be true or false.",
+    bad_in_dialog: "The option in_dialog: must be true or false.",
     bad_icon: "The option icon: must be an atom or a non-empty string; there is no icon.",
     bad_letter:
       "The option letter: must be one letter or digit that a keyboard types by itself; hob finds one.",

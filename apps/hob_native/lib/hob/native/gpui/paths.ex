@@ -7,7 +7,7 @@ defmodule Hob.Native.GPUI.Paths do
   def to_payload(kind, tag, options) do
     %{
       kind: kind,
-      tag: Tag.encode(tag),
+      tag: Tag.encode(kind, tag),
       multiple: options.multiple,
       button: options.button,
       directory: options.directory || home(),

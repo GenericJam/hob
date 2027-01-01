@@ -12,7 +12,8 @@ defmodule Hob.Native do
   focus every key that types or edits.
 
   A tree is what `Hob.Element.to_payload/1` makes. What waits for a click or an edit has its tag in
-  it (`Hob.Event.Tag`): any term, which comes back as it was.
+  it (`Hob.Event.Tag`): any term, which comes back as it was. Every text in it is UTF-8, whatever the app
+  gave.
 
   Each window has a queue of its own, and a count of the events drained from it. A frame given
   to `c:update/2` counts as drawn after every event drained up to that call: the native side
@@ -25,8 +26,9 @@ defmodule Hob.Native do
   with `{:change, tag, value}` may hold anything back. No other event is sure to be answered.
 
   A queue has no limit. A click or an edit that was left out would be lost without a word, so a
-  window that is slow gets every one of them, late. Only a move may take the place of an older one
-  that is still waiting, as of a pointer or something dragged; none of the events below is one.
+  window that is slow gets every one of them, late. Only what says how things are now may take the
+  place of an older one that is still waiting: a `:move` of the pointer, a `:drag_over` of files, and a `:bounds`, `:scroll`,
+  `:range`, `:selection`, `:viewport`, `:caret` or `:geometry` with the same tag. All others come, and in their order.
 
   ## Events in the queue
 
@@ -34,15 +36,84 @@ defmodule Hob.Native do
 
   ### From an element
 
+  `tag` is the term the frame gave the element for this kind of event. The third element is what was
+  entered or chosen, or `info`: a map of facts about what happened, which is always there and may be
+  empty. New facts go into the map.
+
+  With `info`:
+
     * `{:click, tag, %{modifiers: modifiers}}` - a click on an element, a menu item chosen, or a
-      shortcut pressed. `tag` is the term the frame gave it, a list of the keys held is always
-      there, and `[]` is a plain click. The keys are `:primary` (Command on a Mac, Ctrl
-      elsewhere), `:ctrl` (on a Mac only), `:alt` and `:shift`. Those of a shortcut aren't held
-      beside it, so a shortcut always has `[]`. `repeat: true` is there too if a shortcut's key
-      is held down and this isn't the first time.
-    * `{:change, tag, value}` - the user edited a control. `value` is the new value. A dialog's
-      open state is a value like any other: closing one is `{:change, tag, false}`, and it waits
-      for the answer.
+      shortcut pressed. A list of the keys held is always there, and `[]` is a plain click. The keys
+      are `:primary` (Command on a Mac, Ctrl elsewhere), `:ctrl` (on a Mac only), `:alt` and
+      `:shift`. Those of a shortcut aren't held beside it, so a shortcut always has `[]`.
+      `repeat: true` is there too if a shortcut's key is held down and this isn't the first time.
+    * `{:confirm, tag, %{}}` - Enter in a dialog, while no control in it has the focus.
+    * `{:focus, tag, %{}}` and `{:blur, tag, %{}}` - a field or button got the focus, or lost it.
+    * `{:range, tag, %{first: first, last: last}}` - a list needs these rows, counted from 0,
+      without `last`. It is asked when the list is first drawn, when its tag changes, and again as it
+      scrolls. Two numbers, however long the list is.
+    * `{:pointer, tag, %{phase: phase, x: x, y: y, width: width, height: height}}` - the primary
+      button on the element. `phase` is `:down`, `:move` while it is held, or `:up`. `x` and `y` count
+      from the element's top left and go on outside of it, `width` and `height` are its size. Each
+      `:down` is followed by one `:up`, unless the element goes first.
+    * `{:bounds, tag, %{x: x, y: y, width: width, height: height}}` - where the element is in the
+      window, when it is first drawn, each time that changes, and when the tag does. The same goes for
+      `:scroll`, `:viewport`, `:caret` and `:geometry`.
+    * `{:scroll, tag, info}` - a `<scroll>` moved, or its size or content did: `offset_y`,
+      `max_offset_y`, `viewport_height` and `content_height`.
+    * `{:keydown, tag, %{key: key}}` and `{:keyup, tag, %{key: key}}` - a key in a `<text_input>`:
+      what it types, or its name, as `"a"`, `"A"` or `"escape"`.
+    * `{:drag_start, tag, %{drag_id: drag_id}}` and `{:drag_end, tag, %{drag_id: drag_id}}` - an
+      element with a `drag_id` is being dragged, and was let go, wherever that was.
+    * `{:drag_over, tag, %{drag_id: drag_id, side: side}}` - it is over this element now, over the
+      half that is `:before` or `:after` its middle.
+    * `{:drop, tag, %{drag_id: drag_id, side: side}}` - it was dropped on this element.
+    * `{:drag_enter, tag, %{paths: paths, x: x, y: y}}`, `{:drag_over, tag, %{x: x, y: y}}`,
+      `{:drag_leave, tag, %{x: x, y: y}}` and `{:drop, tag, %{paths: paths, x: x, y: y}}` - files of
+      another program, over a drop target and dropped on it. `x` and `y` count from the top left of
+      the window.
+      Paths are binaries and needn't be UTF-8. On X11 they are what the other program gave, byte for
+      byte. macOS and Windows have names that are no text only by mistake: macOS brings those
+      changed, Windows leaves them out. A drag over Wayland isn't taken if the other program wrote such
+      a name without escaping it. A drop of more than 100,000 files, or 16 MiB of paths, has
+      `refused: :too_large` in place of `paths`, and no `:drag_enter` came before it.
+    * `{:copy, tag, %{}}` - a text was put on the clipboard.
+    * `{:paste, tag, %{text: text, paths: paths}}` - what is on the clipboard, asked for by a button.
+      `text` is `nil` if there is none. `paths` are the files that were copied, on macOS and Windows.
+      macOS may give their names as `text` too. On Linux they aren't asked for: if the file manager
+      offers the names as a text as well, that is what comes. Of more than 16 MiB, or
+      100,000 files, it is `%{refused: :too_large}`.
+
+  From a `<text_surface>`, all with the `:revision` of its `Hob.Text.Buffer`:
+
+    * `{:transaction, tag, %{transaction: transaction, revision: revision}}` - the user edited the
+      text. It is in the buffer already, and `revision` is the one it made. Nothing waits for an
+      answer, unlike after a `:change`.
+    * `{:selection, tag, %{selections: selections, revision: revision}}` - what is selected.
+    * `{:viewport, tag, %{viewport: viewport, revision: revision}}` - the rows on the screen.
+    * `{:caret, tag, %{caret: caret, revision: revision}}` - where the caret is in the window.
+    * `{:geometry, tag, %{ranges: ranges, revision: revision}}` - where the `geometry_ranges` are.
+    * `{:hit, tag, %{position: position, revision: revision}}` - the place in the text of a click.
+
+  Lengths are in the points of the template, the unit of `w-[100px]`.
+
+  With a value:
+
+    * `{:change, tag, value}` - the user edited a control. `value` is the new value. The row chosen
+      in a list is a value like any other, and so is a dialog's open state: closing one is
+      `{:change, tag, false}`, and it waits for the answer.
+    * `{:submit, tag, text}` - Enter in a text field, with the whole text.
+    * `{:search, tag, text}` - what is typed in the search field of a combobox.
+    * `{:release, tag, number}` - a slider was let go, after its changes.
+    * `{:select, tag, value}` - an item of a dropdown menu was chosen.
+    * `{:activate, tag, id}` - a row was opened, with Enter or a double click, after the change that
+      chose it.
+    * `{:toggle, tag, id}` - a branch of a tree is to be folded or unfolded.
+    * `{:sort, tag, column_id}` - the head of a column was clicked.
+    * `{:cell_change, tag, [row_id, column_id]}` - another cell of a table was chosen.
+    * `{:link, tag, link}` - a link in rich text was followed.
+    * `{:file, tag, result}` - the file the user picked: `{:ok, %{name: name, data: data}}`,
+      with the name as a binary like any path, `:cancelled` or `{:error, reason}`.
 
   ### From a dialog for files
 
@@ -120,6 +191,12 @@ defmodule Hob.Native do
   shows that frame's value. What was typed and not handled is lost. A new process can't tell whose
   text it was.
 
+  The new process is told again what is told only when it changes: the first frame brings the
+  `:range` of each list, and `:bounds`, `:scroll`, `:viewport`, `:caret` and `:geometry`, as in a new
+  window. It isn't told what is as it was, such as which field has the focus. Something can end that it
+  never heard begin: an element that was being dragged brings its `:drop` and `:drag_end`, without a
+  `:drag_start`. That `:drag_end` has the tag of the picture in which the drag began.
+
   The close button always works. Until the next process has called `c:open/4`, it is told to the
   one that called `c:keep/1`, as `{:hob_close_request, window_id}`.
 
@@ -142,6 +219,12 @@ defmodule Hob.Native do
 
   `c:open/4` doesn't ask for the focus. On Linux the window manager may give it to a new window all
   the same, and then that is told like any other.
+
+  ## Tools
+
+  `Hob.Inspector` looks at a window and drives it through `c:tool/3`, with the requests `Hob.Display`
+  has for the same. Both functions for it are optional. A stand-in without them has windows with a tree
+  and assigns, and nothing on a screen.
 
   ## Who calls what, on which thread
 
@@ -226,7 +309,52 @@ defmodule Hob.Native do
 
   @type element_event ::
           {:click, tag :: term(), %{:modifiers => [modifier()], optional(:repeat) => true}}
+          | {:confirm | :focus | :blur, tag :: term(), %{}}
           | {:change, tag :: term(), value :: term()}
+          | {:submit | :search | :select | :link, tag :: term(), String.t()}
+          | {:activate | :toggle | :sort, tag :: term(), id :: String.t()}
+          | {:cell_change, tag :: term(), [id :: String.t()]}
+          | {:release, tag :: term(), number()}
+          | {:range, tag :: term(), %{first: non_neg_integer(), last: non_neg_integer()}}
+          | {:pointer, tag :: term(),
+             %{
+               phase: :down | :move | :up,
+               x: number(),
+               y: number(),
+               width: number(),
+               height: number()
+             }}
+          | {:bounds, tag :: term(),
+             %{x: number(), y: number(), width: number(), height: number()}}
+          | {:scroll, tag :: term(),
+             %{
+               offset_y: number(),
+               max_offset_y: number(),
+               viewport_height: number(),
+               content_height: number()
+             }}
+          | {:keydown | :keyup, tag :: term(), %{key: String.t()}}
+          | {:drag_start | :drag_end, tag :: term(), %{drag_id: String.t()}}
+          | {:drag_over | :drop, tag :: term(), %{drag_id: String.t(), side: :before | :after}}
+          | {:drag_enter | :drop, tag :: term(), %{paths: [binary()], x: number(), y: number()}}
+          | {:drop, tag :: term(), %{refused: :too_large, x: number(), y: number()}}
+          | {:drag_over | :drag_leave, tag :: term(), %{x: number(), y: number()}}
+          | {:copy, tag :: term(), %{}}
+          | {:transaction, tag :: term(),
+             %{transaction: Hob.Text.Transaction.t(), revision: non_neg_integer()}}
+          | {:selection, tag :: term(),
+             %{selections: [Hob.Text.Selection.t()], revision: non_neg_integer()}}
+          | {:viewport, tag :: term(),
+             %{viewport: Hob.Text.Viewport.t(), revision: non_neg_integer()}}
+          | {:caret, tag :: term(),
+             %{caret: Hob.Text.CaretGeometry.t(), revision: non_neg_integer()}}
+          | {:geometry, tag :: term(),
+             %{ranges: [Hob.Text.RangeGeometry.t()], revision: non_neg_integer()}}
+          | {:hit, tag :: term(), %{position: Hob.Text.Position.t(), revision: non_neg_integer()}}
+          | {:paste, tag :: term(), %{text: String.t() | nil, paths: [binary()]}}
+          | {:paste, tag :: term(), %{refused: :too_large}}
+          | {:file, tag :: term(),
+             {:ok, %{name: binary(), data: binary()}} | :cancelled | {:error, String.t()}}
 
   @type window_event ::
           {:window, :close_request}
@@ -242,6 +370,14 @@ defmodule Hob.Native do
           fullscreen: boolean(),
           scale: float()
         }
+
+  @typedoc """
+  An event as `c:drain/1` gives it. One that holds what was typed into a masked field is marked by the
+  native side, which is the only one that knows: the field can be gone from the tree by the time its
+  window gets the event. The app gets the event without the mark. Tools and logs show the kind and the
+  tag, and never the value.
+  """
+  @type drained :: event() | {:masked, element_event()}
 
   @typedoc "`:unknown_window` means that no window with this ID is open for the caller."
   @type error :: {:error, :unknown_window | term()}
@@ -307,7 +443,7 @@ defmodule Hob.Native do
   Any error ends the window's process, which loses the user's unsaved work: the notice is used up,
   so the window would never hear another event. A lock that is held is to be waited for.
   """
-  @callback drain(window_id()) :: {:ok, [event()]} | error()
+  @callback drain(window_id()) :: {:ok, [drained()]} | error()
 
   @doc """
   Brings the window to the front and asks the system to give it the focus.
@@ -362,4 +498,26 @@ defmodule Hob.Native do
   been closed already.
   """
   @callback close(window_id()) :: :ok | error()
+
+  @doc """
+  The requests `c:tool/3` can answer here, such as `:inspect_layout`. One that can't work in this
+  build or on this system, such as `:capture_window` without window capture, isn't among them.
+  """
+  @callback tools() :: [atom()]
+
+  @doc """
+  Answers a tool. `request` and `args` are a callback of `Hob.Display` and its arguments after the
+  display and the window: `tool(7, :capture_window, [[rect: {0, 0, 10, 10}]])`.
+
+  One is not a display's: `:generation`, without arguments, is the number of the window's newest tree.
+  A layout has the number of the tree that was drawn, so that a tool can tell which one it shows.
+
+  `:clock`, `:environment` and `:observe_input` are about the app, and any of its windows will do.
+  `:observe_input` answers with the input of the window that is given. Any process may call this,
+  and it may take long.
+  """
+  @callback tool(window_id(), request :: atom(), args :: [term()]) ::
+              :ok | {:ok, term()} | {:error, term()}
+
+  @optional_callbacks tools: 0, tool: 3
 end

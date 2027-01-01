@@ -69,7 +69,6 @@ pub(crate) struct Request<'a> {
 
 /// The request, off the BEAM's terms.
 pub(crate) struct Asked {
-    kind: &'static str,
     tag: String,
     ask: Ask,
 }
@@ -81,22 +80,17 @@ impl Request<'_> {
             multiple: self.multiple,
             button: self.button.clone(),
         };
-        let (kind, ask) = if self.kind == atoms::open_files() {
-            ("open_files", open(false))
+        let ask = if self.kind == atoms::open_files() {
+            open(false)
         } else if self.kind == atoms::open_folders() {
-            ("open_folders", open(true))
+            open(true)
         } else {
-            let ask = Ask::Save {
+            Ask::Save {
                 directory: path_of(self.directory.as_slice()),
                 name: self.name.clone(),
-            };
-            ("save_file", ask)
+            }
         };
-        Ok(Asked {
-            kind,
-            tag: self.tag,
-            ask,
-        })
+        Ok(Asked { tag: self.tag, ask })
     }
 }
 
@@ -118,7 +112,7 @@ pub(crate) fn ask_for_window(
     cx: &mut gpui::App,
 ) {
     let chosen = show(asked.ask, cx);
-    let (kind, event) = (asked.kind, asked.tag);
+    let event = asked.tag;
     cx.foreground_executor()
         .spawn(async move {
             let answer = match chosen.await {
@@ -140,7 +134,6 @@ pub(crate) fn ask_for_window(
                     &runtime,
                     NativeEvent::Paths {
                         window_id,
-                        kind: kind.to_string(),
                         event,
                         answer,
                     },
@@ -178,7 +171,6 @@ fn path_of(bytes: &[u8]) -> PathBuf {
 pub(crate) fn encode_paths_event<'a>(
     env: Env<'a>,
     window_id: u64,
-    kind: String,
     event: String,
     answer: Answer,
 ) -> NifResult<Term<'a>> {
@@ -203,10 +195,6 @@ pub(crate) fn encode_paths_event<'a>(
         &[
             (atoms::type_atom().encode(env), atoms::paths().encode(env)),
             (atoms::window_id().encode(env), window_id.encode(env)),
-            (
-                atoms::kind().encode(env),
-                Atom::from_str(env, &kind)?.encode(env),
-            ),
             (atoms::event().encode(env), event.encode(env)),
             (atoms::value().encode(env), answer),
         ],

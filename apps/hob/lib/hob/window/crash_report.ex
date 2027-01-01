@@ -45,27 +45,15 @@ defmodule Hob.Window.CrashReport do
       do: "#{inspect(exception)}: #{message}"
   end
 
-  @ui_events [
-    :click,
-    :change,
-    :submit,
-    :select,
-    :focus,
-    :blur,
-    :keydown,
-    :keyup,
-    :drop,
-    :command,
-    :menu,
-    :scroll,
-    :pointer,
-    :open_files,
-    :open_folders,
-    :save_file,
-    :window,
-    :appearance,
-    :ui_scale
-  ]
+  # What an element sends, and what comes from elsewhere or not yet.
+  @ui_events Hob.Event.Tag.kinds() ++
+               [
+                 :command,
+                 :menu,
+                 :window,
+                 :appearance,
+                 :ui_scale
+               ]
 
   # `$` keeps it in `scrub_process/0`.
   @shown :"$hob_reasons_shown"
@@ -80,6 +68,33 @@ defmodule Hob.Window.CrashReport do
   @doc "What `show_reasons/1` was last given in this process."
   @spec reasons_shown?() :: boolean()
   def reasons_shown?, do: Process.get(@shown, false)
+
+  @doc """
+  Runs `fun`, in which failures are reported as in production: for what a person typed into a masked
+  field, which nobody may read, the developer included.
+  """
+  @spec without_reasons((-> result)) :: result when result: term()
+  def without_reasons(fun) do
+    shown? = reasons_shown?()
+    show_reasons(false)
+
+    try do
+      fun.()
+    after
+      show_reasons(shown?)
+    end
+  end
+
+  @doc """
+  What `format` returns, for a log, and the metadata to log it with. The metadata says how the reason
+  reads in production, for what is kept in files (`Hob.Inspector.Log.for_files/1`).
+  """
+  @spec report((-> String.t())) :: {String.t(), Logger.metadata()}
+  def report(format) do
+    reason = format.()
+    in_files = without_reasons(format)
+    {reason, if(in_files == reason, do: [], else: [hob_reason: {reason, in_files}])}
+  end
 
   @doc "A window's name for a log. In production its atoms only: the rest can be what a person typed."
   @spec name(term()) :: term()
@@ -222,9 +237,6 @@ defmodule Hob.Window.CrashReport do
   def message({:hob_events, id}) when is_integer(id), do: {:hob_events, id}
   def message({:"$gen_cast", request}), do: {:"$gen_cast", message(request)}
   def message({:"$gen_call", _from, request}), do: {:"$gen_call", :redacted, message(request)}
-
-  # The key itself, not a tag from the source.
-  def message({event, _key}) when event in [:keydown, :keyup], do: {event, :redacted}
 
   def message({event, tag}) when event in @ui_events do
     {event, tag(tag)}

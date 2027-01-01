@@ -41,7 +41,7 @@ defmodule Hob.Native.GPUI.Menus do
      %{
        label: item.label,
        letter: letter(item),
-       tag: Tag.encode(item.tag),
+       tag: Tag.encode(:click, item.tag),
        key: item.key,
        checked: item.checked,
        disabled: item.disabled,

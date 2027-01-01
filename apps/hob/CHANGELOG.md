@@ -6,16 +6,53 @@
 
 - `open_files/3`, `open_folders/3` and `save_file/3` in a `Hob.Window` show the system's dialog. The
   answer comes as `{:open_files, tag, answer}` with `{:ok, paths}`, `:cancelled` or `{:error, reason}`,
-  and the window goes on meanwhile. `announce/3` has screen readers say a text. (#65)
+  and the window goes on meanwhile. `announce/3` has screen readers say a text. `Hob.Test` has
+  `answer_dialog/3` and `announced/1` for them. (#65)
+- `shortcuts/1`: a window's shortcuts described from its assigns. Each sends a click with its
+  tag, and so does the shortcut of a menu item. (#62)
+- A window is told when the system goes dark, when it is minimized, maximized or fullscreen, and
+  where it is. Opened with `remember: :main` it comes back where it was; the name can be any
+  term a window's name can be. (#17, #62)
+- A focused text field keeps all its editing keys, word movement too, whatever shortcut or command
+  has them. On a dark Linux desktop the first window is dark from the start.
+- `Hob.Socket.focus/2` gives an element the focus by its `id`. In development the log names an `id`
+  that isn't there. (#83)
+- `Hob.Windows.quit/1` asks every window whether the app may stop, and stops it if all agree. (#67)
+- Windows show the menus of `menus/1`: in a bar with letters for Alt on Windows and Linux, and in the
+  system's menu bar on a Mac. (#65)
+- While a dialog is open in a `Hob.Window`, its shortcuts and the menu items that send a click rest.
+  `in_dialog: true` keeps one. (#65)
+- `Hob.Test` has `press_shortcut/2`, `focused/1` and `quit_app/1` for a `Hob.Window`, and `Hob.Inspector.menus/2` and
+  `menu/3` take its menus. (#65)
+- The windows of `Hob.Window` are on the screen: `Hob.Native.GPUI` in `hob_native` shows them. A window
+  stays on the screen while its process is restarted. What it can't do yet is refused by name. (#12)
+- `on_click={tag}` and `on_change={tag}` in `~HOB`, with any term as the tag.
 - `use Hob.Window, title: "To-do", size: {420, 560}`: the options of `Hob.Window.Options` are the
   window's own, and what it is opened with wins. They were ignored. Any other option is a compile
   error that names the right ones. (#83)
 - `use Hob.Window` imports what `Hob.Socket` has for a socket: `assign`, `update`, `assign_new`,
   `start_async`, `cancel_async`, `open_window`, `focus_window` and `close_window`. (#83)
 - A window's name is any term, such as `{:details, id}`, but no integer, which is a window's ID. (#83)
+- Every event of every element reaches a `Hob.Window`, each under its own name: `on_submit={tag}` arrives as
+  `{:submit, tag, text}`, and so do `on_range`, `on_drop`, `on_transaction` and the others. The guide
+  "Events of a window" has the table. (#63)
+- `<list>` and `<item>` can be dragged and take a drop, as a `<div>` can: `drag_id`, `on_drop` and the
+  others, or `phx-item-drop` in a `Hob.View`. (#63)
+- `Hob.Test.open_window!/3` opens a window in a test, without a screen or drawn by GPUI. `click/3`,
+  `change/4`, `assigns/2`, `tree/2` and others take it, and a callback that raises fails the
+  test. `Hob.Windows.observe/2` tells a tool what the windows handle. (#66)
+- `Hob.Inspector`, `mix hob.inspect`, the MCP server, flows and traces take a `Hob.Windows` as they
+  take a `Hob.Runtime`. Windows are found by name too, a busy one says so and holds up no other, and
+  `Hob.Native` has two optional functions for it, `tools/0` and `tool/3`. (#66)
 
 ### Changed
 
+- The README and the guide "Your first application" begin with a `Hob.Window`. `Hob.Application` and
+  `Hob.View` are described after it. (#83)
+- `on_click` and `on_change` on an element of a `Hob.View` raise when it is rendered. They are for
+  a `Hob.Window`; a view got an event it couldn't read, or none.
+- A control given without an event it needs, or with one it doesn't have, raises
+  `Hob.Element.RefusedError`, which names both. It was an `ArgumentError`.
 - `handle_event/3` in a `Hob.Window` is a compile error that shows the right form, and so are
   `handle_window_event/3`, `handle_params/3`, `handle_call/3`, `handle_cast/2` and
   `handle_continue/2`. Nothing ever called them. (#83)
@@ -65,6 +102,25 @@
 - `<div {@rest}>` is a compile error; the attributes were ignored.
 - The message about a value of the wrong shape says what kind of value it is, not the value, which can be the
   user's.
+- A text that is shown may hold any bytes, as the name of a file does: `\uFFFD` is drawn for what isn't
+  UTF-8. That goes for texts, labels, names for screen readers, values of fields and titles of windows. It
+  ended a `Hob.View`'s app. An ID or an event's name that isn't UTF-8 raises
+  `Hob.Element.RefusedError`, which names the attribute. (#63)
+- Up to 100,000 files can be dropped at once, and their paths are binaries that needn't be UTF-8. More than
+  64, or one such path, was refused without a word. A drop or a paste of more than that, or than 16 MiB,
+  isn't given, and `Hob.Transfer.Payload` says so in `refused`; a paste of more than 1 MiB looked like an
+  empty clipboard. Copied files are in `external_paths` of a paste on macOS and Windows. (#63)
+- The `name` of a file picked with `phx-file-read` is the system's own bytes, and needn't be UTF-8 on
+  Linux. What wasn't came as `\uFFFD`, so it wasn't the file's name. (#63)
+- `use Hob.Test` without `native:` no longer imports the helpers that only a native UI has: `press`,
+  `type`, `hover`, `focus`, `scroll`, `drag`, `resize`, `bounds`, `settle`, `advance`, `accessible` and
+  `aria_snapshot`. They clashed with a test's own helpers of these names. (#83)
+- In a `Hob.Window`, a dialog, popover or menu with a trigger and without `on_change` raises
+  `Hob.Element.RefusedError`. It never opened. (#66)
+- `use Hob.Test` imports new names: `open_window!`, `window!`, `close_window`, `text`, `await_window`,
+  `await_async`, `press_shortcut`, `focused`, `quit_app`, `answer_dialog` and
+  `announced`. A test module with a function `text/1` of its own no longer compiles. Leave the
+  helper out: `use Hob.Test, except: [text: 1]`. (#66)
 
 ### Fixed
 
@@ -74,6 +130,15 @@
 - A file that doesn't answer, as a pipe or one on a lost network drive, no longer stops all file
   access of the app when `Hob.Image.load/1` reads it or `Hob.Surface` starts a program in such a
   folder. The guide's example has it right now too. (#83)
+- `<%= expression %>` in `~HOB` works. It and any other EEx crashed the compiler; `<% %>` and EEx
+  blocks are now a compile error that says what to write. `<%!-- a comment --%>` draws nothing.
+- A syntax error in an expression of `~HOB` names the file. It said `nofile`.
+- An attribute without a value (`<UI.input multiline />`) is `true`. It crashed the compiler.
+
+## 0.1.0-rc.2 - 2026-12-31
+
+### Fixed
+
 - A secret given to a flow (`secrets:`, `--secret`) is also masked where `inspect/1` or JSON quotes it,
   and where a text was cut short in the middle of it. With a quote, a backslash or a line break in it, it
   stayed readable in the flow's errors, its trace, the output of `mix hob.smoke` and the JUnit file. (#78)
@@ -93,10 +158,6 @@
   couldn't find or click one. (#33)
 - `os_a11y` no longer reports a control the inspector knows and leaves out because it is scrolled out
   of view, or an unnamed region. (#33)
-- `<%= expression %>` in `~HOB` works. It and any other EEx crashed the compiler; `<% %>` and EEx
-  blocks are now a compile error that says what to write. `<%!-- a comment --%>` draws nothing.
-- A syntax error in an expression of `~HOB` names the file. It said `nofile`.
-- An attribute without a value (`<UI.input multiline />`) is `true`. It crashed the compiler.
 
 ## 0.1.0-rc.1 - 2026-12-31
 
@@ -160,34 +221,13 @@
   dialogs, `dialogs/2`, `modal`, `tab_order`, `covering/3`, and `dialog_close` stay
   accurate. (#127)
 
-### Changed
-
-- `on_click` and `on_change` on an element of a `Hob.View` raise when it is rendered. They are for
-  a `Hob.Window`; a view got an event it couldn't read, or none.
-- A control given without an event it needs, or with one it doesn't have, raises
-  `Hob.Element.RefusedError`, which names both. It was an `ArgumentError`.
-
 ### Added
 
-- hob's new core. What an app uses today is unchanged. Its windows are on the screen; menus,
-  plugins and surfaces have nothing native yet.
+- The Elixir half of hob's new core. Nothing native shows it yet: it has only met a stand-in
+  in hob's tests, and what an app uses today is unchanged.
   - `Hob.Window`, `Hob.Windows` and `Hob.Socket`: one process for each window, opened by name
-    and restarted if it dies. The window stays on the screen meanwhile. Native input arrives in
-    `handle_info/2`; a click is always `{:click, tag, info}`, with the keys held in `info`.
-    `Hob.Native.GPUI` in `hob_native` shows them. What it can't do yet is refused by name. (#12)
-  - `on_click={tag}` and `on_change={tag}` in `~HOB`, with any term as the tag.
-  - `shortcuts/1`: a window's shortcuts described from its assigns. Each sends a click with its
-    tag, and so does the shortcut of a menu item. (#62)
-  - A window is told when the system goes dark, when it is minimized, maximized or fullscreen, and
-    where it is. Opened with `remember: :main` it comes back where it was; the name can be any
-    term a window's name can be. (#17, #62)
-  - A focused text field keeps all its editing keys, word movement too, whatever shortcut or command
-    has them. On a dark Linux desktop the first window is dark from the start.
-  - `Hob.Socket.focus/2` gives an element the focus by its `id`. In development the log names an `id`
-    that isn't there. (#83)
-  - `Hob.Windows.quit/1` asks every window whether the app may stop, and stops it if all agree. (#67)
-  - Windows show the menus of `menus/1`: in a bar with letters for Alt on Windows and Linux, and in the
-    system's menu bar on a Mac. (#65)
+    and restarted if it dies. Native input arrives in `handle_info/2`; a click is always
+    `{:click, tag, info}`, with the keys held in `info`.
   - `Hob.Menu`: menus described in `menus/1`, checked, and completed with each system's
     standard items. A menu with a mistake in it is still shown, without what can't work.
   - `Hob.History`: back and forward for a window or each pane, with each system's shortcuts.
@@ -198,8 +238,8 @@
 - `Hob.Storage`: the app's SQLite database through Ecto, updated when the app starts, first on a
   copy. Needs the optional dependency `ecto_sqlite3`. `Hob.Settings` keeps small settings in it,
   `Hob.WindowPlacement` where a window was, and `Hob.Paths` knows the app's folders. hob starts
-  the process of `Hob.Settings` itself; without a database it only waits. Under `Hob.Runtime` only
-  the size of a placement is of use.
+  the process of `Hob.Settings` itself; without a database it only waits. hob can't open a
+  window at a place yet, so of a placement only the size is of use.
 - `Hob.Native` is the behaviour the native half has to implement. `available?/0` is in it, as
   before.
 - `Hob.Application.Icon` gains optional `:small_source`, `default_small_source/0`

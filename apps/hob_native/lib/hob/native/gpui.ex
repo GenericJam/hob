@@ -4,8 +4,8 @@ defmodule Hob.Native.GPUI do
 
       children = [{Hob.Windows, native: Hob.Native.GPUI, name: MyApp.Windows, app_name: "Notes"}]
 
-  A window's `c:Hob.Window.render/1` returns what `~HOB` makes, with `on_click={tag}` and
-  `on_change={tag}` (`Hob.Event.Tag`). GPUI starts with the first window that opens. It is one per
+  A window's `c:Hob.Window.render/1` returns what `~HOB` makes, with `on_click={tag}`,
+  `on_change={tag}` and the others of `t:Hob.Native.element_event/0`. GPUI starts with the first window that opens. It is one per
   VM, and `Hob.Display.Native` uses the same: started beside the windows, without a window of its
   own, that sets the app's theme, fonts, name and icon for these windows too.
 
@@ -16,15 +16,6 @@ defmodule Hob.Native.GPUI do
   What asks for one of these fails to render, and the log says which it was, or a warning says so
   once. No control looks alive and does nothing.
 
-  ### Events
-
-  A window hears of clicks, shortcuts, changes, the request to close, and how it is: dark mode, its
-  state and its place. A tree that asks for another event,
-  with `phx-submit` or `phx-scroll` for example, fails to render. So does one with a control that
-  would need one: `Hob.UI.tree/1`, a dropdown menu with an item to choose, a drop target or
-  something to drag, a list or table that loads as it scrolls, a column that sorts, a link in rich
-  text, a button that copies, pastes or picks a file, and a multi-line input whose Enter submits.
-
   ### Pictures
 
   Images by `Hob.ResourceRef`, and with them streams. A tree with one fails to render;
@@ -32,12 +23,14 @@ defmodule Hob.Native.GPUI do
 
   ### Menus and dialogs
 
-  The icons of menu items. A warning says so once. A dialog for files can't show only some types of
-  file.
+  A menu bar on Windows and Linux in a build without the component library; the shortcuts of its items
+  work. The icons of menu items. A warning says so once. A dialog for files
+  can't show only some types of file.
 
   ### Tools
 
-  `Hob.Inspector` sees none of these windows. With `HOB_INSPECT=1` a warning says so.
+  `Hob.Inspector` and `mix hob.inspect` see these windows, and drive them. They can't answer a file
+  dialog, and there is no UI scale to work with.
 
   ### Quitting
 
@@ -51,7 +44,9 @@ defmodule Hob.Native.GPUI do
 
   require Logger
 
+  alias Hob.Element.RefusedError
   alias Hob.Native.Backend
+  alias Hob.Native.Controls
   alias Hob.Native.Environment
   alias Hob.Native.GPUI.Events
   alias Hob.Native.GPUI.Gaps
@@ -59,6 +54,7 @@ defmodule Hob.Native.GPUI do
   alias Hob.Native.GPUI.Paths
   alias Hob.Native.GPUI.Places
   alias Hob.Native.GPUI.Shortcuts
+  alias Hob.Native.Tools
 
   @default_size {800, 600}
 
@@ -81,7 +77,9 @@ defmodule Hob.Native.GPUI do
       root: %{tree: frame.tree}
     }
 
-    with :ok <- Backend.window_process_open(window, place, Menus.to_payload(frame.menus)),
+    opened = Backend.window_process_open(window, place, Menus.to_payload(frame.menus))
+
+    with :ok <- name_controls(opened, frame.tree),
          do: Gaps.warn_of_icons(window_id, frame.menus)
   end
 
@@ -94,9 +92,11 @@ defmodule Hob.Native.GPUI do
   @impl Hob.Native
   def update(window_id, frame) do
     menus = Menus.to_payload(frame.menus)
-    shortcuts = Shortcuts.to_payload(frame)
 
-    with :ok <- Backend.window_process_update(window_id, frame.tree, shortcuts, menus),
+    drawn =
+      Backend.window_process_update(window_id, frame.tree, Shortcuts.to_payload(frame), menus)
+
+    with :ok <- name_controls(drawn, frame.tree),
          do: Gaps.warn_of_icons(window_id, frame.menus)
   end
 
@@ -124,9 +124,7 @@ defmodule Hob.Native.GPUI do
   def quit_answer(answer), do: Backend.window_process_quit_answer(answer == :yes)
 
   @impl Hob.Native
-  def follow_focus(pid) do
-    with :ok <- Backend.window_process_follow_focus(pid), do: Gaps.warn_of_inspector()
-  end
+  def follow_focus(pid), do: Backend.window_process_follow_focus(pid)
 
   @impl Hob.Native
   def close(window_id) do
@@ -137,6 +135,51 @@ defmodule Hob.Native.GPUI do
       :ok
     end
   end
+
+  @of_a_window [
+    :inspect_layout,
+    :inspect_window,
+    :capture_window,
+    :inject_input,
+    :await_frame,
+    :await_frame_after,
+    :frame_token,
+    :frame_times,
+    :os_accessibility
+  ]
+  @of_the_app [
+    :generation,
+    :clock,
+    :environment,
+    :observe_input,
+    :inject_event
+  ]
+
+  @impl Hob.Native
+  def tools do
+    if Tools.capture_support() == :ok,
+      do: @of_a_window ++ @of_the_app,
+      else: (@of_a_window -- [:capture_window]) ++ @of_the_app
+  end
+
+  @impl Hob.Native
+  def tool(_window_id, :environment, [:ui_scale]), do: {:ok, %{ui_scale: 1.0, system: false}}
+
+  def tool(_window_id, :environment, [{:ui_scale, _scale}]),
+    do: {:error, "the windows of Hob.Native.GPUI have no UI scale yet"}
+
+  def tool(window_id, :generation, []), do: Backend.window_process_generation(window_id)
+
+  def tool(window_id, request, args) do
+    with {:ok, runtime} <- runtime(window_id) do
+      args = if request in @of_a_window, do: [window_id | args], else: args
+      apply(Tools, request, [runtime | args])
+    end
+  end
+
+  @doc "Whether the windows are never shown, as `Hob.Display.Native.headless?/0` says."
+  @spec headless?() :: boolean()
+  defdelegate headless?(), to: Environment
 
   @doc """
   How many events nobody saw, over all windows since the VM started: those that were waiting when
@@ -155,4 +198,16 @@ defmodule Hob.Native.GPUI do
   """
   @spec runtime(Hob.Native.window_id()) :: {:ok, reference()} | {:error, :unknown_window}
   def runtime(window_id), do: Backend.window_process_runtime(window_id)
+
+  # A library without controls says no more than this of a tree that has one.
+  defp name_controls({:error, :invalid_tree} = refused, tree) do
+    with {:ok, host} <- Backend.host_info(),
+         message when is_binary(message) <- Controls.refusal(tree, host) do
+      raise RefusedError, message
+    else
+      _another_cause -> refused
+    end
+  end
+
+  defp name_controls(drawn, _tree), do: drawn
 end

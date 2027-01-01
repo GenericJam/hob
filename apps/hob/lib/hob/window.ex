@@ -3,7 +3,8 @@ defmodule Hob.Window do
   What an app author writes: one window, run in a process of its own.
 
   `Hob.Windows` opens it, and `Hob.Native.GPUI` shows it; its docs say what is still missing there
-  that a `Hob.View` in `Hob.Runtime` has. The menus of `c:menus/1` are the largest piece.
+  that a `Hob.View` in `Hob.Runtime` has.
+  `Hob.Test.open_window!/3` opens it in a test, without a screen.
 
       defmodule MyApp.Todo do
         use Hob.Window, title: "To-do", size: {420, 560}
@@ -55,10 +56,11 @@ defmodule Hob.Window do
 
   @doc """
   The window's contents, in `~HOB`. `on_click={tag}` on an element that can be clicked, such as a
-  `<div>` or a `<button>`, and `on_change={tag}` on a control say what `c:handle_info/2` hears, with
-  any term as the tag. No other event reaches a window yet. A tree that waits for one that never
-  comes fails to render, and so does one with a control that would look alive and do nothing, as a
-  dropdown menu with items to choose. The log says which it was (`Hob.Element.RefusedError`).
+  `<div>` or a `<button>`, `on_change={tag}` on a control and so on say what `c:handle_info/2` hears,
+  with any term as the tag: `on_submit={tag}` is `{:submit, tag, value}`. `t:Hob.Native.element_event/0`
+  has them all. A tree that waits for one that never comes fails to render, and so does one with a
+  control that would look alive and do nothing, as a dropdown menu with items and no `on_select`. The
+  log says which it was (`Hob.Element.RefusedError`).
   """
   @callback render(assigns :: map()) :: tree()
 
@@ -122,8 +124,11 @@ defmodule Hob.Window do
   @doc """
   Cleans up as the window's process ends. The native window is closed first, unless the process
   crashed: then it stays for the next one, which starts once this is done. Doesn't run if
-  the window was never shown, or if its process was killed, as it is when it takes longer
-  than the `:close_timeout` of `Hob.Windows.start_link/1`.
+  the window was never shown, or if its process was killed.
+
+  It has the `:close_timeout` of `Hob.Windows.start_link/1`, 5 seconds by default, and is killed after
+  that; when the system ends the session it may have less. Work that takes longer belongs in another
+  process, which the app's supervisor waits for.
   """
   @callback terminate(reason :: term(), socket()) :: term()
 

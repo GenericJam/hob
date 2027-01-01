@@ -151,10 +151,10 @@ defmodule Hob.Window.Async do
   end
 
   defp log_failure(kind, reason, stacktrace) do
-    Logger.error(
-      "[hob] a start_async/3 task failed: " <>
-        CrashReport.format_caught(kind, reason, stacktrace)
-    )
+    {failure, metadata} =
+      CrashReport.report(fn -> CrashReport.format_caught(kind, reason, stacktrace) end)
+
+    Logger.error("[hob] a start_async/3 task failed: " <> failure, metadata)
   end
 
   defp stop(entry, reason) do

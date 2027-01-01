@@ -13,7 +13,8 @@ defmodule Hob.Window.Shortcuts do
           key: String.t(),
           tag: term(),
           priority: Hob.Command.priority(),
-          repeat: boolean()
+          repeat: boolean(),
+          in_dialog: boolean()
         }
 
   @type problem :: {path :: [non_neg_integer()], kind :: atom()}
@@ -32,9 +33,11 @@ defmodule Hob.Window.Shortcuts do
       "The key is Ctrl+Alt with a character, which types a sign on many keyboards; the shortcut stays.",
     shortcut_taken:
       "A menu item has this key, or a shortcut before this one; the shortcut is left out.",
-    bad_options: "The options must be a keyword list of :priority and :repeat; they are ignored.",
+    bad_options:
+      "The options must be a keyword list of :priority, :repeat and :in_dialog; they are ignored.",
     bad_priority: "The option priority: must be :control or :window; it is :control.",
-    bad_repeat: "The option repeat: must be true or false; the key's default is used."
+    bad_repeat: "The option repeat: must be true or false; the key's default is used.",
+    bad_in_dialog: "The option in_dialog: must be true or false; it is false."
   ]
 
   @doc "What a kind of problem means, in one sentence for a log. `nil` for any other atom."
@@ -70,7 +73,15 @@ defmodule Hob.Window.Shortcuts do
       {options, wrong} = options(options)
       warning = for {kind, _reason} <- List.wrap(Shortcut.warning(key, system)), do: kind
       wrong = Enum.map(warning ++ wrong, &{[index], &1})
-      shortcut = %{key: key, tag: tag, priority: options.priority, repeat: repeat?(key, options)}
+
+      shortcut = %{
+        key: key,
+        tag: tag,
+        priority: options.priority,
+        repeat: repeat?(key, options),
+        in_dialog: options.in_dialog
+      }
+
       {[shortcut], {MapSet.put(taken, key), wrong ++ problems}}
     else
       :none -> {[], {taken, problems}}
@@ -121,14 +132,20 @@ defmodule Hob.Window.Shortcuts do
     do: if(key in taken, do: {:problem, :shortcut_taken}, else: {:ok, key})
 
   defp options(options) do
-    if Keyword.keyword?(options) and Keyword.keys(options) -- [:priority, :repeat] == [] do
+    if Keyword.keyword?(options) and
+         Keyword.keys(options) -- [:priority, :repeat, :in_dialog] == [] do
       {priority, bad_priority} =
         one_of(options[:priority], [:control, :window], :control, :bad_priority)
 
       {repeat, bad_repeat} = one_of(options[:repeat], [true, false], nil, :bad_repeat)
-      {%{priority: priority, repeat: repeat}, bad_repeat ++ bad_priority}
+
+      {in_dialog, bad_in_dialog} =
+        one_of(options[:in_dialog], [true, false], false, :bad_in_dialog)
+
+      {%{priority: priority, repeat: repeat, in_dialog: in_dialog},
+       bad_in_dialog ++ bad_repeat ++ bad_priority}
     else
-      {%{priority: :control, repeat: nil}, [:bad_options]}
+      {%{priority: :control, repeat: nil, in_dialog: false}, [:bad_options]}
     end
   end
 

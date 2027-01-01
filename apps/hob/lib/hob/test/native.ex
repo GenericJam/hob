@@ -1,0 +1,407 @@
+defmodule Hob.Test.Native do
+  @moduledoc """
+  The native side of `Hob.Windows` in a test. It draws nothing.
+
+  `Hob.Test.open_window!/3` starts windows with it. To test an app that starts its own `Hob.Windows`,
+  have it take the native side from the configuration, and find a window with `Hob.Test.window!/2`:
+
+      # lib/my_app/application.ex
+      {Hob.Windows, name: MyApp.Windows, native: Application.fetch_env!(:my_app, :native)}
+
+      # config/config.exs
+      config :my_app, native: if(config_env() == :test, do: Hob.Test.Native, else: Hob.Native.GPUI)
+
+  Each `Hob.Windows` has one of its own, so tests can run at the same time. Everything but the
+  screen is as in the app: a process for each window, its queue of events, the focus, and what
+  becomes of a window whose process dies.
+  """
+
+  use GenServer
+
+  @behaviour Hob.Native
+
+  alias Hob.Window.CrashReport
+
+  # Where the coordinator and its windows have the process of this module.
+  @key {__MODULE__, :screen}
+
+  @typedoc "How a window is, once it has handled everything it was sent."
+  @type answer ::
+          {:ok,
+           %{
+             assigns: map(),
+             tree: term(),
+             menus: [map()],
+             shortcuts: [Hob.Window.Shortcuts.shortcut()],
+             asked_focus: String.t() | nil,
+             dialogs: [{Hob.Native.paths_kind(), tag :: term(), Hob.Native.paths_options()}],
+             announced: [String.t()],
+             async_count: non_neg_integer(),
+             frames: non_neg_integer(),
+             steps: non_neg_integer()
+           }}
+          | :closed
+          | {:died, reason :: term()}
+
+  # ── For Hob.Test ──────────────────────────────────────────────────────────
+
+  @doc false
+  @spec screen(GenServer.server()) :: {:ok, pid()} | :error
+  def screen(windows) do
+    with pid when is_pid(pid) <- GenServer.whereis(windows),
+         {_key, screen} when is_pid(screen) <- :erlang.process_info(pid, {:dictionary, @key}) do
+      {:ok, screen}
+    else
+      _none -> :error
+    end
+  end
+
+  @doc false
+  # Queues native events, or sends an ordinary message, and waits until the window has handled it.
+  # Also returns what went wrong in any window since this was last asked, oldest first.
+  @spec perform(
+          pid(),
+          Hob.Native.window_id(),
+          {:events, list()} | {:message, term()} | {:answer, tuple(), term()},
+          timeout()
+        ) ::
+          {answer(), [tuple()]}
+  def perform(screen, window_id, input, timeout),
+    do: GenServer.call(screen, {:perform, window_id, input}, timeout)
+
+  @doc false
+  # Waits until the window has handled more than `steps` things.
+  @spec await_step(pid(), Hob.Native.window_id(), non_neg_integer(), timeout()) :: :ok | :timeout
+  def await_step(screen, window_id, steps, timeout) do
+    GenServer.call(screen, {:await_step, window_id, steps}, timeout)
+  catch
+    :exit, {:timeout, _call} -> :timeout
+  end
+
+  @doc false
+  # Asks the windows to quit as the system does at log-out, which is told the answer.
+  @spec quit(pid(), timeout()) :: {:yes | :no, [tuple()]}
+  def quit(screen, timeout), do: GenServer.call(screen, {:quit, timeout}, 2 * timeout)
+
+  @doc false
+  @spec take_failures(pid()) :: [tuple()]
+  def take_failures(screen), do: GenServer.call(screen, :take_failures)
+
+  # ── Hob.Native ────────────────────────────────────────────────────────────
+
+  @impl Hob.Native
+  def follow_focus(windows) do
+    {:ok, screen} = GenServer.start_link(__MODULE__, windows)
+    Process.put(@key, screen)
+    :ok
+  end
+
+  @impl Hob.Native
+  def open(window_id, _options, _frame, notify) do
+    # The window's process was started by the coordinator.
+    [windows | _ancestors] = Process.get(:"$ancestors")
+    {:ok, screen} = screen(windows)
+    Process.put(@key, screen)
+    ask({:open, window_id, notify})
+  end
+
+  @impl Hob.Native
+  def update(window_id, _frame), do: ask({:update, window_id})
+
+  @impl Hob.Native
+  def drain(window_id), do: ask({:drain, window_id})
+
+  @impl Hob.Native
+  def keep(window_id), do: ask({:keep, window_id})
+
+  @impl Hob.Native
+  def focus(window_id), do: ask({:focus, window_id})
+
+  @impl Hob.Native
+  def focus_element(window_id, id), do: ask({{:focus_element, id}, window_id})
+
+  @impl Hob.Native
+  def ask_for_paths(window_id, kind, tag, options),
+    do: ask({{:ask_for_paths, {kind, tag, options}}, window_id})
+
+  @impl Hob.Native
+  def announce(window_id, text, _politeness), do: ask({{:announce, text}, window_id})
+
+  # A window opens where the system likes.
+  @impl Hob.Native
+  def displays, do: {:ok, []}
+
+  @impl Hob.Native
+  def quit_answer(answer) do
+    _not_followed = ask({:quit_answer, answer})
+    :ok
+  end
+
+  @impl Hob.Native
+  def close(window_id), do: ask({:close, window_id})
+
+  # Whoever has no screen comes after the coordinator has gone, and all windows with it. The app's
+  # `:on_quit` runs in a process that the coordinator has started for it.
+  defp ask(request) do
+    case Process.get(@key) || screen_of_parent() do
+      nil -> {:error, :unknown_window}
+      screen -> GenServer.call(screen, request, :infinity)
+    end
+  end
+
+  defp screen_of_parent do
+    with {:parent, parent} when is_pid(parent) <- Process.info(self(), :parent),
+         {:ok, screen} <- screen(parent),
+         do: screen,
+         else: (_none -> nil)
+  end
+
+  # ── GenServer ─────────────────────────────────────────────────────────────
+
+  # It never waits for a window or the coordinator: both wait for it.
+
+  @impl GenServer
+  def init(windows) do
+    Process.monitor(windows)
+    :ok = Hob.Windows.observe(windows, self())
+
+    {:ok,
+     %{
+       coordinator: windows,
+       windows: %{},
+       # The windows that have had the focus, the one that has it first.
+       focus: [],
+       # What went wrong and nobody was told of yet, newest first.
+       failures: [],
+       # The calls that wait for a window to answer, as
+       # `{window_id, process, from}`.
+       asked: :gen_server.reqids_new(),
+       # The calls that wait for a window's next step, as `{window_id, from}`.
+       awaiting: [],
+       # The calls that wait for what the windows say to quitting.
+       quitting: []
+     }}
+  end
+
+  @impl GenServer
+  def handle_call({:perform, id, input}, from, state) do
+    case state.windows do
+      %{^id => %{process: nil} = window} ->
+        {:noreply, put(state, id, %{window | later: [{input, from} | window.later]})}
+
+      %{^id => window} ->
+        {:noreply, perform_now(state, id, window, input, from)}
+
+      _closed ->
+        {:noreply, answer(state, from, :closed)}
+    end
+  end
+
+  def handle_call({:await_step, id, steps}, from, state) do
+    case state.windows do
+      %{^id => %{steps: ^steps}} -> {:noreply, %{state | awaiting: [{id, from} | state.awaiting]}}
+      _more_or_closed -> {:reply, :ok, state}
+    end
+  end
+
+  def handle_call({:quit, within_ms}, from, state) do
+    send(state.coordinator, {:hob_quit, :system, within_ms})
+    {:noreply, %{state | quitting: [from | state.quitting]}}
+  end
+
+  def handle_call({:quit_answer, answer}, _from, state) do
+    state = Enum.reduce(state.quitting, state, &answer(&2, &1, answer))
+    {:reply, :ok, %{state | quitting: []}}
+  end
+
+  def handle_call(:take_failures, _from, state),
+    do: {:reply, Enum.reverse(state.failures), %{state | failures: []}}
+
+  def handle_call({:open, id, process}, _from, state) do
+    case state.windows do
+      %{^id => %{process: nil, later: later} = kept} ->
+        window = %{kept | process: process, frames: kept.frames + 1, later: []}
+
+        {:reply, :ok,
+         later
+         |> Enum.reverse()
+         |> Enum.reduce(put(state, id, window), fn {input, from}, state ->
+           perform_now(state, id, state.windows[id], input, from)
+         end)}
+
+      %{^id => _open} ->
+        {:reply, {:error, :already_open}, state}
+
+      _new ->
+        window = %{
+          process: process,
+          queue: [],
+          frames: 1,
+          steps: 0,
+          later: [],
+          asked_focus: nil,
+          # The dialogs for files that are open, and what screen readers were given, oldest first.
+          dialogs: [],
+          announced: []
+        }
+
+        {:reply, :ok, put(state, id, window)}
+    end
+  end
+
+  def handle_call({request, id}, {caller, _tag}, state), do: of_window(request, id, caller, state)
+
+  defp of_window(request, id, caller, state) when request in [:drain, :update] do
+    case state.windows do
+      %{^id => %{process: ^caller} = window} ->
+        {reply, window} = of_its_own(request, window)
+        {:reply, reply, put(state, id, window)}
+
+      _not_its_own ->
+        {:reply, {:error, :unknown_window}, state}
+    end
+  end
+
+  defp of_window(_request, id, _caller, state) when not is_map_key(state.windows, id),
+    do: {:reply, {:error, :unknown_window}, state}
+
+  defp of_window(:keep, id, _caller, state),
+    do: {:reply, :ok, put(state, id, %{state.windows[id] | process: nil, queue: [], dialogs: []})}
+
+  defp of_window(:focus, id, _caller, state),
+    do: {:reply, :ok, give_focus(state, [id | List.delete(state.focus, id)])}
+
+  defp of_window({:focus_element, element}, id, _caller, state),
+    do: {:reply, :ok, put(state, id, %{state.windows[id] | asked_focus: element})}
+
+  defp of_window({:ask_for_paths, dialog}, id, _caller, state),
+    do: {:reply, :ok, update_in(state.windows[id].dialogs, &(&1 ++ [dialog]))}
+
+  defp of_window({:announce, text}, id, _caller, state),
+    do: {:reply, :ok, update_in(state.windows[id].announced, &(&1 ++ [text]))}
+
+  defp of_window(:close, id, _caller, state) do
+    {window, windows} = Map.pop!(state.windows, id)
+    state = give_focus(%{state | windows: windows}, List.delete(state.focus, id))
+
+    state =
+      Enum.reduce(window.later, state, fn {_input, from}, state ->
+        answer(state, from, :closed)
+      end)
+
+    {:reply, :ok, stepped(state, id)}
+  end
+
+  defp of_its_own(:drain, window), do: {{:ok, window.queue}, %{window | queue: []}}
+  defp of_its_own(:update, window), do: {:ok, %{window | frames: window.frames + 1}}
+
+  @impl GenServer
+  def handle_info({:hob_window, id, _pid, {:step, _step}}, state) do
+    state =
+      case state.windows do
+        %{^id => window} -> put(state, id, %{window | steps: window.steps + 1})
+        _closed -> state
+      end
+
+    {:noreply, stepped(state, id)}
+  end
+
+  def handle_info({:hob_window, id, _pid, went_wrong}, state),
+    do: {:noreply, %{state | failures: [{id, went_wrong} | state.failures]}}
+
+  def handle_info({:DOWN, _monitor, :process, pid, _reason}, %{coordinator: pid} = state),
+    do: {:stop, :normal, state}
+
+  def handle_info(message, state) do
+    case :gen_server.check_response(message, state.asked, true) do
+      {{:reply, info}, {id, _process, from}, asked} ->
+        {:noreply, answer(%{state | asked: asked}, from, how_it_is(info, state.windows[id]))}
+
+      {{:error, {:noproc, _server}}, {id, process, from}, asked} ->
+        {:noreply, ask_the_next(%{state | asked: asked}, id, process, from)}
+
+      {{:error, {reason, _server}}, {id, _process, from}, asked} ->
+        {:noreply, answer(%{state | asked: asked}, from, ended(reason, state.windows[id]))}
+
+      _no_answer ->
+        {:noreply, state}
+    end
+  end
+
+  # `process` was dead already. What the user did meanwhile was for a picture the next one doesn't
+  # know, and is dropped.
+  defp ask_the_next(state, id, process, from) do
+    nothing = {:events, []}
+
+    case state.windows do
+      %{^id => %{process: next} = window} when next in [nil, process] ->
+        put(state, id, %{window | later: [{nothing, from} | window.later]})
+
+      %{^id => window} ->
+        perform_now(state, id, window, nothing, from)
+
+      _closed ->
+        answer(state, from, :closed)
+    end
+  end
+
+  defp perform_now(state, id, window, input, from) do
+    window = give(window, id, input)
+    label = {id, window.process, from}
+    asked = :gen_server.send_request(window.process, :info, label, state.asked)
+    put(%{state | asked: asked}, id, window)
+  end
+
+  defp give(window, _id, {:events, []}), do: window
+
+  defp give(window, id, {:events, events}) do
+    if window.queue == [], do: send(window.process, {:hob_events, id})
+    %{window | queue: window.queue ++ events}
+  end
+
+  # Of two with the same kind and tag the older one.
+  defp give(window, id, {:answer, {kind, tag, _options} = dialog, answer}) do
+    window = %{window | dialogs: List.delete(window.dialogs, dialog)}
+    give(window, id, {:events, [{kind, tag, answer}]})
+  end
+
+  defp give(window, _id, {:message, message}) do
+    send(window.process, message)
+    window
+  end
+
+  defp answer(state, from, answer) do
+    GenServer.reply(from, {answer, Enum.reverse(state.failures)})
+    %{state | failures: []}
+  end
+
+  # It answered and has closed since.
+  defp how_it_is(_info, nil), do: :closed
+
+  defp how_it_is(info, window),
+    do:
+      {:ok,
+       Map.merge(info, Map.take(window, [:frames, :steps, :asked_focus, :dialogs, :announced]))}
+
+  defp ended(_reason, nil), do: :closed
+
+  defp ended(reason, _window),
+    do: if(CrashReport.stopped?(reason), do: :closed, else: {:died, reason})
+
+  defp stepped(state, id) do
+    {stepped, awaiting} = Enum.split_with(state.awaiting, &(elem(&1, 0) == id))
+    for {_id, from} <- stepped, do: GenServer.reply(from, :ok)
+    %{state | awaiting: awaiting}
+  end
+
+  defp give_focus(state, focus) do
+    focused = List.first(focus)
+
+    if focused != List.first(state.focus),
+      do: send(state.coordinator, {:hob_focus, focused})
+
+    %{state | focus: focus}
+  end
+
+  defp put(state, id, window), do: put_in(state.windows[id], window)
+end

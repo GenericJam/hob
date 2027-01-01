@@ -69,10 +69,9 @@ defmodule Hob.Codegen.Native.Event.Contract do
         {:Paths, "real-gpui",
          window ++
            [
-             kind: quote(do: String.t()),
              event: quote(do: String.t()),
              answer: quote(do: Answer.t())
-           ], :encode_paths_event, [:env, :window_id, :kind, :event, :answer]},
+           ], :encode_paths_event, [:env, :window_id, :event, :answer]},
         {:FocusMissed, "real-gpui", window ++ [id: quote(do: String.t())],
          :encode_focus_missed_event, [:env, :window_id, :id]},
         {:VirtualRange, "components",
