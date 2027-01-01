@@ -64,18 +64,19 @@ defmodule Hob.Components.Schema do
   """
   @spec controls(module()) :: %{atom() => Control.t()}
   def controls(module) do
-    for component <- Hob.Schema.Surfaces.components() ++ @components,
-        "ui_" <> name = Atom.to_string(component.tag),
-        function = String.to_atom(name),
-        Module.defines?(module, {function, 1}),
+    components =
+      Map.new(Hob.Schema.Surfaces.components() ++ @components, &{to_string(&1.tag), &1})
+
+    for {function, 1} <- Module.definitions_in(module, :def),
+        component = components["ui_#{function}"],
         into: %{} do
-      tag = component.tag
-      slots = for {slot, _needed} <- component.public_slots, do: {slot, part(:"#{tag}_#{slot}")}
-      {function, Control.from_component(component, slots, tag in @label_between_tags)}
+      slots =
+        for {slot, _needed} <- component.public_slots,
+            do: {slot, components["#{component.tag}_#{slot}"]}
+
+      {function, Control.from_component(component, slots, component.tag in @label_between_tags)}
     end
   end
-
-  defp part(tag), do: Enum.find(@components, &(&1.tag == tag))
 
   @doc "Defines public component option types from conventional declarations."
   defmacro define_component_option_types(definitions) do

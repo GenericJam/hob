@@ -143,7 +143,7 @@ defmodule Hob.Template.Control do
     case attributes ++ slots do
       [] -> nil
       [one] -> one
-      several -> Enum.join(Enum.drop(several, -1), ", ") <> " and " <> List.last(several)
+      several -> "#{several |> Enum.drop(-1) |> Enum.join(", ")} and #{List.last(several)}"
     end
   end
 end
