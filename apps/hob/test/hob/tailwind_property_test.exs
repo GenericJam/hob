@@ -5,7 +5,7 @@ defmodule Hob.TailwindPropertyTest do
   alias Hob.Tailwind
   alias Hob.TestSupport.Generators
 
-  @plain ~w(flex grid hidden relative flex-col items-center justify-between truncate border
+  @plain ~w(w-auto size-auto max-w-none mx-auto flex grid hidden relative flex-col items-center justify-between truncate border
             rounded-lg text-white text-xl bg-red-500 bg-red-500/50 leading-tight top-auto group)
   @prefixes ~w(w- h- size- min-w- max-h- basis- p- px- mt- gap- gap-x- top- inset-x- -top- -inset-
                -left- bg- text- border- rounded- leading- opacity- group/)

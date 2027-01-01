@@ -7,6 +7,7 @@ defmodule Hob.Template.Classes do
   assign, is known only when the window is drawn, and is looked at there.
   """
 
+  alias Hob.Element.Places
   alias Hob.Tailwind
   alias Hob.Tailwind.UnknownClass
 
@@ -16,20 +17,63 @@ defmodule Hob.Template.Classes do
     for {"class", value, meta} <- attrs,
         {text, line, column} <- written(value, meta),
         {class, row, at} <- unknown(text),
-        do: tell(Tailwind.policy(true), class, place(caller, line + row, column, row, at))
+        do:
+          tell(
+            Tailwind.policy(true),
+            UnknownClass.message(class),
+            place(caller, line + row, column, row, at)
+          )
 
     :ok
   end
 
-  defp tell(:keep, _class, _place), do: :ok
-  defp tell(:warn, class, place), do: IO.warn(UnknownClass.message(class), place)
-
-  defp tell(:error, class, place) do
-    raise CompileError,
-      file: place[:file],
-      line: place[:line],
-      description: UnknownClass.message(class)
+  @doc "Whether one of the classes written there makes the element scroll."
+  @spec scrolls?([tuple()]) :: boolean()
+  def scrolls?(attrs) do
+    Enum.any?(
+      for(
+        {"class", value, meta} <- attrs,
+        {text, _line, _column} <- written(value, meta),
+        do: text
+      ),
+      fn
+        text -> Places.scrolls?(Tailwind.normalize(text).style)
+      end
+    )
   end
+
+  @doc """
+  Warns of a class that makes an element scroll where it does nothing. `inside` says what is in the one that
+  is `called` so: `:scrolls` by itself, something `:inside` that can, or `nil`.
+  """
+  @spec refuse_scrolling([tuple()], {String.t(), :scrolls | :inside | nil}, Macro.Env.t()) :: :ok
+  def refuse_scrolling(attrs, {called, inside}, caller) do
+    for {"class", value, meta} <- attrs,
+        {text, line, _column} <- written(value, meta),
+        class <- String.split(text, ~r/\s+/, trim: true),
+        Places.scrolls?(Tailwind.normalize(class).style) do
+      instead =
+        case inside do
+          :scrolls -> ": it scrolls by itself"
+          :inside -> ~s(: put what is in it into a <div class="#{class}">)
+          nil -> ""
+        end
+
+      tell(Tailwind.policy(true), "#{class} does nothing on a #{called}#{instead}",
+        file: caller.file,
+        line: line,
+        module: caller.module
+      )
+    end
+
+    :ok
+  end
+
+  defp tell(:keep, _message, _place), do: :ok
+  defp tell(:warn, message, place), do: IO.warn(message, place)
+
+  defp tell(:error, message, place),
+    do: raise(CompileError, file: place[:file], line: place[:line], description: message)
 
   # Each once, with the line of the text it is in and how far into that line.
   defp unknown(text) do

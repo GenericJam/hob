@@ -35,6 +35,15 @@ defmodule Hob.Codegen.Native.Decoder do
     end
   end
 
+  # How many of something: at least one.
+  @spec count_value(term()) :: R.option(R.u16())
+  defrust count_value(term) do
+    case decode_as(term, R.u16()) do
+      {:ok, value} -> if value > 0, do: some(value), else: nil
+      {:error, _reason} -> nil
+    end
+  end
+
   # A `px` length is read in window points at the display's UI scale (`template_points`),
   # so every template length, from sizes and spacing to font sizes, grows with it.
   @spec px_value(term()) :: R.option(R.f32())
@@ -236,6 +245,16 @@ defmodule Hob.Codegen.Native.Decoder do
 
       {:error, reason} ->
         {:error, reason}
+    end
+  end
+
+  # Where an element that scrolls was written. 0 is nowhere.
+  @spec place_attr(term()) :: R.nif_result(R.u32())
+  defrust place_attr(term) do
+    case component_attr(term, Atoms.__place__()) do
+      {:ok, {:some, value}} -> {:ok, decode_as!(value, R.u32())}
+      {:ok, nil} -> {:ok, 0}
+      {:error, reason} -> {:error, reason}
     end
   end
 
