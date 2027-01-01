@@ -38,10 +38,35 @@ defmodule Hob.Examples.HobCheckTest do
     assert line =~ ~s(text in single: "日本é")
   end
 
+  test "the section, the box and the menu keep what was chosen", %{tmp_dir: tmp} do
+    runtime = start_check!([{"controls", "Controls", "Try."}], Path.join(tmp, "results.txt"))
+    send_to = fn id, attr, value -> change(runtime, attrs(runtime, id)[attr], value) end
+
+    send_to.("framework", :"phx-change", "Ash")
+    send_to.("sections", :"phx-change", ["details"])
+    assert %{framework: "Ash", expanded: ["details"]} = assigns(runtime)
+    assert %{value: "Ash"} = attrs(runtime, "framework")
+
+    press_button(runtime, "open-menu")
+    assert %{menu: true, pinned: true} = assigns(runtime)
+
+    send_to.("menu", :"phx-select", "pinned")
+    assert %{menu: false, pinned: false} = assigns(runtime)
+
+    press_button(runtime, "open-menu")
+    send_to.("menu", :"phx-select", "archive")
+    assert %{menu: false, pinned: false} = assigns(runtime)
+
+    press_button(runtime, "open-menu")
+    send_to.("menu", :"phx-change", false)
+    assert %{menu: false} = assigns(runtime)
+  end
+
+  defp attrs(runtime, id), do: (runtime |> tree() |> find!(id: id)).attrs
+
   # Sends what the button itself is set to send.
   defp press_button(runtime, id) do
-    %{attrs: attrs} = runtime |> tree() |> find!(id: id)
-    click(runtime, attrs[:"phx-click"])
+    click(runtime, attrs(runtime, id)[:"phx-click"])
   end
 
   defp start_check!(steps, results) do
