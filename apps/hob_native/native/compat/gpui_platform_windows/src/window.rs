@@ -861,17 +861,24 @@ impl PlatformWindow for WindowsWindow {
                 // bonus: this bug also doesn't manifest if you have vs attached to the process
                 // HOB PATCH: a mouse that doesn't move. Upstream presses Alt, which gives the
                 // keyboard to the menu bar, of this window or of the one that was in front.
-                let input = INPUT {
+                let mouse = INPUT {
                     r#type: INPUT_MOUSE,
                     Anonymous: INPUT_0 {
                         mi: MOUSEINPUT::default(),
                     },
                 };
-                unsafe { SendInput(&[input], std::mem::size_of::<INPUT>() as i32) };
-
-                // todo(windows)
-                // crate `windows 0.56` reports true as Err
-                unsafe { SetForegroundWindow(hwnd).as_bool() };
+                if !come_to_front(hwnd, &[mouse]) {
+                    // Only Alt ends a `LockSetForegroundWindow` of the program in front. With
+                    // another key in between, here one that no keyboard has, menu bars ignore it.
+                    const NO_KEY: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
+                    let alt = [
+                        key_input(VK_MENU, false),
+                        key_input(NO_KEY, false),
+                        key_input(NO_KEY, true),
+                        key_input(VK_MENU, true),
+                    ];
+                    come_to_front(hwnd, &alt);
+                }
             })
             .detach();
     }
@@ -1544,6 +1551,32 @@ fn register_drag_drop(window: &Rc<WindowsWindowInner>) -> Result<()> {
             .context("unable to register drag-drop event")?;
     }
     Ok(())
+}
+
+// HOB PATCH: these two, for `activate`.
+/// Sends `inputs`, after which Windows may allow it, and says whether it did.
+fn come_to_front(hwnd: HWND, inputs: &[INPUT]) -> bool {
+    unsafe {
+        SendInput(inputs, std::mem::size_of::<INPUT>() as i32);
+        SetForegroundWindow(hwnd).as_bool()
+    }
+}
+
+fn key_input(key: VIRTUAL_KEY, up: bool) -> INPUT {
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: key,
+                dwFlags: if up {
+                    KEYEVENTF_KEYUP
+                } else {
+                    KEYBD_EVENT_FLAGS(0)
+                },
+                ..Default::default()
+            },
+        },
+    }
 }
 
 fn calculate_window_rect(bounds: Bounds<DevicePixels>, border_offset: &WindowBorderOffset) -> RECT {

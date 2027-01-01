@@ -10,9 +10,10 @@ The published crate `gpui_platform_windows` 0.3.0 from crates.io, substituted th
   size it opens with. Upstream creates it at `CW_USEDEFAULT`, mostly on the primary display, and moves
   it. If the two displays have different scales, Windows sends `WM_DPICHANGED` on the way with a size
   multiplied by their ratio, and GPUI takes it: from 150 % to 100 % a window lost a third.
-- **A window comes to the front without an Alt** (`src/window.rs`, `activate`): Windows allows it only
-  after some input, so upstream presses Alt. That gives the keyboard to the menu bar, hob's or that of
-  the program in front. Here it is a mouse that doesn't move.
+- **A window comes to the front without an Alt** (`src/window.rs`, `activate`, `come_to_front`): Windows
+  allows it only after some input, so upstream presses Alt. That gives the keyboard to the menu bar,
+  hob's or that of the program in front. Here it is a mouse that doesn't move. If the program in front
+  has locked its place (`LockSetForegroundWindow`), which only Alt ends, it is Alt with an unused key.
 - **The UUID of a display is its monitor's** (`src/display.rs`, `display_name`): made from the device
   path of the monitor. Upstream makes it from `\\.\DISPLAY1`, a number that Windows gives out anew, so
   two displays could change places, and a remembered window opened on the other one.

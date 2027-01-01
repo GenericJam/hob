@@ -3141,7 +3141,7 @@ fn activate_gpui_window(
         .get(&key)
         .ok_or_else(|| "unknown_window".to_string())?;
     if focus {
-        // Takes focus. On Windows gpui's activate presses a synthetic Alt (SendInput) so
+        // Takes focus. On Windows gpui's activate sends a synthetic input (SendInput) so that
         // SetForegroundWindow is allowed from the background.
         cx.activate(true);
     }
