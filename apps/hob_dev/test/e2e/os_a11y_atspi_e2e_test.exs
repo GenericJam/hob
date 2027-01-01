@@ -1,3 +1,5 @@
+Code.require_file("../../../hob_native/test/support/desktop/things_to_click.exs", __DIR__)
+
 defmodule Hob.DevServer.OSA11yATSPIE2ETest do
   # The controlled-form example's AT-SPI tree on Linux, read over its inspector endpoint
   # (`os_a11y`) and compared with aria_snapshot.
@@ -10,6 +12,7 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
 
   alias Hob.DevServer.{Apps, Launcher}
   alias Hob.Inspector.Client
+  alias Hob.TestSupport.ThingsToClick
 
   @moduletag :e2e
   @moduletag :capture_log
@@ -48,6 +51,7 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
 
   @root Path.expand("../../../..", __DIR__)
   @form "mix run --no-halt apps/hob/examples/getting_started/04_controlled_form.exs"
+  @things "mix run --no-halt apps/hob_native/test/support/desktop/things_to_click_app.exs"
   @dialog "mix run --no-halt apps/hob_native/test/support/desktop/dialog_app.exs"
 
   @controls "mix run --no-halt apps/hob_native/test/support/desktop/controls_app.exs"
@@ -311,6 +315,50 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
     assert {:ok, result} = Client.request(endpoint, command, args, 60_000)
     result
   end
+
+  # `test_helpers_test.exs` clicks in the same windows and compares with the inspector: so what a
+  # screen reader says can be used is what hears a click. AccessKit's adapter for Linux says it of
+  # some roles only (#124): when this fails for the others, it has learned to.
+  @said ~w(checkbox listbox)
+  @never_said ~w(button option row tree treeitem)
+
+  test "a screen reader hears that something is disabled just where the inspector says so" do
+    with_atspi_bus(fn env ->
+      with_app(@things, "things-atspi", env, fn endpoint ->
+        windows =
+          for {args, number} <- Enum.with_index(ThingsToClick.all(), 1), not told_hidden?(args) do
+            request = %{"window" => Integer.to_string(number), "format" => "tree"}
+            said = usable(request!(endpoint, "os_a11y", request)["nodes"])
+            seen = usable(request!(endpoint, "aria_snapshot", request)["nodes"])
+            %{args: args, said: said, seen: seen}
+          end
+
+        assert for(
+                 %{said: said, seen: seen} = row <- windows,
+                 only(said, @said) != only(seen, @said),
+                 do: row
+               ) == []
+
+        said = Enum.flat_map(windows, & &1.said)
+        assert {"checkbox", "Box", :disabled} in said and {"listbox", "Code", :disabled} in said
+        assert Enum.filter(only(said, @never_said), &match?({_, _, :disabled}, &1)) == []
+      end)
+    end)
+  end
+
+  # What is `invisible` is told to screen readers too (#125).
+  defp told_hidden?(args),
+    do: args.around == :group and args.class != "invisible group-hover:visible"
+
+  # What can be used, by role and name, and whether it is disabled.
+  defp usable(nodes) do
+    Enum.flat_map(nodes, fn node ->
+      state = if node["enabled"] == false, do: :disabled, else: :enabled
+      [{node["role"], node["name"], state} | usable(node["children"] || [])]
+    end)
+  end
+
+  defp only(nodes, roles), do: Enum.filter(nodes, &(elem(&1, 0) in roles))
 
   # Only a plain container and a popover recorded the controls directly in them (#97).
   test "a button is there for an agent and for a screen reader wherever it stands" do

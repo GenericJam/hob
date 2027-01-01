@@ -4791,7 +4791,7 @@ pub(crate) fn render_generated_component_node(
             element::component::tree::render_item(node, context)
         }
         ElementNode::CodeViewerComponent(node) => {
-            element::component::code_viewer::render(node, context)
+            element::component::code_viewer::render(element_id, node, context)
         }
         ElementNode::CodeLineComponent(node) => {
             element::component::code_viewer::render_line(node, context)

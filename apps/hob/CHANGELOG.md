@@ -103,11 +103,19 @@
 
 ### Fixed
 
+- The inspector says of a control in a disabled list or accordion that it is enabled, since it takes its
+  clicks, and of a `UI.button` with `loading` that it isn't. An agent could not click the one and tried the
+  other. (#96)
+- `UI.code_viewer` and its lines are in the inspector's layout and found by their ids, as other lists. Tests
+  with `native:` find the viewer by its id. (#96)
+- A click of the inspector scrolls to its target once what covered the list is gone, as a select that was
+  closing. It gave up after twenty turns of the wheel, in less than half a second, and waited out its time. (#91)
 - What appears under a resting pointer, as a button in the place of the one that was clicked, loses its
   `hover:` look when the pointer leaves. It kept it until something else drew the window. (#111)
 - `disabled` on a `UI.virtual_list`, `UI.data_table`, `UI.tree` or `UI.code_viewer` stops the mouse too: no row is
   chosen, opened or folded and no column sorted. It stopped the keys only. Such a list is drawn faint and
-  says to screen readers that it is disabled, and so does a disabled row. It still scrolls, now with the
+  says to screen readers that it is disabled, and so does a disabled row (on Linux only the list and the
+  code viewer themselves yet, #124). It still scrolls, now with the
   keys too, and a control in a row works, unless it is disabled itself. (#96)
 - The inspector shows a button or another control that stands directly in a list, table or tree row, an
   accordion item, a drop target, an edge fade, a frost or a status item, and finds it by its id.

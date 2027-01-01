@@ -90,8 +90,9 @@ and trees have it too.
 
 `disabled={true}` on the whole list, table, tree or code viewer switches it off: no click and
 no key chooses, opens, folds or sorts anything. It is drawn at half strength (`opacity-100` in its
-class keeps it as it is), screen readers say that it is disabled, and it can still be scrolled: with the wheel, and with
-Tab to it and Up/Down, Page Up/Page Down, Home/End (a table and a code viewer with Left/Right too).
+class keeps it as it is), and screen readers say that it is disabled (on Linux of a list and a code
+viewer only, yet). It can still be scrolled: with the wheel, and with Tab to it and Up/Down, Page
+Up/Page Down, Home/End (a table and a code viewer with Left/Right too).
 On one item it does the same for that item, without the look.
 
 A control in an item (a `UI.button`, a checkbox, an input) works in a disabled list too, unless it
