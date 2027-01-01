@@ -156,6 +156,43 @@ defmodule Hob.Test.Native.TextInputTest do
     assert aria_snapshot(ui) =~ "- button"
   end
 
+  defmodule PasteView do
+    use Hob.View
+
+    @impl Hob.View
+    def render(assigns) do
+      ~HOB"""
+      <div class="flex flex-col gap-2 p-4">
+        <text_surface id="document" buffer={assigns.buffer} class="w-full h-[60px]" />
+        <Hob.UI.input id="line" label="Line" value="" phx-change="line" />
+        <Hob.UI.input id="lines" label="Lines" value="" multiline={true} phx-change="lines" />
+        <text_input id="plain" class="w-[240px] h-[32px]" value="" phx-change="plain" />
+      </div>
+      """
+    end
+  end
+
+  # D-Bus carries no zero byte: one in the accessible tree ended AT-SPI for the whole app.
+  test "a pasted zero byte is U+FFFD in a field, and none reaches a screen reader", %{ui: ui} do
+    {:ok, buffer} = Hob.Text.Buffer.new(<<"a", 0, "b">>)
+    render(ui, PasteView, buffer: buffer)
+    settle(ui)
+    assert aria_snapshot(ui) =~ "a b"
+    focus(ui, "document")
+    press(ui, "secondary-a")
+    press(ui, "secondary-c")
+
+    for field <- ["line", "lines", "plain"] do
+      focus(ui, field)
+      press(ui, "secondary-v")
+      assert_receive {:hob, ^ui, {:event, %{type: :change, event: ^field, value: "a\uFFFDb"}}}
+      refute_received {:hob, ^ui, {:event, %{type: :change}}}
+    end
+
+    # The document is the app's, and stays as it is.
+    assert {:ok, %{text: <<"a", 0, "b">>}} = Hob.Text.Buffer.snapshot(buffer)
+  end
+
   test "a password shown with its eye button is still none of a screen reader's", %{ui: ui} do
     render(ui, AccessibleFieldsView, name: "", notes: "", secret: "hunter2")
     # What the field lets the user copy, pasted where the test sees it.
