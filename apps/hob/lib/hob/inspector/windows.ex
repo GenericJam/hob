@@ -27,6 +27,7 @@ defmodule Hob.Inspector.Windows do
   # layout to name. One that sends them in a tight loop sends hundreds meanwhile.
   @kept_ms 1_000
   @kept_trees 1_000
+  @idle_ms 1_000
   # An app without a window by then gets its endpoint all the same.
   @first_window_ms 2_000
 
@@ -68,7 +69,9 @@ defmodule Hob.Inspector.Windows do
   """
   @spec start(module(), term(), boolean()) :: {:ok, pid()}
   def start(native, app, reasons?),
-    do: GenServer.start(__MODULE__, {self(), native, app, reasons?})
+    # The steps it is told of hold the pictures that were shown (`Hob.Window.Pictures`). A process
+    # that hibernates lets go of those it dropped.
+    do: GenServer.start(__MODULE__, {self(), native, app, reasons?}, hibernate_after: @idle_ms)
 
   @doc "Has `pid` answer the caller of `Hob.Windows`."
   @spec forward(pid(), term(), GenServer.from()) :: :ok
@@ -534,6 +537,7 @@ defmodule Hob.Inspector.Windows do
   defp named({:click, tag, %{modifiers: []}}), do: %{type: :click, event: tag}
   defp named({:masked, event}), do: event |> named() |> Map.put(:masked, true)
   defp named({:window, :close_request}), do: %{type: :window_close_request}
+  defp named({:window, :ui_scale, scale}), do: %{type: :ui_scale, value: scale}
   defp named({type, tag}), do: %{type: type, event: tag}
   defp named({type, tag, value}), do: %{type: type, event: tag, value: value}
 

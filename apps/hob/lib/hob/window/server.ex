@@ -10,9 +10,9 @@ defmodule Hob.Window.Server do
   the window goes back to the newest state in the batch that can: one bad click doesn't take
   the typing before it along.
 
-  An unchanged tree isn't sent, except after a `{:change, tag, value}`. A native input keeps
-  what the user typed until a tree answers it, so a handler that refuses an edit by changing
-  nothing still has to be heard.
+  An unchanged tree isn't sent, except after a `{:change, tag, value}` and a new UI scale. A native
+  input keeps what the user typed until a tree answers it, so a handler that refuses an edit by
+  changing nothing still has to be heard.
 
   A tree the native side didn't take is sent again by itself, for about three seconds. What is
   sent is always the newest one, and nothing is drained for it, so it claims no event that
@@ -31,6 +31,7 @@ defmodule Hob.Window.Server do
   alias Hob.Socket
   alias Hob.Window.Async
   alias Hob.Window.CrashReport
+  alias Hob.Window.Pictures
   alias Hob.Window.Tree
 
   defstruct [
@@ -58,12 +59,19 @@ defmodule Hob.Window.Server do
     # The problems with the menus that were logged.
     menu_problems: MapSet.new(),
     open?: false,
+    # The pictures in `frame`, and whether the garbage of one that has gone is to be collected.
+    pictures: MapSet.new(),
+    collect_due?: false,
     # Who is told what the window handled (`Hob.Windows.observe/2`).
     observers: [],
     # The callback that runs was given what a person typed into a masked field.
     masked?: false,
     tasks: %{}
   ]
+
+  # A process that waits this long collects its garbage and hibernates. That also lets go of
+  # pictures it dropped without ever showing them (`Hob.Window.Pictures`).
+  @hibernate_after_ms 1_000
 
   # How long to wait before each new try of an update that failed.
   @retry_delays_ms [50, 100, 200, 400, 800, 1_600]
@@ -81,7 +89,8 @@ defmodule Hob.Window.Server do
     * `{:hob_window_crashed, id, pid, reason}` before its `terminate/2` runs after a crash.
   """
   @spec start_link(keyword()) :: GenServer.on_start()
-  def start_link(opts), do: GenServer.start_link(__MODULE__, opts)
+  def start_link(opts),
+    do: GenServer.start_link(__MODULE__, opts, hibernate_after: @hibernate_after_ms)
 
   @doc """
   Asks for the window's assigns, tree, menus and number of running tasks. The answer comes
@@ -239,6 +248,11 @@ defmodule Hob.Window.Server do
     kind, reason -> CrashReport.reraise(kind, reason, __STACKTRACE__)
   end
 
+  def handle_info(:hob_collect, state) do
+    :erlang.garbage_collect()
+    {:noreply, %{state | collect_due?: false}}
+  end
+
   def handle_info(message, state) do
     case Async.handle_message(message, state.tasks) do
       :unknown -> handle_message(message, state)
@@ -312,7 +326,7 @@ defmodule Hob.Window.Server do
 
     with :ok <- state.native.open(state.window_id, options, frame, self()) do
       state = warn_of_menus(%{state | menus_read: menus_read})
-      {:ok, requests, %{state | open?: true, frame: frame}}
+      {:ok, requests, %{state | open?: true, frame: frame, pictures: Pictures.shown(frame.tree)}}
     end
   end
 
@@ -423,7 +437,7 @@ defmodule Hob.Window.Server do
   end
 
   defp handle_all(inputs, events, state) do
-    state = %{state | send_due?: state.send_due? or Enum.any?(events, &edit?/1)}
+    state = %{state | send_due?: state.send_due? or Enum.any?(events, &answered?/1)}
 
     case run(inputs, [], state) do
       {:open, steps} ->
@@ -443,9 +457,11 @@ defmodule Hob.Window.Server do
   defp shown(%{gone?: true} = state), do: {:stop, {:update_failed, :unknown_window}, state}
   defp shown(state), do: {:noreply, state}
 
-  defp edit?({:masked, event}), do: edit?(event)
-  defp edit?({:change, _tag, _value}), do: true
-  defp edit?(_event), do: false
+  defp answered?({:masked, event}), do: answered?(event)
+  defp answered?({:change, _tag, _value}), do: true
+  # The native side needs the tree again to draw it at the new scale.
+  defp answered?({:window, :ui_scale, _scale}), do: true
+  defp answered?(_event), do: false
 
   # Runs one callback per input. `steps` are the sockets they returned with the requests in
   # them, newest first; an input that failed or went unhandled leaves no step.
@@ -594,6 +610,8 @@ defmodule Hob.Window.Server do
        do: state
 
   defp send_frame(frame, state, delays) do
+    state = let_go_of_pictures(frame, state)
+
     case state.native.update(state.window_id, frame) do
       :ok ->
         state = %{state | frame: frame, send_due?: false, retry: nil, gave_up?: false}
@@ -606,6 +624,12 @@ defmodule Hob.Window.Server do
       {:error, reason} ->
         retry_update(%{state | frame: frame, send_due?: true}, delays, reason)
     end
+  end
+
+  defp let_go_of_pictures(frame, state) do
+    shown = Pictures.shown(frame.tree)
+    due? = state.collect_due? or Pictures.collect_later?(state.pictures, shown)
+    %{state | pictures: shown, collect_due?: due?}
   end
 
   # A try that is planned already will send this frame.
@@ -789,6 +813,7 @@ defmodule Hob.Window.Server do
 
   # Every window is told, whether the app cares or not.
   defp unhandled({:window, :focus}, _state), do: :ok
+  defp unhandled({:window, _what, _value}, _state), do: :ok
 
   defp unhandled(message, state) do
     if CrashReport.ui_event?(message) do

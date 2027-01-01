@@ -214,6 +214,7 @@ the application decides what a drop means.
   id={"page-#{page.id}"}
   drag_id={page.id}
   drag_label={page.title}
+  drag_image={page.thumbnail}
   on_click={{:page, page.id}}
   on_drag_start={:page_drag_started}
   on_drag_end={:page_drag_ended}
@@ -226,7 +227,8 @@ the application decides what a drop means.
 
 - `drag_id` makes the container draggable once the pointer moves a few pixels;
   a press without movement remains a click. The preview follows just below and
-  right of the pointer: `drag_label` is its text (default: the drag ID).
+  right of the pointer: `drag_label` is its text (default: the drag ID), and
+  `drag_image`, a `Hob.Picture`, is shown above it, scaled to fit about 96 × 124 points.
 - `on_drag_start` and `on_drag_end` go on the source and bring `%{drag_id: drag_id}`. The end
   event follows every drag, whether or not a target accepted the drop, so applications can clear
   transient state.
@@ -239,25 +241,41 @@ the application decides what a drop means.
 Drags never leave their window. Test drop policy with
 `Hob.Test.dispatch(window, {:drop, {:page_dropped, 5}, %{drag_id: "2", side: :before}})`.
 
-## Images and raster resources
+## Pictures
 
-`Hob.Image.decode/1` converts common encoded image bytes into a validated
-`Hob.Raster`. Decoding runs on a dirty CPU scheduler, and a large picture takes a while, so let a task do it:
+A picture is a value, `Hob.Picture`. Make one in any process, keep it where you keep other values,
+and show it in any window:
 
 ```elixir
 def handle_info({:file, :image_selected, {:ok, file}}, socket),
-  do: {:noreply, start_async(socket, :decode, fn -> Hob.Image.decode(file.data) end)}
+  do: {:noreply, start_async(socket, :page, fn -> Hob.Picture.decode(file.data, fit: {1600, 2400}) end)}
 
-def handle_async(:decode, {:ok, {:ok, raster}}, socket), do: {:noreply, assign(socket, raster: raster)}
-def handle_async(:decode, _failed, socket), do: {:noreply, assign(socket, error: "Not a picture")}
+def handle_async(:page, {:ok, {:ok, page}}, socket), do: {:noreply, assign(socket, page: page)}
+def handle_async(:page, _failed, socket), do: {:noreply, assign(socket, error: "Not a picture")}
 ```
 
 ```elixir
-<img raster={@raster} label="Preview" />
+<img raster={@page} label="Page 1" class="w-[400px] h-[600px]" />
 ```
 
-`label` provides the native accessibility name. The picture goes to the display with every tree the window
-renders, so show one in the size it is needed: `Hob.Image.decode_thumbnail/3` makes it smaller.
+`label` is its name for screen readers. `page.width` and `page.height` are its size in pixels. While the
+assign is `nil` the `img` keeps its place and draws nothing.
+
+- **To replace a picture, assign another one.** Other windows that show the old one go on with it.
+- **To free it, drop it.** Take it out of the assigns, the map or the cache it is in. It goes once
+  no process holds it and no window shows it.
+- **Two windows share one** by a message, or by a cache process that both ask. It isn't copied.
+- **Icons that every window uses** can sit in `:persistent_term`, put there as the app starts.
+- **Pixels you compute** (a chart, a QR code) go through `Hob.Raster.new/4` and `Hob.Picture.new/1`.
+
+Decode in a task, as above, because the calling process waits: 400 ms for a photo of 25 megapixels.
+Use `:fit` for the largest size it is shown at, times two for sharp screens. A picture takes about 5
+bytes a pixel, 130 MB for that photo, and one of more than 256 MiB is `{:error, :too_large}`.
+
+`Hob.Native.GPUI.pictures/0` says how many there are and how many bytes they take.
+
+A picture can't leave the VM. From another node, or read back from a file, it is drawn as a grey box
+and the log says why. Send the file's bytes.
 
 ### Panning and zooming a page or image
 
@@ -269,10 +287,10 @@ content's own size; the view is the app's, so keep what `on_change` sends:
 
 ```elixir
 <UI.pan_zoom id="page" label="Scanned page" class="w-full h-full"
-  content_width={@raster.width} content_height={@raster.height} fit="contain" fit_padding={16}
+  content_width={@page.width} content_height={@page.height} fit="contain" fit_padding={16}
   pan_x={@pan_x} pan_y={@pan_y} scale={@scale}
   on_change={:page_view}>
-  <img raster={@raster} label="Page 1" class="w-full h-full" />
+  <img raster={@page} label="Page 1" class="w-full h-full" />
 </UI.pan_zoom>
 ```
 
@@ -290,6 +308,46 @@ again, from a toolbar button or a saved view. The fitted view follows the viewpo
 the window resizes. With `Hob.Inspector` an agent zooms it with `pinch`, pans it with
 `scroll` and `drag`, and reads its view in the layout (the inspector guide's "Pan and
 zoom").
+
+## Live video and camera frames
+
+Frames that change many times a second (a webcam, a video, a live preview) go
+through a stream: no window renders for a frame, and it is decoded off the BEAM's
+schedulers.
+
+```elixir
+{:ok, camera} = Hob.Stream.open("camera", format: :nv12, width: 1280, height: 720)
+
+# For every frame the camera delivers, from any process:
+{:ok, _seq} = Hob.Stream.push(camera, nv12_bytes)
+{:ok, _seq} = Hob.Stream.push(camera, jpeg_bytes, format: :jpeg)
+```
+
+```elixir
+<img raster={Hob.ResourceRef.new("camera", :raster)} label="Camera" class="w-[640px] h-[360px]" />
+```
+
+Formats are `:jpeg` (the default; the size comes from the file), `:rgba` and
+`:bgra` (4 bytes a pixel), `:nv12` and `:yuy2` (BT.601 limited range, even sizes).
+Raw formats need `:width` and `:height`, and take `:stride` for padded rows. Options
+given when opening are each push's defaults.
+
+Nothing queues. When frames come faster than the windows draw, the windows skip
+to the latest frame and the others are dropped; frames show in the order they were
+pushed. While no window shows the stream none is decoded. `Hob.Stream.stats/1` counts frames
+pushed, presented, dropped and failed (a JPEG that doesn't decode), and
+`Hob.Stream.await_presented/3` waits until a window has finished drawing a frame (its layout and
+screenshots then show it), for tests and for pacing a producer to the display.
+
+Open the stream in the process that has the camera, a `GenServer` for example, in its `init/1`. The
+stream lives until `Hob.Stream.close/1` or until that process ends (or the one given as
+`owner: pid`). It isn't a window's: any number of them show it, and it goes on when one closes or
+crashes. When the camera's process crashes and starts again, it opens the stream again with the same
+name, and every window goes on, with nothing to do in it. While nothing has the name a window draws a
+grey box and says so once in the log; leave the `img` out while the camera is off.
+
+Until its first frame a stream draws nothing. Sized images scale the frame to fit; inspector
+screenshots show the latest frame drawn.
 
 ## Deterministic testing
 
@@ -330,7 +388,7 @@ The elements are the same. An event has another name, and the text in it comes t
 The helpers of `Hob.Test` take the runtime and the name:
 `item_drag(runtime, :item_drop, "page_dropped", ["page-2", "page-5", "before"])`.
 
-What follows needs a `Hob.Runtime`. A `Hob.Window` can't show a `Hob.ResourceRef` yet.
+What follows needs a `Hob.Runtime`. In a `Hob.Window` a `Hob.ResourceRef` names a stream and nothing else.
 
 ### Remote displays
 
@@ -378,44 +436,8 @@ element is dragged, scaled to fit about 96 × 124 points.
 
 ### Live video and camera frames
 
-Frames that change many times a second (a webcam, a video, a live preview) go
-through a streamed resource instead of `put_resource/3`: no resource is replaced,
-no view renders and no snapshot changes per frame, and the display decodes the
-frame off the BEAM schedulers.
-
-```elixir
-{:ok, camera} =
-  Hob.Runtime.stream_resource(runtime, "camera", format: :nv12, width: 1280, height: 720)
-
-# For every frame the camera delivers, from any process:
-{:ok, _seq} = Hob.Stream.push(camera, nv12_bytes)
-{:ok, _seq} = Hob.Stream.push(camera, jpeg_bytes, format: :jpeg)
-```
-
-```elixir
-<img raster={Hob.ResourceRef.new("camera", :raster)} label="Camera" class="w-[640px] h-[360px]" />
-```
-
-Formats are `:jpeg` (the default; the size comes from the file), `:rgba` and
-`:bgra` (4 bytes a pixel), `:nv12` and `:yuy2` (BT.601 limited range, even sizes).
-Raw formats need `:width` and `:height`, and take `:stride` for padded rows. Options
-given when opening are each push's defaults.
-
-Nothing queues. When frames come faster than the windows draw, the windows skip
-to the latest frame and the others are dropped; frames show in the order they were
-pushed. `Hob.Stream.stats/1` counts frames pushed, presented, dropped and failed
-(a JPEG that doesn't decode), and `Hob.Stream.await_presented/3` waits until a
-window has finished drawing a frame (its layout and screenshots then show it), for
-tests and for pacing a producer to the display.
-
-Until its first frame, an `img` shows the installed resource of the same id, if
-any (a still or a "connecting" picture), else nothing; so does one rendered before
-the stream opens or after it closes. Sized images scale the frame to fit and the UI
-scale applies, as for other images; inspector screenshots show the latest frame
-drawn.
-
-The stream lives until `Hob.Stream.close/1`, until its owner exits (the process
-that opened it, or `owner: pid`) or until the runtime stops; the windows then draw
-without it. Opening an id that is streaming replaces the old stream. Displays
-without streams, such as `Hob.Test.Display` and remote displays, return
-`{:error, :unsupported}`.
+A stream belongs to one runtime here, and is opened with
+`Hob.Runtime.stream_resource(runtime, "camera", format: :nv12, width: 1280, height: 720)`. Frames are
+pushed as above. It also ends with the runtime. An `img` without a stream or a frame shows the
+installed resource of the same id, if any (a still or a "connecting" picture), else nothing. Displays
+without streams, such as `Hob.Test.Display` and remote displays, return `{:error, :unsupported}`.
