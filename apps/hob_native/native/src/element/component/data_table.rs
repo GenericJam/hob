@@ -618,6 +618,7 @@ fn render_visible_rows(
             row.index,
             &row.id,
             "ui_table_row",
+            None,
             !row_disabled,
             &runtime,
             window_id,

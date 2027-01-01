@@ -4854,7 +4854,11 @@ pub(crate) fn render_generated_component_node(
             element::apart(|| element::component::tree::render_item(node, context))
         }
         ElementNode::CodeViewerComponent(node) => {
-            element::apart(|| element::component::code_viewer::render(node, context))
+            element::apart(|| element::component::code_viewer::render(
+                element_id,
+                node,
+                context,
+            ))
         }
         ElementNode::CodeLineComponent(node) => {
             element::apart(|| element::component::code_viewer::render_line(
