@@ -1,3 +1,4 @@
+data_table | extra | row: NSAccessibility exposes it; the inspector has no such node
 data_table | extra | text "184 ms": NSAccessibility exposes it; the inspector has no such node
 data_table | extra | text "38 ms": NSAccessibility exposes it; the inspector has no such node
 data_table | extra | text "54 ms": NSAccessibility exposes it; the inspector has no such node
@@ -7,10 +8,6 @@ data_table | extra | text "api": NSAccessibility exposes it; the inspector has n
 data_table | extra | text "events": NSAccessibility exposes it; the inspector has no such node
 data_table | extra | text "jobs": NSAccessibility exposes it; the inspector has no such node
 data_table | extra | text "search": NSAccessibility exposes it; the inspector has no such node
-data_table | missing | row "api Healthy 38 ms" #api: NSAccessibility doesn't expose it
-data_table | missing | row "events Degraded 184 ms" #events: NSAccessibility doesn't expose it
-data_table | missing | row "jobs Healthy 72 ms" #jobs: NSAccessibility doesn't expose it
-data_table | missing | row "search Healthy 54 ms" #search: NSAccessibility doesn't expose it
 dialog, open | order | text Dialog -: read at another place
 dialog, open | order | text Elixir event N -: read at another place
 dialog, open | order | text N components -: read at another place
@@ -32,6 +29,5 @@ several pages | extra | group "Getting started": NSAccessibility exposes it; the
 several pages | extra | group "Navigation": NSAccessibility exposes it; the inspector has no such node
 several pages | extra | group "Overlays": NSAccessibility exposes it; the inspector has no such node
 several pages | extra | heading: NSAccessibility exposes it; the inspector has no such node
-several pages | extra | row: NSAccessibility exposes it; the inspector has no such node
 several pages | extra | text "Healthy": NSAccessibility exposes it; the inspector has no such node
 slider | extra | group "Notification volume": NSAccessibility exposes it; the inspector has no such node

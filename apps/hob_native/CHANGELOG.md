@@ -34,6 +34,8 @@
 
 ### Fixed
 
+- A row of a `UI.data_table` has a name for screen readers, the text in its cells. With the arrow keys the focus is on
+  the row, and nothing said which one. (#33)
 - The inspector has the buttons that a `UI.input` draws itself: "Show password" and "Hide password" of one with
   `masked`, and "Clear" of one with `cleanable`. Agents had to click them by position. (#51)
 - On macOS VoiceOver is told whether an accordion's section, a tree's branch, or what a button opens, such as
