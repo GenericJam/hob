@@ -119,6 +119,7 @@ defmodule Hob.UI.IconTest do
   defp refused(template) do
     assigns = %{}
     _ = assigns
-    assert_raise(CompileError, fn -> Hob.Template.compile(template, __ENV__) end).description
+
+    assert_raise(CompileError, fn -> Hob.Template.compile(template, %{__ENV__ | module: nil}) end).description
   end
 end

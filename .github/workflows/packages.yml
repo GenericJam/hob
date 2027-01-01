@@ -1,0 +1,35 @@
+name: Packages
+
+# The packages as Hex would get them: what is in them, their docs without a warning, and a project of
+# its own that compiles each. Nothing else builds the docs, so documents alone start it too.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      MIX_ENV: test
+      HOB_SKIP_NATIVE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: elixir-vibe/actions/setup-elixir@v1
+        with:
+          otp-version: "29.0.2"
+          elixir-version: "1.20.2"
+          cache-prefix: packages-${{ hashFiles('mix.exs', 'apps/*/mix.exs') }}
+          restore-plt-cache: "false"
+      - run: mix deps.get
+      - run: mix hob.test.packages

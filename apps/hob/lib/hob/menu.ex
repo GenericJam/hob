@@ -82,7 +82,7 @@ defmodule Hob.Menu do
               key: String.t() | nil,
               checked: boolean(),
               disabled: boolean(),
-              icon: atom() | String.t(),
+              icon: Hob.Icon.t() | nil,
               os_action: os_action() | nil,
               in_dialog: boolean(),
               repeat: boolean()
@@ -93,7 +93,7 @@ defmodule Hob.Menu do
               mnemonic: String.t() | nil,
               mnemonic_at: non_neg_integer() | nil,
               disabled: boolean(),
-              icon: atom() | String.t(),
+              icon: Hob.Icon.t() | nil,
               items: [normal_entry()]
             }
           | %{
@@ -118,6 +118,9 @@ defmodule Hob.Menu do
 
   `:key` is a shortcut, or one for each system: `[macos: "primary-[", other: "alt-left"]`.
   `nil` keeps the usual shortcut of a tag hob knows; `[other: nil]` means none.
+  `:icon` is the name of an icon, as in `icon: "trash"` (`Hob.Icon`), or `Hob.Icon.from_file/1`. A name that
+  isn't there leaves the item without one; `validate/2` says so, with the nearest. On Windows and Linux a
+  checked item shows its tick in the icon's place.
   `:letter` is the letter that chooses the item with Alt on Windows and Linux. One that is not in
   the label is added to it there, in brackets.
   `repeat: true` sends a click again and again while the key of an item is held down.

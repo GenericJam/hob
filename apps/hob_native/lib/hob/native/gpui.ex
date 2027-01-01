@@ -28,7 +28,7 @@ defmodule Hob.Native.GPUI do
   ### Menus and dialogs
 
   A menu bar on Windows and Linux in a build without the component library; the shortcuts of its items
-  work. The icons of menu items. A warning says so once.
+  work.
 
   ### Tools
 
@@ -38,9 +38,8 @@ defmodule Hob.Native.GPUI do
   ### Quitting
 
   On macOS the system is held back when the session ends (`:system`), for up to 30 seconds. On Windows
-  the app is ended at once, and on Linux it stops in order: neither asks the windows. Nobody is told that
-  the last window has closed. A window whose process hangs without dying can't
-  be closed.
+  the app is ended at once, and on Linux it stops in order: neither asks the windows. A window
+  whose process hangs without dying can't be closed.
   """
 
   @behaviour Hob.Native
@@ -53,7 +52,6 @@ defmodule Hob.Native.GPUI do
   alias Hob.Native.Controls
   alias Hob.Native.Environment
   alias Hob.Native.GPUI.Events
-  alias Hob.Native.GPUI.Gaps
   alias Hob.Native.GPUI.Menus
   alias Hob.Native.GPUI.Paths
   alias Hob.Native.GPUI.Places
@@ -75,16 +73,19 @@ defmodule Hob.Native.GPUI do
       min_size: options.min_size && Tuple.to_list(options.min_size),
       resizable: options.resizable,
       chrome: options.chrome,
-      lifecycle: [:close_request, :appearance, :state],
+      lifecycle: lifecycle(options),
       commands: Shortcuts.to_payload(frame),
       release_focus: true,
       root: %{tree: frame.tree}
     }
 
     opened = Backend.window_process_open(window, place, Menus.to_payload(frame.menus))
+    name_controls(opened, frame.tree)
+  end
 
-    with :ok <- name_controls(opened, frame.tree),
-         do: Gaps.warn_of_icons(window_id, frame.menus)
+  defp lifecycle(options) do
+    told = [:close_request, :appearance, :state]
+    if options[:tells_overflow], do: [:overflow | told], else: told
   end
 
   @impl Hob.Native
@@ -118,8 +119,7 @@ defmodule Hob.Native.GPUI do
     drawn =
       Backend.window_process_update(window_id, frame.tree, Shortcuts.to_payload(frame), menus)
 
-    with :ok <- name_controls(drawn, frame.tree),
-         do: Gaps.warn_of_icons(window_id, frame.menus)
+    name_controls(drawn, frame.tree)
   end
 
   @impl Hob.Native

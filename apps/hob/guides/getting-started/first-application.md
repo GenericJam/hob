@@ -153,7 +153,11 @@ Put it last among the children: a window may need what starts before it, such as
 - **The window is a process**, so a message from another process, a timer or a PubSub topic comes to the same
   `handle_info/2`.
 
-Closing the window doesn't end the app. [Windows and their processes](processes.html) has the rest: more
+Closing the last window ends the app, and `mix run` with it. On macOS the app stays, as apps do there, and a
+click on the Dock opens the window again. In `iex -S mix` it stays too: `Todo.Windows.reopen()` opens the
+window again. Another wish goes beside `open:`, as `on_last_window_closed: :stay` (`Hob.Windows`).
+
+[Windows and their processes](processes.html) has the rest: more
 windows, slow work, a window that asks before it closes, and what happens after a crash.
 
 ## Test it

@@ -77,6 +77,8 @@ The items of a dropdown menu take `icon` as well: `<:item value="copy" icon="cop
 With `size="icon"` a button shows the icon alone, as a square. It needs its `label` all the same: that is the
 tooltip, and what a screen reader says. Without one the compiler refuses it.
 
+The items of a window's menu bar take `icon: "trash"` ([Menus](menus.html)).
+
 The names in `icon=` are checked by the compiler. One in an option of tabs is looked up when it is drawn.
 
 An app's own file goes into a control with `Hob.Icon.from_file/1`, which reads it while the app is compiled:
