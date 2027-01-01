@@ -4,6 +4,8 @@ defmodule Hob.Windows.LastWindowE2ETest do
 
   alias Hob.TestSupport.Desktop.Linux
   alias Hob.TestSupport.Desktop.OwnVM
+  alias Hob.TestSupport.Desktop.Told
+  alias Hob.Windows
 
   @app """
   defmodule Main do
@@ -49,6 +51,16 @@ defmodule Hob.Windows.LastWindowE2ETest do
 
   defp said(output),
     do: for(line <- String.split(output, "\n"), line in ~w(saved stopped), do: line)
+
+  test "in a test run, in whatever Mix environment, it isn't the end", %{windows: windows} do
+    :ok = Windows.observe(windows, self())
+    {:ok, _id, _pid} = open(windows, :only, Told, %{tag: :a, stay: false})
+    :ok = Windows.close(windows, :only)
+    assert_receive :hob_last_window_closed, 5_000
+    # The answer comes after all it has told.
+    assert Windows.list(windows) == []
+    refute_received {:hob_quit_ended, :quit}
+  end
 
   @tag x11()
   test "the user closes it, and the app ends once all is saved" do

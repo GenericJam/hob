@@ -26,7 +26,9 @@
   it couldn't wait for an answer of its own.
 - **`mix run` really stops,** with the last window and with Quit. It only logged it, and a beginner sat
   before a terminal that did nothing. In `iex` the app stays, as a click must not end the shell, and the
-  log says `reopen()`. In tests nothing ends: a test that closes its window isn't about the app.
+  log says `reopen()`. In tests nothing ends: a test that closes its window isn't about the app. Tests are the
+  Mix environment `:test`, or ExUnit running: window tests may have an environment of their own, and a run that
+  stops in the middle ends with status 0, as if it had passed.
 - **`config :hob, :stay_running, true` wins over all of it,** the app's own `:on_quit` too. `mix hob.host` runs in
   the VM of an app on another machine; if that ended, somebody would have to walk there. It is a
   key of `:hob` so that hob_dev needs no function of hob to set it.
