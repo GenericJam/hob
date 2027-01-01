@@ -21,14 +21,14 @@ defmodule Hob.Text.BlockProjection do
         }
 
   @doc """
-  Creates a bounded non-editable block adjacent to a logical text line. What isn't UTF-8 is shown as
+  Creates a bounded non-editable block adjacent to a logical text line. What can't be shown is
   `\\uFFFD`.
   """
   @spec new(non_neg_integer(), String.t(), keyword()) :: t()
   def new(line, text, opts \\ []) when is_integer(line) and line >= 0 and is_binary(text) do
     block = %__MODULE__{
       line: line,
-      text: String.replace_invalid(text),
+      text: Hob.ShownText.new(text),
       placement: Keyword.get(opts, :placement, :after),
       height: Keyword.get(opts, :height, 24),
       color: Keyword.get(opts, :color, 0xCBD5E1),

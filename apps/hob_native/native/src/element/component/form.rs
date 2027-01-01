@@ -156,11 +156,11 @@ impl InputEvents {
                 let Some(event) = event else {
                     return;
                 };
-                // Pasted or dropped line breaks in a field that takes none: the edit with
-                // spaces instead follows as its own change.
-                if let Some(flat) = InputLines::flattened(self.lines, &value) {
+                // Pasted or dropped line breaks in a field that takes none, or a zero byte:
+                // the edit with what it takes instead follows as its own change.
+                if let Some(corrected) = InputLines::corrected(self.lines, &value) {
                     state.update(cx, |state, cx| {
-                        replace_input_value(state, &flat, window, cx)
+                        replace_input_value(state, &corrected, window, cx)
                     });
                     return;
                 }

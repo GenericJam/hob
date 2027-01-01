@@ -142,7 +142,8 @@ defmodule Hob.Command do
   end
 
   defp validate_id!(id) do
-    unless is_binary(id) and id != "" and byte_size(id) <= @max_id_bytes and String.valid?(id) do
+    unless is_binary(id) and id != "" and byte_size(id) <= @max_id_bytes and
+             Hob.ShownText.plain?(id) do
       raise ArgumentError,
             "command id must be a non-empty string of at most #{@max_id_bytes} bytes; got: #{inspect(id)}"
     end
