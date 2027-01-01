@@ -28,7 +28,8 @@ defmodule Hob.Tailwind.UnknownClass do
      ~s(words run on in a <text>, and other things stand side by side in a class="flex")},
     {~w(w-screen), ~s(write class="w-full" on each element from the outermost)},
     {~w(h-screen min-h-screen), ~s(write class="h-full" on each element from the outermost)},
-    {~w(w-fit h-fit size-fit), ~s(leave it out, and keep the parent from stretching it: class="items-start")},
+    {~w(w-fit h-fit size-fit),
+     ~s(leave it out, and keep the parent from stretching it: class="items-start")},
     {~w(border-t border-b border-l border-r border-x border-y),
      ~s(a side takes a width, as in class="border-t-2", and all sides have one colour: class="border-gray-300")},
     {~w(border-solid), "leave it out: a border is solid"},
@@ -42,7 +43,6 @@ defmodule Hob.Tailwind.UnknownClass do
   @lengths ~w(w h size min-w max-w min-h max-h basis)
   @spacings ~w(p px py pt pr pb pl gap gap-x gap-y space-x space-y)
   @places ~w(m mx my mt mr mb ml inset inset-x inset-y top right bottom left)
-  @corners %{"xl" => 12, "2xl" => 16, "3xl" => 24}
 
   @doc "The message, a sentence or two."
   @spec message(String.t()) :: String.t()
@@ -98,11 +98,20 @@ defmodule Hob.Tailwind.UnknownClass do
   # The name before the value is one that hob has.
   defp value(class) do
     case split(class) do
-      {"rounded", value} -> corners(value)
-      {name, value} when name in ["text", "bg", "border"] -> color(name, value)
-      {"opacity", _value} -> "it takes a percentage, as in #{example("opacity-50")}"
-      {"leading", _value} -> ~s(it takes none to loose, steps of 4 pixels, as in class="leading-5", or pixels)
-      {name, value} -> size(name, value)
+      {"rounded", _value} ->
+        "it takes none, xs, sm, md, lg, xl to 4xl, full, or pixels, as in #{example("rounded-[10px]")}"
+
+      {name, value} when name in ["text", "bg", "border"] ->
+        color(name, value)
+
+      {"opacity", _value} ->
+        "it takes a percentage, as in #{example("opacity-50")}"
+
+      {"leading", _value} ->
+        ~s(it takes none to loose, steps of 4 pixels, as in class="leading-5", or pixels)
+
+      {name, value} ->
+        size(name, value)
     end
   end
 
@@ -129,13 +138,8 @@ defmodule Hob.Tailwind.UnknownClass do
     )
   end
 
-  defp corners(value) when is_map_key(@corners, value), do: pixels("rounded", @corners[value])
-  defp corners(_value), do: ~s(it takes none, sm, md, lg, full or pixels: class="rounded-[10px]")
-
   defp length(name, _value),
     do: "#{number(name)}, a part, as in #{example("#{name}-1/2")}, or #{example("#{name}-full")}"
-
-  defp pixels(name, pixels), do: "write #{example("#{name}-[#{pixels}px]")}"
 
   defp number(name),
     do:

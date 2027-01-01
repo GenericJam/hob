@@ -47,6 +47,30 @@ defmodule Hob.Tailwind do
     "9xl" => 128.0
   }
 
+  @radii %{
+    "none" => 0.0,
+    "xs" => 2.0,
+    "sm" => 4.0,
+    "" => 4.0,
+    "md" => 6.0,
+    "lg" => 8.0,
+    "xl" => 12.0,
+    "2xl" => 16.0,
+    "3xl" => 24.0,
+    "4xl" => 32.0
+  }
+
+  @corners %{
+    "t" => :border_radius_top,
+    "r" => :border_radius_right,
+    "b" => :border_radius_bottom,
+    "l" => :border_radius_left,
+    "tl" => :border_radius_top_left,
+    "tr" => :border_radius_top_right,
+    "br" => :border_radius_bottom_right,
+    "bl" => :border_radius_bottom_left
+  }
+
   # Widths with a name, for `w-`, `max-w-` and the others.
   @widths %{
     "3xs" => 256.0,
@@ -333,9 +357,14 @@ defmodule Hob.Tailwind do
   # `space-y-4` is a gap, and so needs a column. Where a template gives the element no display, it is one.
   defp spaced(style) do
     case {Keyword.pop(style, :space), style[:display]} do
-      {{nil, style}, _display} -> style
-      {{_space, style}, display} when display != nil -> style
-      {{direction, style}, nil} -> Keyword.merge([flex_direction: direction, display: :flex], style)
+      {{nil, style}, _display} ->
+        style
+
+      {{_space, style}, display} when display != nil ->
+        style
+
+      {{direction, style}, nil} ->
+        Keyword.merge([flex_direction: direction, display: :flex], style)
     end
   end
 
@@ -430,13 +459,10 @@ defmodule Hob.Tailwind do
   end
 
   defp valued_class("rounded" <> suffix = class, acc) do
-    radius =
-      if suffix == "",
-        do: {:ok, {:px, 4.0}},
-        else: rounded_radius(String.trim_leading(suffix, "-"))
+    {key, size} = corners(suffix)
 
-    case radius do
-      {:ok, value} -> put_style(acc, :border_radius, value)
+    case rounded_radius(size) do
+      {:ok, value} -> put_style(acc, key, value)
       :error -> unknown(acc, class)
     end
   end
@@ -704,8 +730,9 @@ defmodule Hob.Tailwind do
 
   defp length_value(acc, key, "none") when key in [:max_width, :max_height], do: without(acc, key)
 
-  defp length_value(acc, key, name) when is_map_key(@widths, name) and key not in [:height, :min_height, :max_height],
-    do: put_style(acc, key, {:px, @widths[name]})
+  defp length_value(acc, key, name)
+       when is_map_key(@widths, name) and key not in [:height, :min_height, :max_height],
+       do: put_style(acc, key, {:px, @widths[name]})
 
   defp length_value(acc, key, value) do
     case parse_length(value) do
@@ -859,6 +886,26 @@ defmodule Hob.Tailwind do
     end
   end
 
+  # `-tl-lg`, `-tl`, `-lg` or nothing: which corners, and how round.
+  defp corners(suffix) do
+    case String.split(suffix, "-", parts: 3) do
+      ["", corner, size] when is_map_key(@corners, corner) and size != "" ->
+        {@corners[corner], size}
+
+      ["", corner] when is_map_key(@corners, corner) ->
+        {@corners[corner], ""}
+
+      ["", size] when size != "" ->
+        {:border_radius, size}
+
+      [""] ->
+        {:border_radius, ""}
+
+      _no_class ->
+        {:border_radius, "-"}
+    end
+  end
+
   defp rounded_radius("[" <> _rest = value) do
     case parse_arbitrary_px(value) do
       {:ok, px} -> {:ok, {:px, px}}
@@ -866,13 +913,11 @@ defmodule Hob.Tailwind do
     end
   end
 
-  defp rounded_radius("none"), do: {:ok, {:px, 0.0}}
-  defp rounded_radius("sm"), do: {:ok, {:px, 2.0}}
-  defp rounded_radius("md"), do: {:ok, {:px, 6.0}}
-  defp rounded_radius("lg"), do: {:ok, {:px, 8.0}}
   defp rounded_radius("full"), do: {:ok, :full}
-  defp rounded_radius(value) when value in ["", "DEFAULT"], do: {:ok, {:px, 4.0}}
-  defp rounded_radius(_value), do: :error
+
+  defp rounded_radius(size) do
+    with {:ok, px} <- Map.fetch(@radii, size), do: {:ok, {:px, px}}
+  end
 
   defp put_style(acc, key, value),
     do: update_in(acc.style, &[{key, value} | Keyword.delete(&1, key)])

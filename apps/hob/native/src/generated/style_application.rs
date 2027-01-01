@@ -469,6 +469,54 @@ pub fn apply(element: gpui::Div, style: Style) -> gpui::Div {
         }
         _ => {}
     };
+    match style.border_radius_top {
+        Some(value) => {
+            element = element.rounded_t(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_right {
+        Some(value) => {
+            element = element.rounded_r(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_bottom {
+        Some(value) => {
+            element = element.rounded_b(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_left {
+        Some(value) => {
+            element = element.rounded_l(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_top_left {
+        Some(value) => {
+            element = element.rounded_tl(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_top_right {
+        Some(value) => {
+            element = element.rounded_tr(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_bottom_right {
+        Some(value) => {
+            element = element.rounded_br(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_bottom_left {
+        Some(value) => {
+            element = element.rounded_bl(gpui::px(value));
+        }
+        _ => {}
+    };
     match style.border_width {
         Some(value) => {
             element = element.border(gpui::px(value));

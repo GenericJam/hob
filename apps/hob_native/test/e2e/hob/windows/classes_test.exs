@@ -100,6 +100,48 @@ defmodule Hob.Windows.ClassesE2ETest do
     end
   end
 
+  for scale <- [1, 1.5] do
+    @scale scale
+
+    test "a corner is rounded by itself, and with its side, at #{scale}", %{windows: windows} do
+      {:ok, red} =
+        Hob.Picture.new(Hob.Raster.new(40, 40, :binary.copy(<<0xFB, 0x2C, 0x36, 255>>, 1_600)))
+
+      assigns = %{red: red}
+
+      id =
+        show(windows, @scale, ~HOB"""
+        <div class="flex flex-wrap gap-4 w-full h-full p-4 bg-white">
+          <div id="all" class="w-[40px] h-[40px] bg-[#fb2c36] rounded-[10px]" />
+          <div id="t" class="w-[40px] h-[40px] bg-[#fb2c36] rounded-t-[10px]" />
+          <div id="l" class="w-[40px] h-[40px] bg-[#fb2c36] rounded-l-[10px]" />
+          <div id="br" class="w-[40px] h-[40px] bg-[#fb2c36] rounded-br-[10px]" />
+          <div id="but-one" class="w-[40px] h-[40px] bg-[#fb2c36] rounded-tr-none rounded-[10px]" />
+          <div id="picture"><img raster={@red} class="w-[40px] h-[40px] rounded-b-[10px]" /></div>
+        </div>
+        """)
+
+      wanted = [
+        {"all", true, true, true, true},
+        {"t", true, true, false, false},
+        {"l", true, false, false, true},
+        {"br", false, false, true, false},
+        {"but-one", true, false, true, true},
+        {"picture", false, false, true, true}
+      ]
+
+      assert wanted ==
+               for({name, _tl, _tr, _br, _bl} <- wanted, do: round_corners(box(id, name), name))
+    end
+  end
+
+  defp round_corners([first | _others] = rows, name) do
+    last = List.last(rows)
+    white = &(&1 == @white)
+
+    {name, white.(hd(first)), white.(List.last(first)), white.(List.last(last)), white.(hd(last))}
+  end
+
   # How many pixels are red from each side to the middle.
   defp sides(rows, name) do
     row = Enum.at(rows, div(length(rows), 2))

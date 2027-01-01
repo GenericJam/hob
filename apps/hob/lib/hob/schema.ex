@@ -311,10 +311,30 @@ defmodule Hob.Schema do
       type: :px,
       render: {:option_method, :pl, :px}
     },
-    %Style{name: :margin, field: :margin, type: :position_length, render: {:option_method, :m, :position_length}},
-    %Style{name: :margin_x, field: :margin_x, type: :position_length, render: {:option_method, :mx, :position_length}},
-    %Style{name: :margin_y, field: :margin_y, type: :position_length, render: {:option_method, :my, :position_length}},
-    %Style{name: :margin_top, field: :margin_top, type: :position_length, render: {:option_method, :mt, :position_length}},
+    %Style{
+      name: :margin,
+      field: :margin,
+      type: :position_length,
+      render: {:option_method, :m, :position_length}
+    },
+    %Style{
+      name: :margin_x,
+      field: :margin_x,
+      type: :position_length,
+      render: {:option_method, :mx, :position_length}
+    },
+    %Style{
+      name: :margin_y,
+      field: :margin_y,
+      type: :position_length,
+      render: {:option_method, :my, :position_length}
+    },
+    %Style{
+      name: :margin_top,
+      field: :margin_top,
+      type: :position_length,
+      render: {:option_method, :mt, :position_length}
+    },
     %Style{
       name: :margin_right,
       field: :margin_right,
@@ -364,6 +384,55 @@ defmodule Hob.Schema do
       field: :border_radius,
       type: :radius,
       render: {:option_method, :rounded, :px}
+    },
+    # Two corners of a side, then one.
+    %Style{
+      name: :border_radius_top,
+      field: :border_radius_top,
+      type: :radius,
+      render: {:option_method, :rounded_t, :px}
+    },
+    %Style{
+      name: :border_radius_right,
+      field: :border_radius_right,
+      type: :radius,
+      render: {:option_method, :rounded_r, :px}
+    },
+    %Style{
+      name: :border_radius_bottom,
+      field: :border_radius_bottom,
+      type: :radius,
+      render: {:option_method, :rounded_b, :px}
+    },
+    %Style{
+      name: :border_radius_left,
+      field: :border_radius_left,
+      type: :radius,
+      render: {:option_method, :rounded_l, :px}
+    },
+    %Style{
+      name: :border_radius_top_left,
+      field: :border_radius_top_left,
+      type: :radius,
+      render: {:option_method, :rounded_tl, :px}
+    },
+    %Style{
+      name: :border_radius_top_right,
+      field: :border_radius_top_right,
+      type: :radius,
+      render: {:option_method, :rounded_tr, :px}
+    },
+    %Style{
+      name: :border_radius_bottom_right,
+      field: :border_radius_bottom_right,
+      type: :radius,
+      render: {:option_method, :rounded_br, :px}
+    },
+    %Style{
+      name: :border_radius_bottom_left,
+      field: :border_radius_bottom_left,
+      type: :radius,
+      render: {:option_method, :rounded_bl, :px}
     },
     %Style{
       name: :border_width,

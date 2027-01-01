@@ -63,6 +63,14 @@ pub(crate) fn style_to_core(wire: StyleAttrs) -> hob_core::Style {
     style.min_height = wire.min_height.map(hob_core::style_wire::definite_length);
     style.max_height = wire.max_height.map(hob_core::style_wire::definite_length);
     style.border_radius = wire.border_radius;
+    style.border_radius_top = wire.border_radius_top;
+    style.border_radius_right = wire.border_radius_right;
+    style.border_radius_bottom = wire.border_radius_bottom;
+    style.border_radius_left = wire.border_radius_left;
+    style.border_radius_top_left = wire.border_radius_top_left;
+    style.border_radius_top_right = wire.border_radius_top_right;
+    style.border_radius_bottom_right = wire.border_radius_bottom_right;
+    style.border_radius_bottom_left = wire.border_radius_bottom_left;
     style.border_width = wire.border_width;
     style.border_x_width = wire.border_x_width;
     style.border_y_width = wire.border_y_width;

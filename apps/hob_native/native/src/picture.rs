@@ -143,7 +143,7 @@ fn mean(four: [[u8; 4]; 4]) -> [u8; 4] {
 pub(crate) fn element(
     picture: Arc<Picture>,
     (width, height): (Option<gpui::DefiniteLength>, Option<gpui::DefiniteLength>),
-    radius: Option<f32>,
+    corners: gpui::Corners<gpui::Pixels>,
     ui_scale: f32,
 ) -> gpui::AnyElement {
     use gpui::{px, IntoElement, Styled};
@@ -159,7 +159,6 @@ pub(crate) fn element(
                 f32::from(place.size.width) * scale,
                 f32::from(place.size.height) * scale,
             );
-            let corners = gpui::Corners::all(px(radius.unwrap_or_default()));
             // It fails for one that is larger than this graphics card's textures can be.
             let _drawn = images.iter().any(|image| {
                 window

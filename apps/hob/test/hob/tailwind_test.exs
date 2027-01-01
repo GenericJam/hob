@@ -203,6 +203,38 @@ defmodule Hob.TailwindTest do
            ]
   end
 
+  test "corners are rounded as in Tailwind 4, all, two or one" do
+    for {size, px} <- [
+          {"", 4.0},
+          {"-none", 0.0},
+          {"-xs", 2.0},
+          {"-sm", 4.0},
+          {"-4xl", 32.0},
+          {"-[5px]", 5.0}
+        ],
+        {corner, key} <- [
+          {"", :border_radius},
+          {"-t", :border_radius_top},
+          {"-r", :border_radius_right},
+          {"-b", :border_radius_bottom},
+          {"-l", :border_radius_left},
+          {"-tl", :border_radius_top_left},
+          {"-tr", :border_radius_top_right},
+          {"-br", :border_radius_bottom_right},
+          {"-bl", :border_radius_bottom_left}
+        ] do
+      assert Hob.Tailwind.normalize("rounded#{corner}#{size}") == %{
+               style: [{key, {:px, px}}],
+               unknown: []
+             }
+    end
+
+    assert Hob.Tailwind.normalize("rounded-t-full").style == [border_radius_top: :full]
+
+    for class <- ~w(roundedness rounded- rounded-t- rounded-tx rounded-md-lg),
+        do: assert(Hob.Tailwind.normalize(class).unknown == [class])
+  end
+
   test "a margin may be auto, a part or negative" do
     for {class, key} <- [
           {"m", :margin},

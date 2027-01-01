@@ -831,6 +831,41 @@ const MISSING_SIDE: f32 = 24.0;
 #[cfg(feature = "real-gpui")]
 const MISSING_COLOR: u32 = 0x8080_8066;
 
+/// How round each corner of an element is, as its classes say: all, those of a side, or one. A
+/// later one wins, as in `apply_generated_render_styles`.
+#[cfg(feature = "real-gpui")]
+fn corners(style: &StyleAttrs) -> gpui::Corners<gpui::Pixels> {
+    let corner = |one: Option<f32>, second: Option<f32>, first: Option<f32>| {
+        gpui::px(
+            one.or(second)
+                .or(first)
+                .or(style.border_radius)
+                .unwrap_or_default(),
+        )
+    };
+    let (top, right, bottom, left) = (
+        style.border_radius_top,
+        style.border_radius_right,
+        style.border_radius_bottom,
+        style.border_radius_left,
+    );
+    gpui::Corners {
+        top_left: corner(style.border_radius_top_left, left, top),
+        top_right: corner(style.border_radius_top_right, right, top),
+        bottom_right: corner(style.border_radius_bottom_right, bottom, right),
+        bottom_left: corner(style.border_radius_bottom_left, left, bottom),
+    }
+}
+
+#[cfg(feature = "real-gpui")]
+fn round<T: gpui::Styled>(element: T, corners: gpui::Corners<gpui::Pixels>) -> T {
+    element
+        .rounded_tl(corners.top_left)
+        .rounded_tr(corners.top_right)
+        .rounded_br(corners.bottom_right)
+        .rounded_bl(corners.bottom_left)
+}
+
 #[cfg(feature = "real-gpui")]
 pub(crate) fn render_image_primitive(
     image: ImageData,
@@ -875,18 +910,14 @@ pub(crate) fn render_image_primitive(
         _ => image,
     };
     // `rounded-*` rounds the picture itself, also when it's letterboxed inside the element.
-    let radius = style.border_radius;
+    let corners = corners(&style);
     let fit = move |image: gpui::Img, size: gpui::Size<gpui::DevicePixels>| {
-        let image = match radius {
-            Some(radius) => image.rounded(gpui::px(radius)),
-            None => image,
-        };
-        fit_sized(image, size)
+        fit_sized(round(image, corners), size)
     };
 
     let image = match image.image(runtime, window_id, context.window, context.cx) {
         Shown::Picture(picture) => {
-            crate::picture::element(picture, (width, height), radius, ui_scale)
+            crate::picture::element(picture, (width, height), corners, ui_scale)
         }
         Shown::Image(render_image) => {
             let size = render_image.size(0);
@@ -894,11 +925,10 @@ pub(crate) fn render_image_primitive(
         }
         // Only a window with a process of its own shows that something is missing: a view of
         // `Hob.Runtime` may name a picture before it is there.
-        Shown::Missing if runtime.own_window.is_some() => div()
+        Shown::Missing if runtime.own_window.is_some() => round(div(), corners)
             .size_full()
             .min_w(gpui::px(MISSING_SIDE * ui_scale))
             .min_h(gpui::px(MISSING_SIDE * ui_scale))
-            .rounded(gpui::px(radius.unwrap_or_default()))
             .bg(gpui::rgba(MISSING_COLOR))
             .into_any_element(),
         Shown::Missing | Shown::Nothing => div().into_any_element(),

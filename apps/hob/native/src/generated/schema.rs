@@ -1039,6 +1039,14 @@ pub(crate) struct StyleAttrs {
     pub(crate) min_height: Option<gpui::DefiniteLength>,
     pub(crate) max_height: Option<gpui::DefiniteLength>,
     pub(crate) border_radius: Option<f32>,
+    pub(crate) border_radius_top: Option<f32>,
+    pub(crate) border_radius_right: Option<f32>,
+    pub(crate) border_radius_bottom: Option<f32>,
+    pub(crate) border_radius_left: Option<f32>,
+    pub(crate) border_radius_top_left: Option<f32>,
+    pub(crate) border_radius_top_right: Option<f32>,
+    pub(crate) border_radius_bottom_right: Option<f32>,
+    pub(crate) border_radius_bottom_left: Option<f32>,
     pub(crate) border_width: Option<f32>,
     pub(crate) border_x_width: Option<f32>,
     pub(crate) border_y_width: Option<f32>,
@@ -1426,6 +1434,54 @@ pub(crate) fn apply_generated_style_attr<'a>(
             let value = radius_value(term);
             let valid = value.is_some();
             attrs.border_radius = value;
+            valid
+        }
+        value if value == atoms::border_radius_top() => {
+            let value = radius_value(term);
+            let valid = value.is_some();
+            attrs.border_radius_top = value;
+            valid
+        }
+        value if value == atoms::border_radius_right() => {
+            let value = radius_value(term);
+            let valid = value.is_some();
+            attrs.border_radius_right = value;
+            valid
+        }
+        value if value == atoms::border_radius_bottom() => {
+            let value = radius_value(term);
+            let valid = value.is_some();
+            attrs.border_radius_bottom = value;
+            valid
+        }
+        value if value == atoms::border_radius_left() => {
+            let value = radius_value(term);
+            let valid = value.is_some();
+            attrs.border_radius_left = value;
+            valid
+        }
+        value if value == atoms::border_radius_top_left() => {
+            let value = radius_value(term);
+            let valid = value.is_some();
+            attrs.border_radius_top_left = value;
+            valid
+        }
+        value if value == atoms::border_radius_top_right() => {
+            let value = radius_value(term);
+            let valid = value.is_some();
+            attrs.border_radius_top_right = value;
+            valid
+        }
+        value if value == atoms::border_radius_bottom_right() => {
+            let value = radius_value(term);
+            let valid = value.is_some();
+            attrs.border_radius_bottom_right = value;
+            valid
+        }
+        value if value == atoms::border_radius_bottom_left() => {
+            let value = radius_value(term);
+            let valid = value.is_some();
+            attrs.border_radius_bottom_left = value;
             valid
         }
         value if value == atoms::border_width() => {
@@ -1978,6 +2034,54 @@ pub(crate) fn apply_generated_render_styles(
     match style.border_radius {
         Some(value) => {
             element = element.rounded(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_top {
+        Some(value) => {
+            element = element.rounded_t(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_right {
+        Some(value) => {
+            element = element.rounded_r(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_bottom {
+        Some(value) => {
+            element = element.rounded_b(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_left {
+        Some(value) => {
+            element = element.rounded_l(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_top_left {
+        Some(value) => {
+            element = element.rounded_tl(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_top_right {
+        Some(value) => {
+            element = element.rounded_tr(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_bottom_right {
+        Some(value) => {
+            element = element.rounded_br(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_bottom_left {
+        Some(value) => {
+            element = element.rounded_bl(gpui::px(value));
         }
         _ => {}
     };
