@@ -38,4 +38,4 @@ depend on.
   app, or a package under development, each change to what its own controls use compiles all their templates again.
 - A control called as a function, `UI.table_row(%{...})`, is still checked when it is drawn.
 - What depends on other attributes, such as `on_sort` for a table with a sortable column, is too.
-- It costs about 20 ms for a template with 1,500 controls, which takes 6 seconds to compile.
+- It costs about 40 ms for a template with 1,500 controls, which takes 6 seconds to compile.
