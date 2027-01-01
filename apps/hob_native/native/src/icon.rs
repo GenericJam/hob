@@ -59,8 +59,6 @@ pub(crate) struct IconDrawing(Arc<Drawing>);
 #[derive(Debug)]
 struct Drawing {
     svg: String,
-    /// Where the shapes begin in `svg`, after the view box.
-    shapes: usize,
     view: [f32; 4],
     /// What GPUI keeps its masks by.
     key: gpui::SharedString,
@@ -110,7 +108,6 @@ impl Drawing {
         }
 
         let mut svg = opening(view);
-        let shapes = svg.len();
         for line in lines {
             let mut parts = line.split('\t');
             let shape = parts.next().filter(|shape| SHAPES.contains(shape))?;
@@ -129,12 +126,7 @@ impl Drawing {
         if !lines_fit(&svg, view[2].max(view[3])) {
             return None;
         }
-        Some(Self {
-            svg,
-            shapes,
-            view,
-            key,
-        })
+        Some(Self { svg, view, key })
     }
 
     /// The same in the middle of a square, which is the place a control has for its icon. GPUI makes a
@@ -149,7 +141,7 @@ impl Drawing {
             side,
             side,
         ];
-        opening(view) + &self.svg[self.shapes..]
+        opening(view) + &self.svg[opening(self.view).len()..]
     }
 }
 

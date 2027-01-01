@@ -9,7 +9,7 @@
 
 - `icon="trash"` on `UI.button`, `UI.sidebar_item` and the items of `UI.Overlay.dropdown_menu`, and `icon:` in an
   option of `UI.tabs`: an icon before the label. A button with `size="icon"` shows the icon alone, and its
-  label is the tooltip and what screen readers say. (#123)
+  label is the tooltip and what screen readers say. Without an icon it raises. (#123)
 
 ### Changed
 
