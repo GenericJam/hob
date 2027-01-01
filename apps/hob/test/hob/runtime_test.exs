@@ -750,7 +750,8 @@ defmodule Hob.RuntimeTest do
         assert {:ok, []} = Hob.Runtime.drain_events(runtime)
       end)
 
-    assert log == ""
+    # Not `log == ""`: it has what tests beside this one write too.
+    refute log =~ "render failed"
   end
 
   test "logs view updates that render failures discard" do
