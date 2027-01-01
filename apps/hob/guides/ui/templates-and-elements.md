@@ -223,7 +223,9 @@ def render(assigns) do
   ~HOB"""
   <.toolbar />
   <div class="flex flex-1 flex-col min-h-0">...</div>
-  <UI.Overlay.dialog title="Delete all?" open={@asking} on_change={:asking}>...</UI.Overlay.dialog>
+  <UI.Overlay.dialog title="Delete all?" open={@asking} on_change={:asking}>
+    <:content>They can't be brought back.</:content>
+  </UI.Overlay.dialog>
   """
 end
 ```
@@ -249,7 +251,7 @@ too. So put into the tag what the row is, as in `on_click={{:delete, item.id}}`:
 And if the tag changes with the state there, as in `on_click={{:set_open, item.id, !item.open}}`, it is another control after
 each click, which has lost the focus. Give it an `id`, as `id={"open-#{item.id}"}`.
 
-In a `Hob.View`, and without an event, the `id` has to be written.
+Without an event the `id` has to be written.
 
 ## Tags and components
 
@@ -330,6 +332,7 @@ Phoenix process or browser behind them.
 - There is no `phx-value-*`. The value goes into the name: `phx-click={"open:#{@id}"}`.
 - `event.value` of a click is `%{modifiers: modifiers}` if keys were held, and isn't there otherwise. So a
   clause for a click with keys comes before the one for any click.
+- A control that needs an `id` has none from hob. Write it.
 - A test names the event: `Hob.Test.click(runtime, "open:5", modifiers: [:shift])`.
 
 The other guides about controls have a table of the names at their end.
