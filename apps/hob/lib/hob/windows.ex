@@ -75,6 +75,23 @@ defmodule Hob.Windows do
   setting; the app keeps the setting itself (`Hob.Settings`). There is one theme for the whole app. If
   it has a `Hob.Display.Native` with a `:theme` as well, who sets it last wins.
 
+  ## The last window
+
+  When no window is left, whoever closed the last one, the app ends on Windows and Linux. On macOS it
+  stays, as apps do there, and a click on the Dock opens the windows of `:open` again. Every window counts,
+  a small one too. `:on_last_window_closed` of `start_link/1` changes it, which an app with an icon in the
+  tray needs.
+
+  A window that opens another as it closes isn't the last, nor is one whose process is only being
+  restarted. One that is given up on, after it has crashed too often, is, and then the exit status of the app is 1.
+
+  The app ends as with `quit/1`, so `:on_quit` says how. In `iex` it goes on, and the log says how to open the
+  windows again. In tests nothing ends.
+
+  `config :hob, :stay_running, true` keeps the VM running whatever the app says, also after Quit. It is for a
+  program that runs the app and must go on, such as `mix hob.host`, and is set before the app starts. The
+  windows are asked and closed as ever, and `reopen/0` opens the first ones again.
+
   Inside a window's callback, use `Hob.Socket.open_window/5` and `Hob.Socket.close_window/2`,
   which don't wait. `open/5` and `close/3` do, and two windows that wait for each other wait
   for ever. Where the window would wait for itself they return `{:error, :own_window}`.
@@ -89,6 +106,7 @@ defmodule Hob.Windows do
   alias Hob.Window.Options
   alias Hob.Window.Server
   alias Hob.Windows.App
+  alias Hob.Windows.Running
 
   @default_max_restarts 5
   @default_restart_window_ms 10_000
@@ -110,6 +128,7 @@ defmodule Hob.Windows do
     :restart_window_ms,
     :close_timeout,
     :on_quit,
+    :on_last_window_closed,
     :app_name,
     :read_menus,
     :appearance,
@@ -127,10 +146,20 @@ defmodule Hob.Windows do
     :restart_window_ms,
     :close_timeout,
     :on_quit,
+    :on_last_window_closed,
     :read_menus,
     :appearance,
     :theme_colors,
     :dev_warnings,
+    :app,
+    # The windows of `:open`.
+    first: [],
+    # Until those have been asked for, no window is the last.
+    starting: false,
+    # Whether a window has been open since there was none.
+    shown: false,
+    # 1 if the window that went last was given up on.
+    exit_status: 0,
     # `nil`, or how far a quit is: `{:asking, asked}` or `{:closing, ids}`.
     quit: nil,
     quit_patience: nil,
@@ -180,7 +209,7 @@ defmodule Hob.Windows do
           module: module(),
           pid: pid(),
           focused: boolean(),
-          status: :ok | :busy | :opening,
+          status: :ok | :busy | :opening | :restarting,
           assigns: map() | nil,
           tree: term(),
           menus: term(),
@@ -209,9 +238,14 @@ defmodule Hob.Windows do
     * `:close_timeout` - how long a window's process gets to end, its `terminate/2` included,
       before it is killed, in milliseconds or `:infinity`. 5,000 by default.
     * `:on_quit` - what happens once every window has agreed to quit and is closed: `:stop`, for
-      `System.stop/0`, or a function without arguments. By default `:stop`, but while developing,
-      with Mix running outside `:prod` or in `iex`, a line in the log says that a release would
-      stop here. In `:test` it is never more than that line.
+      `System.stop/1`, or a function without arguments. By default `:stop`, but in `iex` a line in the
+      log says that the app would end here. In `:test` it is never more than that line.
+    * `:on_last_window_closed` - what happens when no window is left ("The last window" above): `:quit`,
+      `:stay`, or a function without arguments, which runs in a process of its own and decides:
+
+          on_last_window_closed: fn -> unless Notes.Sync.running?(), do: Notes.Windows.quit() end
+
+      By default `:quit` on Windows and Linux, and `:stay` on macOS and in `:test`.
     * `:app_name` - the app's name in the menu items hob adds, such as About. By default that of `:app`,
       or `"App"`.
     * `:appearance` - whether the app is light or dark: `:system`, the default, to follow the system,
@@ -232,16 +266,28 @@ defmodule Hob.Windows do
   def start_link(opts) do
     _valid = close_timeout!(opts)
     :ok = check_on_quit!(opts)
+    :ok = check_on_last_window_closed!(opts)
     _appearance = appearance!(Keyword.get(opts, :appearance, :system))
     _colors = theme_colors!(opts)
     _valid = opts |> Keyword.get(:ui_scale, :system) |> ui_scale!()
     :ok = check_native!(opts[:native])
     :ok = check_app!(opts[:app])
     first = opts |> Keyword.get(:open, []) |> first_windows!()
-    {server_opts, init_opts} = opts |> Keyword.delete(:open) |> Keyword.split([:name])
+    {server_opts, init_opts} = opts |> Keyword.put(:open, first) |> Keyword.split([:name])
 
     with {:ok, pid} <- GenServer.start_link(__MODULE__, init_opts, server_opts),
          do: open_first(pid, first)
+  end
+
+  defp check_on_last_window_closed!(opts) do
+    wish = Keyword.get(opts, :on_last_window_closed, :stay)
+
+    unless wish in [:quit, :stay] or is_function(wish, 0) do
+      raise ArgumentError,
+            "the option :on_last_window_closed must be :quit, :stay or a function without arguments"
+    end
+
+    :ok
   end
 
   defp check_native!(nil), do: raise(ArgumentError, "the option :native is required")
@@ -302,13 +348,18 @@ defmodule Hob.Windows do
 
   # By the caller, so that the process itself never waits for a window.
   defp open_first(pid, specs) do
-    Enum.find_value(specs, {:ok, pid}, fn spec ->
+    Enum.find_value(specs, fn spec ->
       case GenServer.call(pid, {:open, spec}, :infinity) do
         {:ok, _id, _pid} -> nil
         {:error, :closed} -> nil
         {:error, reason} -> not_started(pid, reason)
       end
-    end)
+    end) || started(pid)
+  end
+
+  defp started(pid) do
+    send(pid, :hob_started)
+    {:ok, pid}
   end
 
   # The error is the answer, so the end of the process mustn't be an exit signal to the caller too.
@@ -488,6 +539,17 @@ defmodule Hob.Windows do
   def appearance(server), do: GenServer.call(server, :appearance)
 
   @doc """
+  Opens the windows of `:open` that aren't open, as a click on the Dock does on macOS when there is no
+  window. Returns at once. One that can't be opened is logged.
+  """
+  @spec reopen(GenServer.server()) :: :ok
+  def reopen(server), do: GenServer.cast(server, :reopen)
+
+  @doc "As `reopen/1`, for the only `Hob.Windows` that runs. Raises if there is none, or several."
+  @spec reopen() :: :ok
+  def reopen, do: reopen(Running.one!())
+
+  @doc """
   Draws every window, now open or later, `scale` times as large as its templates say, like a
   browser's zoom: text, spacing, borders and boxes grow together, and so do the sizes a window opens
   with. Only the one-pixel borders and the corners of the controls of `Hob.UI` stay as they are.
@@ -541,29 +603,46 @@ defmodule Hob.Windows do
 
     windows
     |> Enum.map(fn window -> {window, ask_state(window)} end)
-    |> Enum.flat_map(fn {window, request} -> with_state(window, request, deadline) end)
+    |> Enum.map(fn {window, request} -> with_state(window, request, deadline) end)
+    |> look_again(server)
   end
 
-  defp ask_state(%{status: :opening}), do: nil
+  # Some processes ended as they were asked. A window that is still there is being restarted, and was on the
+  # screen all the time.
+  defp look_again(windows, server) do
+    if Enum.any?(windows, &match?({:ended, _window}, &1)) do
+      there = MapSet.new(GenServer.call(server, :list), & &1.id)
+      Enum.flat_map(windows, &still_there(&1, there))
+    else
+      windows
+    end
+  end
+
+  defp still_there({:ended, %{id: id} = window}, there) do
+    if id in there, do: [without_state(window, :restarting)], else: []
+  end
+
+  defp still_there(window, _there), do: [window]
+
+  defp ask_state(%{status: status}) when status in [:opening, :restarting], do: nil
   defp ask_state(%{pid: pid}) when pid == self(), do: :own_window
   defp ask_state(%{pid: pid}), do: Server.request_info(pid)
 
   @no_state %{assigns: nil, tree: nil, menus: nil, async_count: nil}
 
-  defp with_state(window, nil, _deadline), do: [Map.merge(window, @no_state)]
-
-  defp with_state(window, :own_window, _deadline), do: [busy(window)]
+  defp with_state(window, nil, _deadline), do: without_state(window, window.status)
+  defp with_state(window, :own_window, _deadline), do: without_state(window, :busy)
 
   defp with_state(window, request, deadline) do
     case :gen_server.receive_response(request, deadline) do
-      {:reply, state} -> [Map.merge(window, state)]
-      :timeout -> [busy(window)]
-      # It ended since.
-      {:error, _reason} -> []
+      {:reply, state} -> Map.merge(window, state)
+      :timeout -> without_state(window, :busy)
+      {:error, _reason} -> {:ended, window}
     end
   end
 
-  defp busy(window), do: window |> Map.merge(@no_state) |> Map.put(:status, :busy)
+  defp without_state(window, status),
+    do: window |> Map.merge(@no_state) |> Map.put(:status, status)
 
   @doc """
   Tells `pid` from now on what every window handles, for tools and tests. Ends with either process.
@@ -580,6 +659,8 @@ defmodule Hob.Windows do
     * `{:frame, number, tree}` when the native side has taken a tree, if it numbers them
       (`c:Hob.Native.tool/3`).
     * `{:unhandled, event}` for a UI event no clause of `handle_info/2` matched.
+
+  `:hob_last_window_closed` each time no window is left, whatever closed the last one.
 
   And `{:hob_quit_ended, :open}` when a quit was called off, or `{:hob_quit_ended, :quit}` when every
   window is closed and the function in `:on_quit` has run.
@@ -630,6 +711,7 @@ defmodule Hob.Windows do
     with :ok <- native.follow_focus(self()),
          :ok <- native.set_theme(state.appearance, state.theme_colors),
          :ok <- native.set_ui_scale(scale) do
+      Running.enter()
       identify(opts[:app], state)
       {:ok, inspected_from_the_start(state)}
     else
@@ -681,6 +763,11 @@ defmodule Hob.Windows do
       restart_window_ms: Keyword.get(opts, :restart_window_ms, @default_restart_window_ms),
       close_timeout: Keyword.get(opts, :close_timeout, @default_close_timeout_ms),
       on_quit: Keyword.get_lazy(opts, :on_quit, &default_on_quit/0),
+      on_last_window_closed:
+        Keyword.get_lazy(opts, :on_last_window_closed, &default_on_last_window_closed/0),
+      app: opts[:app],
+      first: opts[:open],
+      starting: opts[:open] != [],
       read_menus: Keyword.get(opts, :read_menus, menu_reader(opts)),
       appearance: Keyword.get(opts, :appearance, :system),
       theme_colors: theme_colors!(opts),
@@ -719,6 +806,8 @@ defmodule Hob.Windows do
       {:noreply, observed_by([pid | state.observers], state)}
     end
   end
+
+  def handle_cast(:reopen, state), do: {:noreply, open_missing(state)}
 
   def handle_cast(request, state) do
     log_unknown("cast", request)
@@ -816,7 +905,7 @@ defmodule Hob.Windows do
           module: entry.spec.module,
           pid: entry.pid,
           focused: state.focused == id,
-          status: if(entry.status == :open, do: :ok, else: :opening)
+          status: listed_status(entry)
         }
       end
 
@@ -835,6 +924,11 @@ defmodule Hob.Windows do
       {:noreply, state}
     end
   end
+
+  defp listed_status(%{status: :open}), do: :ok
+  # Nobody waits for it to open: it was open before.
+  defp listed_status(%{opener: nil}), do: :restarting
+  defp listed_status(_entry), do: :opening
 
   defp inspected(%{inspector: nil} = state) do
     {:registered_name, name} = Process.info(self(), :registered_name)
@@ -913,6 +1007,14 @@ defmodule Hob.Windows do
   defp handle_message({:hob_close_refused, id, pid, ref}, state) do
     with_entry(state, id, pid, &refused(state, &1, ref))
   end
+
+  # From `start_link/1`, once the first windows are open.
+  defp handle_message(:hob_started, state), do: last_closed(%{state | starting: false})
+
+  # From the native side: a click on the Dock while no window is to be seen. One that is minimized the
+  # system shows by itself.
+  defp handle_message(:hob_reopen, state),
+    do: if(state.windows == %{}, do: open_missing(state), else: state)
 
   # From the native side, or `quit/1`.
   defp handle_message({:hob_quit, :user}, %{quit: nil} = state), do: ask_next(state, [])
@@ -1005,6 +1107,16 @@ defmodule Hob.Windows do
     open_window(%{state | wanted: [id | state.wanted]}, {id, spec, opener, []})
   end
 
+  # A name whose window is closing waits for it to be gone.
+  defp open_missing(state) do
+    state.first
+    |> Enum.reject(fn spec ->
+      entry = named(state, spec.name)
+      entry != nil and entry.status != :closing
+    end)
+    |> Enum.reduce(state, &request_open(&2, &1, :request))
+  end
+
   # Nobody would ask it, and the app stops as soon as the others are gone.
   defp open_window(%{quit: {:closing, _ids}} = state, {id, spec, opener, _closes}) do
     if opener == :request and CrashReport.reasons_shown?() do
@@ -1074,7 +1186,7 @@ defmodule Hob.Windows do
     # One that was closed meanwhile takes no other window's turn.
     state = if status == :open, do: give_wanted(state, entry.id, entry.id), else: state
     answer(entry.opener, entry, {:ok, entry.id, entry.pid})
-    run_waiting(state, %{entry | status: status, opener: nil})
+    run_waiting(%{state | shown: true}, %{entry | status: status, opener: nil})
   end
 
   # As in mob, a window that crashed and can't be mounted again is given up on.
@@ -1088,7 +1200,7 @@ defmodule Hob.Windows do
     end
 
     answer(entry.opener, entry, {:error, reason})
-    gone(state, %{entry | opener: nil})
+    gone(state, %{entry | opener: nil}, if(entry.opener, do: 0, else: 1))
   end
 
   defp answer(nil, _entry, _result), do: :ok
@@ -1316,6 +1428,8 @@ defmodule Hob.Windows do
   end
 
   defp stop_if_closed(%{quit: {:closing, []}} = state) do
+    state = none_left(state)
+
     # The answer to the system can end the VM at once. If the app stops by itself its end is the answer,
     # and what else the app has to save is saved.
     %{system_waits_until: until, native: native, observers: observers} = state
@@ -1326,8 +1440,8 @@ defmodule Hob.Windows do
     end
 
     cancel_timer(state.quit_patience)
-    how = if state.on_quit == :stop and mix_env() == :test, do: :log, else: state.on_quit
-    on_quit(how, answer)
+    how = how_to_stop(state)
+    on_quit(how, answer, state)
     # While the app stops no window opens any more.
     quit = if how == :stop, do: state.quit
     %{state | quit: quit, quit_patience: nil, system_waits_until: nil}
@@ -1349,19 +1463,22 @@ defmodule Hob.Windows do
 
   defp quit_without(state, _id), do: state
 
-  defp on_quit(:stop, _answer), do: System.stop()
-
-  defp on_quit(:log, answer) do
-    Logger.info(
-      "[hob] every window has agreed to quit and is closed; a release would stop here. " <>
-        "The option on_quit: :stop of Hob.Windows does it while developing too"
-    )
-
-    answer.()
+  defp how_to_stop(state) do
+    cond do
+      Application.get_env(:hob, :stay_running) == true -> :stay_running
+      state.on_quit == :stop and mix_env() == :test -> :log
+      true -> state.on_quit
+    end
   end
 
+  defp on_quit(:stop, _answer, state), do: System.stop(state.exit_status)
+  defp on_quit(:log, answer, state), do: goes_on(answer, state, "in iex and in tests")
+
+  defp on_quit(:stay_running, answer, state),
+    do: goes_on(answer, state, "with config :hob, :stay_running, true")
+
   # Not in this process, which the function may want to stop.
-  defp on_quit(fun, answer) do
+  defp on_quit(fun, answer, _state) do
     spawn(fn ->
       try do
         fun.()
@@ -1371,8 +1488,22 @@ defmodule Hob.Windows do
     end)
   end
 
-  defp default_on_quit,
-    do: if(mix_env() not in [nil, :prod] or iex?(), do: :log, else: :stop)
+  defp goes_on(answer, state, when_so) do
+    reopen =
+      if state.first != [],
+        do: ". #{inspect(state.app || __MODULE__)}.reopen() opens the first windows again",
+        else: ""
+
+    Logger.info("[hob] every window is closed, which ends the app, but not #{when_so}" <> reopen)
+
+    answer.()
+  end
+
+  defp default_on_quit, do: if(iex?(), do: :log, else: :stop)
+
+  defp default_on_last_window_closed do
+    if mix_env() == :test or match?({:unix, :darwin}, :os.type()), do: :stay, else: :quit
+  end
 
   defp iex?, do: List.keymember?(Application.started_applications(), :iex, 0)
 
@@ -1396,7 +1527,7 @@ defmodule Hob.Windows do
   end
 
   # For a window whose process has ended, or never opened a native window.
-  defp gone(state, entry) do
+  defp gone(state, entry, exit_status \\ 0) do
     cancel_timer(entry.kill_timer)
     answer(entry.opener, entry, {:error, :closed})
 
@@ -1416,10 +1547,38 @@ defmodule Hob.Windows do
       state
       | windows: Map.delete(state.windows, entry.id),
         wanted: state.wanted -- ids,
-        silent: MapSet.delete(state.silent, entry.id)
+        silent: MapSet.delete(state.silent, entry.id),
+        exit_status: exit_status
     }
     |> open_all(waiting)
     |> quit_without(entry.id)
+    |> last_closed()
+  end
+
+  # Once for each time there is no window left, for whatever reason. What a quit closes is its own.
+  defp last_closed(%{windows: windows, shown: true, starting: false, quit: nil} = state)
+       when windows == %{} do
+    case state.on_last_window_closed do
+      :quit ->
+        stop_if_closed(%{state | quit: {:closing, []}})
+
+      :stay ->
+        none_left(state)
+
+      # Not in this process, which the function may ask for something.
+      fun ->
+        spawn(fun)
+        none_left(state)
+    end
+  end
+
+  defp last_closed(state), do: state
+
+  defp none_left(%{shown: false} = state), do: state
+
+  defp none_left(state) do
+    for pid <- state.observers, do: send(pid, :hob_last_window_closed)
+    %{state | shown: false}
   end
 
   # ── Ending and restarting ─────────────────────────────────────────────────
@@ -1517,7 +1676,7 @@ defmodule Hob.Windows do
       )
 
       call_native(state.native, :close, entry.id)
-      gone(state, entry)
+      gone(state, entry, 1)
     end
   end
 

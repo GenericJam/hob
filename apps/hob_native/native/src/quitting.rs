@@ -1,5 +1,5 @@
-//! Quitting an app of windows with processes of their own (`Hob.Native`, "Quitting"). The native side
-//! only tells `Hob.Windows` that the user or the system wants the app to quit, and for the system it
+//! Quitting an app of windows with processes of their own (`Hob.Native`, "Quitting"), and the click on
+//! the Dock that brings its windows back. The native side only tells `Hob.Windows` that the user or the system wants the app to quit, and for the system it
 //! takes the answer.
 
 use crate::{atoms, window_process};
@@ -49,6 +49,14 @@ pub(crate) fn tell_unheard(env: Env, process: &LocalPid) {
     let late = |quit: &Quit| matches!(quit, Quit::System { until } if *until <= Instant::now());
     if let Some(quit) = lock().take().filter(|quit| !late(quit)) {
         let _ = env.send(process, message(quit, env));
+    }
+}
+
+/// Tells `Hob.Windows` of a click on the Dock while none of the app's windows is to be seen. Nobody
+/// waits for it: a `Hob.Windows` that is being restarted opens its first windows anyway.
+pub(crate) fn reopen() {
+    if let Some(process) = window_process::follower() {
+        let _ = OwnedEnv::new().send_and_clear(&process, |_env| atoms::hob_reopen());
     }
 }
 

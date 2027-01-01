@@ -29,6 +29,13 @@
   read once the system is dark, or light. (#109)
 - `Hob.Test` has `system_appearance/2` and `appearance/1`, and `tree/1` and the inspector say what a named
   colour is now. (#109)
+- The app ends when its last window is closed. On macOS it stays, and a click on the Dock opens the first
+  windows again. `:on_last_window_closed` of `Hob.Windows` changes it. (#67)
+- `Hob.Windows.reopen/1` and `reopen/0` open the windows of `open:` that aren't open. (#67)
+- `config :hob, :stay_running, true` keeps the VM running after Quit and after the last window, for a program
+  that runs the app. (#67)
+- `Hob.Windows.list/2` has the status `:restarting`, and a window whose process has just died is no longer
+  missing from it, nor from the inspector. (#67)
 - `shortcuts/1`: a window's shortcuts described from its assigns. Each sends a click with its
   tag, and so does the shortcut of a menu item. (#62)
 - A window is told when the system goes dark, when it is minimized, maximized or fullscreen, and

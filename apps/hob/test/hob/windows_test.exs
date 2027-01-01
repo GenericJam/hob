@@ -1823,7 +1823,7 @@ defmodule Hob.WindowsTest do
       refute Process.alive?(stuck)
     end
 
-    test "without a window just stops, and while developing only says so", %{windows: windows} do
+    test "without a window just stops, and in a test only says so", %{windows: windows} do
       :ok = Windows.quit(windows)
       assert_receive :quit
 
@@ -1836,7 +1836,7 @@ defmodule Hob.WindowsTest do
           assert Windows.list(windows) == []
         end)
 
-      assert log =~ "a release would stop here"
+      assert log =~ "which ends the app, but not in iex and in tests"
       :ok = stop_supervised(:developing)
 
       # Whatever the app asks for, a test's VM goes on.
@@ -1848,7 +1848,7 @@ defmodule Hob.WindowsTest do
           assert Windows.list(windows) == []
         end)
 
-      assert log =~ "a release would stop here"
+      assert log =~ "which ends the app, but not in iex and in tests"
       assert_raise ArgumentError, fn -> Windows.start_link(native: Fake, on_quit: :halt) end
     end
   end

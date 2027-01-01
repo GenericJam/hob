@@ -153,8 +153,9 @@ where it was when it was last closed, on the displays there are. Opening a name 
 - **`announce(socket, "3 files copied")` has screen readers say it,** for what a user who can't see the
   window would miss.
 - **`MyApp.Windows.quit()` asks every window,** through `handle_close/1`, and closes none
-  before all have agreed. Then the app stops. While developing it only says so in the log
-  (`:on_quit`).
+  before all have agreed. Then the app stops. In `iex` it only says so in the log (`:on_quit`).
+- **The app ends when no window is left,** on macOS only with Quit. All windows count. For an app that goes
+  on without one, as with an icon in the tray, there is `on_last_window_closed: :stay`.
 - **The system decides which window has the focus.** `focus_window` asks for it, and the window that gets it
   is sent `{:window, :focus}`.
 - **Slow work belongs in `start_async/3`.** A slow handler delays no other window, but its own

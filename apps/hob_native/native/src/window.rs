@@ -2107,6 +2107,7 @@ pub(crate) fn run_gpui(
     #[cfg(feature = "components")]
     let application = application.with_assets(gpui_kit_assets::Assets);
 
+    application.on_reopen(|_cx| crate::quitting::reopen());
     application.run(move |cx: &mut App| {
         crate::inspect::platform_started(cx.compositor_name());
         #[cfg(target_os = "macos")]
