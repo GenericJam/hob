@@ -8,7 +8,7 @@ use accesskit_consumer::{FilterResult, Node, NodeId, TreeChangeHandler};
 use hashbrown::HashSet;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2_app_kit::*;
-use objc2_foundation::{NSMutableDictionary, NSNumber, NSString};
+use objc2_foundation::{ns_string, NSMutableDictionary, NSNumber, NSString};
 use std::{collections::VecDeque, rc::Rc};
 
 use crate::{
@@ -303,6 +303,20 @@ impl TreeChangeHandler for EventGenerator {
         {
             self.events
                 .push(QueuedEvent::live_region_announcement(new_node));
+        }
+        // HOB PATCH: as WebKit does. AppKit has a constant for the rows of an outline only.
+        let expanded = new_node.data().is_expanded();
+        if expanded != old_node.data().is_expanded() {
+            self.events.push(QueuedEvent::Generic {
+                node_id,
+                notification: match (new_node.role(), expanded) {
+                    (Role::TreeItem, Some(true)) => unsafe {
+                        NSAccessibilityRowExpandedNotification
+                    },
+                    (Role::TreeItem, _) => unsafe { NSAccessibilityRowCollapsedNotification },
+                    _ => ns_string!("AXExpandedChanged"),
+                },
+            });
         }
         if new_node.is_selected() != old_node.is_selected()
             || (old_filter_result != FilterResult::Include && new_node.is_selected() == Some(true))

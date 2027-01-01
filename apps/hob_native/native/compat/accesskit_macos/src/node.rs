@@ -1027,6 +1027,14 @@ declare_class!(
                 .unwrap_or(false)
         }
 
+        // HOB PATCH: whether what it opens is open.
+        #[method(isAccessibilityExpanded)]
+        fn is_expanded(&self) -> bool {
+            self.resolve(|node| node.data().is_expanded())
+                .flatten()
+                .unwrap_or(false)
+        }
+
         #[method(isAccessibilitySelected)]
         fn is_selected(&self) -> bool {
             self.resolve(|node| {
@@ -1241,6 +1249,10 @@ declare_class!(
                 if selector == sel!(isAccessibilitySelected) {
                     let wrapper = NodeWrapper(node);
                     return wrapper.is_item_like();
+                }
+                // HOB PATCH: only on what can be open or closed.
+                if selector == sel!(isAccessibilityExpanded) {
+                    return node.data().is_expanded().is_some();
                 }
                 if selector == sel!(accessibilityRows)
                     || selector == sel!(accessibilitySelectedRows)

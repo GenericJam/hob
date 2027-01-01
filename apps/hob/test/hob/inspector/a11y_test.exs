@@ -82,6 +82,29 @@ defmodule Hob.Inspector.A11yTest do
     assert Model.out_of_view(model) == MapSet.new(["below"])
   end
 
+  test "a tree's branches are open or closed, and its leaves neither" do
+    items = [
+      %{id: "lib", branch: true, expanded: true},
+      %{id: "test", branch: true},
+      %{id: "mix.exs"}
+    ]
+
+    model =
+      model(
+        tree([
+          node(:ui_tree, %{id: "files"}, for(item <- items, do: node(:ui_tree_item, item, [])))
+        ]),
+        for {item, index} <- Enum.with_index(items) do
+          element(index + 2, "ui_tree_item", {0, 30 * index, 200, 24}, index + 1, id: item.id)
+        end
+      )
+
+    items = model |> Model.aria(0) |> Enum.flat_map(&[&1 | &1[:children] || []])
+
+    assert [{"lib", true}, {"test", false}, {"mix.exs", nil}] =
+             for(%{role: "treeitem"} = item <- items, do: {item.id, item[:expanded]})
+  end
+
   describe "an accordion" do
     @accordion [
       {:ui_accordion, %{id: "settings", expanded: ["account"]},
