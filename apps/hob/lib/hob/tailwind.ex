@@ -135,6 +135,14 @@ defmodule Hob.Tailwind do
     "normal-nums" => {:font_variant_numeric, :normal},
     "shadow-none" => {:shadow, :none},
     "border" => {:border_width, {:px, 1.0}},
+    "border-none" => {:border_width, {:px, 0.0}},
+    "border-dashed" => {:border_style, :dashed},
+    "border-x" => {:border_x_width, {:px, 1.0}},
+    "border-y" => {:border_y_width, {:px, 1.0}},
+    "border-t" => {:border_top_width, {:px, 1.0}},
+    "border-r" => {:border_right_width, {:px, 1.0}},
+    "border-b" => {:border_bottom_width, {:px, 1.0}},
+    "border-l" => {:border_left_width, {:px, 1.0}},
     "inset-auto" => {:inset, :auto},
     "inset-x-auto" => {:inset_x, :auto},
     "inset-y-auto" => {:inset_y, :auto},
@@ -351,10 +359,30 @@ defmodule Hob.Tailwind do
 
   defp valued_class("basis-" <> value, acc), do: length_value(acc, :flex_basis, value)
 
-  defp valued_class("border-" <> width, acc) when width in ["0", "2", "4", "8"],
-    do: put_style(acc, :border_width, {:px, String.to_integer(width) / 1})
+  defp valued_class("border-x-" <> width, acc),
+    do: border(acc, :border_x_width, "border-x-", width)
 
-  defp valued_class("border-" <> color, acc), do: color(acc, :border_color, color, "border-")
+  defp valued_class("border-y-" <> width, acc),
+    do: border(acc, :border_y_width, "border-y-", width)
+
+  defp valued_class("border-t-" <> width, acc),
+    do: border(acc, :border_top_width, "border-t-", width)
+
+  defp valued_class("border-r-" <> width, acc),
+    do: border(acc, :border_right_width, "border-r-", width)
+
+  defp valued_class("border-b-" <> width, acc),
+    do: border(acc, :border_bottom_width, "border-b-", width)
+
+  defp valued_class("border-l-" <> width, acc),
+    do: border(acc, :border_left_width, "border-l-", width)
+
+  defp valued_class("border-" <> value, acc) do
+    case parse_border(value) do
+      {:ok, px} -> put_style(acc, :border_width, {:px, px})
+      :error -> color(acc, :border_color, value, "border-")
+    end
+  end
 
   defp valued_class("rounded" <> suffix = class, acc) do
     radius =
@@ -444,6 +472,21 @@ defmodule Hob.Tailwind do
 
       true ->
         color(acc, :color, value, "text-")
+    end
+  end
+
+  defp border(acc, side, prefix, width) do
+    case parse_border(width) do
+      {:ok, px} -> put_style(acc, side, {:px, px})
+      :error -> unknown(acc, prefix <> width)
+    end
+  end
+
+  # A width is a number of pixels, and not of steps as elsewhere.
+  defp parse_border(width) do
+    case Integer.parse(width) do
+      {px, ""} when px in 0..1000 -> {:ok, px / 1}
+      _no_number -> parse_arbitrary_px(width)
     end
   end
 

@@ -42,7 +42,8 @@ defmodule Hob.Tailwind.UnknownClass do
     {~w(h-screen min-h-screen), ~s(write class="h-full" on each element from the outermost)},
     {~w(w-auto h-auto w-fit h-fit), "leave it out: an element is as large as what is in it"},
     {~w(border-t border-b border-l border-r border-x border-y),
-     ~s(a border goes all around. A line is <div class="h-[1px] bg-gray-300" />)},
+     ~s(a side takes a width, as in class="border-t-2", and all sides have one colour: class="border-gray-300")},
+    {~w(border-solid), "leave it out: a border is solid"},
     {~w(ring), ~s(there is class="border border-blue-500")},
     {~w(shadow), ~s(only controls have shadows; class="shadow-none" takes one away)},
     {~w(-m -mx -my -mt -mr -mb -ml), "a margin can't be negative"},
@@ -192,7 +193,7 @@ defmodule Hob.Tailwind.UnknownClass do
   end
 
   defp besides("text"), do: "a size, as in #{example("text-sm")}, or "
-  defp besides("border"), do: "a width of 0, 2, 4 or 8 pixels, or "
+  defp besides("border"), do: "a width in pixels, as in #{example("border-2")}, or "
   defp besides("bg"), do: ""
 
   # Names of Tailwind that hob has nothing for. What looks like them is something else.
@@ -201,7 +202,7 @@ defmodule Hob.Tailwind.UnknownClass do
     font-extralight font-sans font-serif font-mono cursor-auto cursor-none cursor-wait cursor-help
     cursor-progress cursor-cell cursor-crosshair cursor-copy cursor-alias cursor-grab cursor-grabbing
     cursor-zoom cursor-context-menu cursor-no-drop cursor-vertical-text cursor-all-scroll cursor-row-resize
-    cursor-col-resize grow shrink overflow-clip content
+    cursor-col-resize grow shrink overflow-clip content order
   )
 
   # Nearer than for other names: many classes look alike, and have little to do with each other.

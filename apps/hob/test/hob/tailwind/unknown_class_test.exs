@@ -7,7 +7,7 @@ defmodule Hob.Tailwind.UnknownClassTest do
   @unknown ~w(
     grid-cols-3 z-10 fixed overflow-visible space-y-2 divide-y mx-auto my-auto ml-auto mt-auto
     self-end place-items-center line-clamp-2 inline flex-grow flex-grow-0 flex-shrink flex-shrink-0
-    w-screen h-screen w-auto w-px border-t border-3 ring-2 shadow-md -mt-2 uppercase
+    w-screen h-screen w-auto w-px border-t-red-500 border-solid border-wide ring-2 shadow-md -mt-2 uppercase
     p-large w-wide max-w-md size-wide top-wide gap-x-wide basis-wide text-4xl text-huge text-rde-500 text-red
     bg-rde-500 rounded-xl rounded-t-lg leading-6 leading-loos opacity-200 itms-center flex-column
     hover:bg-rde-500 hover:p-2 disabled:opacity-50 dark:bg-black card

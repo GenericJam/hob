@@ -176,6 +176,33 @@ defmodule Hob.TailwindTest do
     assert Hob.Tailwind.normalize("hover:italic").unknown == ["hover:italic"]
   end
 
+  test "a side of an element has a border of its own" do
+    for {class, key} <- [
+          {"border", :border_width},
+          {"border-x", :border_x_width},
+          {"border-y", :border_y_width},
+          {"border-t", :border_top_width},
+          {"border-r", :border_right_width},
+          {"border-b", :border_bottom_width},
+          {"border-l", :border_left_width}
+        ] do
+      for {suffix, px} <- [{"", 1.0}, {"-0", 0.0}, {"-2", 2.0}, {"-3", 3.0}, {"-[1.5px]", 1.5}],
+          do:
+            assert(
+              Hob.Tailwind.normalize(class <> suffix) == %{style: [{key, {:px, px}}], unknown: []}
+            )
+
+      assert key in Hob.Schema.styles()
+    end
+
+    assert Hob.Tailwind.normalize("border-t-red-500").unknown == ["border-t-red-500"]
+
+    assert Hob.Tailwind.normalize("border-dashed border-none").style == [
+             border_style: :dashed,
+             border_width: {:px, 0.0}
+           ]
+  end
+
   test "normalizes native cursor behavior" do
     for {class, expected} <- [
           {"cursor-default", :default},

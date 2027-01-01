@@ -371,6 +371,49 @@ defmodule Hob.Schema do
       type: :px,
       render: {:option_method, :border, :px}
     },
+    # A side after the whole, and after both of its kind, whatever their order in the class.
+    %Style{
+      name: :border_x_width,
+      field: :border_x_width,
+      type: :px,
+      render: {:option_method, :border_x, :px}
+    },
+    %Style{
+      name: :border_y_width,
+      field: :border_y_width,
+      type: :px,
+      render: {:option_method, :border_y, :px}
+    },
+    %Style{
+      name: :border_top_width,
+      field: :border_top_width,
+      type: :px,
+      render: {:option_method, :border_t, :px}
+    },
+    %Style{
+      name: :border_right_width,
+      field: :border_right_width,
+      type: :px,
+      render: {:option_method, :border_r, :px}
+    },
+    %Style{
+      name: :border_bottom_width,
+      field: :border_bottom_width,
+      type: :px,
+      render: {:option_method, :border_b, :px}
+    },
+    %Style{
+      name: :border_left_width,
+      field: :border_left_width,
+      type: :px,
+      render: {:option_method, :border_l, :px}
+    },
+    %Style{
+      name: :border_style,
+      field: :border_style,
+      type: :atom_string,
+      render: {:enum_methods, [{"dashed", :border_dashed}]}
+    },
     %Style{
       name: :border_color,
       field: :border_color,

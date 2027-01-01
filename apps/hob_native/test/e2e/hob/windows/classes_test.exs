@@ -61,6 +61,54 @@ defmodule Hob.Windows.ClassesE2ETest do
     end
   end
 
+  @red {0xFB, 0x2C, 0x36}
+
+  for scale <- [1, 1.5] do
+    @scale scale
+
+    test "a border on a side, at #{scale}", %{windows: windows} do
+      assigns = %{}
+
+      id =
+        show(windows, @scale, ~HOB"""
+        <div class="flex flex-wrap gap-4 w-full h-full p-4 bg-white">
+          <div id="t" class="w-[40px] h-[40px] border-t-2 border-[#fb2c36]" />
+          <div id="b" class="w-[40px] h-[40px] border-b-4 border-[#fb2c36]" />
+          <div id="l" class="w-[40px] h-[40px] border-l-2 border-[#fb2c36]" />
+          <div id="r" class="w-[40px] h-[40px] border-r-2 border-[#fb2c36]" />
+          <div id="x" class="w-[40px] h-[40px] border-x-2 border-[#fb2c36]" />
+          <div id="y" class="w-[40px] h-[40px] border-y-2 border-[#fb2c36]" />
+          <div id="all" class="w-[40px] h-[40px] border-t-0 border-2 border-[#fb2c36]" />
+          <div id="plain" class="w-[40px] h-[40px] border-[#fb2c36]" />
+        </div>
+        """)
+
+      two = round(2 * @scale)
+
+      wanted = [
+        {"t", two, 0, 0, 0},
+        {"b", 0, 0, 2 * two, 0},
+        {"l", 0, 0, 0, two},
+        {"r", 0, two, 0, 0},
+        {"x", 0, two, 0, two},
+        {"y", two, 0, two, 0},
+        {"all", 0, two, two, two},
+        {"plain", 0, 0, 0, 0}
+      ]
+
+      assert wanted == for({name, _t, _r, _b, _l} <- wanted, do: sides(box(id, name), name))
+    end
+  end
+
+  # How many pixels are red from each side to the middle.
+  defp sides(rows, name) do
+    row = Enum.at(rows, div(length(rows), 2))
+    column = rows |> Enum.zip_with(& &1) |> then(&Enum.at(&1, div(length(&1), 2)))
+    reds = fn line -> line |> Enum.take_while(&(&1 == @red)) |> length() end
+
+    {name, reds.(column), reds.(Enum.reverse(row)), reds.(Enum.reverse(column)), reds.(row)}
+  end
+
   defp show(windows, scale, tree) do
     :ok = Windows.set_ui_scale(windows, scale)
     {:ok, id, _pid} = open(windows, :classes, Shows, %{tree: tree})
@@ -80,6 +128,12 @@ defmodule Hob.Windows.ClassesE2ETest do
 
   defp ink(lines) do
     for {line, at} <- Enum.with_index(lines), Enum.any?(line, &(&1 != @white)), do: at
+  end
+
+  # The pixels of an element, and no more.
+  defp box(id, name) do
+    place = element(id, name)
+    picture(id, place.x, place.y, place.width, place.height)
   end
 
   # The pixels of an element, with room at its sides, as a list of its lines.
