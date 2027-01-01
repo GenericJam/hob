@@ -130,6 +130,8 @@ mod picture_tiles_tests;
 mod rounded_clip_tests;
 mod text_buffer;
 #[cfg(feature = "components")]
+mod text_merge;
+#[cfg(feature = "components")]
 mod theme_colors;
 #[cfg(feature = "real-gpui")]
 use app_theme::{app_theme_drawn_impl, app_theme_impl};
