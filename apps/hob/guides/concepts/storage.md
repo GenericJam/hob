@@ -65,11 +65,11 @@ task, since that can take a while. Disable the buttons at the first click, and c
 | `:update_failed` | A migration doesn't work with this person's data | try again |
 | `:newer_database` | The person went back to an older version of the app | open the copy from before the update |
 | `:damaged` | The file isn't a whole database | open the last good copy, try again |
-| `:unreadable`, `:not_writable`, `:disk_full`, `:busy` | The app can't read or write its file, there is no room, or a second copy of the app uses the database | try again |
+| `:unreadable`, `:not_writable`, `:disk_full`, `:busy` | The app can't read or write its file, there is no room, or a second copy of the app or another program uses the database | try again |
 
 In every case the database is as it was. If there is no copy to open, the choice is to start with
 no data. What is replaced goes to the folder `backups` beside the database, and hob never deletes it.
-Nothing is replaced while another copy of the app runs, or if the problem has solved itself. An older
+Nothing is replaced while another copy of the app runs or another program writes to it, or if the problem has solved itself. An older
 version can't go on with a newer database: hob can't know what the change means to it.
 
 ## Migrations
