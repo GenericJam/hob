@@ -84,7 +84,8 @@ defmodule Hob.Menu do
               disabled: boolean(),
               icon: atom() | String.t(),
               os_action: os_action() | nil,
-              in_dialog: boolean()
+              in_dialog: boolean(),
+              repeat: boolean()
             }
           | %{
               kind: :submenu,
@@ -113,12 +114,13 @@ defmodule Hob.Menu do
 
   @doc """
   An item that sends `{:click, tag, info}`, as a button does. Options: `:key`, `:checked`,
-  `:disabled`, `:icon`, `:letter`, `:os_action`, `:in_dialog`.
+  `:disabled`, `:icon`, `:letter`, `:os_action`, `:in_dialog`, `:repeat`.
 
   `:key` is a shortcut, or one for each system: `[macos: "primary-[", other: "alt-left"]`.
   `nil` keeps the usual shortcut of a tag hob knows; `[other: nil]` means none.
   `:letter` is the letter that chooses the item with Alt on Windows and Linux. One that is not in
   the label is added to it there, in brackets.
+  `repeat: true` sends a click again and again while the key of an item is held down.
   `in_dialog: true` keeps an item that sends a click while a dialog is open in the window; the others
   are disabled then.
   """

@@ -13,6 +13,7 @@ defmodule Hob.SchemaTest do
              :text_surface,
              :text_input,
              :img,
+             :ui_icon,
              :text,
              :ui_edge_fade,
              :ui_frost,

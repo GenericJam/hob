@@ -29,13 +29,12 @@ defmodule Hob.Event.TagTest do
     end
   end
 
-  test "on_ and the kind is its attribute, and a native name's own string is a tag too" do
+  test "on_ and the kind is its attribute" do
     for {on, name} <- Tag.names() do
       assert "on_" <> kind = Atom.to_string(on)
       kind = String.to_existing_atom(kind)
       assert kind in Tag.kinds()
       assert Tag.attribute(name) == on
-      assert Tag.put_names([{name, "a"}], :div) == [{name, Tag.encode(kind, "a")}]
 
       assert Tag.put_names([{on, :a}], :div) == [
                {Tag.native_name(on, :div), Tag.encode(kind, :a)}
@@ -64,7 +63,6 @@ defmodule Hob.Event.TagTest do
       <div on_click={{:open, assigns.path}}>
         <text_input id="name" value="" on_change={:name} />
         <button on_click="save">Save</button>
-        <button phx-click="old">Old</button>
         <button on_click={nil}>Nothing</button>
       </div>
       """
@@ -73,18 +71,21 @@ defmodule Hob.Event.TagTest do
     assert tag(payload, :"phx-click") == {:click, {:open, <<255>>}}
     refute Map.has_key?(payload.attrs, :on_click)
 
-    assert [name, save, old, nothing] = payload.children
+    assert [name, save, nothing] = payload.children
     assert tag(name, :"phx-change") == {:change, :name}
     assert tag(save, :"phx-click") == {:click, "save"}
-    assert tag(old, :"phx-click") == {:click, "old"}
     assert nothing.attrs == %{}
   end
 
-  test "an element can't have both" do
-    element = %Element{type: :div, attrs: ["phx-click": "a", on_click: :b]}
-
-    assert_raise Element.RefusedError, ~r/both on_click and phx-click/, fn ->
-      Tree.encode(element)
+  test "a window is told that it writes on_click" do
+    for {type, attrs} <- [
+          div: ["phx-click": "a"],
+          ui_button: ["phx-click": "a"],
+          div: ["phx-click": "a", on_click: :b]
+        ] do
+      assert_raise Element.RefusedError,
+                   "phx-click on a #{type}: in a Hob.Window write on_click={...}",
+                   fn -> Tree.encode(%Element{type: type, attrs: attrs}) end
     end
   end
 

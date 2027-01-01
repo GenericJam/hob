@@ -28,7 +28,8 @@ defmodule Hob.Template.Control do
       end
 
   An event is listed once, as `:on_change` or as `:"phx-change"`. The control then takes the name that a
-  `Hob.Window` uses for it and the one that a `Hob.View` uses.
+  `Hob.Window` uses for it and the one that a `Hob.View` uses. In a module that is one of the two
+  only its own name is right.
 
   Only what the template alone shows is checked: names, and what stands between the tags. A value can be
   known when the control is drawn, and not before, so the function still has to look at it. A function
@@ -42,6 +43,7 @@ defmodule Hob.Template.Control do
   alias Hob.Event.Tag
   alias Hob.Schema.Component
   alias Hob.Schema.UnknownAttribute
+  alias Hob.Template.Events
 
   defstruct attributes: [],
             required: [],
@@ -86,6 +88,7 @@ defmodule Hob.Template.Control do
   # are `twice` and `fixed`: the slots written twice without a condition, and the attributes whose value
   # stands in the template.
   @type written :: %{
+          drawn_by: Events.drawn_by(),
           attributes: [String.t()],
           fixed: [String.t()],
           slots: [String.t()],
@@ -140,13 +143,18 @@ defmodule Hob.Template.Control do
   end
 
   defp unknown(control, called, written, others) do
-    known = names(control)
+    all = names(control)
+    known = Events.names(all, written.drawn_by)
     slots = slot_names(control)
+    other = &Events.other_name(&1, called, all, written.drawn_by)
 
     cond do
       name = Enum.find(written.attributes, &(&1 not in known)) ->
-        others = for {other, its} <- others, do: {other, names(its)}
-        {{:attribute, name}, UnknownAttribute.message(name, called, known, others)}
+        others =
+          for {other, its} <- others, do: {other, Events.names(names(its), written.drawn_by)}
+
+        {{:attribute, name},
+         other.(name) || UnknownAttribute.message(name, called, known, others)}
 
       name = Enum.find(written.slots, &(&1 not in slots)) ->
         {{:slot, name}, no_slot(name, called, slots)}
@@ -240,8 +248,9 @@ defmodule Hob.Template.Control do
     given = label ++ written.attributes
 
     for needed <- control.required,
-        either = needed |> List.wrap() |> spelled(),
-        not Enum.any?(either, &(Atom.to_string(&1) in given)),
+        either = needed |> List.wrap() |> spelled() |> Enum.map(&Atom.to_string/1),
+        either = Events.names(either, written.drawn_by),
+        not Enum.any?(either, &(&1 in given)),
         do: Enum.join(either, " or ")
   end
 

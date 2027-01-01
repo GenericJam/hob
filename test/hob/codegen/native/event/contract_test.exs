@@ -33,6 +33,7 @@ defmodule Hob.Codegen.Native.Event.ContractTest do
              :WindowAppearance,
              :WindowState,
              :WindowPlace,
+             :Paths,
              :FocusMissed,
              :UiScale,
              :VirtualRange,

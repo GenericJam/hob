@@ -71,19 +71,19 @@ defmodule Hob.UI.ControlAttributesTest do
       required = required(@component)
       assigns = Map.new(required, &{&1, value(@component, &1)}) |> Map.merge(inside(@component))
 
-      assert %Element{} = apply(@module, @name, [assigns])
+      assert draw(@module, @name, assigns).type == @component.tag
       assert compile(@module, @name, required, @component) == nil
 
       for name <- required do
         assert compile(@module, @name, required -- [name], @component) =~ "needs #{said(name)}"
-        assert_raise_any(fn -> apply(@module, @name, [Map.delete(assigns, name)]) end)
+        assert_raise_any(fn -> draw(@module, @name, Map.delete(assigns, name)) end)
       end
 
       for {slot, needed} <- @component.public_slots, needed != :optional do
         others = Keyword.delete(@component.public_slots, slot)
         without = %{@component | public_slots: others}
         assert compile(@module, @name, required, without) =~ "needs <:#{slot}>"
-        assert_raise_any(fn -> apply(@module, @name, [Map.delete(assigns, slot)]) end)
+        assert_raise_any(fn -> draw(@module, @name, Map.delete(assigns, slot)) end)
       end
     end
   end
@@ -207,8 +207,11 @@ defmodule Hob.UI.ControlAttributesTest do
     drawn(module, name, with_attrs) not in [:refused, drawn(module, name, assigns)]
   end
 
+  # As far as the native side. Calling the function alone lets an id be missing.
+  defp draw(module, name, assigns), do: module |> apply(name, [assigns]) |> Element.to_payload()
+
   defp drawn(module, name, assigns) do
-    module |> apply(name, [assigns]) |> Element.to_payload()
+    draw(module, name, assigns)
   rescue
     _error in [ArgumentError, Element.RefusedError] -> :refused
   end
@@ -251,7 +254,7 @@ defmodule Hob.UI.ControlAttributesTest do
   defp inside(%{tag: :ui_split}), do: %{children: [text(), text()], sizes: [100, 100]}
 
   defp inside(%{tag: :ui_data_table}),
-    do: %{children: [UI.table_column(%{id: "a", label: "a"})]}
+    do: %{children: [UI.table_column(%{id: "column", label: "a"})]}
 
   defp inside(%{tag: :ui_pan_zoom}), do: %{children: [text()]}
 
@@ -297,6 +300,8 @@ defmodule Hob.UI.ControlAttributesTest do
   defp env do
     assigns = %{}
     _used = assigns
-    __ENV__
+
+    # No module: an async test may run while its own is still being closed, and a template looks into it.
+    %{__ENV__ | module: nil}
   end
 end

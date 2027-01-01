@@ -1,7 +1,7 @@
 # Each window has its own menus
 
 - Date: 2026-12-31
-- Status: accepted; built. Tried on Linux, and on GitHub's Mac since 31 December 2026; not on Windows
+- Status: accepted; built. Tried on Linux, and on GitHub's Mac and by hand on Windows 11 since 31 December 2026
 - Source: hob#65, row 9 of #62. Carries out `2026-12-30-menus-are-described.md`
 
 ## Decision

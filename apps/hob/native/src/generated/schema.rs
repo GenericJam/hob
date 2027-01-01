@@ -2392,13 +2392,16 @@ pub(crate) fn render_generated_component_node(
 ) -> gpui::AnyElement {
     match node {
         ElementNode::EdgeFadeComponent(node) => {
-            element::component::edge_fade::render_edge_fade(node, context)
+            element::apart(|| element::component::edge_fade::render_edge_fade(
+                node,
+                context,
+            ))
         }
         ElementNode::FrostComponent(node) => {
-            element::component::frost::render_frost(node, context)
+            element::apart(|| element::component::frost::render_frost(node, context))
         }
         ElementNode::PaintComponent(node) => {
-            element::component::paint::render_paint(node, context)
+            element::apart(|| element::component::paint::render_paint(node, context))
         }
         _ => unreachable!(),
     }

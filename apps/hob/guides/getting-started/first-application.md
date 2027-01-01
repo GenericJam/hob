@@ -1,8 +1,9 @@
 # Your first application
 
 A window is a module that says what is in it and what a click does. This guide makes a list of tasks
-with one, `Hob.Window`. That is hob's new way to make windows. It is tried on Linux (X11) only, and has
-no file dialogs yet: `Hob.Native.GPUI` lists what is missing. The other way is
+with one, `Hob.Window`. That is hob's new way to make windows. It is tried on Linux (X11), its
+menus and file dialogs on Windows and a Mac too, and some things are still missing: `Hob.Native.GPUI` lists them.
+The other way is
 [further down](#an-application-with-views).
 
 ## Prerequisites
