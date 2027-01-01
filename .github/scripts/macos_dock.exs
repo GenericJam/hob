@@ -7,6 +7,10 @@ defmodule MacDock.Main do
   @impl true
   def render(assigns), do: ~HOB|<text class="p-4">The first window</text>|
 
+  # For Command+W and Command+M.
+  @impl true
+  def menus(_assigns), do: [:window]
+
   @impl true
   def handle_info(_told, socket), do: {:noreply, socket}
 end
