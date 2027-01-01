@@ -52,7 +52,9 @@ defmodule Hob.Storage do
 
   @dangling_rows "PRAGMA foreign_key_check"
 
-  @type opt :: {:migrations_path, String.t()}
+  @type opt ::
+          {:migrations_path, String.t()}
+          | {:on_step, (step :: pos_integer(), steps :: pos_integer() -> term())}
   @type result ::
           {:ok, %{migrated: [version :: integer()], copy: String.t() | nil}}
           | {:error, Problem.t()}
@@ -65,13 +67,18 @@ defmodule Hob.Storage do
     * `:then` - the children that need the data, in order, the app's windows among them. They end in
       the reverse order, the windows before the repo, with the last settings saved in between.
     * `:texts` - a function that gets the `Hob.Storage.Problem` and returns it with other words in
-      `:title`, `:text`, the labels of `:choices` and `:words`, all that the window says.
+      `:title`, `:text`, the labels of `:choices` and `:words`, all that the window says. If it raises, or returns something else, the window has hob's own
+      words, and the log says so.
     * `:migrations_path` - as for `migrate/2`.
+    * `:show_update_after` - how many milliseconds an update takes before a window says "Your data is being
+      updated", 1,000 by default. Without a screen, as in tests, the default is `:infinity`.
 
   A child that crashes is started again alone, the repo too: the windows stay, and a query fails for a
   moment. Children that must start again together go under a supervisor of their own.
 
-  The supervisor goes on once the app's children run, or the window with the problem is open. If one
+  The supervisor goes on once the app's children run, or the window with the problem or of a long update is
+  open. So what comes after this child in the app's own list can start before the data can be used: whatever
+  needs it belongs in `:then`. If one
   of the app's children can't start, that is no problem with the data, and the app doesn't start.
 
   While there is a problem `:windows` runs with that one window only. Options that both need, such as
@@ -158,11 +165,12 @@ defmodule Hob.Storage do
   that shows the `Hob.Storage.Problem` and calls `solve/4`.
 
   The migrations are the repo's own, in `priv/repo/migrations`, unless `:migrations_path` says
-  otherwise.
+  otherwise. `:on_step` is called in the middle of the update, before each migration, with its number and how
+  many there are. Each counts twice, for the copy and for the database, unless that is new.
   """
   @spec migrate(module(), [opt()]) :: result()
   def migrate(repo, opts \\ []) when is_atom(repo) do
-    place = place!(repo, opts)
+    place = repo |> place!(opts) |> Map.put(:on_step, opts[:on_step])
     used_already? = Files.entered?(place)
 
     # From here on no other copy of the app replaces the database, until this one ends. Ending is
@@ -407,10 +415,20 @@ defmodule Hob.Storage do
   end
 
   defp rehearse_and_run(place, found, migrations) do
-    with {:ok, copy} <- rehearse(place, found, migrations),
-         {:ok, versions} <- run(place, place.database, migrations, "COMMIT"),
+    count = length(migrations)
+    {before, all} = if found.new?, do: {0, count}, else: {count, 2 * count}
+
+    step = fn place, before ->
+      Map.put(place, :step, &tell_step(place.on_step, before + &1, all))
+    end
+
+    with {:ok, copy} <- rehearse(step.(place, 0), found, migrations),
+         {:ok, versions} <- run(step.(place, before), place.database, migrations, "COMMIT"),
          do: {:ok, %{migrated: versions, copy: copy}}
   end
+
+  defp tell_step(nil, _step, _steps), do: :ok
+  defp tell_step(on_step, step, steps), do: on_step.(step, steps)
 
   defp rehearse(_place, %{new?: true}, _migrations), do: {:ok, nil}
 
@@ -461,7 +479,17 @@ defmodule Hob.Storage do
         repo.query!("ROLLBACK", [], log: false)
         repo.query!("BEGIN IMMEDIATE", [], log: false)
         log = if ending == "COMMIT", do: :info, else: false
-        versions = Ecto.Migrator.run(repo, migrations, :up, all: true, log: log)
+
+        count = length(migrations)
+
+        # Once also if there is none: Ecto makes its own table then.
+        versions =
+          for number <- 1..max(count, 1), reduce: [] do
+            versions ->
+              if count > 0, do: place.step.(number)
+              versions ++ Ecto.Migrator.run(repo, migrations, :up, step: 1, log: log)
+          end
+
         check_references!(repo, place)
         repo.query!(ending, [], log: false)
         repo.query!("BEGIN", [], log: false)

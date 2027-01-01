@@ -18,6 +18,8 @@
 - `{Hob.Storage, repo: Notes.Repo, windows: Notes.Windows, then: [...]}` updates the database, starts the repo and
   then the children in `then:`. If the data can't be used, it opens a window that says why and what the person
   can do. Every app had to write that itself, with the last settings saved as it stops. (#141)
+- An update of the database that takes longer than a second shows a window, "Your data is being updated", with the
+  step it is at. Before, nothing was on the screen until it was done. `Hob.Storage.migrate/2` takes `:on_step`. (#161)
 - `open:` of `Hob.Windows` lists the windows to open first. They come back after a crash of `Hob.Windows`,
   which left the app running with nothing to see. (#67, #83)
 - `start_async(socket, name, fun, on_close: :finish)` for a task that writes something: it runs to its end
