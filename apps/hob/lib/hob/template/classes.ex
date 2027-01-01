@@ -63,7 +63,7 @@ defmodule Hob.Template.Classes do
     do: texts(value)
 
   defp texts({operator, _meta, [left, right]}) when operator in [:||, :or, :++],
-    do: texts(left) ++ texts(right)
+    do: Enum.flat_map([left, right], &texts/1)
 
   defp texts({name, _meta, [_condition, branches]}) when name in [:if, :unless, :case],
     do: branches(branches)
