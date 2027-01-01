@@ -17,7 +17,7 @@ defmodule MyApp.ChatWindow do
     messages = [%{id: 1, text: "Hello"}]
 
     {:ok,
-     assign(socket, messages: messages, draft: "", next_id: 2, follow_request: 0, seen: nil)}
+     assign(socket, messages: messages, draft: "", next_id: 2, follow_request: 0, above: 0)}
   end
 
   @impl true
@@ -30,7 +30,7 @@ defmodule MyApp.ChatWindow do
         alignment="bottom"
         follow="tail"
         follow_request={@follow_request}
-        on_range={:seen}
+        on_range={:in_sight}
         class="h-[360px]"
       >
         <.virtual_item :for={message <- @messages} id={message.id} revision={0}>
@@ -38,8 +38,8 @@ defmodule MyApp.ChatWindow do
         </.virtual_item>
       </.virtual_collection>
       <.input id="draft" label="Message" value={@draft} on_change={:draft} on_submit={:send} />
-      <text :if={@seen} class="text-sm text-muted-foreground">
-        {@seen.first + 1} to {@seen.last} of {length(@messages)} messages
+      <text class="text-sm text-muted-foreground">
+        {length(@messages)} messages, {@above} of them above
       </text>
     </div>
     """
@@ -47,7 +47,10 @@ defmodule MyApp.ChatWindow do
 
   @impl true
   def handle_info({:change, :draft, draft}, socket), do: {:noreply, assign(socket, draft: draft)}
-  def handle_info({:range, :seen, seen}, socket), do: {:noreply, assign(socket, seen: seen)}
+
+  def handle_info({:range, :in_sight, %{first: first}}, socket),
+    do: {:noreply, assign(socket, above: first)}
+
   def handle_info({:submit, :send, ""}, socket), do: {:noreply, socket}
 
   def handle_info({:submit, :send, text}, socket) do
