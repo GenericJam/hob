@@ -6,12 +6,11 @@ defmodule Hob.Native.StubsE2ETest do
   import HeadlessProcess, only: [request!: 2, request!: 3]
 
   @moduletag :e2e
+  @moduletag :tmp_dir
   @moduletag timeout: 240_000
 
-  setup do
+  setup %{tmp_dir: tmp} do
     id = System.unique_integer([:positive])
-    tmp = Path.join(System.tmp_dir!(), "hob-stubs-e2e-#{id}")
-    on_exit(fn -> File.rm_rf(tmp) end)
     %{id: id, tmp: tmp}
   end
 

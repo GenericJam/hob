@@ -209,10 +209,9 @@ defmodule Hob.Native.ComposeE2ETest do
   # A headless app (its own OS process), over the endpoint as `mix hob.inspect` and MCP
   # drive it.
   @tag timeout: 240_000
-  test "a headless app composes over the endpoint as a shown one does" do
+  @tag :tmp_dir
+  test "a headless app composes over the endpoint as a shown one does", %{tmp_dir: tmp} do
     id = System.unique_integer([:positive])
-    tmp = Path.join(System.tmp_dir!(), "hob-compose-headless-#{id}")
-    on_exit(fn -> File.rm_rf(tmp) end)
     wire = HeadlessProcess.start!("Hob Compose Headless E2E #{id}", tmp)
     compose = &request!(wire, "compose", Map.put(&1, "target", "note"))
 

@@ -4,6 +4,7 @@ defmodule Hob.DevServer.CoverageE2ETest do
   use ExUnit.Case, async: false
 
   @moduletag :e2e
+  @moduletag :tmp_dir
   @moduletag :capture_log
   @moduletag timeout: 900_000
 
@@ -11,13 +12,10 @@ defmodule Hob.DevServer.CoverageE2ETest do
   @command "mix run --no-halt apps/hob/examples/getting_started/04_controlled_form.exs"
   @view "GettingStarted.ControlledForm.View"
 
-  setup do
+  setup %{tmp_dir: tmp} do
     shell = Mix.shell()
     Mix.shell(Mix.Shell.Process)
-    tmp = Path.join(System.tmp_dir!(), "hob-coverage-e2e-#{System.unique_integer([:positive])}")
-    File.mkdir_p!(tmp)
     on_exit(fn -> Mix.shell(shell) end)
-    on_exit(fn -> File.rm_rf(tmp) end)
     %{tmp: tmp}
   end
 
