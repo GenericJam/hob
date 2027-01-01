@@ -1,85 +1,37 @@
 defmodule Mix.Tasks.Hob.Test.E2e do
-  @moduledoc "Builds local desktop infrastructure and runs native E2E tests."
+  @moduledoc """
+  Builds local desktop infrastructure and runs native E2E tests.
+
+      mix hob.test.e2e
+      mix hob.test.e2e --group windows --group remote
+      mix hob.test.e2e apps/hob_native/test/e2e/hob/windows/focus_test.exs
+
+  On Linux they run in groups, each under an X server and a session bus of its own. `controls` has
+  every file that no other group names, so none can be forgotten.
+
+  With `HOB_E2E_VIDEO=DIR` the screen of each run is recorded there, with the time of day in the
+  picture. It needs `ffmpeg`.
+  """
   use Mix.Task
 
   @shortdoc "Runs local Hob desktop E2E tests"
   @project_root Hob.Maintainer.Paths.app(:hob_native)
   @macos_driver Path.join(@project_root, "test/support/desktop/drivers/macos")
 
+  @native "apps/hob_native/test/e2e/hob/native"
   @linux_groups [
-    {"rich text and transcript", ~w(
-       apps/hob_native/test/e2e/hob/native/rich_text_test.exs
-       apps/hob_native/test/e2e/hob/native/rich_transcript_test.exs
-       apps/hob_native/test/e2e/hob/native/composer_transcript_test.exs
-       apps/hob_native/test/e2e/hob/native/virtual_collection_test.exs
+    {"rich_text",
+     Enum.map(
+       ~w(rich_text rich_transcript composer_transcript virtual_collection),
+       &"#{@native}/#{&1}_test.exs"
      )},
-    {"editable text", ~w(
-       apps/hob_native/test/e2e/hob/native/text_surface_test.exs
-       apps/hob_native/test/e2e/hob/native/text_style_run_test.exs
-     )},
-    {"overlays and topology", ~w(
-       apps/hob_native/test/e2e/hob/native/overlay_test.exs
-       apps/hob_native/test/e2e/hob/native/multi_window_topology_test.exs
-       apps/hob_native/test/e2e/hob/native/covered_window_test.exs
-     )},
-    {"windows with a process", ~w(apps/hob_native/test/e2e/hob/windows)},
-    {"remote display", ~w(apps/hob_native/test/e2e/hob/remote)},
-    {"agent tooling", ~w(apps/hob_dev/test/e2e)},
-    {"native controls and examples", ~w(
-       apps/hob_native/test/e2e/hob/native/a11y_test.exs
-       apps/hob_native/test/e2e/hob/native/click_target_inspector_test.exs
-       apps/hob_native/test/e2e/hob/native/clock_test.exs
-       apps/hob_native/test/e2e/hob/native/collection_clicks_test.exs
-       apps/hob_native/test/e2e/hob/native/code_viewer_test.exs
-       apps/hob_native/test/e2e/hob/native/components_test.exs
-       apps/hob_native/test/e2e/hob/native/compose_test.exs
-       apps/hob_native/test/e2e/hob/native/data_table_test.exs
-       apps/hob_native/test/e2e/hob/native/deep_tree_test.exs
-       apps/hob_native/test/e2e/hob/native/design_options_test.exs
-       apps/hob_native/test/e2e/hob/native/dialog_inspector_test.exs
-       apps/hob_native/test/e2e/hob/native/display_controls_test.exs
-       apps/hob_native/test/e2e/hob/native/environment_test.exs
-       apps/hob_native/test/e2e/hob/native/file_drop_test.exs
-       apps/hob_native/test/e2e/hob/native/flow_exunit_test.exs
-       apps/hob_native/test/e2e/hob/native/form_controls_test.exs
-       apps/hob_native/test/e2e/hob/native/gestures_test.exs
-       apps/hob_native/test/e2e/hob/native/halt_test.exs
-       apps/hob_native/test/e2e/hob/native/headless_test.exs
-       apps/hob_native/test/e2e/hob/native/image_atlas_edge_test.exs
-       apps/hob_native/test/e2e/hob/native/image_lab_test.exs
-       apps/hob_native/test/e2e/hob/native/inspector_agent_test.exs
-       apps/hob_native/test/e2e/hob/native/inspector_controls_test.exs
-       apps/hob_native/test/e2e/hob/native/inspector_gallery_layout_test.exs
-       apps/hob_native/test/e2e/hob/native/inspector_masked_test.exs
-       apps/hob_native/test/e2e/hob/native/inspector_sidebar_test.exs
-       apps/hob_native/test/e2e/hob/native/inspector_virtual_lists_test.exs
-       apps/hob_native/test/e2e/hob/native/interactivity_test.exs
-       apps/hob_native/test/e2e/hob/native/lifecycle_test.exs
-       apps/hob_native/test/e2e/hob/native/macos_desktop_input_test.exs
-       apps/hob_native/test/e2e/hob/native/menus_test.exs
-       apps/hob_native/test/e2e/hob/native/pan_zoom_test.exs
-       apps/hob_native/test/e2e/hob/native/perf_video_test.exs
-       apps/hob_native/test/e2e/hob/native/record_test.exs
-       apps/hob_native/test/e2e/hob/native/screenshot_compare_test.exs
-       apps/hob_native/test/e2e/hob/native/scroll_test.exs
-       apps/hob_native/test/e2e/hob/native/text_fields_test.exs
-       apps/hob_native/test/e2e/hob/native/focus_events_test.exs
-       apps/hob_native/test/e2e/hob/native/key_repeat_test.exs
-       apps/hob_native/test/e2e/hob/native/multiline_enter_test.exs
-       apps/hob_native/test/e2e/hob/native/headless_no_display_test.exs
-       apps/hob_native/test/e2e/hob/native/rounded_clip_test.exs
-       apps/hob_native/test/e2e/hob/native/select_inspector_test.exs
-       apps/hob_native/test/e2e/hob/native/state_styles_test.exs
-       apps/hob_native/test/e2e/hob/native/theme_colors_test.exs
-       apps/hob_native/test/e2e/hob/native/stubs_test.exs
-       apps/hob_native/test/e2e/hob/native/system_text_scale_test.exs
-       apps/hob_native/test/e2e/hob/native/stream_test.exs
-       apps/hob_native/test/e2e/hob/native/tree_test.exs
-       apps/hob_native/test/e2e/hob/native/ui_scale_test.exs
-       apps/hob_native/test/e2e/hob/native/virtual_list_test.exs
-       apps/hob_native/test/e2e/hob/native/window_capture_test.exs
-       apps/hob_native/test/e2e/hob/native/window_states_test.exs
-     )}
+    {"text", Enum.map(~w(text_surface text_style_run), &"#{@native}/#{&1}_test.exs")},
+    {"overlays",
+     Enum.map(~w(overlay multi_window_topology covered_window), &"#{@native}/#{&1}_test.exs")},
+    {"windows", ["apps/hob_native/test/e2e/hob/windows"]},
+    {"remote", ["apps/hob_native/test/e2e/hob/remote"]},
+    {"tooling", ["apps/hob_dev/test/e2e"]},
+    {"controls", :rest}
   ]
 
   # The E2E tests that run on Windows, against real Windows windows (no desktop driver).
@@ -94,7 +46,11 @@ defmodule Mix.Tasks.Hob.Test.E2e do
       platform -> Mix.raise("local desktop E2E is unsupported on #{inspect(platform)}")
     end
 
-    run_tests!(args)
+    case OptionParser.parse!(args, strict: [group: :keep]) do
+      {[], args} -> run_tests!(args)
+      {groups, []} -> groups |> Keyword.get_values(:group) |> run_linux_groups!()
+      _both -> Mix.raise("give either groups or files")
+    end
   end
 
   defp prepare_macos! do
@@ -124,7 +80,7 @@ defmodule Mix.Tasks.Hob.Test.E2e do
         run!("mix", test_command(paths), e2e_env())
 
       {:unix, _name} ->
-        run_linux_groups!()
+        run_linux_groups!(Enum.map(@linux_groups, &elem(&1, 0)))
 
       {:win32, _name} ->
         run!("mix", test_command(@windows_paths), e2e_env())
@@ -141,23 +97,64 @@ defmodule Mix.Tasks.Hob.Test.E2e do
     end
   end
 
-  defp run_linux_groups! do
+  defp run_linux_groups!(names) do
     failures =
-      Enum.count(@linux_groups, fn {name, paths} ->
+      Enum.count(names, fn name ->
         Mix.shell().info("Native E2E: #{name}")
-        run_linux_tests(test_command(paths)) != 0
+        run_linux_tests(test_command(group_paths!(name)), name) != 0
       end)
 
     if failures > 0, do: Mix.raise("#{failures} native E2E groups failed")
+  end
+
+  defp group_paths!(name) do
+    case List.keyfind(@linux_groups, name, 0) do
+      {_name, :rest} ->
+        named = for {_name, paths} when is_list(paths) <- @linux_groups, path <- paths, do: path
+        Path.wildcard("#{@native}/**/*_test.exs") -- named
+
+      {_name, paths} ->
+        paths
+
+      nil ->
+        names = Enum.map_join(@linux_groups, ", ", &elem(&1, 0))
+        Mix.raise("there is no E2E group #{inspect(name)}, only #{names}")
+    end
   end
 
   defp run_linux_tests!(command) do
     if run_linux_tests(command) != 0, do: Mix.raise("native E2E tests failed")
   end
 
-  defp run_linux_tests(command) do
-    args = ["-a", "dbus-run-session", "--", "mix" | command]
+  defp run_linux_tests(command, name \\ "files") do
+    args = ["-a", "dbus-run-session", "--"] ++ recorded(["mix" | command], name)
     run("xvfb-run", args, linux_env())
+  end
+
+  # `command` with a video of the screen beside it. A picture a second would miss what a test did.
+  defp recorded(command, name) do
+    case System.get_env("HOB_E2E_VIDEO") do
+      nil ->
+        command
+
+      dir ->
+        ensure_executable!("ffmpeg")
+        File.mkdir_p!(dir)
+
+        script = """
+        ffmpeg -nostdin -loglevel error -f x11grab -framerate 5 -i "$DISPLAY" \\
+          -vf "drawtext=text='%{localtime}':x=w-tw-4:y=h-th-4:box=1" \\
+          -c:v libx264 -preset ultrafast -crf 30 -threads 1 -pix_fmt yuv420p "$0" &
+        video=$!
+        "$@"
+        status=$?
+        kill -INT $video
+        wait $video
+        exit $status
+        """
+
+        ["sh", "-c", script, Path.join(dir, "#{name}.mp4") | command]
+    end
   end
 
   defp test_command(paths), do: ["test", "--only", "e2e" | paths]

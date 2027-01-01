@@ -7,6 +7,10 @@
 - `UI.icon`, which is `Hob.Icon.icon/1`. An app with an `icon/1` of its own leaves it out of the import:
   `import Hob.UI, except: [icon: 1]`. (#123)
 
+- `icon="trash"` on `UI.button`, `UI.sidebar_item` and the items of `UI.Overlay.dropdown_menu`, and `icon:` in an
+  option of `UI.tabs`: an icon before the label. A button with `size="icon"` shows the icon alone, and its
+  label is the tooltip and what screen readers say. Without an icon it raises. (#123)
+
 ### Changed
 
 - The attributes, events and slots of the controls are checked when a template is compiled. (#83)

@@ -65,7 +65,7 @@ defmodule Hob.Codegen.Native.Style.Definitions do
   defp style_field_type(:states), do: quote(do: R.option(StateStyles.t()))
   defp style_field_type(:color), do: quote(do: R.option(StyleColor.t()))
 
-  defp style_field_type(type) when type in [:number, :px, :radius],
+  defp style_field_type(type) when type in [:number, :px, :text_size, :radius],
     do: quote(do: R.option(R.f32()))
 
   defp style_field_type(:count), do: quote(do: R.option(R.u16()))
@@ -121,6 +121,7 @@ defmodule Hob.Codegen.Native.Style.Definitions do
   defp style_decode_call(:radius), do: quote(do: radius_value(term))
   # Hand-written in `hob_native`'s `element::state_style`: they decode structured values.
   defp style_decode_call(:color), do: quote(do: color_value(term))
+  defp style_decode_call(:text_size), do: quote(do: text_size_value(term))
   defp style_decode_call(:group), do: quote(do: group_value(term))
   defp style_decode_call(:states), do: quote(do: states_value(term))
 

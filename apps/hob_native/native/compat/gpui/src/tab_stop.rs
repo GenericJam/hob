@@ -171,6 +171,15 @@ impl TabStopMap {
         self.insertion_history.len()
     }
 
+    // HOB PATCH: whether Tab stops at anything inserted after the first `index` operations.
+    pub(crate) fn stops_since(&self, index: usize) -> bool {
+        self.insertion_history
+            .iter()
+            .skip(index)
+            .filter_map(TabStopOperation::focus_handle)
+            .any(|handle| handle.tab_stop)
+    }
+
     pub(crate) fn tab_stop_count(&self) -> usize {
         self.by_id
             .values()
