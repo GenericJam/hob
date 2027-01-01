@@ -39,7 +39,7 @@ defmodule Hob.Storage.Window do
         <text>{@problem.text}</text>
       </scroll>
       <text :if={status(assigns)} id="status" class="font-semibold">{status(assigns)}</text>
-      <div class="flex flex-wrap gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <button
           :for={{choice, label} <- if(@doing, do: [], else: @problem.choices)}
           id={"choice-#{choice}"}
@@ -65,7 +65,7 @@ defmodule Hob.Storage.Window do
           variant: "ghost",
           clipboard_text: details(assigns.problem),
           on_copy: :copied,
-          inner_block: if(assigns.copied, do: "Copied", else: "Copy the details")
+          label: if(assigns.copied, do: "Copied", else: "Copy the details")
         }
       ])
     end

@@ -139,7 +139,8 @@ defmodule Hob.Storage do
   end
 
   @doc """
-  Brings the database up to date. Call it when the app starts, before the repo is started.
+  Brings the database up to date. `{Hob.Storage, ...}` in the app's children does this. Call it only
+  for a start of your own, before the repo is started.
 
   If there are migrations to run it makes a copy of the database, in the folder `backups` beside
   it, and tries them there first. If it all works, the database is updated too, and the copy, as

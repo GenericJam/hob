@@ -32,33 +32,38 @@ that one. What you set for `MyApp.Repo` in your config wins, `:database` include
 
 ## When the app starts
 
-Update the database before the repo is started, and open the app whatever comes of it:
+Put one child in your application's `start/2`, with everything that needs the data in `then:`
 
 ```elixir
-@impl true
-def start(_type, _args) do
-  {:ok, supervisor} = Supervisor.start_link([], strategy: :one_for_one, name: MyApp.Supervisor)
-  go_on(Hob.Storage.migrate(MyApp.Repo))
-  {:ok, supervisor}
-end
-
-def solve(problem, choice), do: go_on(Hob.Storage.solve(MyApp.Repo, problem, choice))
-
-defp go_on({:ok, _}) do
-  {:ok, _} = Supervisor.start_child(MyApp.Supervisor, MyApp.Repo)
-  # Open the app's windows here.
-end
-
-defp go_on({:error, problem}) do
-  Logger.error(problem.detail)
-  # Open a window here that shows the problem.
-end
+children = [
+  {Hob.Storage,
+   repo: MyApp.Repo,
+   windows: MyApp.Windows,
+   then: [
+     MyApp.Sync,
+     {MyApp.Windows, open: [{:main, MyApp.Window}]}
+   ]}
+]
 ```
 
-A `Hob.Storage.Problem` has all that window needs: `title`, `text`, and `choices`, a list like
-`[retry: "Try again"]`. Make a button of each, and have it call `solve/2` above with its atom, in a
-task, since that can take a while. Disable the buttons at the first click, and close the window when
-`solve/2` returns. `detail` is the error itself, for you: let the person copy it.
+`MyApp.Windows` is your module with `use Hob.Windows`. This updates the database, starts the repo and then the
+children in `then:`, in order. They end in the reverse order, and the last settings are saved before the repo
+ends. Don't start the repo anywhere else.
+
+If the data can't be used, none of them starts. The person gets a window that says why, in plain English, with a
+button for each thing they can do. Once one has helped, your children start. A choice goes on if that window
+crashes. If the person closes it meanwhile, it stays, says that the app closes when this is done, and then quits
+the app.
+
+While there is a problem your windows module runs with that window only. Colours for both belong in the config,
+as in `config :my_app, MyApp.Windows, theme_colors: ...`, not beside `open:`.
+
+For other words, or another language, give a function that gets the `Hob.Storage.Problem` and returns it with its
+own `title`, `text` and labels in `choices`:
+
+```elixir
+texts: &MyApp.Texts.problem/1
+```
 
 | `kind` | What happened | Choices |
 | --- | --- | --- |
@@ -71,6 +76,9 @@ In every case the database is as it was. If there is no copy to open, the choice
 no data. What is replaced goes to the folder `backups` beside the database, and hob never deletes it.
 Nothing is replaced while another copy of the app runs or another program writes to it, or if the problem has solved itself. An older
 version can't go on with a newer database: hob can't know what the change means to it.
+
+An app that wants a window of its own for this calls `Hob.Storage.migrate/2` before it starts the repo, and
+`Hob.Storage.solve/4` with what the person chose.
 
 ## Migrations
 
@@ -104,8 +112,9 @@ Without `config :hob, repo: ...` they last until the app stops.
 
 You can call these in a window. If another copy of the app keeps the database, they answer from
 memory after 200 ms. So `:ok` means that the value counts from now on, not always that it is in the
-database yet. `Hob.Settings.flush/0` waits for that. Call it in your application's `prep_stop/1`.
-Before the repo is started, as in the window for a problem, reading raises: ask `loaded?/0` first.
+database yet. `Hob.Settings.flush/0` waits for that, and
+`{Hob.Storage, ...}` calls it before the repo ends. Before the repo is started reading raises: ask `loaded?/0`
+first.
 After `Hob.Settings.subscribe(:theme)` a process gets `{:hob_settings, :changed, "theme"}` when the
 setting changes, and reads it again.
 
