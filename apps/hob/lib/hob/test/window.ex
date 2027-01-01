@@ -387,7 +387,8 @@ defmodule Hob.Test.Window do
   defp answer?({:error, reason}, _dialog), do: is_binary(reason)
   defp answer?(answer, _dialog), do: answer == :cancelled
 
-  defp full_path?(path), do: is_binary(path) and Path.type(path) == :absolute
+  # On Windows "/tmp/a.png" is `:volumerelative`. An example with it works everywhere.
+  defp full_path?(path), do: is_binary(path) and Path.type(path) != :relative
 
   @doc false
   @spec quit(t(), :user | :system) :: :quit | :open
