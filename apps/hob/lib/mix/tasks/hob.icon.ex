@@ -235,7 +235,8 @@ defmodule Mix.Tasks.Hob.Icon do
       [] ->
         Mix.raise(
           "--platforms names the Linux icons after the application's identity id, and " <>
-            "this project has no Hob.Application with an identity/0. Pass --name ID " <>
+            "this project has none: no id: after use Hob.Windows, and no Hob.Application with an " <>
+            "identity/0. mix hob.doctor shows the line to add. Or pass --name ID " <>
             "(e.g. --name com.example.my-app)."
         )
 
@@ -273,8 +274,8 @@ defmodule Mix.Tasks.Hob.Icon do
     end
   end
 
-  # The identity ids of the project's `Hob.Application` modules (none in an umbrella's
-  # root).
+  # The identity ids of the project's modules with `use Hob.Windows` or `use
+  # Hob.Application` (none in an umbrella's root).
   defp identity_ids do
     with app when not is_nil(app) <- Mix.Project.config()[:app],
          {:ok, modules} <- Hob.Application.modules(app) do

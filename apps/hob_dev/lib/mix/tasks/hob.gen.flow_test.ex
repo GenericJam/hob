@@ -5,7 +5,8 @@ defmodule Mix.Tasks.Hob.Gen.FlowTest do
   ExUnit test driving the same steps through `Hob.Inspector`
   (`Hob.Inspector.Flow.Codegen`), as a browser test recorder's code generator writes a
   test file from a recording. The test starts the app as a supervised runtime on the
-  native display, makes one `Hob.Inspector` call per step with its target as the same
+  native display, or with `use Hob.Windows` the whole application again with its windows
+  there, makes one `Hob.Inspector` call per step with its target as the same
   locator, and keeps each `expect` as an assertion.
 
       mix hob.gen.flow_test smoke/save_profile.json      # test/e2e/save_profile_test.exs
@@ -17,9 +18,10 @@ defmodule Mix.Tasks.Hob.Gen.FlowTest do
 
   ## Options
 
-    * `--app MODULE` — the `Hob.Application` the test starts (default: the project's
-      one, when it has exactly one)
-    * `--args EXPR` — Elixir source for its mount argument (default: none)
+    * `--app MODULE` — the module with `use Hob.Windows` or `use Hob.Application` the test
+      starts (default: the project's one, when it has exactly one)
+    * `--args EXPR` — Elixir source for the mount argument of a `Hob.Application`
+      (default: none)
     * `--module MODULE` — the test module (default: the app's top namespace and the
       flow's name, `MyApp.SaveProfileTest`)
     * `--out PATH` — the test file (default `test/e2e/<flow name>_test.exs`)
@@ -68,8 +70,11 @@ defmodule Mix.Tasks.Hob.Gen.FlowTest do
   end
 
   defp generate!(flow, file, opts) do
+    app = opts[:app] || app!()
+
     Codegen.to_exunit(flow,
-      app: opts[:app] || app!(),
+      app: app,
+      otp_app: windows_of(app),
       args: opts[:args],
       module: opts[:module],
       source: Path.relative_to_cwd(file)
@@ -78,7 +83,17 @@ defmodule Mix.Tasks.Hob.Gen.FlowTest do
     error in ArgumentError -> Mix.raise(Exception.message(error))
   end
 
-  # The project's one `Hob.Application` module.
+  # The OTP application of a module with `use Hob.Windows`, `nil` for any other.
+  defp windows_of(app) when is_binary(app) do
+    Mix.Task.run("compile")
+    windows_of(Module.concat([app]))
+  end
+
+  defp windows_of(app) do
+    with %Hob.Windows.App{otp_app: otp_app} <- Hob.Windows.App.of(app), do: otp_app
+  end
+
+  # The project's one module that says who the app is.
   defp app! do
     Mix.Task.run("compile")
     otp_app = Mix.Project.config()[:app]
@@ -94,11 +109,13 @@ defmodule Mix.Tasks.Hob.Gen.FlowTest do
         module
 
       [] ->
-        Mix.raise("found no Hob.Application module in this project; pass --app MODULE")
+        Mix.raise(
+          "found no module with use Hob.Windows or use Hob.Application in this project; pass --app MODULE"
+        )
 
       several ->
         Mix.raise(
-          "found several Hob.Application modules (#{Enum.map_join(several, ", ", &inspect/1)}); " <>
+          "found several modules with use Hob.Windows or use Hob.Application (#{Enum.map_join(several, ", ", &inspect/1)}); " <>
             "pass --app MODULE"
         )
     end

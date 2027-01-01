@@ -531,6 +531,23 @@ defmodule Hob.Native do
   """
   @callback quit_answer(:yes | :no) :: :ok
 
+  @typedoc """
+  Who the app is, as `module` says after `use Hob.Windows`. The icon's files are in that module's app
+  (`Hob.Application.Icon.files/2`).
+  """
+  @type app :: %{
+          module: module(),
+          name: String.t(),
+          id: String.t() | nil,
+          icon: Hob.Application.Icon.t() | nil
+        }
+
+  @doc """
+  Tells the system the app's name, ID and icon. `Hob.Windows` calls it as it starts, before it opens a
+  window. Without an `id` only the icon counts. An error is logged, and the windows open all the same.
+  """
+  @callback identify(app()) :: :ok | error()
+
   @doc """
   Draws every window, now open or later, at this UI scale: a number above 0, or `:system` for the
   system's text size. `Hob.Windows` calls it as it starts, before it opens a window.
@@ -567,5 +584,5 @@ defmodule Hob.Native do
   @callback tool(window_id(), request :: atom(), args :: [term()]) ::
               :ok | {:ok, term()} | {:error, term()}
 
-  @optional_callbacks tools: 0, tool: 3
+  @optional_callbacks tools: 0, tool: 3, identify: 1
 end

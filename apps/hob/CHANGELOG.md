@@ -4,6 +4,11 @@
 
 ### Added
 
+- `use Hob.Windows, otp_app: :notes, name: "Notes", id: "com.example.notes"` makes the module that says who
+  the app is, as an `Ecto.Repo` is for a database. The menus, the system, `mix hob.doctor`, `mix hob.icon`
+  and `mix hob.gen.flow_test` take it from there, and a release has it too. (#67, #83)
+- `open:` of `Hob.Windows` lists the windows to open first. They come back after a crash of `Hob.Windows`,
+  which left the app running with nothing to see. (#67, #83)
 - `start_async(socket, name, fun, on_close: :finish)` for a task that writes something: it runs to its end
   though its window closes or crashes, and the app quits only then. Those with one name run one after the
   other. In development the log names a task that was cut off with its window, and `Hob.Test` has
