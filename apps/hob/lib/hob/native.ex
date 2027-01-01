@@ -196,6 +196,11 @@ defmodule Hob.Native do
   If no such process is alive, the native side keeps the message for the next one, and says yes to the
   system when the time is over.
 
+  ## The Dock
+
+  On macOS an app goes on without a window. A click on its icon in the Dock while none is to be seen is
+  told to the same process, as `:hob_reopen`. The system brings back a minimized window by itself.
+
   ## The notice
 
   When a queue goes from empty to not empty, `notify` is sent `{:hob_events, window_id}`, once.
