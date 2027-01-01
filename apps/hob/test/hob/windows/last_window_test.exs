@@ -230,6 +230,8 @@ defmodule Hob.Windows.LastWindowTest do
 
       :erlang.resume_process(starter)
       assert_receive {:started, windows}
+      # It ends some time after the starter, and the next test may ask which run.
+      on_exit(fn -> kill(windows) end)
       Windows.observe(windows, self())
       assert [%{name: :main}] = Windows.list(windows)
       refute_end()
