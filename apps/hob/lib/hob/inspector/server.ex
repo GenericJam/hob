@@ -1367,7 +1367,8 @@ defmodule Hob.Inspector.Server do
         "The light or dark appearance the app's windows report. mode light or dark makes " <>
           "every window report it as if the system's appearance changed (views hear " <>
           ":appearance, themes that follow it follow); system goes back to the system's; " <>
-          "none reads it. The OS setting is never touched. Returns {appearance, simulated} " <>
+          "none reads it. The OS setting is never touched. Returns {appearance, simulated, " <>
+          "drawn}, drawn being the theme now (an app can fix its own), " <>
           "once the app is quiet and drawn.",
       args: %{"mode" => %{"type" => "string", "enum" => ~w(light dark system)}}
     },

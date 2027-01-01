@@ -65,7 +65,7 @@ defmodule Todo.Window do
         </div>
         <.button id="add" variant="primary" disabled={@draft == ""} on_click={:add}>Add</.button>
       </div>
-      <text :if={@tasks == []} class="text-slate-500">Nothing to do</text>
+      <text :if={@tasks == []} class="text-muted-foreground">Nothing to do</text>
       <div
         :for={task <- @tasks}
         class={["flex items-center justify-between gap-2", task.done && "opacity-50"]}
@@ -75,7 +75,7 @@ defmodule Todo.Window do
         </.checkbox>
         <.button id={"delete-#{task.id}"} on_click={{:delete, task.id}}>Delete</.button>
       </div>
-      <text :if={@tasks != []} class="text-sm text-slate-500">
+      <text :if={@tasks != []} class="text-sm text-muted-foreground">
         {Enum.count(@tasks, & &1.done)} of {length(@tasks)} done
       </text>
     </div>

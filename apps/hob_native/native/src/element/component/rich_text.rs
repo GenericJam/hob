@@ -183,7 +183,10 @@ impl gpui::Element for RichTextElement {
     ) {
         let layout = self.styled_text.layout().clone();
         if let Ok(selection) = self.selection.lock() {
-            paint_selection(&selection.range(), &layout, bounds, window);
+            use gpui_component::ActiveTheme;
+
+            let color = cx.theme().selection;
+            paint_selection(&selection.range(), &layout, bounds, color, window);
         }
         self.styled_text
             .paint(global_id, None, bounds, &mut (), &mut (), window, cx);
@@ -683,6 +686,7 @@ fn paint_selection(
     selection: &Range<usize>,
     layout: &gpui::TextLayout,
     bounds: gpui::Bounds<gpui::Pixels>,
+    color: gpui::Hsla,
     window: &mut gpui::Window,
 ) {
     if selection.is_empty() {
@@ -701,7 +705,6 @@ fn paint_selection(
         f32::from(bounds.right()),
         f32::from(layout.line_height()),
     );
-    let color = gpui::rgba(0x3B82F680);
     for rectangle in rectangles {
         window.paint_quad(gpui::fill(
             gpui::Bounds::from_corners(

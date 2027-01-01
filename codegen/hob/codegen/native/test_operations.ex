@@ -195,6 +195,23 @@ defmodule Hob.Codegen.Native.TestOperations do
     {:ok, {Atoms.error(), "native_test_disabled"}.encode(env)}
   end
 
+  @spec native_test_theme_impl(
+          Env.t(R.lifetime(:a)),
+          R.resource(NativeTest.NativeTestSessionResource.t()),
+          boolean(),
+          R.vec({String.t(), R.u32()}),
+          R.option(R.f64())
+        ) :: R.nif_result(term())
+  @cfg feature: "native-test"
+  defrust native_test_theme_impl(env, session, dark, colors, overlay_opacity) do
+    encode_unit_result(env, theme(ref(session), dark, colors, overlay_opacity))
+  end
+
+  @cfg not: [feature: "native-test"]
+  defrust native_test_theme_impl(env, _session, _dark, _colors, _overlay_opacity) do
+    {:ok, {Atoms.error(), "native_test_disabled"}.encode(env)}
+  end
+
   @spec native_test_idle_impl(
           Env.t(R.lifetime(:a)),
           R.resource(NativeTest.NativeTestSessionResource.t())

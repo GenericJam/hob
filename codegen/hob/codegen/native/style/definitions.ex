@@ -63,7 +63,7 @@ defmodule Hob.Codegen.Native.Style.Definitions do
     do: quote(do: R.option(String.t()))
 
   defp style_field_type(:states), do: quote(do: R.option(StateStyles.t()))
-  defp style_field_type(:color), do: quote(do: R.option(R.u32()))
+  defp style_field_type(:color), do: quote(do: R.option(StyleColor.t()))
 
   defp style_field_type(type) when type in [:number, :px, :radius],
     do: quote(do: R.option(R.f32()))
@@ -103,7 +103,6 @@ defmodule Hob.Codegen.Native.Style.Definitions do
     do: quote(do: atom_eq(term, unquote(to_string(expected))))
 
   defp style_decode_call(:atom_string), do: quote(do: atom_string(term))
-  defp style_decode_call(:color), do: quote(do: color_value(term))
   defp style_decode_call(:number), do: quote(do: number_value(term))
   defp style_decode_call(:px), do: quote(do: px_value(term))
   defp style_decode_call(:length), do: quote(do: length_value(term))
@@ -111,6 +110,7 @@ defmodule Hob.Codegen.Native.Style.Definitions do
   defp style_decode_call(:flex_basis), do: quote(do: flex_basis_value(term))
   defp style_decode_call(:radius), do: quote(do: radius_value(term))
   # Hand-written in `hob_native`'s `element::state_style`: they decode structured values.
+  defp style_decode_call(:color), do: quote(do: color_value(term))
   defp style_decode_call(:group), do: quote(do: group_value(term))
   defp style_decode_call(:states), do: quote(do: states_value(term))
 
@@ -156,7 +156,7 @@ defmodule Hob.Codegen.Native.Style.Definitions do
 
         :color ->
           quote do
-            GPUI.rgba(value)
+            GPUI.rgba(value.drawn())
           end
 
         unit ->

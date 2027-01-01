@@ -130,7 +130,36 @@ defmodule Hob.Test.Window do
 
   @doc false
   @spec tree(t()) :: term()
-  def tree(window), do: Written.tree(info!(window).tree)
+  def tree(window) do
+    info = info!(window)
+    {appearance, colors} = info.theme
+    with_colors(Written.tree(info.tree), Hob.Theme.palette(appearance, colors))
+  end
+
+  # Beside each style with colours of the theme, what they are now.
+  defp with_colors(%{attrs: attrs, children: children} = node, palette) do
+    attrs =
+      case Hob.Theme.describe(attrs[:style] || [], palette) do
+        nil -> attrs
+        colors -> Map.put(attrs, :colors, colors)
+      end
+
+    %{node | attrs: attrs, children: Enum.map(children, &with_colors(&1, palette))}
+  end
+
+  defp with_colors(other, _palette), do: other
+
+  @doc false
+  @spec system_appearance(t(), :light | :dark) :: t()
+  def system_appearance(window, appearance) do
+    :ok = window |> windows() |> screen!() |> Native.system_appearance(appearance)
+    info!(window)
+    window
+  end
+
+  @doc false
+  @spec appearance(t()) :: :light | :dark
+  def appearance(window), do: Windows.appearance(window.windows).drawn
 
   @doc false
   @spec text(t() | Hob.Tree.element_node()) :: String.t()
@@ -458,7 +487,7 @@ defmodule Hob.Test.Window do
   defp drawn(%{ui: nil}, info, _rounds), do: info
 
   defp drawn(window, info, rounds) do
-    case NativeSession.draw(window.ui, info.frames, info.tree) do
+    case NativeSession.draw(window.ui, info.frames, info.tree, info.theme) do
       [] -> info
       events -> perform!(window, {:events, events}, rounds - 1)
     end
