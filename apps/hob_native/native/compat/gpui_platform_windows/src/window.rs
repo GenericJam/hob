@@ -531,6 +531,10 @@ impl WindowsWindow {
         }
         .or_else(WindowsDisplay::primary_monitor)
         .context("failed to find any monitor")?;
+        // HOB PATCH: the window is created where it opens, not at `CW_USEDEFAULT`, which may be on
+        // a display with another scale. Moving it from there made Windows resize it by the ratio
+        // of the two scales (`WM_DPICHANGED`).
+        let opening_bounds = opening_bounds(display, params.bounds);
         let appearance = system_appearance().unwrap_or_default();
         let mut context = WindowCreateContext {
             inner: None,
@@ -561,10 +565,10 @@ impl WindowsWindow {
                 WINDOW_CLASS_NAME,
                 &window_name,
                 dwstyle,
-                CW_USEDEFAULT,
-                CW_USEDEFAULT,
-                CW_USEDEFAULT,
-                CW_USEDEFAULT,
+                opening_bounds.left().0,
+                opening_bounds.top().0,
+                opening_bounds.size.width.0,
+                opening_bounds.size.height.0,
                 parent_hwnd,
                 None,
                 Some(hinstance.into()),
@@ -586,7 +590,7 @@ impl WindowsWindow {
         }
         this.state.border_offset.update(hwnd)?;
         let placement =
-            retrieve_window_placement(hwnd, display, params.bounds, &this.state.border_offset)?;
+            retrieve_window_placement(hwnd, opening_bounds, &this.state.border_offset)?;
         if params.show {
             let mut placement = placement;
             if !params.focus {
@@ -855,33 +859,26 @@ impl PlatformWindow for WindowsWindow {
                 // so let's just simulate user input as that seems to be the most reliable way
                 // some more info: https://gist.github.com/Aetopia/1581b40f00cc0cadc93a0e8ccb65dc8c
                 // bonus: this bug also doesn't manifest if you have vs attached to the process
-                let inputs = [
-                    INPUT {
-                        r#type: INPUT_KEYBOARD,
-                        Anonymous: INPUT_0 {
-                            ki: KEYBDINPUT {
-                                wVk: VK_MENU,
-                                dwFlags: KEYBD_EVENT_FLAGS(0),
-                                ..Default::default()
-                            },
-                        },
+                // HOB PATCH: a mouse that doesn't move. Upstream presses Alt, which gives the
+                // keyboard to the menu bar, of this window or of the one that was in front.
+                let mouse = INPUT {
+                    r#type: INPUT_MOUSE,
+                    Anonymous: INPUT_0 {
+                        mi: MOUSEINPUT::default(),
                     },
-                    INPUT {
-                        r#type: INPUT_KEYBOARD,
-                        Anonymous: INPUT_0 {
-                            ki: KEYBDINPUT {
-                                wVk: VK_MENU,
-                                dwFlags: KEYEVENTF_KEYUP,
-                                ..Default::default()
-                            },
-                        },
-                    },
-                ];
-                unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
-
-                // todo(windows)
-                // crate `windows 0.56` reports true as Err
-                unsafe { SetForegroundWindow(hwnd).as_bool() };
+                };
+                if !come_to_front(hwnd, &[mouse]) {
+                    // Only Alt ends a `LockSetForegroundWindow` of the program in front. With
+                    // another key in between, here one that no keyboard has, menu bars ignore it.
+                    const NO_KEY: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
+                    let alt = [
+                        key_input(VK_MENU, false),
+                        key_input(NO_KEY, false),
+                        key_input(NO_KEY, true),
+                        key_input(VK_MENU, true),
+                    ];
+                    come_to_front(hwnd, &alt);
+                }
             })
             .detach();
     }
@@ -1556,6 +1553,32 @@ fn register_drag_drop(window: &Rc<WindowsWindowInner>) -> Result<()> {
     Ok(())
 }
 
+// HOB PATCH: these two, for `activate`.
+/// Sends `inputs`, after which Windows may allow it, and says whether it did.
+fn come_to_front(hwnd: HWND, inputs: &[INPUT]) -> bool {
+    unsafe {
+        SendInput(inputs, std::mem::size_of::<INPUT>() as i32);
+        SetForegroundWindow(hwnd).as_bool()
+    }
+}
+
+fn key_input(key: VIRTUAL_KEY, up: bool) -> INPUT {
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: key,
+                dwFlags: if up {
+                    KEYEVENTF_KEYUP
+                } else {
+                    KEYBD_EVENT_FLAGS(0)
+                },
+                ..Default::default()
+            },
+        },
+    }
+}
+
 fn calculate_window_rect(bounds: Bounds<DevicePixels>, border_offset: &WindowBorderOffset) -> RECT {
     // NOTE:
     // The reason we're not using `AdjustWindowRectEx()` here is
@@ -1601,17 +1624,9 @@ fn calculate_client_rect(
     }
 }
 
-fn retrieve_window_placement(
-    hwnd: HWND,
-    display: WindowsDisplay,
-    initial_bounds: Bounds<Pixels>,
-    border_offset: &WindowBorderOffset,
-) -> Result<WINDOWPLACEMENT> {
-    let mut placement = WINDOWPLACEMENT {
-        length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
-        ..Default::default()
-    };
-    unsafe { GetWindowPlacement(hwnd, &mut placement)? };
+// HOB PATCH: split from `retrieve_window_placement`, as the window is created there.
+/// Where the window's content opens, in device pixels.
+fn opening_bounds(display: WindowsDisplay, initial_bounds: Bounds<Pixels>) -> Bounds<DevicePixels> {
     // the bounds may be not inside the display
     let bounds = if display.check_given_bounds(initial_bounds) {
         initial_bounds
@@ -1619,13 +1634,20 @@ fn retrieve_window_placement(
         display.default_bounds()
     };
     // `bounds` is expressed in logical pixels for `display`, so it must be converted
-    // to device pixels using that display's own scale factor. The window's current
-    // scale factor can't be used here: `CreateWindowExW` was called with
-    // `CW_USEDEFAULT`, so at this point the window may still be sitting on whichever
-    // monitor Windows picked by default, which can have a different DPI than `display`
-    // and would otherwise throw off the physical position (e.g. leaving the window
-    // partially off-screen when moved to a monitor with a different scale factor).
-    let bounds = bounds.to_device_pixels(display.scale_factor());
+    // to device pixels using that display's own scale factor.
+    bounds.to_device_pixels(display.scale_factor())
+}
+
+fn retrieve_window_placement(
+    hwnd: HWND,
+    bounds: Bounds<DevicePixels>,
+    border_offset: &WindowBorderOffset,
+) -> Result<WINDOWPLACEMENT> {
+    let mut placement = WINDOWPLACEMENT {
+        length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
+        ..Default::default()
+    };
+    unsafe { GetWindowPlacement(hwnd, &mut placement)? };
     placement.rcNormalPosition = calculate_window_rect(bounds, border_offset);
     Ok(placement)
 }

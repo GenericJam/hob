@@ -1,7 +1,7 @@
 # A file dialog answers with a tag
 
 - Date: 2026-12-31
-- Status: accepted; built. Tried on Linux against a portal made for the tests; and on GitHub's Mac since 31 December 2026; not on Windows
+- Status: accepted; built. Tried on Linux against a portal made for the tests; on GitHub's Mac and by hand on Windows 11 since 31 December 2026
 - Source: hob#65, row 11 of #62
 
 ## Context

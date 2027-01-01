@@ -178,6 +178,10 @@
 - `Hob.Storage.solve/4` replaces no database another program is writing to. That program lost what it was
   writing if the file wasn't in WAL mode. (#90)
 - `Hob.Storage` refuses a repo that isn't for SQLite, and a `:busy_timeout` that is no number, by name. (#90)
+- On Windows a window that the app brings to the front no longer presses Alt for it. That gave the keyboard
+  to a menu bar, also to the one of another program that was in front. (#65)
+- On Windows with two displays of different scales, a window could open smaller or larger than it was
+  asked for, by the ratio of the two: two thirds of its size from 150 % to 100 %. (#65)
 - `Hob.Windows` starts in a script that can load Mix and doesn't run it. (#83)
 - In production, neither the reason why the native side couldn't be followed nor the file in a stacktrace
   an app made up can bring data into a log. (#83)
