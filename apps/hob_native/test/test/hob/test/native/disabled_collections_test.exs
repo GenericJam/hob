@@ -28,8 +28,8 @@ defmodule Hob.Test.Native.DisabledCollectionsTest do
     defp collection(%{kind: :table} = assigns) do
       ~HOB"""
       <UI.data_table id="it" label="It" selected="1" selected_index={0} disabled={@disabled} total_count={@count} offset={0} item_height={40} overscan={0} header_height={40} class="h-[200px]" phx-change="chosen" phx-activate="opened" phx-cell-change="cell" phx-sort="sorted" phx-range="range">
-        <UI.table_column id="name" label="Name" width={300} sortable={true} />
-        <UI.table_row :for={n <- 1..@count} id={n}><text>{"Row #{n}"}</text></UI.table_row>
+        <UI.table_column id="name" label="Name" width={800} sortable={true} />
+        <UI.table_row :for={n <- 1..@count} id={n}><div id={"cell-#{n}"}><text>{"Row #{n}"}</text></div></UI.table_row>
       </UI.data_table>
       """
     end
@@ -101,6 +101,22 @@ defmodule Hob.Test.Native.DisabledCollectionsTest do
       assert wheeled > paged
       assert heard() == []
     end
+  end
+
+  test "a disabled table is scrolled sideways with the keys", %{ui: ui} do
+    draw(ui, :table, true)
+    press(ui, :tab)
+    first = bounds(ui, "cell-1").x
+
+    press(ui, :arrow_right)
+    press(ui, :arrow_right)
+    assert bounds(ui, "cell-1").x == first - 80
+
+    press(ui, :arrow_left)
+    assert bounds(ui, "cell-1").x == first - 40
+    for _more <- 1..3, do: press(ui, :arrow_left)
+    assert bounds(ui, "cell-1").x == first
+    assert heard() == []
   end
 
   defp draw(ui, kind, disabled) do

@@ -28,7 +28,6 @@ defmodule Hob.Window.Tree do
   def encode(tree), do: tree
 
   defp name_events(%Element{type: type, attrs: attrs, children: children} = element) do
-    refuse_picture!(element)
     for {name, value} when value != nil <- attrs, do: check_event!(name, type)
     element = %{element | attrs: Tag.put_names(attrs, type)}
     refuse_dead!(element)
@@ -151,15 +150,6 @@ defmodule Hob.Window.Tree do
 
     for {on, name} <- followed ++ @followed_by_id, attrs[name] != nil, attrs[:id] in [nil, ""] do
       raise RefusedError, "#{on} on a #{type} without an id; give the element one"
-    end
-  end
-
-  # ── Pictures ──────────────────────────────────────────────────────────────
-
-  defp refuse_picture!(%Element{type: type, attrs: attrs}) do
-    for {name, %Hob.ResourceRef{}} <- attrs do
-      raise RefusedError,
-            "#{name} on a #{type}: a Hob.Window can't show a Hob.ResourceRef yet, only a Hob.Raster"
     end
   end
 end

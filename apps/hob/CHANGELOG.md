@@ -4,6 +4,11 @@
 
 ### Added
 
+- `Hob.Picture`: a picture as a value, for `img` in a `Hob.Window`. Any process makes one, any window
+  shows it, and it is freed when nobody holds or shows it. (#64)
+- The windows of `Hob.Windows` are drawn at the text size the user has set for all apps, and follow it.
+  `Hob.Windows.set_ui_scale/2` and the option `:ui_scale` give an app a setting of its own. (#64)
+- `Hob.Stream.open/2`: a stream for the windows of `Hob.Windows`. (#64)
 - The windows of `Hob.Window` are on the screen: `Hob.Native.GPUI` in `hob_native` shows them. A window
   stays on the screen while its process is restarted. What it can't do yet is refused by name. (#12)
 - `on_click={tag}` and `on_change={tag}` in `~HOB`, with any term as the tag.
@@ -27,6 +32,9 @@
 
 ### Changed
 
+- An image whose pixels take more than 256 MiB is refused before memory is taken for it, with
+  `{:error, :too_large}`. `Hob.Image` said `:invalid_image` for some of these and made others.
+  `Hob.Raster.new/4` raises for one, and `Hob.Stream.push/3` refuses such a frame. (#64)
 - A name that a control of `Hob.UI` or `Hob.UI.Overlay` doesn't have is a compile error at its line, as it is
   for a lowercase tag: `a <UI.button> has no on_clck; did you mean on_click?`. So are an unknown slot, and a
   control without an attribute, event, slot or content it can't be without. They raised when the window was
@@ -117,6 +125,14 @@
 
 ### Fixed
 
+- At a UI scale other than 1 the controls of `Hob.UI` take as much room as they are drawn with. Fields,
+  selects, comboboxes and sliders kept the height of scale 1, so they overlapped and a click could land in
+  the next one. The default padding of a `<button>`, a dialog and a field, the font of a code viewer, a
+  sidebar's default width and others grow too, also under `Hob.Runtime`. (#64, #108)
+- `Hob.Picture.decode/2` with `:fit` and `Hob.Image.decode_thumbnail/3` give clear pictures no dark edges.
+  (#64)
+- What appears under a resting pointer, as a button in the place of the one that was clicked, loses its
+  `hover:` look when the pointer leaves. It kept it until something else drew the window. (#111)
 - `disabled` on a `UI.virtual_list`, `UI.data_table`, `UI.tree` or `UI.code_viewer` stops the mouse too: no row is
   chosen, opened or folded and no column sorted. It stopped the keys only. Such a list is drawn faint and
   says to screen readers that it is disabled, and so does a disabled row. It still scrolls, now with the

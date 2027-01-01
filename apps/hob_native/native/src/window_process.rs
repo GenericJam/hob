@@ -89,6 +89,9 @@ static DROPPED: AtomicU64 = AtomicU64::new(0);
 /// How long a window may take to open. Software rendering can take long over the first.
 const OPEN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// How long a window waits for the system's text size before it opens without.
+const TEXT_SCALE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(500);
+
 type Windows = HashMap<u64, Arc<ProcessWindow>>;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -156,6 +159,29 @@ impl ProcessWindow {
         Ok(())
     }
 
+    /// Has the window drawn at another UI scale. Its process is told, and gives it its tree again:
+    /// lengths are scaled as a tree is read. `env` is a NIF's, and none on a thread of our own.
+    fn scale(&self, scale: f32, env: Option<Env>) {
+        let runtime = &self.runtime.state;
+        runtime.set_ui_scale(scale);
+        let _ = self.command(WindowCommand::UiScale {
+            runtime_id: self.runtime.id,
+            reply: nobody(),
+        });
+        let event = NativeEvent::UiScale {
+            window_id: self.id,
+            scale: f64::from(scale),
+        };
+        let notice = queue_event(runtime, event)
+            .ok()
+            .and_then(|pushed| Notice::of(runtime, &pushed));
+        match (notice, env) {
+            (Some(notice), Some(env)) => notice.send_from(env),
+            (Some(notice), None) => notice.send(),
+            (None, _) => {}
+        }
+    }
+
     /// Ends the window. The queue is what says so: from here on no call finds the window, and no
     /// event gets in. Returns how many events were still waiting, and whose window it was.
     fn close(&self) -> Result<(usize, Option<LocalPid>), Closed> {
@@ -191,7 +217,8 @@ pub(crate) fn window_process_open_impl<'a>(env: Env<'a>, window: Term<'a>) -> Ni
 /// everything the user did before: nobody will answer that any more.
 fn take_over<'a>(env: Env<'a>, kept: &Arc<ProcessWindow>, tree: Term<'a>) -> NifResult<Term<'a>> {
     let runtime = &kept.runtime.state;
-    let tree = readable(ui_scale::decoding(runtime.ui_scale(), || decode_tree(tree)))?;
+    let scale = runtime.ui_scale();
+    let tree = readable(ui_scale::decoding(scale, || decode_tree(tree)))?;
     let window = Arc::new(ProcessWindow {
         process: Some(alive(env)?),
         ..(**kept).clone()
@@ -215,6 +242,10 @@ fn take_over<'a>(env: Env<'a>, kept: &Arc<ProcessWindow>, tree: Term<'a>) -> Nif
             .take_over(process, generation)
             .map_err(|Closed| unknown_window())?;
         windows.insert(kept.id, window.clone());
+        // It changed since the tree was read, when there was no process to tell.
+        if runtime.ui_scale() != scale {
+            window.scale(runtime.ui_scale(), Some(env));
+        }
         Ok(())
     })?;
     window.redraw()?;
@@ -232,6 +263,7 @@ fn alive(env: Env) -> NifResult<LocalPid> {
 }
 
 fn open<'a>(env: Env<'a>, config: Config<'a>) -> NifResult<Term<'a>> {
+    system_text_scale::await_first_answer(TEXT_SCALE_TIMEOUT);
     let id = config.id;
     let runtime = RuntimeResource::of_window(id, env.pid())
         .map_err(|reason| Error::Term(Box::new(reason)))?;
@@ -262,6 +294,10 @@ fn open<'a>(env: Env<'a>, config: Config<'a>) -> NifResult<Term<'a>> {
         }
         window.command(command)?;
         windows.insert(id, window.clone());
+        // It changed since the tree was read.
+        if window.runtime.state.ui_scale() != ui_scale::of_windows() {
+            window.scale(ui_scale::of_windows(), Some(env));
+        }
         Ok(())
     })?;
 
@@ -386,6 +422,43 @@ pub(crate) fn window_process_keep_impl(env: Env, id: u64) -> NifResult<Term> {
         .send_from(env);
     }
     Ok(atoms::ok().encode(env))
+}
+
+/// The UI scale of every window that has a process, now open or later: `action` is "set" with
+/// `scale`, 0 to follow the system's text size, or "read". Returns the scale they have now, and
+/// whether it follows the system's.
+pub(crate) fn window_process_ui_scale_impl(
+    env: Env,
+    action: String,
+    scale: f64,
+) -> NifResult<Term> {
+    if action == "read" {
+        system_text_scale::await_first_answer(TEXT_SCALE_TIMEOUT);
+    } else if action != "set" {
+        return Err(Error::BadArg);
+    } else if scale == 0.0 {
+        system_text_scale::windows_follow(true);
+    } else if ui_scale::OF_WINDOWS_RANGE.contains(&scale) {
+        system_text_scale::windows_follow(false);
+        scale_windows(scale as f32, Some(env));
+    } else {
+        return Err(Error::Term(Box::new(atoms::invalid_ui_scale())));
+    }
+    let now = f64::from(ui_scale::of_windows());
+    Ok((atoms::ok(), (now, system_text_scale::windows_follow_it())).encode(env))
+}
+
+/// Gives every window that has a process the UI scale `scale`. `env` is a NIF's, and none on a
+/// thread of our own. The lock is held until each has it: it is what orders two changes, and without
+/// it the older one could come last. So nothing in `ProcessWindow::scale` may take it.
+pub(crate) fn scale_windows(scale: f32, env: Option<Env>) {
+    with_windows(|windows| {
+        if ui_scale::set_of_windows(scale) {
+            for window in windows.values().filter(|window| window.is_open()) {
+                window.scale(scale, env);
+            }
+        }
+    });
 }
 
 /// Closes the window and says how many of its events nobody saw.

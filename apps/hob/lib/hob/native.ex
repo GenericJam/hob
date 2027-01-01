@@ -113,8 +113,30 @@ defmodule Hob.Native do
 
   ### About the window
 
+    * `{:window, :ui_scale, scale}` - the window is drawn at another UI scale from now on.
     * `{:window, :close_request}` - the user asked to close the window: its close button, the menu
       item Close or its shortcut, or the system's own way. The window stays until `c:close/1`.
+
+  ## Pictures
+
+  In a tree, a `Hob.Picture` is the handle of pixels that are native already. A tree holds the
+  pictures it shows for as long as it is on the screen, also after its process has died. What a
+  window has nothing to show for is a grey box, and the native side says it once for each window and
+  name: a `Hob.ResourceRef` that no stream has the name of, or a picture whose pixels aren't in this
+  VM. Making a picture and showing it never wait for the UI thread.
+
+  Streams (`Hob.Stream.open/2`) aren't a window's. Their frames go past the windows' processes, also
+  while one of them is restarted.
+
+  ## The UI scale
+
+  One for all windows, now open or later: lengths in a tree, and the sizes of a window, are multiplied
+  by it. `:system` is the system's text size, which the native side follows by itself.
+  `c:set_ui_scale/1` doesn't wait until it is known; a window that opens waits for it half a second at
+  most.
+
+  When it changes each window gets `{:window, :ui_scale, scale}`. Lengths are scaled as a tree is read,
+  so a frame has to follow, even an unchanged one. If several changes wait, only the last is there.
 
   ## Menu items with an `os_action`
 
@@ -301,7 +323,7 @@ defmodule Hob.Native do
           | {:file, tag :: term(),
              {:ok, %{name: binary(), data: binary()}} | :cancelled | {:error, String.t()}}
 
-  @type window_event :: {:window, :close_request}
+  @type window_event :: {:window, :close_request} | {:window, :ui_scale, float()}
 
   @typedoc """
   An event as `c:drain/1` gives it. One that holds what was typed into a masked field is marked by the
@@ -385,6 +407,12 @@ defmodule Hob.Native do
   `{:error, :already_followed}`, for the two would take the focus and the windows from each other.
   """
   @callback follow_focus(pid()) :: :ok | error()
+
+  @doc """
+  Draws every window, now open or later, at this UI scale: a number above 0, or `:system` for the
+  system's text size. `Hob.Windows` calls it as it starts, before it opens a window.
+  """
+  @callback set_ui_scale(float() | :system) :: :ok | error()
 
   @doc """
   Closes the window. Its queued events are dropped and counted, and so are those that still come for

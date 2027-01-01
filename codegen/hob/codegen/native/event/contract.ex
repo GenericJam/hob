@@ -64,6 +64,8 @@ defmodule Hob.Codegen.Native.Event.Contract do
              scale: quote(do: RustQ.Type.f64())
            ], :encode_window_state_event,
          [:env, :window_id, :minimized, :maximized, :fullscreen, :display, :scale]},
+        {:UiScale, "real-gpui", window ++ [scale: quote(do: RustQ.Type.f64())],
+         :encode_ui_scale_event, [:env, :window_id, :scale]},
         {:VirtualRange, "components",
          named ++ [first: quote(do: RustQ.Type.u64()), last: quote(do: RustQ.Type.u64())],
          :encode_virtual_range_event, [:env, :window_id, :event, :first, :last]},

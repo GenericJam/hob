@@ -36,6 +36,8 @@ Come back to the loop within ten seconds (`:timeout`), or the program is taken f
 alias Hob.Surface
 alias Hob.Surface.Program
 
+{:ok, stream} = Hob.Stream.open("plot")
+
 {:ok, plot} =
   Program.start_link(
     script: Application.app_dir(:my_app, "priv/plot.py"),
@@ -47,8 +49,16 @@ Program.tell(plot, {:resize, Surface.geometry(640, 360, 2.0)})
 Program.tell(plot, {:theme, :dark})
 ```
 
+```elixir
+<img raster={Hob.ResourceRef.new("plot", :raster)} label="Revenue" class="w-[640px] h-[360px]" />
+```
+
 `:to` gets every picture, and the program sends the next one when it returns. Any function of a
-frame's bytes and layout will do, so a test can collect them.
+frame's bytes and layout will do, so a test can collect them. Here they go to a stream, which any
+window shows by its name.
+
+There is no `<surface>` element yet that does this and tells the program its size, the pointer and the
+keys. A window has to `tell/2` it.
 
 The process that starts a surface is told `{:hob_surface, plot}` once, and asks what happened:
 

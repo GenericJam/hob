@@ -49,6 +49,11 @@ styles gets the hitbox its press is tested against, and a hidden element follows
 press, so `invisible group-active:visible` shows it (its listeners moved into
 `paint_active_listeners`). Tested in `src/hob_patch_tests.rs` and `state_styles_test.exs`.
 
+**Hover under a resting pointer** (`src/elements/div.rs`). An element remembers the hover it is
+painted with; upstream remembers only what a move of the pointer changed. One that appears under
+a pointer that rests is painted hovered, and upstream's stays so after the pointer left, until
+something else draws the window. Tested in `resting_pointer_test.exs` (E2E).
+
 **`HitboxBehavior::Cover`** (`src/window.rs`, `src/window/native_view.rs`), with
 `Window::insert_hitbox_mark`: takes the pointer, not the wheel, from the hitboxes between two
 marks only, and lets drags through. `BlockMouse` and `BlockMouseExceptScroll` take it from the
