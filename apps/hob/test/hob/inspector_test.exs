@@ -287,7 +287,7 @@ defmodule Hob.InspectorTest do
     error = assert_raise ArgumentError, fn -> Inspector.drag(runtime, "grip-9", "row-9") end
 
     assert error.message ==
-             ~s(no drag: div #grip-9 scrolled out of view in div #pane when "row-9" was ) <>
+             ~s(no drag: div #grip-9 scrolled out of view in scrollable #pane when "row-9" was ) <>
                "brought into view"
 
     refute_received {:injected, %{kind: "down"}}
