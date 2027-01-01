@@ -55,6 +55,12 @@ rerenders. The buffer owns the current Rope text, revision, selections, and
 history independently of any one mounted surface. Multiple surfaces may refer
 to the same buffer.
 
+Another buffer under the same ID is another document, as when an editor opens another file. Its text and
+its own selection are shown, scrolled to its caret, with no undo history in the surface. The keyboard stays
+where it was. Text that an input method hasn't committed yet is dropped. If the text is the same, the caret
+and the scroll position stay. That is so when a window's process crashed and its successor makes the buffer
+anew. What wasn't saved by then is gone with the old buffer.
+
 Native editing updates the buffer before emitting `phx-transaction`, so a
 keystroke does not wait for a BEAM round trip before repainting. The event's
 `value` is the applied `Hob.Text.Transaction`, and the top-level `revision` is

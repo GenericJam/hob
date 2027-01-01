@@ -81,6 +81,7 @@ defmodule Hob.Native.ComposeE2ETest do
     # A render for something else while text is being composed.
     @impl Hob.View
     def handle_info(:tick, assigns), do: {:noreply, %{assigns | ticks: assigns.ticks + 1}}
+    def handle_info({:open, buffer}, assigns), do: {:noreply, %{assigns | buffer: buffer}}
   end
 
   defmodule FieldsApp do
@@ -192,6 +193,24 @@ defmodule Hob.Native.ComposeE2ETest do
              Inspector.expect(runtime, nil, assigns: [:changes], equals: ["日本ab", "日本éab"])
 
     assert {:ok, %{text: "日本éab"}} = Buffer.snapshot(buffer)
+  end
+
+  test "another buffer ends a composition, and neither gets what wasn't committed",
+       %{runtime: runtime, buffer: buffer} do
+    {:ok, other} = Buffer.new("cd")
+    Inspector.focus(runtime, "body")
+    Inspector.compose(runtime, "body", "にほん")
+
+    [%{id: window_id} | _] = Hob.Runtime.snapshot!(runtime).windows
+    {:ok, _snapshot} = Hob.Runtime.send_view(runtime, window_id, {:open, other})
+    Inspector.settle(runtime)
+    assert %{changes: []} = Inspector.assigns(runtime)
+
+    # The keyboard stays in the surface.
+    Inspector.compose(runtime, "body", "日本", commit: true)
+    assert %{pass: true} = Inspector.expect(runtime, nil, assigns: [:changes], equals: ["日本cd"])
+    assert {:ok, %{text: "ab"}} = Buffer.snapshot(buffer)
+    assert {:ok, %{text: "日本cd"}} = Buffer.snapshot(other)
   end
 
   test "composing needs something focused that takes text", %{runtime: runtime} do

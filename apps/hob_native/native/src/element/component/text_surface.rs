@@ -5,7 +5,7 @@ use crate::event_queue::Reported;
 #[cfg(feature = "components")]
 use crate::{
     byte_range_to_selection, next_native_transaction_id, position_to_byte_offset, push_event,
-    selection_to_byte_range, NativeEvent,
+    selection_to_byte_range, NativeEvent, TextBufferResource,
 };
 use crate::{gpui, ElementRenderContext, TextSurfaceNode};
 
@@ -42,7 +42,7 @@ impl std::fmt::Debug for TextSurfaceNode {
 #[derive(Clone)]
 struct SelectionSync {
     state: gpui::Entity<gpui_component::input::TextareaState>,
-    buffer: rustler::ResourceArc<crate::TextBufferResource>,
+    buffer: rustler::ResourceArc<TextBufferResource>,
     runtime: crate::SharedRuntime,
     window_id: u64,
     event_revision: std::sync::Arc<std::sync::atomic::AtomicU64>,
@@ -94,6 +94,9 @@ impl SelectionSync {
 }
 
 #[cfg(feature = "components")]
+type SharedTextBuffer = std::rc::Rc<std::cell::RefCell<rustler::ResourceArc<TextBufferResource>>>;
+
+#[cfg(feature = "components")]
 type ViewportKey = (usize, usize, i32, i32, i32);
 
 #[cfg(feature = "components")]
@@ -102,6 +105,8 @@ type RangeGeometryKey = (u64, u64, u64, u64, i32, i32, i32, i32);
 #[cfg(feature = "components")]
 pub(crate) struct ComponentTextSurface {
     pub(crate) state: gpui::Entity<gpui_component::input::TextareaState>,
+    /// The document that is shown. What is typed goes into it.
+    buffer: SharedTextBuffer,
     pub(crate) revision: u64,
     pub(crate) event_revision: std::sync::Arc<std::sync::atomic::AtomicU64>,
     pub(crate) transaction_event: std::sync::Arc<std::sync::Mutex<Option<String>>>,
@@ -139,6 +144,71 @@ impl ComponentTextSurface {
         self.focus_event = focus;
         self.blur_event = blur;
     }
+
+    /// Shows `buffer` as it is now: another buffer, or edits of the shown one that weren't
+    /// made here.
+    fn show(
+        &mut self,
+        buffer: &rustler::ResourceArc<TextBufferResource>,
+        window: &mut gpui::Window,
+        cx: &mut gpui::App,
+    ) {
+        // Revisions of two buffers say nothing about each other.
+        let another = !std::ptr::eq::<TextBufferResource>(&**self.buffer.borrow(), &**buffer);
+        if !another && buffer.revision().ok() == Some(self.revision) {
+            return;
+        }
+        let Ok(snapshot) = buffer.snapshot() else {
+            return;
+        };
+        let native_text = self.state.read(cx).value();
+        let same_text = native_text.as_ref() == snapshot.text;
+        self.revision = snapshot.revision;
+        self.event_revision
+            .store(snapshot.revision, std::sync::atomic::Ordering::Release);
+
+        // Only the selection moved, here or in another surface with this buffer.
+        if !another && same_text && snapshot.text == self.text {
+            return;
+        }
+
+        let snapshot_range = primary_range(&snapshot);
+        self.selected_range = snapshot_range.clone();
+        self.text = snapshot.text;
+        // What was typed here is in the buffer already.
+        if !another && same_text {
+            return;
+        }
+
+        if another {
+            self.buffer.replace(buffer.clone());
+        }
+        self.state.update(cx, |state, cx| {
+            // The same text again, as from a process that took the window over after a crash:
+            // whoever reads or writes there stays where they are.
+            let place = same_text.then(|| (state.selected_range(), state.scroll_offset()));
+            // Ends a composition and forgets the undo history too.
+            state.set_value(self.text.clone(), window, cx);
+            match place {
+                Some((range, offset)) => {
+                    state.set_selected_range(range, cx);
+                    state.set_scroll_offset(offset, cx);
+                }
+                None => state.set_selected_range(snapshot_range, cx),
+            }
+        });
+    }
+}
+
+/// The selection of `snapshot` that a surface can show, in bytes.
+#[cfg(feature = "components")]
+fn primary_range(snapshot: &crate::TextSnapshot) -> std::ops::Range<usize> {
+    snapshot
+        .selections
+        .iter()
+        .find(|selection| selection.primary)
+        .and_then(|selection| selection_to_byte_range(&snapshot.text, selection).ok())
+        .unwrap_or(0..0)
 }
 
 #[cfg(feature = "components")]
@@ -184,18 +254,13 @@ pub(crate) fn render(
         let event_transaction = transaction_event.clone();
         let event_submit = submit_event.clone();
         let event_selection = selection_event.clone();
-        let buffer = node.buffer.clone();
+        let buffer = SharedTextBuffer::new(std::cell::RefCell::new(node.buffer.clone()));
         let event_buffer = buffer.clone();
         let revision = snapshot.revision;
         let event_revision =
             std::sync::Arc::new(std::sync::atomic::AtomicU64::new(snapshot.revision));
         let subscription_revision = event_revision.clone();
-        let selected_range = snapshot
-            .selections
-            .iter()
-            .find(|selection| selection.primary)
-            .and_then(|selection| selection_to_byte_range(&snapshot.text, selection).ok())
-            .unwrap_or(0..0);
+        let selected_range = primary_range(&snapshot);
         state.update(context.cx, |state, cx| {
             state.set_selected_range(selected_range.clone(), cx)
         });
@@ -213,7 +278,7 @@ pub(crate) fn render(
                     let current_revision =
                         subscription_revision.load(std::sync::atomic::Ordering::Acquire);
                     let transaction_id = next_native_transaction_id(&event_surface_id);
-                    let Ok((transaction, revision)) = event_buffer.replace_from_surface(
+                    let Ok((transaction, revision)) = event_buffer.borrow().replace_from_surface(
                         current_revision,
                         transaction_id,
                         text,
@@ -253,6 +318,7 @@ pub(crate) fn render(
                 InputEvent::PressEnter { shift: false, .. } => {
                     if let Some(event) = event_submit.lock().ok().and_then(|event| event.clone()) {
                         let value = event_buffer
+                            .borrow()
                             .snapshot()
                             .map(|snapshot| snapshot.text)
                             .unwrap_or_default();
@@ -275,6 +341,7 @@ pub(crate) fn render(
             &surface_id,
             ComponentTextSurface {
                 state,
+                buffer,
                 revision,
                 event_revision,
                 transaction_event,
@@ -306,6 +373,8 @@ pub(crate) fn render(
     let Some(surface) = context.components.text_surface_mut(&surface_id) else {
         return error_placeholder("text surface state unavailable");
     };
+    // First of all: marks and places below are counted in the text that is shown.
+    surface.show(&node.buffer, context.window, context.cx);
     if let Ok(mut event) = surface.transaction_event.lock() {
         *event = node.transaction.clone();
     }
@@ -363,40 +432,6 @@ pub(crate) fn render(
     if mode_changed {
         context.components.remove_text_surface(&surface_id);
         return render(_element_id, node, context);
-    }
-
-    let native_text = surface.state.read(context.cx).value().to_string();
-    if let Ok(revision) = node.buffer.revision() {
-        if revision > surface.revision && native_text == surface.text {
-            surface.revision = revision;
-            surface
-                .event_revision
-                .store(revision, std::sync::atomic::Ordering::Release);
-        }
-    }
-
-    if let Ok(snapshot) = node.buffer.snapshot() {
-        if snapshot.revision != surface.revision {
-            let snapshot_range = snapshot
-                .selections
-                .iter()
-                .find(|selection| selection.primary)
-                .and_then(|selection| selection_to_byte_range(&snapshot.text, selection).ok())
-                .unwrap_or(0..0);
-            let is_local_state = native_text == snapshot.text;
-            surface.revision = snapshot.revision;
-            surface
-                .event_revision
-                .store(snapshot.revision, std::sync::atomic::Ordering::Release);
-            surface.text = snapshot.text.clone();
-            surface.selected_range = snapshot_range.clone();
-            if !is_local_state {
-                surface.state.update(context.cx, |state, cx| {
-                    state.set_value(snapshot.text, context.window, cx);
-                    state.set_selected_range(snapshot_range, cx);
-                });
-            }
-        }
     }
 
     // While text is being composed the surface's text has the marked text the buffer

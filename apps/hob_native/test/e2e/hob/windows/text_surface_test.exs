@@ -13,6 +13,7 @@ defmodule Hob.Windows.TextSurfaceE2ETest do
   alias Hob.Text.Selection
   alias Hob.Text.Transaction
   alias Hob.Text.Viewport
+  alias Hob.Windows
 
   @tag x11()
   test "an editor: edits, selection, and where things are", %{windows: windows} do
@@ -93,6 +94,62 @@ defmodule Hob.Windows.TextSurfaceE2ETest do
 
     click(live, "other")
     assert_receive {:told, {:blur, :out, %{}}}, 30_000
+  end
+
+  # Every editor meets this: the new process makes its buffer anew, under the same id.
+  # Each clicks somewhere else: two clicks at one spot, soon after each other, select a word, also in
+  # two windows.
+  for {name, text, typed, x} <- [
+        {"with what was saved, and the caret stays", "onea", "oneab", 250},
+        {"with something else", "other", "bother", 200}
+      ] do
+    @tag x11()
+    test "after a crash the new process's buffer is shown and typed into, #{name}", %{
+      windows: windows
+    } do
+      test = self()
+      {:ok, saved} = Agent.start_link(fn -> "one" end)
+
+      view = fn assigns ->
+        # The buffer is the process's own.
+        buffer =
+          Process.get(:buffer) ||
+            (
+              {:ok, buffer} = Buffer.new(Agent.get(saved, & &1))
+              send(test, {:made, buffer})
+              Process.put(:buffer, buffer)
+              buffer
+            )
+
+        assigns = Map.put(assigns, :buffer, buffer)
+
+        ~HOB"""
+        <div id="page" class="w-full h-full bg-white text-black">
+          <text_surface id="note" class="w-full h-[100px]" buffer={@buffer} on_transaction={:edit} />
+        </div>
+        """
+      end
+
+      live = live(windows, %{}, view)
+      assert_receive {:made, first}, 30_000
+      click(live, "page", {unquote(x), 12})
+      keys(live, "a")
+      assert_receive {:told, {:transaction, :edit, %{transaction: _, revision: _}}}, 30_000
+      assert {:ok, %{text: "onea"}} = Buffer.snapshot(first)
+      Agent.update(saved, fn _text -> unquote(text) end)
+
+      pid = Windows.whereis(windows, :live)
+      monitor = Process.monitor(pid)
+      Process.exit(pid, :kill)
+      assert_receive {:DOWN, ^monitor, :process, ^pid, :killed}, 30_000
+      assert_receive {:made, second}, 30_000
+      assert eventually(fn -> assigns(windows, :live) != nil end)
+
+      keys(live, "b")
+      assert_receive {:told, {:transaction, :edit, %{transaction: _, revision: _}}}, 30_000
+      assert {:ok, %{text: unquote(typed)}} = Buffer.snapshot(second)
+      assert {:ok, %{text: "onea"}} = Buffer.snapshot(first)
+    end
   end
 
   @tag x11()
