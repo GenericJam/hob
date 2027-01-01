@@ -493,7 +493,18 @@ defmodule Hob.Schema do
       name: :shadow,
       field: :shadow,
       type: :atom_string,
-      render: {:enum_methods, [{"none", :shadow_none}]}
+      render:
+        {:enum_methods,
+         [
+           {"none", :shadow_none},
+           {"2xs", :shadow_2xs},
+           {"xs", :shadow_xs},
+           {"sm", :shadow_sm},
+           {"md", :shadow_md},
+           {"lg", :shadow_lg},
+           {"xl", :shadow_xl},
+           {"2xl", :shadow_2xl}
+         ]}
     },
     %Style{
       name: :visibility,

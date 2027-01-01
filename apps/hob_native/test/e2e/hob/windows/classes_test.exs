@@ -61,7 +61,7 @@ defmodule Hob.Windows.ClassesE2ETest do
     end
   end
 
-  @red {0xFB, 0x2C, 0x36}
+  @red {255, 0, 0}
 
   for scale <- [1, 1.5] do
     @scale scale
@@ -71,15 +71,15 @@ defmodule Hob.Windows.ClassesE2ETest do
 
       id =
         show(windows, @scale, ~HOB"""
-        <div class="flex flex-wrap gap-4 w-full h-full p-4 bg-white">
-          <div id="t" class="w-[40px] h-[40px] border-t-2 border-[#fb2c36]" />
-          <div id="b" class="w-[40px] h-[40px] border-b-4 border-[#fb2c36]" />
-          <div id="l" class="w-[40px] h-[40px] border-l-2 border-[#fb2c36]" />
-          <div id="r" class="w-[40px] h-[40px] border-r-2 border-[#fb2c36]" />
-          <div id="x" class="w-[40px] h-[40px] border-x-2 border-[#fb2c36]" />
-          <div id="y" class="w-[40px] h-[40px] border-y-2 border-[#fb2c36]" />
-          <div id="all" class="w-[40px] h-[40px] border-t-0 border-2 border-[#fb2c36]" />
-          <div id="plain" class="w-[40px] h-[40px] border-[#fb2c36]" />
+        <div class="flex flex-wrap items-start gap-4 w-full h-full p-4 bg-white">
+          <div id="t"><div class="w-[40px] h-[40px] border-t-2 border-[#ff0000]" /></div>
+          <div id="b"><div class="w-[40px] h-[40px] border-b-4 border-[#ff0000]" /></div>
+          <div id="l"><div class="w-[40px] h-[40px] border-l-2 border-[#ff0000]" /></div>
+          <div id="r"><div class="w-[40px] h-[40px] border-r-2 border-[#ff0000]" /></div>
+          <div id="x"><div class="w-[40px] h-[40px] border-x-2 border-[#ff0000]" /></div>
+          <div id="y"><div class="w-[40px] h-[40px] border-y-2 border-[#ff0000]" /></div>
+          <div id="all"><div class="w-[40px] h-[40px] border-t-0 border-2 border-[#ff0000]" /></div>
+          <div id="plain"><div class="w-[40px] h-[40px] border-[#ff0000]" /></div>
         </div>
         """)
 
@@ -105,18 +105,18 @@ defmodule Hob.Windows.ClassesE2ETest do
 
     test "a corner is rounded by itself, and with its side, at #{scale}", %{windows: windows} do
       {:ok, red} =
-        Hob.Picture.new(Hob.Raster.new(40, 40, :binary.copy(<<0xFB, 0x2C, 0x36, 255>>, 1_600)))
+        Hob.Picture.new(Hob.Raster.new(40, 40, :binary.copy(<<255, 0, 0, 255>>, 1_600)))
 
       assigns = %{red: red}
 
       id =
         show(windows, @scale, ~HOB"""
         <div class="flex flex-wrap gap-4 w-full h-full p-4 bg-white">
-          <div id="all" class="w-[40px] h-[40px] bg-[#fb2c36] rounded-[10px]" />
-          <div id="t" class="w-[40px] h-[40px] bg-[#fb2c36] rounded-t-[10px]" />
-          <div id="l" class="w-[40px] h-[40px] bg-[#fb2c36] rounded-l-[10px]" />
-          <div id="br" class="w-[40px] h-[40px] bg-[#fb2c36] rounded-br-[10px]" />
-          <div id="but-one" class="w-[40px] h-[40px] bg-[#fb2c36] rounded-tr-none rounded-[10px]" />
+          <div id="all" class="w-[40px] h-[40px] bg-[#ff0000] rounded-[10px]" />
+          <div id="t" class="w-[40px] h-[40px] bg-[#ff0000] rounded-t-[10px]" />
+          <div id="l" class="w-[40px] h-[40px] bg-[#ff0000] rounded-l-[10px]" />
+          <div id="br" class="w-[40px] h-[40px] bg-[#ff0000] rounded-br-[10px]" />
+          <div id="but-one" class="w-[40px] h-[40px] bg-[#ff0000] rounded-tr-none rounded-[10px]" />
           <div id="picture"><img raster={@red} class="w-[40px] h-[40px] rounded-b-[10px]" /></div>
         </div>
         """)
@@ -135,6 +135,39 @@ defmodule Hob.Windows.ClassesE2ETest do
     end
   end
 
+  for scale <- [1, 1.5] do
+    @scale scale
+
+    test "each step of a shadow is larger than the one before, at #{scale}", %{windows: windows} do
+      assigns = %{}
+
+      id =
+        show(windows, @scale, ~HOB"""
+        <div class="flex flex-wrap gap-[50px] w-full h-full p-[30px] bg-white">
+          <div id="none" class="w-[40px] h-[40px] bg-white shadow-none" />
+          <div id="xs" class="w-[40px] h-[40px] bg-white shadow-xs" />
+          <div id="sm" class="w-[40px] h-[40px] bg-white shadow-sm" />
+          <div id="md" class="w-[40px] h-[40px] bg-white shadow-md" />
+          <div id="lg" class="w-[40px] h-[40px] bg-white shadow-lg" />
+          <div id="xl" class="w-[40px] h-[40px] bg-white shadow-xl" />
+          <div id="same" class="w-[40px] h-[40px] bg-white shadow" />
+        </div>
+        """)
+
+      steps = for name <- ~w(none xs sm md lg xl), do: below(id, name)
+      assert hd(steps) == 0
+      assert steps == steps |> Enum.uniq() |> Enum.sort()
+      assert below(id, "same") == below(id, "sm")
+    end
+  end
+
+  # How dark it is under an element, all pixels together.
+  defp below(id, name) do
+    place = element(id, name)
+    rows = picture(id, place.x, place.y + place.height, place.width, 45)
+    for row <- rows, {red, _green, _blue} <- row, reduce: 0, do: (sum -> sum + 255 - red)
+  end
+
   defp round_corners([first | _others] = rows, name) do
     last = List.last(rows)
     white = &(&1 == @white)
@@ -142,7 +175,8 @@ defmodule Hob.Windows.ClassesE2ETest do
     {name, white.(hd(first)), white.(List.last(first)), white.(List.last(last)), white.(hd(last))}
   end
 
-  # How many pixels are red from each side to the middle.
+  # How many pixels are red from each side to the middle. The ID is on a box around the element: the
+  # place of one with a border is what is inside the border.
   defp sides(rows, name) do
     row = Enum.at(rows, div(length(rows), 2))
     column = rows |> Enum.zip_with(& &1) |> then(&Enum.at(&1, div(length(&1), 2)))

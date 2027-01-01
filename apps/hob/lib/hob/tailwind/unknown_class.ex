@@ -34,7 +34,8 @@ defmodule Hob.Tailwind.UnknownClass do
      ~s(a side takes a width, as in class="border-t-2", and all sides have one colour: class="border-gray-300")},
     {~w(border-solid), "leave it out: a border is solid"},
     {~w(ring), ~s(there is class="border border-blue-500")},
-    {~w(shadow), ~s(only controls have shadows; class="shadow-none" takes one away)},
+    {~w(shadow drop-shadow inset-shadow),
+     ~s(there are class="shadow-2xs" to class="shadow-2xl", and class="shadow-none"; they have no colour of their own)},
     {~w(transition duration ease delay animate),
      "an element comes in with motion_request={...} and motion_from_opacity={...}"},
     {~w(backdrop-blur blur), "a <.frost> of Hob.UI blurs what is behind it"}

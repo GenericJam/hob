@@ -235,6 +235,20 @@ defmodule Hob.TailwindTest do
         do: assert(Hob.Tailwind.normalize(class).unknown == [class])
   end
 
+  test "shadows have the steps of Tailwind 4" do
+    for step <- ~w(2xs xs sm md lg xl 2xl none),
+        do:
+          assert(
+            Hob.Tailwind.normalize("shadow-#{step}") == %{
+              style: [shadow: String.to_existing_atom(step)],
+              unknown: []
+            }
+          )
+
+    assert Hob.Tailwind.normalize("shadow").style == [shadow: :sm]
+    assert Hob.Tailwind.normalize("hover:shadow-md").unknown == ["hover:shadow-md"]
+  end
+
   test "a margin may be auto, a part or negative" do
     for {class, key} <- [
           {"m", :margin},

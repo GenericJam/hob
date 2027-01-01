@@ -575,6 +575,27 @@ pub fn apply(element: gpui::Div, style: Style) -> gpui::Div {
         Some("none") => {
             element = element.shadow_none();
         }
+        Some("2xs") => {
+            element = element.shadow_2xs();
+        }
+        Some("xs") => {
+            element = element.shadow_xs();
+        }
+        Some("sm") => {
+            element = element.shadow_sm();
+        }
+        Some("md") => {
+            element = element.shadow_md();
+        }
+        Some("lg") => {
+            element = element.shadow_lg();
+        }
+        Some("xl") => {
+            element = element.shadow_xl();
+        }
+        Some("2xl") => {
+            element = element.shadow_2xl();
+        }
         _ => {}
     };
     match style.visibility.as_deref() {
