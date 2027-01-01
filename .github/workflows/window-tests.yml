@@ -21,6 +21,8 @@ concurrency:
 
 env:
   MIX_ENV: e2e
+  # fontconfig is found as the app starts, so the build doesn't need its headers.
+  RUST_FONTCONFIG_DLOPEN: "1"
   OTP: "29.0.2"
   ELIXIR: "1.20.2"
   DRIVER: apps/hob_native/test/support/desktop/drivers/linux
