@@ -12,7 +12,7 @@ defmodule Hob.Test.Native.WindowTest do
     use Hob.Window
 
     @impl Hob.Window
-    def mount(args, _session, socket),
+    def mount(args, socket),
       do: {:ok, Socket.assign(socket, Map.merge(%{title: "", count: 0, last: nil}, args))}
 
     @impl Hob.Window

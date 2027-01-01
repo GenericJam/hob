@@ -12,7 +12,7 @@ defmodule Hob.Test.NamesTest do
     alias Hob.UI
 
     @impl Hob.Window
-    def mount(args, _session, socket) do
+    def mount(args, socket) do
       defaults = %{draft: "", tasks: ["Buy milk", "Call Ada"], asking: false, clicked: nil}
       {:ok, Socket.assign(socket, Map.merge(defaults, args))}
     end
@@ -252,7 +252,7 @@ defmodule Hob.Test.NamesTest do
     alias Hob.UI
 
     @impl Hob.Window
-    def mount(args, _session, socket),
+    def mount(args, socket),
       do: {:ok, Socket.assign(socket, Map.merge(%{both: true, rows: 0, heard: nil}, args))}
 
     @impl Hob.Window
@@ -293,7 +293,7 @@ defmodule Hob.Test.NamesTest do
     alias Hob.UI
 
     @impl Hob.Window
-    def mount(args, _session, socket),
+    def mount(args, socket),
       do: {:ok, Socket.assign(socket, Map.merge(%{clicked: nil, button: true}, args))}
 
     @impl Hob.Window

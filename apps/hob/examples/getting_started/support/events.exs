@@ -5,7 +5,7 @@ defmodule GettingStarted.Events do
   import Hob.UI
 
   @impl true
-  def mount(_args, _session, socket), do: {:ok, assign(socket, count: 0)}
+  def mount(_args, socket), do: {:ok, assign(socket, count: 0)}
 
   @impl true
   def render(assigns) do

@@ -13,7 +13,7 @@ defmodule MyApp.ChatWindow do
   import Hob.UI
 
   @impl true
-  def mount(_args, _session, socket) do
+  def mount(_args, socket) do
     messages = [%{id: 1, text: "Hello"}]
 
     {:ok,

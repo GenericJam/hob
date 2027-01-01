@@ -34,24 +34,22 @@ defmodule Hob.Window.ServerTest do
   setup context do
     start_supervised!({Fake, subscriber: self()})
     production = if context[:production], do: [dev_warnings: false], else: []
-    options = [native: Fake, session: %{user: :alice}] ++ production
+    options = [native: Fake] ++ production
     %{windows: start_supervised!({Windows, options})}
   end
 
   describe "opening" do
-    test "without mount/3 the arguments become the assigns", %{windows: windows} do
+    test "without mount/2 the arguments become the assigns", %{windows: windows} do
       {id, _pid} = open(windows, Minimal, %{label: "ready"})
 
       assert_received {:hob_fake, :open, ^id, %{tree: {:minimal, %{label: "ready"}}}, 0}
     end
 
-    test "mount/3 runs in the window's own process, with the session", %{windows: windows} do
-      mount = fn session, socket ->
-        {:ok, Socket.assign(socket, pid: self(), session: session)}
-      end
+    test "mount/2 runs in the window's own process", %{windows: windows} do
+      mount = fn socket -> {:ok, Socket.assign(socket, pid: self())} end
 
       {id, pid} = open(windows, Scripted, %{mount: mount})
-      assert_received {:hob_fake, :open, ^id, %{tree: %{pid: ^pid, session: %{user: :alice}}}, 0}
+      assert_received {:hob_fake, :open, ^id, %{tree: %{pid: ^pid}}, 0}
     end
   end
 
@@ -1040,7 +1038,7 @@ defmodule Hob.Window.ServerTest do
     test "are not started by a callback that closes the window", %{windows: windows} do
       test = self()
       start = fn socket -> Socket.start_async(socket, :work, fn -> send(test, :started) end) end
-      mount = fn _session, socket -> {:ok, socket |> start.() |> Socket.close_window()} end
+      mount = fn socket -> {:ok, socket |> start.() |> Socket.close_window()} end
       assert Windows.open(windows, :a, Scripted, %{mount: mount}) == {:error, :closed}
 
       {id, pid} = open(windows, Scripted)

@@ -99,7 +99,7 @@ defmodule Hob.WindowTest do
   test "a window calls Hob.Socket's functions by their names", %{windows: windows} do
     module =
       window("use Hob.Window", ~S'''
-      def mount(args, _session, socket) do
+      def mount(args, socket) do
         {:ok, assign(socket, tasks: [], next_id: 1, draft: "", to: args.to)}
       end
 
@@ -178,6 +178,7 @@ defmodule Hob.WindowTest do
 
     test "so do the others an author may bring along" do
       for {head, instead} <- [
+            {"mount(_args, _session, socket), do: {:ok, socket}", "def mount(args, socket)"},
             {"handle_call(:tasks, _from, socket), do: {:reply, [], socket}", "handle_info/2"},
             {"handle_cast(:tasks, socket), do: {:noreply, socket}", "handle_info/2"},
             {"handle_continue(:load, socket), do: {:noreply, socket}", "send(self(), :load)"},
@@ -243,8 +244,8 @@ defmodule Hob.WindowTest do
       {results, not_opened} =
         with_log(fn ->
           for mount <- [
-                fn _, _ -> raise "no file #{path}" end,
-                fn _, _ -> {:error, "no file #{path}"} end
+                fn _ -> raise "no file #{path}" end,
+                fn _ -> {:error, "no file #{path}"} end
               ],
               do: Windows.open(windows, name, Scripted, %{mount: mount})
         end)
@@ -264,7 +265,7 @@ defmodule Hob.WindowTest do
           send(pid, {:run, &Socket.start_async(&1, :export, task)})
 
           open =
-            &Socket.open_window(&1, {:other, path}, Scripted, %{mount: fn _, _ -> raise path end})
+            &Socket.open_window(&1, {:other, path}, Scripted, %{mount: fn _ -> raise path end})
 
           send(pid, {:run, open})
           catch_exit(GenServer.call(pid, :what, 200))
@@ -279,13 +280,13 @@ defmodule Hob.WindowTest do
       {results, not_opened <> log}
     end
 
-    # As mount/3.
+    # As mount/2.
     defp ways_to_fail do
       path = secretive()
-      raising = &fn _session, _socket -> raise(&1) end
-      returning = &fn _session, _socket -> &1 end
-      throwing = &fn _session, _socket -> throw(&1) end
-      exiting = &fn _session, _socket -> exit(&1) end
+      raising = &fn _socket -> raise(&1) end
+      returning = &fn _socket -> &1 end
+      throwing = &fn _socket -> throw(&1) end
+      exiting = &fn _socket -> exit(&1) end
 
       [
         raising.(path),
@@ -294,9 +295,9 @@ defmodule Hob.WindowTest do
         raising.(
           Hob.Template.MissingAssignError.exception(name: :titel, assigns: %{title: path})
         ),
-        fn _, _ -> :erlang.error({:badmatch, path}) end,
-        fn _, _ -> String.to_integer(path) end,
-        fn _, _ -> :erlang.raise(:error, :function_clause, [{Mod, :fun, [path], []}]) end,
+        fn _ -> :erlang.error({:badmatch, path}) end,
+        fn _ -> String.to_integer(path) end,
+        fn _ -> :erlang.raise(:error, :function_clause, [{Mod, :fun, [path], []}]) end,
         returning.({:error, path}),
         returning.({:error, :no_file}),
         returning.({:error, {:enoent, path, :read}}),

@@ -17,7 +17,7 @@ defmodule MyApp.ImportWindow do
   import Hob.UI
 
   @impl true
-  def mount(_args, _session, socket), do: {:ok, assign(socket, file: nil, error: nil)}
+  def mount(_args, socket), do: {:ok, assign(socket, file: nil, error: nil)}
 
   @impl true
   def render(assigns) do

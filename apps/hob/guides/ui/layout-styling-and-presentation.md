@@ -486,7 +486,7 @@ Which to take:
   change at once, also in a window that is busy.
 - **The message** only for what no class can say: colours given as numbers, as in the runs above, what
   a surface or a stream draws, or a word like "Night". It costs a new `render/1`, and the change shows when that
-  is done, a moment after the rest. The first picture is drawn before it, so `mount/3` gives `mode` a value.
+  is done, a moment after the rest. The first picture is drawn before it, so `mount/2` gives `mode` a value.
 
 What changes by itself: everything with a named colour, the icons of `<.icon>`, the components with `UI.code_viewer` and
 `UI.data_table`, tooltips, the keyboard focus ring, marked text, the scrollbar of `<scroll>`, and the

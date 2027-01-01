@@ -38,7 +38,7 @@ defmodule Notes.EditorWindow do
   import Hob.Menu, only: [item: 3]
   import Hob.UI
 
-  def mount(%{note: note}, _session, socket) do
+  def mount(%{note: note}, socket) do
     {:ok, assign(socket, note: note, changed?: false)}
   end
 

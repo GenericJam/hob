@@ -19,7 +19,7 @@ defmodule Hob.Window.Server do
   wasn't handled.
 
   Unlike `Mob.Screen.Server`, a callback that raises doesn't end the process, because that
-  would lose unsaved assigns. `mount/3` runs after `start_link/1` has returned, so a slow one
+  would lose unsaved assigns. `mount/2` runs after `start_link/1` has returned, so a slow one
   holds up nobody else.
   """
 
@@ -165,7 +165,7 @@ defmodule Hob.Window.Server do
     # Without this the coordinator's exit would kill the window before terminate/2.
     Process.flag(:trap_exit, true)
 
-    {mount, opts} = Keyword.split(opts, [:args, :session, :options])
+    {mount, opts} = Keyword.split(opts, [:args, :options])
     state = struct!(__MODULE__, opts)
     CrashReport.show_reasons(state.dev_warnings)
     socket = Socket.new(state.module, window_id: state.window_id, name: state.name)
@@ -370,13 +370,13 @@ defmodule Hob.Window.Server do
 
   # ── Opening and ending ────────────────────────────────────────────────────
 
-  defp open(%{args: args, session: session, options: options}, state) do
-    with {:ok, socket} <- mount(state, args, session) do
+  defp open(%{args: args, options: options}, state) do
+    with {:ok, socket} <- mount(state, args) do
       {requests, socket} = Socket.take_requests(socket)
       state = %{state | socket: socket}
 
       if closes_self?(requests, state) do
-        # It closed itself in mount/3, so it is never shown.
+        # It closed itself in mount/2, so it is never shown.
         {:closed, without_tasks(requests), state}
       else
         open_native(requests, options, state)
@@ -404,9 +404,9 @@ defmodule Hob.Window.Server do
     end
   end
 
-  defp mount(state, args, session) do
-    if Code.ensure_loaded?(state.module) and function_exported?(state.module, :mount, 3) do
-      case state.module.mount(args, session, state.socket) do
+  defp mount(state, args) do
+    if Code.ensure_loaded?(state.module) and function_exported?(state.module, :mount, 2) do
+      case state.module.mount(args, state.socket) do
         {:ok, %Socket{} = socket} -> {:ok, socket}
         {:error, reason} -> {:error, reason}
         _other -> {:error, {:bad_return_value, :mount}}

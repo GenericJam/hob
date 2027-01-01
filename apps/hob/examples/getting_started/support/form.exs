@@ -5,7 +5,7 @@ defmodule GettingStarted.Form do
   import Hob.UI
 
   @impl true
-  def mount(_args, _session, socket),
+  def mount(_args, socket),
     do: {:ok, assign(socket, name: "Ada Lovelace", notify: true, error: nil, status: "Saved")}
 
   @impl true

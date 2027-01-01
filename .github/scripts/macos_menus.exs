@@ -8,7 +8,7 @@ defmodule MacMenus.Notes do
   import Hob.UI
 
   @impl true
-  def mount(_args, _session, socket),
+  def mount(_args, socket),
     do:
       {:ok,
        assign(socket, text: "", dirty: false, auto_save: true, asking: false, heard: "nothing")}

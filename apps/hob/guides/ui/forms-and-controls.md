@@ -15,7 +15,7 @@ defmodule MyApp.ProfileWindow do
   @frameworks [{"Ash", "ash"}, {"Nerves", "nerves"}, {"Phoenix", "phoenix"}]
 
   @impl true
-  def mount(_args, _session, socket) do
+  def mount(_args, socket) do
     {:ok, assign(socket, name: "", language: nil, framework: nil, search: "", error: nil, saved: false)}
   end
 

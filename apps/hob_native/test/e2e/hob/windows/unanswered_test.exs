@@ -14,7 +14,7 @@ defmodule Hob.Windows.UnansweredE2ETest do
     use Hob.Window
 
     @impl Hob.Window
-    def mount(args, _session, socket), do: {:ok, assign(socket, Map.put(args, :text, ""))}
+    def mount(args, socket), do: {:ok, assign(socket, Map.put(args, :text, ""))}
 
     @impl Hob.Window
     def render(assigns) do
