@@ -53,6 +53,7 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
   @form "mix run --no-halt apps/hob/examples/with_views/controlled_form.exs"
   @things "mix run --no-halt apps/hob_native/test/support/desktop/things_to_click_app.exs"
   @disabled "mix run --no-halt apps/hob_native/test/support/desktop/disabled_controls.exs"
+  @hidden_focus "mix run --no-halt apps/hob_native/test/support/desktop/hidden_focus.exs"
   @dialog "mix run --no-halt apps/hob_native/test/support/desktop/dialog_app.exs"
   @zero_byte "mix run --no-halt apps/hob_native/test/support/desktop/zero_byte_app.exs"
 
@@ -389,6 +390,45 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
 
         assert {{"menuitem", "One"}, :enabled} in menu and
                  {{"menuitem", "Two"}, :disabled} in menu
+      end)
+    end)
+  end
+
+  # Its node is gone then, and AccessKit panics on a focus that isn't in the tree, which ends the VM.
+  test "what has the focus can be hidden, itself or with the box around it" do
+    with_atspi_bus(fn env ->
+      with_app(@hidden_focus, "hidden-focus-atspi", env, fn endpoint ->
+        told = fn -> request!(endpoint, "os_a11y")["snapshot"] end
+
+        focused? = fn target ->
+          request!(endpoint, "find", %{"query" => target})
+          |> Enum.any?(&(&1["id"] == target and &1["focused"] == true))
+        end
+
+        step_is = fn step ->
+          shown = %{"target" => %{"text" => "Step #{step}"}, "visible" => true}
+          assert %{"pass" => true} = request!(endpoint, "expect", shown)
+        end
+
+        for target <- ["field", "button", "list"] do
+          request!(endpoint, "focus", %{"target" => target})
+          assert focused?.(target)
+          assert told.() =~ "Row one"
+
+          for step <- 1..8 do
+            request!(endpoint, "press", %{"key" => "primary-j"})
+            step_is.(step)
+            snapshot = told.()
+            shown? = rem(step, 2) == 0
+            assert {target, step, snapshot =~ ~s("Field")} == {target, step, shown?}
+            assert {target, step, snapshot =~ "Row one"} == {target, step, shown?}
+            # It is where it was, for the keys too.
+            if shown?, do: assert({target, step, focused?.(target)} == {target, step, true})
+          end
+
+          request!(endpoint, "press", %{"key" => "primary-k"})
+          step_is.(0)
+        end
       end)
     end)
   end
