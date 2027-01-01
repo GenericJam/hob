@@ -138,8 +138,53 @@ defmodule Hob.Icon do
     end
   end
 
+  @doc """
+  An icon from an SVG file of the app's own, for what takes an `icon`:
+
+      require Hob.Icon
+
+      <.button id="home" label="Acme" icon={Hob.Icon.from_file("priv/icons/logo.svg")} />
+
+  The file is read while the app is compiled, as with `file=`, so its path is written there as text.
+  """
+  defmacro from_file(path) do
+    unless is_binary(path),
+      do: raise(ArgumentError, "Hob.Icon.from_file/1 takes a path that stands there as text")
+
+    case read_in(path, __CALLER__) do
+      {:ok, icon} ->
+        Macro.escape(icon)
+
+      {:error, message} ->
+        raise CompileError, file: __CALLER__.file, line: __CALLER__.line, description: message
+    end
+  end
+
   @doc false
-  # While a template is compiled.
+  # Puts an icon that a control was given where the native side looks for it.
+  @spec put_drawing(map()) :: map()
+  def put_drawing(assigns) do
+    case Map.drop(assigns, [:icon, :drawing]) do
+      without when is_map_key(assigns, :icon) and assigns.icon != nil ->
+        icon = get!(assigns.icon)
+        Map.merge(without, %{icon: icon.name, drawing: icon.drawing})
+
+      without ->
+        without
+    end
+  end
+
+  @doc false
+  # While a module is compiled, which is done again when the file changes.
+  @spec read_in(Path.t(), Macro.Env.t()) :: {:ok, t()} | {:error, String.t()}
+  def read_in(path, %Macro.Env{module: module}) do
+    if module != nil and Module.open?(module),
+      do: Module.put_attribute(module, :external_resource, Path.expand(path))
+
+    read(path)
+  end
+
+  @doc false
   @spec read(Path.t()) :: {:ok, t()} | {:error, String.t()}
   def read(path) do
     with {:ok, svg} <- File.read(path),

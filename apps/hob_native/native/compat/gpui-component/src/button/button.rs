@@ -723,6 +723,8 @@ impl RenderOnce for Button {
         }
         let icon_size = self.icon_size.unwrap_or_else(|| match self.size {
             Size::Size(v) => Size::Size(v * 0.75),
+            // HOB PATCH: 16 beside its text of 16, and not 24.
+            Size::Large => Size::Medium,
             _ => self.size,
         });
         let caret_color = if disabled {

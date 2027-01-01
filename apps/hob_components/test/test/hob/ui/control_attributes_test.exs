@@ -99,7 +99,7 @@ defmodule Hob.UI.ControlAttributesTest do
         part = Enum.find(@components, &(&1.tag == :"#{@component.tag}_#{slot}"))
         read = if part, do: Keyword.keys(part.attrs) ++ Keyword.values(part.events), else: []
         changes? = &changes_slot?(@module, @name, @component, slot, {name, &1})
-        does_something? = name in read and Enum.any?(["b", true, 1], changes?)
+        does_something? = name in read and Enum.any?(["b", true, 1, "trash"], changes?)
 
         written = ~s(#{name}={@value})
         problem = compile(@module, @name, required(@component), @component, %{slot => written})
