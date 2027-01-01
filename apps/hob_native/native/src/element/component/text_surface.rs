@@ -61,7 +61,11 @@ impl SelectionSync {
             return;
         };
         // The app has edited it, and that isn't drawn yet: this is a place in the text before.
-        if snapshot.revision != self.event_revision.load(std::sync::atomic::Ordering::Acquire) {
+        if snapshot.revision
+            != self
+                .event_revision
+                .load(std::sync::atomic::Ordering::Acquire)
+        {
             return;
         }
         if snapshot.selections == [selection.clone()] {
