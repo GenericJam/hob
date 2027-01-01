@@ -237,6 +237,26 @@ fn valid_group_name(name: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
 }
 
+fn focus_ring_color(cx: &gpui::App) -> gpui::Hsla {
+    let dark = crate::app_theme::is_dark(cx);
+    let color = gpui::Hsla::from(gpui::rgb(FOCUS_RING_COLORS[usize::from(dark)]));
+    #[cfg(feature = "components")]
+    let color = crate::theme_colors::AppColors::of(cx).ring.unwrap_or(color);
+    color
+}
+
+/// The focus ring over what is in `bounds`, for an element whose content would cover the other.
+pub(crate) fn paint_focus_ring(
+    bounds: gpui::Bounds<gpui::Pixels>,
+    window: &mut gpui::Window,
+    cx: &gpui::App,
+) {
+    window.paint_quad(
+        gpui::outline(bounds, focus_ring_color(cx), gpui::BorderStyle::Solid)
+            .border_widths(gpui::px(FOCUS_RING_WIDTH)),
+    );
+}
+
 /// The keyboard focus ring a control shows when its author gives it no `focus-visible`
 /// style: a ring inside its bounds (an inset box shadow, over its background), so taking
 /// focus moves nothing. A border would change the box's size or its content's place.
@@ -245,10 +265,7 @@ pub(crate) fn focus_ring(
 ) -> impl Fn(gpui::StyleRefinement) -> gpui::StyleRefinement + 'static {
     use gpui::Styled;
 
-    let dark = crate::app_theme::is_dark(cx);
-    let color = gpui::Hsla::from(gpui::rgb(FOCUS_RING_COLORS[usize::from(dark)]));
-    #[cfg(feature = "components")]
-    let color = crate::theme_colors::AppColors::of(cx).ring.unwrap_or(color);
+    let color = focus_ring_color(cx);
     move |style| {
         style.shadow(vec![gpui::BoxShadow::new(
             gpui::px(0.),

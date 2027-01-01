@@ -58,6 +58,15 @@ pub(crate) struct ScrollState {
     /// Where on the thumb the pointer holds it while dragging, from the thumb's top.
     grab: Option<f32>,
     hovered: bool,
+    /// Whether the last frame made it a Tab stop (`KeyboardStop`).
+    tab_stop: bool,
+    focus: Option<gpui::FocusHandle>,
+}
+
+impl ScrollState {
+    pub(crate) fn tab_stop(&self) -> bool {
+        self.tab_stop
+    }
 }
 
 #[derive(Default)]
@@ -93,6 +102,29 @@ pub(crate) struct Scrolling {
 }
 
 impl Scrolling {
+    /// How far it can scroll to the right and down.
+    fn max(&self) -> (f32, f32) {
+        let max = self.handle.max_offset();
+        let along = |scrolls: bool, max: gpui::Pixels| if scrolls { f32::from(max) } else { 0.0 };
+        (along(self.scroll_x, max.x), along(self.scroll_y, max.y))
+    }
+
+    /// Whether `key` moved the content.
+    fn by_key(&self, key: &str, shift: bool, line: f32) -> bool {
+        let (offset, size, max) = (self.handle.offset(), self.handle.bounds().size, self.max());
+        let at = (
+            (-f32::from(offset.x)).clamp(0.0, max.0),
+            (-f32::from(offset.y)).clamp(0.0, max.1),
+        );
+        let size = (f32::from(size.width), f32::from(size.height));
+        let Some((x, y)) = key_position(key, shift, at, max, size, line) else {
+            return false;
+        };
+        self.handle
+            .set_offset(gpui::point(gpui::px(-x), gpui::px(-y)));
+        true
+    }
+
     /// Whether the content has moved from where it was `before`. The wheel is added past the ends
     /// too, and cut off in the next frame.
     fn moved(&self, before: gpui::Point<gpui::Pixels>) -> bool {
@@ -151,6 +183,130 @@ impl Scrolling {
     }
 }
 
+/// How far an arrow scrolls, as in Chrome, and what a page leaves of the one before.
+const LINE: f32 = 40.0;
+const PAGE: f32 = 0.875;
+
+/// Where `key` brings content that is at `offset` and can go to `max`, both from 0 up, in a view of
+/// `size`.
+fn key_position(
+    key: &str,
+    shift: bool,
+    offset: (f32, f32),
+    max: (f32, f32),
+    size: (f32, f32),
+    line: f32,
+) -> Option<(f32, f32)> {
+    let (x, y) = offset;
+    let page = size.1 * PAGE;
+    let to = match (key, shift) {
+        ("up", false) => (x, y - line),
+        ("down", false) => (x, y + line),
+        ("left", false) => (x - line, y),
+        ("right", false) => (x + line, y),
+        ("pageup", false) | ("space", true) => (x, y - page),
+        ("pagedown", false) | ("space", false) => (x, y + page),
+        ("home", false) => (x, 0.0),
+        ("end", false) => (x, max.1),
+        _ => return None,
+    };
+    let to = (to.0.clamp(0.0, max.0), to.1.clamp(0.0, max.1));
+    // At its end: the key is for what is around it.
+    (to != offset).then_some(to)
+}
+
+/// As in a browser, a container that scrolls answers the keys that nothing in it took, and is a Tab stop
+/// while it has more than it shows and nothing in it is one. Without that its end can't be read
+/// without a mouse.
+pub(crate) struct KeyboardStop {
+    state: SharedScroll,
+    scrolling: Scrolling,
+    focus: gpui::FocusHandle,
+    /// Draws the ring over the content, which would cover one behind it.
+    ring: bool,
+    mark: Rc<Cell<usize>>,
+}
+
+impl KeyboardStop {
+    /// `focus` is the container's. `ring`: the template has no `focus-visible` style for it.
+    pub(crate) fn new(
+        state: SharedScroll,
+        scrolling: Scrolling,
+        focus: gpui::FocusHandle,
+        ring: bool,
+    ) -> Self {
+        Self {
+            state,
+            scrolling,
+            focus,
+            ring,
+            mark: Rc::default(),
+        }
+    }
+
+    /// Painted before the container's children.
+    pub(crate) fn before(&self) -> gpui::AnyElement {
+        let mark = self.mark.clone();
+        painted(move |window, _cx| mark.set(window.painted_focus_mark()))
+    }
+
+    /// Painted after them: now it is known whether Tab stops at one.
+    pub(crate) fn after(&self) -> gpui::AnyElement {
+        let (state, mark) = (self.state.clone(), self.mark.clone());
+        let (focus, ring, scrolling) = (self.focus.clone(), self.ring, self.scrolling.clone());
+        painted(move |window, cx| {
+            let max = scrolling.max();
+            let overflows = max.0 > 0.0 || max.1 > 0.0;
+            let stop = overflows && !window.painted_tab_stop_since(mark.get());
+            if std::mem::replace(&mut state.borrow_mut().tab_stop, stop) != stop {
+                redraw_after_frame(window, cx);
+            }
+            if ring && window.last_input_was_keyboard() && focus.is_focused(window) {
+                super::state_style::paint_focus_ring(scrolling.handle.bounds(), window, cx);
+            }
+        })
+    }
+
+    /// `tracked`: the container has the focus handle already.
+    pub(crate) fn apply(self, element: gpui::Div, tracked: bool, ui_scale: f32) -> gpui::Div {
+        use gpui::InteractiveElement;
+
+        let element = if self.state.borrow().tab_stop && !tracked {
+            element.track_focus(&self.focus.clone().tab_stop(true))
+        } else {
+            element
+        };
+        let (focus, scrolling) = (self.focus, self.scrolling);
+        element.on_key_down(move |event, window, cx| {
+            let keystroke = &event.keystroke;
+            let modifiers = gpui::Modifiers {
+                shift: false,
+                ..keystroke.modifiers
+            };
+            // A field hears of a space only after everything around it.
+            if modifiers.modified() || (keystroke.key == "space" && !focus.is_focused(window)) {
+                return;
+            }
+            if scrolling.by_key(&keystroke.key, keystroke.modifiers.shift, LINE * ui_scale) {
+                window.refresh();
+                cx.stop_propagation();
+            }
+        })
+    }
+}
+
+fn painted(paint: impl FnOnce(&mut gpui::Window, &mut gpui::App) + 'static) -> gpui::AnyElement {
+    use gpui::{IntoElement, Styled};
+
+    gpui::canvas(
+        |_bounds, _window, _cx| {},
+        move |_bounds, _prepaint, window, cx| paint(window, cx),
+    )
+    .absolute()
+    .size_0()
+    .into_any_element()
+}
+
 /// For a collection whose rows scroll by `rows`: what is around it gets the wheel only when they are at
 /// their end.
 #[cfg(feature = "components")]
@@ -178,6 +334,12 @@ pub(crate) fn keep_list_wheel(
             cx.stop_propagation();
         }
     }
+}
+
+/// The focus handle of the container, for when it is a Tab stop.
+pub(crate) fn focus(state: &SharedScroll, cx: &mut gpui::App) -> gpui::FocusHandle {
+    let mut state = state.borrow_mut();
+    state.focus.get_or_insert_with(|| cx.focus_handle()).clone()
 }
 
 /// Applies a new `scroll_request`: scroll to `scroll_to` (`"top"`, `"bottom"` or the id

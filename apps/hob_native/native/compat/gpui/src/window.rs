@@ -3177,6 +3177,17 @@ impl Window {
         self.focus_enabled = false;
     }
 
+    /// HOB PATCH: how much has been painted that can take the focus, for
+    /// [`Window::painted_tab_stop_since`]. Only while painting.
+    pub fn painted_focus_mark(&self) -> usize {
+        self.next_frame.tab_stops.paint_index()
+    }
+
+    /// HOB PATCH: whether Tab stops at anything painted since `mark`. Only while painting.
+    pub fn painted_tab_stop_since(&self, mark: usize) -> bool {
+        self.next_frame.tab_stops.stops_since(mark)
+    }
+
     /// Move focus to next tab stop.
     pub fn focus_next(&mut self, cx: &mut App) {
         if !self.focus_enabled {
