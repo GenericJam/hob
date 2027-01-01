@@ -252,11 +252,16 @@ defmodule Hob.Menu.Check do
   defp option(:in_dialog, value), do: boolean(value, :in_dialog, :bad_in_dialog)
   defp option(:repeat, value), do: boolean(value, :repeat, :bad_repeat)
 
+  defp option(:icon, nil), do: {nil, []}
+  defp option(:icon, %Hob.Icon{} = icon), do: {icon, []}
+
   defp option(:icon, icon) do
-    if icon?(icon),
-      do: {icon, []},
-      else:
-        {nil, [bad_icon: "has icon: #{inspect(icon)}; it must be an atom or a non-empty string"]}
+    with {:ok, name} <- icon_name(icon),
+         {:ok, icon} <- Hob.Icon.fetch(name) do
+      {icon, []}
+    else
+      {:error, message} -> {nil, [bad_icon: "has icon: #{inspect(icon)}; #{message}"]}
+    end
   end
 
   defp option(:letter, nil), do: {nil, []}
@@ -306,13 +311,18 @@ defmodule Hob.Menu.Check do
     end
   end
 
+  defp icon_name(name) when is_atom(name) and not is_boolean(name), do: {:ok, to_string(name)}
+
+  defp icon_name(name) do
+    if is_binary(name) and String.valid?(name),
+      do: {:ok, name},
+      else: {:error, "it must be the name of an icon"}
+  end
+
   defp boolean(value, _option, _kind) when is_boolean(value), do: {value, []}
 
   defp boolean(value, option, kind),
     do: {value != nil, [{kind, "has #{option}: #{inspect(value)}; it must be true or false"}]}
-
-  defp icon?(icon) when is_atom(icon), do: not is_boolean(icon)
-  defp icon?(icon), do: is_binary(icon) and String.valid?(icon) and String.trim(icon) != ""
 
   defp shortcut(nil), do: {nil, []}
 

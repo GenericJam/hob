@@ -36,6 +36,7 @@
   `file="priv/icons/logo.svg"` for the app's own. They have the colour of the text around them, also under the
   pointer and in the dark. A wrong name, and a file that can't be drawn in one colour, is a compile error. A
   `label` is for screen readers, which aren't told of an icon without one. (#123)
+- `icon: "trash"` draws an icon beside an item of `menus/1`, or a submenu, on all three systems. (#123)
 - `Hob.Icon.from_file/1`: the app's own file as an icon for a control. (#123)
 - `Hob.Template.Control` has `:icons` and `:icon_files`, for packages whose controls take an icon. (#123)
 - In development the log names a background like `bg-white` on which a text without a colour, or a control, can't be
