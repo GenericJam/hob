@@ -199,7 +199,12 @@ impl ElementNode {
         let (runtime, window_id) = (context.runtime.clone(), context.window_id);
         let observe = move |meta| crate::inspect::element_observer(meta, runtime, window_id);
 
-        match self {
+        // What stands in a control or a layer may be open over the window's edge, as in a popover.
+        // The control itself counts in the element it stands in.
+        let extents = (!matches!(self, Self::Viewport(_) | Self::Div(_)))
+            .then(|| context.extents.take())
+            .flatten();
+        let element = match self {
             Self::Viewport(node) => render_viewport_primitive(node.children, context),
             Self::Text(node) => {
                 let displayed = node.style.display.as_deref() != Some("none");
@@ -278,7 +283,11 @@ impl ElementNode {
                 context.tree_index = end;
                 element
             }
+        };
+        if extents.is_some() {
+            context.extents = extents;
         }
+        element
     }
 }
 

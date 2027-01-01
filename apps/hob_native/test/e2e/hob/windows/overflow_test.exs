@@ -131,7 +131,7 @@ defmodule Hob.Windows.OverflowE2ETest do
           </div>
           """,
           ~HOB"""
-          <div><layer position_mode="window" position_x={300} position_y={200}>{@content}</layer></div>
+          <div><layer id="layer" position_mode="window" position_x={300} position_y={200}>{@content}</layer></div>
           """
         ],
         do: refute(told(windows, tree) =~ "nothing scrolls")
