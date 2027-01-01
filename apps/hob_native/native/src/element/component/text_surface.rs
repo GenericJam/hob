@@ -208,7 +208,7 @@ impl ComponentTextSurface {
             return;
         }
 
-        let snapshot_range = primary_range(&snapshot);
+        let (snapshot_range, snapshot_reversed) = primary_range(&snapshot);
         let before = std::mem::replace(&mut self.text, snapshot.text);
         // What was typed here is in the buffer already.
         if !another && same_text {
@@ -223,8 +223,9 @@ impl ComponentTextSurface {
                 let (range, reversed) = (state.selected_range(), state.is_selection_reversed());
                 // The app says where the caret is after its edit, and can only mean the one it
                 // knows of: not one that has been moved since, nor that of another surface.
+                let own = crate::text_merge::carried(&given, &since);
                 let known = if news.caret_of_another {
-                    crate::text_merge::carried(&given, &since)
+                    own.clone()
                 } else {
                     snapshot_range
                 };
@@ -236,7 +237,13 @@ impl ComponentTextSurface {
                 };
                 // Ends a composition and forgets the undo history too.
                 state.set_value(self.text.clone(), window, cx);
-                let reversed = reversed && (moved || news.caret_of_another);
+                // The buffer isn't told which end of a selection moves. So only one that the app has
+                // really changed brings its own.
+                let reversed = if moved || known == own {
+                    reversed
+                } else {
+                    snapshot_reversed
+                };
                 place.restore(state, range, reversed, &since, cx);
                 // Exactly as the surface has it, or it would count as moved. One that was moved
                 // is told to the buffer next.
@@ -352,15 +359,20 @@ impl Place {
     }
 }
 
-/// The selection of `snapshot` that a surface can show, in bytes.
+/// The selection of `snapshot` that a surface can show, in bytes, and whether its caret is at the start.
 #[cfg(feature = "components")]
-fn primary_range(snapshot: &crate::TextSnapshot) -> std::ops::Range<usize> {
+fn primary_range(snapshot: &crate::TextSnapshot) -> (std::ops::Range<usize>, bool) {
     snapshot
         .selections
         .iter()
         .find(|selection| selection.primary)
-        .and_then(|selection| selection_to_byte_range(&snapshot.text, selection).ok())
-        .unwrap_or(0..0)
+        .and_then(|selection| {
+            let range = selection_to_byte_range(&snapshot.text, selection).ok()?;
+            let (anchor, head) = (&selection.anchor, &selection.head);
+            let reversed = (head.line, head.utf16_offset) < (anchor.line, anchor.utf16_offset);
+            Some((range, reversed))
+        })
+        .unwrap_or((0..0, false))
 }
 
 #[cfg(feature = "components")]
@@ -427,7 +439,7 @@ pub(crate) fn render(
         let event_revision =
             std::sync::Arc::new(std::sync::atomic::AtomicU64::new(snapshot.revision));
         let subscription_revision = event_revision.clone();
-        let selected_range = primary_range(&snapshot);
+        let (selected_range, _reversed) = primary_range(&snapshot);
         state.update(context.cx, |state, cx| {
             state.set_selected_range(selected_range.clone(), cx)
         });

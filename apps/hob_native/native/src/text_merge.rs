@@ -327,8 +327,9 @@ mod tests {
             let before = parts.concat();
             let (newest, change) = replace(&parts, app_from, app_to, &app);
             let (after, _) = replace(&parts, from, to, &typed);
-            let since = (!compared).then(|| vec![vec![change.clone()]]);
-            let Some(merged) = merge_with(&before, &after, &newest, since) else {
+            // Without "a" of "aa" it may have been either. What counts is what the comparison saw.
+            let since = since(&before, &newest, (!compared).then(|| vec![vec![change]]));
+            let Some(merged) = merge(&before, &after, &newest, &since) else {
                 prop_assert_eq!(&before, &after);
                 return Ok(());
             };
@@ -346,18 +347,18 @@ mod tests {
             prop_assert!(text.contains(&typed));
             // What neither touched is there, in its order, and nothing that both took away.
             let (gone, _) = super::typed(&before, &after).unwrap();
-            let app_gone = change.start..change.start + change.removed;
+            let app_gone = since[0]
+                .first()
+                .map_or(0..0, |change| change.start..change.start + change.removed);
             let kept: String = before
                 .char_indices()
                 .filter(|(at, _)| !gone.contains(at) && !app_gone.contains(at))
                 .map(|(_, character)| character)
                 .collect();
             let rest: String = text.chars().filter(|c| !"ABCxyz".contains(*c)).collect();
-            if !compared {
-                let again: String = merged.edits.iter().map(|(_, typed)| typed.as_str()).collect();
-                let again = again.chars().filter(|c| !"xyz".contains(*c)).count();
-                prop_assert_eq!(rest.chars().count(), kept.chars().count() + again);
-            }
+            let again: String = merged.edits.iter().map(|(_, typed)| typed.as_str()).collect();
+            let again = again.chars().filter(|c| !"xyz".contains(*c)).count();
+            prop_assert_eq!(rest.chars().count(), kept.chars().count() + again);
             let mut left = rest.chars();
             prop_assert!(kept.chars().all(|character| left.any(|c| c == character)));
         }

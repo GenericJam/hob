@@ -396,6 +396,53 @@ defmodule Hob.Test.Native.AnotherBufferTest do
     assert kept(buffer) == "xzoney"
   end
 
+  test "a selection made backwards by key goes on that way after an edit", %{ui: ui} do
+    buffer = buffer("abcdefghij")
+    open(ui, buffer)
+    for _step <- 1..5, do: press(ui, "right")
+    settle(ui)
+
+    for start <- [4, 3, 2] do
+      press(ui, "shift-left")
+      settle(ui)
+      assert selected(buffer) == {start, 5}
+      add_at_end(buffer, "#")
+      settle(ui)
+    end
+
+    type(ui, "X")
+    settle(ui)
+    assert kept(buffer) == "abXfghij###"
+  end
+
+  test "and so does one made by a drag to the left", %{ui: ui} do
+    buffer = buffer("abcdefghij")
+    open(ui, buffer)
+    drag(ui, {60, 12}, {30, 12})
+    settle(ui)
+    {first, last} = selected(buffer)
+    assert first > 0 and last > first
+    add_at_end(buffer, "#")
+    settle(ui)
+    press(ui, "shift-left")
+    settle(ui)
+    assert selected(buffer) == {first - 1, last}
+  end
+
+  test "a selection that the app makes has the caret where the app says", %{ui: ui} do
+    buffer = buffer("abcdefghij")
+    open(ui, buffer)
+    {:ok, snapshot} = Buffer.snapshot(buffer)
+    backwards = Selection.new("primary", Position.new(0, 5), Position.new(0, 3), primary: true)
+    edits = [Edit.insert(Position.new(0, 10), "#")]
+    change = Transaction.new(snapshot, id: "app", edits: edits, selections: [backwards])
+    {:ok, _result} = Buffer.transact(buffer, change)
+    settle(ui)
+    press(ui, "shift-left")
+    settle(ui)
+    assert selected(buffer) == {2, 5}
+  end
+
   test "nor does the other's caret move when the app edits as well", %{ui: ui} do
     buffer = buffer("one")
     render(ui, TwoView, buffer: buffer)
@@ -411,6 +458,20 @@ defmodule Hob.Test.Native.AnotherBufferTest do
     type(ui, "y")
     settle(ui)
     assert kept(buffer) == "##xoney"
+  end
+
+  defp selected(buffer) do
+    {:ok, %{selections: [%{anchor: anchor, head: head}]}} = Buffer.snapshot(buffer)
+    List.to_tuple(Enum.sort([anchor.utf16_offset, head.utf16_offset]))
+  end
+
+  # With the selection as the buffer has it, which is what an app can know.
+  defp add_at_end(buffer, text) do
+    {:ok, snapshot} = Buffer.snapshot(buffer)
+    edits = [Edit.insert(Position.new(0, String.length(snapshot.text)), text)]
+    id = "app-#{System.unique_integer()}"
+    change = Transaction.new(snapshot, id: id, edits: edits, selections: snapshot.selections)
+    {:ok, _result} = Buffer.transact(buffer, change)
   end
 
   defp change(buffer, snapshot, at, text, caret) do
