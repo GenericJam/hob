@@ -42,6 +42,10 @@
   compile error there, on lowercase tags and controls, and so is `on_click` in a `Hob.View`. Both say what to
   write. `phx-click` worked in a window, and arrived as `{:click, "save", info}`. A function component of
   another module may be drawn by both, so there it is refused when it is drawn. (#83)
+- `<.card class="p-4" />` gives your component `@class`, as `class={"p-4"}` did, also on a slot. It was turned into
+  `@style`, so `@class` raised, or was lost if the component gave it a default. What a template writes now
+  reaches a function component as it is. `children=` on one is a compile error: what stands between the tags
+  always took its place. (#83)
 - A tag of HTML that hob doesn't have is refused with what to write in its place (`<p>`, `<h1>`, `<input>`,
   `<a>`, `<form>` and others), and with the tags there are. (#83)
 - A class that stands in a template and that hob doesn't know is a warning of the compiler, at its line:

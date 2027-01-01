@@ -228,6 +228,17 @@ not, or an imported one. So `<.button>` works after `import Hob.UI`, and `<.dial
 one. If the module defines a function that it also imports, Elixir refuses the call; leave it out
 of the import (`import Hob.UI, except: [button: 1]`).
 
+A component gets its attributes as they are written, and hands them on where it wants to. A class can be
+added to its own, and an attribute that nobody has to give is read with `assigns[:class]`:
+
+```elixir
+def card(assigns) do
+  ~HOB"""
+  <div class={["rounded-md p-4", assigns[:class]]}>{@children}</div>
+  """
+end
+```
+
 A control that shows its label takes it from between the tags as well:
 `<UI.button id="add">Add {@count} rows</UI.button>` is `label={"Add #{@count} rows"}`, for screen
 readers too. That goes for the button, checkbox, switch, sidebar item, table column and separator.

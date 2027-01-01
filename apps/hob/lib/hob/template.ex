@@ -47,6 +47,7 @@ defmodule Hob.Template do
   """
 
   alias Hob.Element
+  alias Hob.Schema.UnknownAttribute
   alias Hob.Template.Classes
   alias Hob.Template.Control
   alias Hob.Template.Events
@@ -878,6 +879,7 @@ defmodule Hob.Template do
 
   defp component_call({type, name, meta}, attrs, children, slots, caller) do
     line = meta_line(meta, caller.line)
+    refuse_children!(attrs, name(type, name), caller)
 
     assigns =
       quote do
@@ -896,6 +898,17 @@ defmodule Hob.Template do
       :local_component ->
         {compile_time_atom(name), [line: line], [assigns]}
     end
+  end
+
+  # What stands between the tags is the assign `children`, so the attribute would be lost.
+  defp refuse_children!(attrs, name, caller) do
+    with {name_of_it, _value, meta} <- List.keyfind(attrs, "children", 0),
+         do:
+           directive_error!(
+             meta,
+             caller,
+             UnknownAttribute.message(name_of_it, "<#{name}>", [], [])
+           )
   end
 
   # A module that says which controls it has (`Hob.Template.Control`) has them checked here, as the
@@ -1129,8 +1142,7 @@ defmodule Hob.Template do
   # The names are known here, so a wrong one never gets as far as a window.
   defp compile_tag_attrs(tag, meta, attrs, caller) do
     type = tag_atom(tag, caller, meta)
-    compiled = compile_attrs(attrs, caller)
-
+    compiled = attrs |> compile_attrs(caller) |> normalize_class_attr()
     drawn_by = Events.drawn_by(caller)
 
     for {name, _value, attr_meta} <- attrs,
@@ -1174,7 +1186,6 @@ defmodule Hob.Template do
     |> Enum.map(fn {name, value, _meta} ->
       {attr_atom(to_string(name)), compile_attr_value(value, caller)}
     end)
-    |> normalize_class_attr()
   end
 
   defp validate_unique_attrs!(attrs, caller) do
@@ -1196,6 +1207,7 @@ defmodule Hob.Template do
   defp meta_line(meta, fallback) when is_list(meta), do: Keyword.get(meta, :line, fallback)
   defp meta_line(_meta, fallback), do: fallback
 
+  # On an element, where it has the same outcome as when it is drawn. What a component is given is its own.
   defp normalize_class_attr(attrs) do
     case Keyword.fetch(attrs, :class) do
       {:ok, class} when is_binary(class) ->

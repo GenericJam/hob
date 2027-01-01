@@ -46,3 +46,11 @@ Turned down:
 - The examples, guides and tests of this repository had 30 classes that did nothing, mostly `border-b` and
   `border-t`. They are gone, and what is drawn is the same. In one example and one guide `leading-6` became the
   `leading-[24px]` it was meant to be.
+
+## Addition: a component gets what was written
+
+A class in quotes was turned into a style while the template compiled, on a component of the app too. So
+`<.card class="p-4">` had `@style` and no `@class`, and `<.card class={"p-4"}>` the other way round. Now only the
+class of an element is turned into a style then, where nothing can tell the difference. A control of `Hob.UI` gets
+its class as any component does, and its element turns it into a style when it is drawn. That costs a
+lookup, for each class is kept.
