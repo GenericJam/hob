@@ -339,6 +339,17 @@ mod command_tests {
     }
 
     #[test]
+    fn function_keys_are_told_from_the_letter() {
+        let is_one = |key| super::function_key(&gpui::Keystroke::parse(key).expect("a keystroke"));
+        assert!(["f1", "f5", "f12", "f24", "shift-f5"]
+            .into_iter()
+            .all(is_one));
+        assert!(!["f", "5", "enter", "delete", "forward"]
+            .into_iter()
+            .any(is_one));
+    }
+
+    #[test]
     fn native_editing_shortcuts_are_reserved_while_an_input_is_focused() {
         let select_all = gpui::Keystroke::parse("ctrl-a").expect("valid keystroke");
         let refresh = gpui::Keystroke::parse("ctrl-r").expect("valid keystroke");
@@ -1058,7 +1069,8 @@ impl ElixirRoot {
                 .upgrade()
                 .is_some_and(|root| root.read(cx).editable_input_focused(window, cx));
             let typed = if command.plain_key {
-                editing || in_context(event, crate::element::TEXT_SURFACE_CONTEXT)
+                !function_key(&event.keystroke)
+                    && (editing || in_context(event, crate::element::TEXT_SURFACE_CONTEXT))
             } else {
                 editing && field_keeps(event, window, cx)
             };
@@ -1200,7 +1212,7 @@ impl ElixirRoot {
             // editor types them and a focused menu or list binds them to actions.
             // Enter and Space activate a focused button (it handles them on key down,
             // which leaves no action behind). Escape leaves a text field's task, so it
-            // isn't the editor's to keep.
+            // isn't the editor's to keep. Nor is a function key: it types nothing.
             let key = event.keystroke.key.as_str();
             let reserved = if command.plain_key && key == "escape" {
                 event.action.is_some()
@@ -1209,8 +1221,9 @@ impl ElixirRoot {
                     // A letter in an open menu chooses an item, or nothing.
                     || in_context(event, "PopupMenu")
                     || in_context(event, "AppMenuBar")
-                    || root.editable_input_focused(window, cx)
-                    || in_context(event, crate::element::TEXT_SURFACE_CONTEXT)
+                    || (!function_key(&event.keystroke)
+                        && (root.editable_input_focused(window, cx)
+                            || in_context(event, crate::element::TEXT_SURFACE_CONTEXT)))
                     // Enter answers an open dialog, or nothing, never the page behind it.
                     || (key == "enter" && dialog_open(window, cx))
                     || (matches!(key, "enter" | "space")
@@ -1232,6 +1245,15 @@ impl ElixirRoot {
             }
         }));
     }
+}
+
+/// F1 and the others. They neither type nor edit, so a text field has no use for them.
+#[cfg(feature = "real-gpui")]
+fn function_key(keystroke: &gpui::Keystroke) -> bool {
+    keystroke
+        .key
+        .strip_prefix('f')
+        .is_some_and(|number| number.parse::<u8>().is_ok())
 }
 
 /// Whether the key went to an element in the key context `context`.

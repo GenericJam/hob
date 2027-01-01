@@ -180,6 +180,8 @@
 
 ### Fixed
 
+- F5 and the other function keys reach their shortcut while a text field has the focus, also those of a
+  `Hob.Command`. They did nothing there. (#152)
 - On Linux, screen readers are told that a button, a tab, a tree, an item of a menu or the sidebar, the head
   of an accordion or a row is disabled. AccessKit's adapter said it of some kinds of control only. And the
   trigger of a disabled `UI.Overlay.dropdown_menu` and a `UI.button` with `loading` say it on all systems. (#124)
