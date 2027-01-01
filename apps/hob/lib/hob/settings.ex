@@ -123,8 +123,8 @@ defmodule Hob.Settings do
   Waits until everything stored so far is in the database.
 
   Unlike the others this can take as long as the database does, about 5 seconds if another copy
-  of the app keeps it. Call it where the app stops, in `c:Application.prep_stop/1`: by the time
-  hob stops, the app's repo has. `{:error, reason}` says why something isn't saved; it is still
+  of the app keeps it. `{Hob.Storage, ...}` calls it before the repo ends. An app that starts its
+  repo itself calls it in `c:Application.prep_stop/1`: by the time hob stops, the repo has. `{:error, reason}` says why something isn't saved; it is still
   tried again. When hob stops it tries for 4 seconds more, and logs what it could not save.
   """
   @spec flush() :: :ok | {:error, :no_repo | term()}
