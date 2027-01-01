@@ -492,7 +492,7 @@ pub(crate) struct ContainerNode {
     pub(crate) window_control: Option<String>,
     pub(crate) drag_id: Option<String>,
     pub(crate) drag_label: Option<String>,
-    pub(crate) drag_image: Option<String>,
+    pub(crate) drag_image: ImageData,
     pub(crate) drop_axis: String,
     pub(crate) item_drag_start: Option<String>,
     pub(crate) item_drag_end: Option<String>,
@@ -771,7 +771,7 @@ pub(crate) fn decode_container_node<'a>(
             window_control: string_attr(term, atoms::window_control()),
             drag_id: non_empty_string_attr(term, atoms::drag_id()),
             drag_label: non_empty_string_attr(term, atoms::drag_label()),
-            drag_image: non_empty_string_attr(term, atoms::drag_image()),
+            drag_image: decode_picture_attr(term, atoms::drag_image())?,
             drop_axis: string_attr(term, atoms::drop_axis())
                 .unwrap_or("horizontal".to_string()),
             item_drag_start: string_attr(term, atoms::phx_item_drag_start()),
@@ -819,27 +819,12 @@ pub(crate) fn decode_anchored_layer_node<'a>(
     )
 }
 #[cfg(feature = "real-gpui")]
-pub(crate) fn decode_image_data<'a>(raster: Term<'a>) -> NifResult<ImageData> {
-    let resource_ref = match raster.map_get(atoms::__type__()) {
-        Ok(type_term) => atom_eq(type_term, "resource_ref"),
-        Err(_missing) => false,
-    };
-    if resource_ref {
-        Ok(ImageData::Ref(decode_resource_ref(raster)?))
-    } else {
-        let raster = decode_raster_resource(raster)?;
-        raster.validate()?;
-        Ok(ImageData::Raster(raster))
-    }
-}
-#[cfg(feature = "real-gpui")]
 #[allow(clippy::redundant_field_names)]
 pub(crate) fn decode_image_node<'a>(
     term: Term<'a>,
     _tag: GeneratedElementTag,
 ) -> NifResult<ElementNode> {
-    let attrs = decode_element_attrs(term)?;
-    let image = decode_image_data(attrs.map_get(atoms::raster())?)?;
+    let image = decode_picture_attr(term, atoms::raster())?;
     let label = match non_empty_string_attr(term, atoms::label()) {
         Some(label) => Some(label),
         None => non_empty_string_attr(term, atoms::alt()),

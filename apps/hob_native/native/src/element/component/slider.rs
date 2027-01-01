@@ -35,8 +35,9 @@ pub(crate) fn render(
         context.components.insert_slider(&owner.id, slider);
     }
     let accessibility_id = owner.id.clone();
+    let ui_scale = context.runtime.ui_scale();
     let label = owner.label.clone();
-    let height = hob_components::slider::height(&owner);
+    let height = hob_components::slider::height(&owner, ui_scale);
     let slider = context
         .components
         .slider_mut(&owner.id)
@@ -45,6 +46,7 @@ pub(crate) fn render(
         &owner,
         slider,
         context.acknowledged_events,
+        ui_scale,
         context.window,
         context.cx,
     );

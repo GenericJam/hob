@@ -44,15 +44,18 @@ pub(crate) mod virtual_collection;
 pub(crate) mod virtual_list;
 
 use super::apply_generated_render_styles;
-#[cfg(not(feature = "components"))]
 use super::ElementRenderContext;
 use crate::gpui;
 #[cfg(feature = "components")]
 use crate::gpui::Styled;
 
 #[cfg(feature = "components")]
-fn component_input_height(size: Option<&str>, styled_height: Option<gpui::DefiniteLength>) -> f32 {
-    hob_components::render::input_height(size, styled_height)
+fn component_input_height(
+    size: Option<&str>,
+    styled_height: Option<gpui::DefiniteLength>,
+    context: &ElementRenderContext<'_, '_>,
+) -> f32 {
+    hob_components::render::input_height(size, styled_height, context.runtime.ui_scale())
 }
 
 #[cfg(feature = "components")]

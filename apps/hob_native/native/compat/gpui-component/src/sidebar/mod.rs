@@ -89,6 +89,8 @@ impl SidebarLayout {
         collapsible: SidebarCollapsible,
         collapsed: bool,
         expanded_width: Option<Pixels>,
+        // HOB PATCH: grows with the window's rem, as the default width does.
+        collapsed_width: Pixels,
         side: Side,
     ) -> Self {
         let collapsed = collapsed && collapsible != SidebarCollapsible::None;
@@ -97,7 +99,7 @@ impl SidebarLayout {
             SidebarCollapsible::Icon => match expanded_width {
                 Some(expanded_width) => SidebarWrapperLayout::Animated {
                     target_width: if collapsed {
-                        COLLAPSED_WIDTH
+                        collapsed_width
                     } else {
                         expanded_width
                     },
@@ -211,11 +213,11 @@ fn sidebar_wrapper(
         .when(align_child_to_end, |this| this.justify_end())
 }
 
-fn sidebar_expanded_width(style: &StyleRefinement) -> Option<Pixels> {
+fn sidebar_expanded_width(style: &StyleRefinement, default: Pixels) -> Option<Pixels> {
     match style.size.width {
         Some(Length::Definite(DefiniteLength::Absolute(AbsoluteLength::Pixels(px)))) => Some(px),
         Some(_) => None,
-        None => Some(DEFAULT_WIDTH),
+        None => Some(default),
     }
 }
 
@@ -466,9 +468,18 @@ impl<E: SidebarItem> RenderOnce for Sidebar<E> {
 
         // Determine effective expanded width from user's custom style or default.
         // Non-pixel widths still render correctly, but cannot use pixel width transitions.
-        let expanded_width = sidebar_expanded_width(&self.style);
+        // HOB PATCH: in rems, so that it grows with the window's.
+        let default_width = crate::sizing::scaled_px(DEFAULT_WIDTH, window);
+        let collapsed_width = crate::sizing::scaled_px(COLLAPSED_WIDTH, window);
+        let expanded_width = sidebar_expanded_width(&self.style, default_width);
         let side = physical_side(self.side, cx);
-        let layout = SidebarLayout::new(self.collapsible, self.collapsed, expanded_width, side);
+        let layout = SidebarLayout::new(
+            self.collapsible,
+            self.collapsed,
+            expanded_width,
+            collapsed_width,
+            side,
+        );
 
         // Sidebar content renders at its target width immediately. A wrapper
         // div animates clip-width for smooth transitions without re-laying out
@@ -487,11 +498,11 @@ impl<E: SidebarItem> RenderOnce for Sidebar<E> {
                 Side::Right => this.border_l_1(),
             })
             .when(self.style.size.width.is_none(), |this| {
-                this.w(DEFAULT_WIDTH)
+                this.w(default_width)
             })
             .refine_style(&self.style)
             .when(layout.icon_collapsed, |this| {
-                this.w(COLLAPSED_WIDTH).gap_2()
+                this.w(collapsed_width).gap_2()
             })
             // HOB PATCH: the underlay, first.
             .children(self.underlay.take())
@@ -638,7 +649,7 @@ mod tests {
         expanded_width: Option<Pixels>,
         side: Side,
     ) -> SidebarLayout {
-        SidebarLayout::new(collapsible, collapsed, expanded_width, side)
+        SidebarLayout::new(collapsible, collapsed, expanded_width, COLLAPSED_WIDTH, side)
     }
 
     #[test]

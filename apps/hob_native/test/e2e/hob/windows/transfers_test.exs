@@ -4,8 +4,6 @@ defmodule Hob.Windows.TransfersE2ETest do
   import Hob.Template, only: [sigil_HOB: 2]
   import Hob.TestSupport.Desktop.EventCase
 
-  alias Hob.Native.Backend
-  alias Hob.Native.GPUI
   alias Hob.TestSupport.Desktop.Linux
   alias Hob.UI
   alias Hob.Windows
@@ -287,12 +285,5 @@ defmodule Hob.Windows.TransfersE2ETest do
     assert_receive {:told, {:copy, {:copied, :line}, %{}}}, 30_000
     click(live, "paste")
     assert_receive {:told, {:paste, :pasted, %{text: "IO.puts(1)"}}}, 30_000
-  end
-
-  defp drag_files(live, kind, x, y, paths) do
-    {:ok, runtime} = GPUI.runtime(live.id)
-    numbers = [x, y, 0.0, 0.0, 0.0]
-    {:ok, _ok} = Backend.inject_input(runtime, live.id, [kind, "", "" | paths], numbers, [])
-    drawn(live.windows, live.id)
   end
 end

@@ -3,10 +3,13 @@ defmodule Hob.Window.Written do
   The tree of a window as its author wrote it, for tools and tests.
 
   `Hob.Window.Tree` makes the one the native side takes. Every event has a string there, with the
-  tag inside. Here it is `on_click: :save` again.
+  tag inside. Here it is `on_click: :save` again. An image is the `Hob.Picture` or `Hob.ResourceRef` it was
+  given.
   """
 
   alias Hob.Event.Tag
+  alias Hob.Picture
+  alias Hob.ResourceRef
 
   @names Tag.names() |> Keyword.values() |> Enum.uniq()
   @written Map.new(@names, &{&1, Tag.attribute(&1)})
@@ -44,6 +47,12 @@ defmodule Hob.Window.Written do
       _other -> {name, value}
     end
   end
+
+  defp attribute({name, %{__type__: :picture} = picture}),
+    do: {name, Picture.from_payload(picture)}
+
+  defp attribute({name, %{__type__: :resource_ref, id: id, type: type}}),
+    do: {name, ResourceRef.new(id, type)}
 
   defp attribute(attribute), do: attribute
 

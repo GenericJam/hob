@@ -164,7 +164,8 @@ defmodule Hob.Runtime do
     do:
       GenServer.call(
         runtime,
-        {:display_call, :open_stream, [to_string(id), Keyword.put_new(opts, :owner, self())]},
+        {:display_call, :open_stream,
+         [Hob.Stream.name!(id), Keyword.put_new(opts, :owner, self())]},
         @call_timeout
       )
 
