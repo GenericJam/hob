@@ -2595,7 +2595,19 @@ impl Interactivity {
                 .padding
                 .to_pixels(bounds.size.into(), rem_size)
                 .map(|edge| window.pixel_snap(*edge));
-            let padding_size = size(padding.left + padding.right, padding.top + padding.bottom);
+            // HOB PATCH: what a scrollbar takes is out of view, as the padding is in the content.
+            let bar = style.scrollbar_width.to_pixels(rem_size);
+            let taken = |overflow, without: bool| {
+                if overflow == Overflow::Scroll && !without {
+                    window.pixel_snap(bar)
+                } else {
+                    px(0.)
+                }
+            };
+            let padding_size = size(
+                padding.left + padding.right + taken(style.overflow.y, style.no_scrollbar_y),
+                padding.top + padding.bottom + taken(style.overflow.x, style.no_scrollbar_x),
+            );
             // The floating point values produced by Taffy and ours often vary
             // slightly after ~5 decimal places. This can lead to cases where after
             // subtracting these, the container becomes scrollable for less than

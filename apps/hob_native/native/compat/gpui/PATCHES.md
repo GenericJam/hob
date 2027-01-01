@@ -159,6 +159,10 @@ corners before it gets there, the same on every system:
 - **`Window::painted_focus_mark`, `Window::painted_tab_stop_since`** (`src/window.rs`, `src/tab_stop.rs`): whether Tab
   stops at anything painted between two points of a frame. What scrolls is a stop if nothing in it is
   (`hob_nif`'s `src/element/scroll.rs`, tested by `scroll_keys_test.exs`).
+- **`Styled::scrollbars`** (`src/style.rs`, `src/styled.rs`, `src/taffy.rs`): space for the scrollbar at the bottom, at the
+  right, or both. Upstream reserves `scrollbar_width` for both or none. And `src/elements/div.rs`,
+  `clamp_scroll_position`: what a scrollbar takes counts as out of view. The last row was behind one at the
+  bottom. Tested by `sideways_scrollbar_test.exs`.
 
 ## Dropped in the move from Zed `1662f5f` to 0.3.0
 

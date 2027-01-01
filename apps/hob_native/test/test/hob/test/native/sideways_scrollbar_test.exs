@@ -1,0 +1,101 @@
+defmodule Hob.Test.Native.SidewaysScrollbarTest do
+  # What is wider than its view has a scrollbar at the bottom, as what is taller has one at the side.
+  use Hob.Test, native: [size: {320, 240}]
+
+  defmodule Board do
+    @moduledoc false
+    # A view of 200 by 100. Without a height the content is as high as there is room.
+    use Hob.View
+
+    @impl Hob.View
+    def render(%{bar: nil} = assigns),
+      do: ~HOB|<div class={["flex w-[200px] h-[100px]", @class]}>{content(assigns)}</div>|
+
+    def render(assigns) do
+      ~HOB"""
+      <scroll class={["flex w-[200px] h-[100px]", @class]} scrollbar={@bar}>{content(assigns)}</scroll>
+      """
+    end
+
+    defp content(assigns),
+      do:
+        ~HOB|<div id="content" class={["shrink-0 w-[#{@width}px]", @height && "h-[#{@height}px]"]} />|
+  end
+
+  test "it is there while the content is wider, and takes room then", %{ui: ui} do
+    show(ui, width: 390)
+    assert %{height: 90.0} = bounds(ui, "content")
+
+    show(ui, width: 200)
+    assert %{height: 100.0} = bounds(ui, "content")
+    drag(ui, {20, 95}, {120, 95})
+    assert at(ui) == {0.0, 0.0}
+  end
+
+  test "its thumb can be dragged, and a press beside it pages", %{ui: ui} do
+    show(ui, width: 390)
+    # 200 of 390 show, and 190 are left. The thumb has 200 * (1 - 200 / 390) to go.
+    travel = 200 * (1 - 200 / 390)
+    drag(ui, {20, 95}, {20 + travel / 2, 95})
+    assert_in_delta elem(at(ui), 0), -95, 0.5
+    drag(ui, {20 + travel / 2, 95}, {400, 95})
+    assert at(ui) == {-190.0, 0.0}
+
+    press_at(ui, {2, 95})
+    assert at(ui) == {-30.0, 0.0}
+    press_at(ui, {198, 95})
+    assert at(ui) == {-190.0, 0.0}
+
+    # Above the bar there is nothing to drag.
+    drag(ui, {100, 50}, {0, 50})
+    assert at(ui) == {-190.0, 0.0}
+  end
+
+  for {name, bar, {right, bottom}} <- [
+        {"beside", nil, {190.0, 90.0}},
+        {"over", "always", {200.0, 100.0}}
+      ] do
+    test "both bars #{name} the content leave each other the corner, and hide no end", %{ui: ui} do
+      show(ui, class: "overflow-auto", bar: unquote(bar), width: 390, height: 280)
+      drag(ui, {20, 94}, {400, 94})
+      assert at(ui) == {unquote(right) - 390, 0.0}
+      drag(ui, {194, 20}, {194, 400})
+      assert at(ui) == {unquote(right) - 390, unquote(bottom) - 280}
+
+      # Back by the last point of each thumb. In the corner there is none.
+      drag(ui, {196, 96}, {0, 0})
+      assert at(ui) == {unquote(right) - 390, unquote(bottom) - 280}
+      drag(ui, {175, 94}, {0, 94})
+      drag(ui, {194, 75}, {194, 0})
+      assert at(ui) == {0.0, 0.0}
+    end
+  end
+
+  test "only the bar that is needed takes room", %{ui: ui} do
+    show(ui, class: "overflow-auto", width: 100, height: 280)
+    drag(ui, {195, 20}, {195, 400})
+    # To the very bottom: nothing is kept free there.
+    assert {_x, -180.0} = at(ui)
+  end
+
+  test "it can be left out", %{ui: ui} do
+    show(ui, class: "overflow-x-auto", bar: false, width: 390)
+    assert %{height: 100.0} = bounds(ui, "content")
+  end
+
+  defp show(ui, assigns) do
+    render(ui, Board, Keyword.merge([class: "overflow-x-auto", bar: nil, height: nil], assigns))
+    settle(ui)
+  end
+
+  defp press_at(ui, point) do
+    click(ui, point)
+    settle(ui)
+  end
+
+  defp at(ui) do
+    settle(ui)
+    %{x: x, y: y} = bounds(ui, "content")
+    {x, y}
+  end
+end

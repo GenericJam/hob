@@ -55,12 +55,18 @@ pub(crate) struct ScrollState {
     /// The id of an element inside to scroll into view this frame (`scroll_to`).
     reveal: Option<String>,
     report: Report,
-    /// Where on the thumb the pointer holds it while dragging, from the thumb's top.
-    grab: Option<f32>,
-    hovered: bool,
+    /// Of the scrollbar along each `gpui::Axis`.
+    bars: [BarState; 2],
     /// Whether the last frame made it a Tab stop (`KeyboardStop`).
     tab_stop: bool,
     focus: Option<gpui::FocusHandle>,
+}
+
+#[derive(Default)]
+struct BarState {
+    /// Where on the thumb the pointer holds it while dragging, from the thumb's start.
+    grab: Option<f32>,
+    hovered: bool,
 }
 
 #[derive(Default)]
@@ -407,11 +413,12 @@ pub(crate) fn revealer(state: SharedScroll, id: String) -> gpui::AnyElement {
 /// content overflows, or `always` over the content.
 pub(crate) fn scrollbar(
     state: &SharedScroll,
+    axis: gpui::Axis,
     shown: bool,
     always: bool,
     ui_scale: f32,
 ) -> Scrollbar {
-    let overflows = f32::from(state.borrow().handle.max_offset().y) > 0.0;
+    let overflows = position_along(&state.borrow().handle, axis).1 > 0.0;
     match (shown, always) {
         (_, true) => Scrollbar::Over,
         (true, false) if overflows => Scrollbar::Gutter(SCROLLBAR_WIDTH * ui_scale),
@@ -483,8 +490,14 @@ pub(crate) fn thumb(
 /// How far down a container is scrolled and can be, in window points: `(offset, max)`.
 /// Exactly +0.0 at the top.
 pub(crate) fn position(handle: &gpui::ScrollHandle) -> (f32, f32) {
-    let offset = -f32::from(handle.offset().y);
-    let max = f32::from(handle.max_offset().y);
+    position_along(handle, gpui::Axis::Vertical)
+}
+
+fn position_along(handle: &gpui::ScrollHandle, axis: gpui::Axis) -> (f32, f32) {
+    use gpui::Along;
+
+    let offset = -f32::from(handle.offset().along(axis));
+    let max = f32::from(handle.max_offset().along(axis));
     (
         if offset > 0.0 { offset } else { 0.0 },
         if max > 0.0 { max } else { 0.0 },
@@ -531,6 +544,10 @@ impl Content {
 /// `phx-scroll`, and draw and drive the scrollbar.
 pub(crate) struct Overlay {
     pub(crate) state: SharedScroll,
+    /// `Vertical` for the scrollbar at the right.
+    pub(crate) axis: gpui::Axis,
+    /// The other scrollbar, which has the corner.
+    pub(crate) other: Scrollbar,
     /// What scrolls sideways on its own around the content (`view`).
     pub(crate) columns: Option<gpui::ScrollHandle>,
     pub(crate) event: Option<String>,
@@ -541,7 +558,20 @@ pub(crate) struct Overlay {
     pub(crate) window_id: u64,
 }
 
+/// A scrollbar at the bottom is reckoned as one at the right, with x and y exchanged.
+fn upright(axis: gpui::Axis, bounds: gpui::Bounds<gpui::Pixels>) -> gpui::Bounds<gpui::Pixels> {
+    match axis {
+        gpui::Axis::Vertical => bounds,
+        gpui::Axis::Horizontal => gpui::Bounds::new(
+            gpui::point(bounds.origin.y, bounds.origin.x),
+            gpui::size(bounds.size.height, bounds.size.width),
+        ),
+    }
+}
+
+/// `track` and `thumb` are `upright`.
 struct Bar {
+    axis: gpui::Axis,
     track: gpui::Bounds<gpui::Pixels>,
     thumb: gpui::Bounds<gpui::Pixels>,
     hitbox: gpui::Hitbox,
@@ -601,6 +631,8 @@ pub(crate) fn collection_scrollbar(
     state.borrow_mut().handle = rows;
     overlay(Overlay {
         state,
+        axis: gpui::Axis::Vertical,
+        other: Scrollbar::Hidden,
         columns,
         event: None,
         scrollbar: Scrollbar::Over,
@@ -615,6 +647,8 @@ pub(crate) fn overlay(overlay: Overlay) -> gpui::AnyElement {
 
     let Overlay {
         state,
+        axis,
+        other,
         columns,
         event,
         scrollbar,
@@ -628,10 +662,12 @@ pub(crate) fn overlay(overlay: Overlay) -> gpui::AnyElement {
             let ui_scale = runtime.ui_scale();
             let (view, offset, max) = {
                 let mut scroll = state.borrow_mut();
-                // Revealed by now if the element was there to reveal.
-                scroll.reveal = None;
-                scroll.report.event = event.clone();
-                let (offset, max) = position(&scroll.handle);
+                if axis == gpui::Axis::Vertical {
+                    // Revealed by now if the element was there to reveal.
+                    scroll.reveal = None;
+                    scroll.report.event = event.clone();
+                }
+                let (offset, max) = position_along(&scroll.handle, axis);
                 (view(&scroll.handle, columns.as_ref()), offset, max)
             };
             if let Some(event) = &event {
@@ -650,13 +686,24 @@ pub(crate) fn overlay(overlay: Overlay) -> gpui::AnyElement {
                     redraw_after_frame(window, cx);
                 }
             }
+            let mut view = upright(axis, view);
+            let corner = match other {
+                Scrollbar::Over
+                    if position_along(&state.borrow().handle, axis.invert()).1 > 0.0 =>
+                {
+                    (THUMB_WIDTH + OVER_SIDE) * ui_scale
+                }
+                other => other.gutter(),
+            };
+            view.size.height = (view.size.height - gpui::px(corner)).max(gpui::px(0.0));
             let (track, thumb) = thumb(view, offset, max, scrollbar, ui_scale)?;
             let over = scrollbar == Scrollbar::Over;
             // The pointer on a strip over the content is on nothing in the content, but
             // still on the container and what is around it.
             let behavior = content.as_ref().map(Content::cover).unwrap_or_default();
-            let hitbox = window.insert_hitbox(track, behavior);
+            let hitbox = window.insert_hitbox(upright(axis, track), behavior);
             Some(Bar {
+                axis,
                 track,
                 thumb,
                 hitbox,
@@ -754,15 +801,15 @@ fn emit(runtime: &SharedRuntime, window_id: u64, event: &str, value: ScrollGeome
 }
 
 /// Scrolls to `top` points down, within the content; whether the offset changed.
-fn scroll_to(handle: &gpui::ScrollHandle, top: f32) -> bool {
-    let (offset, max) = position(handle);
-    let top = top.clamp(0.0, max);
-    if (offset - top).abs() < 0.01 {
+fn scroll_to(handle: &gpui::ScrollHandle, axis: gpui::Axis, to: f32) -> bool {
+    use gpui::Along;
+
+    let (offset, max) = position_along(handle, axis);
+    let to = to.clamp(0.0, max);
+    if (offset - to).abs() < 0.01 {
         return false;
     }
-    let mut point = handle.offset();
-    point.y = gpui::px(-top);
-    handle.set_offset(point);
+    handle.set_offset(handle.offset().apply_along(axis, |_offset| gpui::px(-to)));
     true
 }
 
@@ -770,7 +817,10 @@ fn scroll_to(handle: &gpui::ScrollHandle, top: f32) -> bool {
 /// a press on the thumb holds it and moving drags it (anywhere in the window until the
 /// release); a press above or below it pages that way.
 fn paint_bar(state: SharedScroll, bar: Bar, window: &mut gpui::Window) {
+    use gpui::Along;
+
     let Bar {
+        axis,
         track,
         thumb,
         hitbox,
@@ -779,16 +829,16 @@ fn paint_bar(state: SharedScroll, bar: Bar, window: &mut gpui::Window) {
         over,
     } = bar;
     let active = {
-        let scroll = state.borrow();
-        scroll.hovered || scroll.grab.is_some()
+        let bar = &state.borrow().bars[axis as usize];
+        bar.hovered || bar.grab.is_some()
     };
     let fill = if active { colors.active } else { colors.thumb };
     let radius = thumb.size.width.min(thumb.size.height) / 2.0;
     if over {
         window.set_cursor_style(gpui::CursorStyle::Arrow, &hitbox);
     }
-    window.paint_quad(gpui::fill(track, colors.track));
-    window.paint_quad(gpui::fill(thumb, fill).corner_radii(radius));
+    window.paint_quad(gpui::fill(upright(axis, track), colors.track));
+    window.paint_quad(gpui::fill(upright(axis, thumb), fill).corner_radii(radius));
 
     let travel = f32::from(track.size.height - thumb.size.height);
     let start = f32::from(thumb.top() - track.top());
@@ -803,16 +853,17 @@ fn paint_bar(state: SharedScroll, bar: Bar, window: &mut gpui::Window) {
         {
             return;
         }
-        let y = f32::from(event.position.y - track.top());
+        let y = f32::from(event.position.along(axis) - track.top());
         let mut scroll = down_state.borrow_mut();
         if (start..=start + length).contains(&y) {
-            scroll.grab = Some(y - start);
+            scroll.bars[axis as usize].grab = Some(y - start);
         } else {
-            let (offset, _max) = position(&scroll.handle);
+            let (offset, _max) = position_along(&scroll.handle, axis);
             let height = f32::from(track.size.height);
             let page = (height * 0.8).max(height - 40.0);
             scroll_to(
                 &scroll.handle,
+                axis,
                 offset + if y < start { -page } else { page },
             );
         }
@@ -827,21 +878,22 @@ fn paint_bar(state: SharedScroll, bar: Bar, window: &mut gpui::Window) {
             return;
         }
         let mut scroll = move_state.borrow_mut();
-        let hovered = hitbox.is_hovered(window) && thumb.contains(&event.position);
-        let changed = std::mem::replace(&mut scroll.hovered, hovered) != hovered;
-        if let Some(grab) = scroll.grab {
+        let hovered = hitbox.is_hovered(window) && upright(axis, thumb).contains(&event.position);
+        let changed =
+            std::mem::replace(&mut scroll.bars[axis as usize].hovered, hovered) != hovered;
+        if let Some(grab) = scroll.bars[axis as usize].grab {
             if !event.dragging() {
-                scroll.grab = None;
+                scroll.bars[axis as usize].grab = None;
                 window.refresh();
                 return;
             }
-            let y = f32::from(event.position.y - track.top()) - grab;
+            let y = f32::from(event.position.along(axis) - track.top()) - grab;
             let top = if travel > 0.0 {
                 (y / travel).clamp(0.0, 1.0) * max
             } else {
                 0.0
             };
-            scroll_to(&scroll.handle, top);
+            scroll_to(&scroll.handle, axis, top);
             window.refresh();
             cx.stop_propagation();
         } else if changed {
@@ -852,7 +904,7 @@ fn paint_bar(state: SharedScroll, bar: Bar, window: &mut gpui::Window) {
     window.on_mouse_event(move |event: &gpui::MouseUpEvent, phase, window, cx| {
         if phase.capture()
             && event.button == gpui::MouseButton::Left
-            && state.borrow_mut().grab.take().is_some()
+            && state.borrow_mut().bars[axis as usize].grab.take().is_some()
         {
             window.refresh();
             cx.stop_propagation();

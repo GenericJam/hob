@@ -173,9 +173,10 @@ defmodule Hob.Test.Native.ScrollKeysTest do
 
     press(ui, "tab")
     assert move.("right") == {-40.0, 0.0, 100.0}
-    assert move.("end") == {-40.0, -50.0, 100.0}
-    assert move.("down") == {-40.0, -90.0, 60.0}
-    assert move.("up") == {-40.0, -50.0, 60.0}
+    # 150 of rows in a view of 100, 10 of which the scrollbar at the bottom takes.
+    assert move.("end") == {-40.0, -60.0, 100.0}
+    assert move.("down") == {-40.0, -100.0, 60.0}
+    assert move.("up") == {-40.0, -60.0, 60.0}
     assert move.("home") == {-40.0, -40.0, 60.0}
     assert move.("home") == {-40.0, 0.0, 100.0}
   end
