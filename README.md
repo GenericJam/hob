@@ -6,34 +6,30 @@ process, and [GPUI](https://www.gpui.rs), the Rust toolkit behind the Zed editor
 
 ## Status
 
-**hob is not ready to use.** This README describes where it is going.
+**hob can be tried, and isn't finished.** Its windows run on Linux, macOS and Windows, and the tests
+run on all three for each change. Names can still change before 0.1.0.
 
-What is in this repository today is the code hob starts from: a fork of
-[elixir-crab/gpui](https://github.com/elixir-crab/gpui) with its full history, renamed to
-`Hob.*`. It works. To see it run, or to use it now, start with
-[its documentation](apps/hob/guides/documentation.md); an app that uses the fork is moved
-with [Porting an app from the GPUI fork](docs/porting-from-gpui.md).
-
-The plan and its order are in
-[the roadmap](https://github.com/GenericJam/hob/issues/1), and the reasons behind it in
-[`decisions/`](decisions/README.md).
+**`Hob.Window` isn't on Hex yet.** The version there, 0.1.0-rc.1, has the older `Hob.Application`, `Hob.View`
+and `Hob.Runtime`, which stay as they are. To see the windows described here, take this repository, run
+`mix setup` and then `mix run apps/hob/examples/two_windows/run.exs`.
 
 | | |
 | --- | --- |
-| **Works today** | Windows, layout, text, controls, tables and trees, themes, accessibility, live video, an inspector agents can drive, recorded test flows |
-| **Works, tried on Linux only** | A database and settings (`Hob.Storage`, `Hob.Settings`) |
-| **Works, tried on Linux (X11) only** | The new window core: a process for each window (`Hob.Window`, `Hob.Windows`), with text fields, buttons and most other controls |
-| **Written in Elixir, not yet shown by anything native** | Menus described from a window's state, back and forward, plugins, and regions drawn by a Python program |
-| **Being built** | The native half of that, and the rest described below |
+| **Works** | A process for each window (`Hob.Window`), layout, text, controls, tables and trees, pictures and live video. Menus, shortcuts, the system's file dialogs, windows that open where they were and are light or dark as the system is, and Quit that asks each window. A database and settings. Tests without a screen (`Hob.Test`), an inspector agents can drive, recorded test flows |
+| **Works, but no person has tried it enough** | Screen readers in the new menus and dialogs, Wayland, and two displays of different scale on Windows |
+| **Written in Elixir, not yet shown by anything native** | Back and forward, plugins, and regions drawn by a Python program |
+| **Being built** | How an app ends with its last window, a window that hangs, and the rest described below |
 
-To see windows of the new core: `mix run apps/hob/examples/two_windows/run.exs`. The docs of
-`Hob.Native.GPUI` say what they still lack. Until they have it apps use `Hob.Application`,
-`Hob.View` and `Hob.Runtime`, which stay as they are.
+The docs of `Hob.Native.GPUI` say what the windows still lack. hob began as a fork of
+[elixir-crab/gpui](https://github.com/elixir-crab/gpui), with its full history; an app that uses the fork
+is moved with [Porting an app from the GPUI fork](docs/porting-from-gpui.md). Start with
+[the documentation](apps/hob/guides/documentation.md). The plan is in
+[the roadmap](https://github.com/GenericJam/hob/issues/1), and the reasons behind it in
+[`decisions/`](decisions/README.md).
 
 ## A window
 
-This runs today, on Linux with X11, except for the menu: it is checked, but not shown yet. To make a
-window of your own, start with [Your first window](apps/hob/README.md#your-first-window).
+To make a window of your own, start with [Your first window](apps/hob/README.md#your-first-window).
 
 ```elixir
 defmodule Notes.EditorWindow do
