@@ -130,6 +130,26 @@ defmodule Hob.Test.Native.SidewaysScrollbarTest do
     assert {-200.0, _y} = at(ui)
   end
 
+  test "what shows its ends still does when the bars begin to take room", %{ui: ui} do
+    for bar <- [false, "always"] do
+      big = [class: "overflow-auto", width: 390, height: 280]
+      show(ui, big ++ [bar: bar])
+      focus(ui, "far")
+      for key <- ["end" | List.duplicate("right", 5)], do: press(ui, key)
+      assert at(ui) == {-190.0, -180.0}
+      show(ui, big ++ [bar: true])
+      assert at(ui) == {-200.0, -190.0}
+    end
+  end
+
+  test "an element asked for before there were any bars is beside them", %{ui: ui} do
+    small = [class: "overflow-auto", bar: true, width: 100, height: 50]
+    show(ui, small)
+    show(ui, Keyword.merge(small, width: 390, height: 280, request: 1, to: "far"))
+    settle(ui)
+    assert %{x: 170.0, y: 70.0} = bounds(ui, "far")
+  end
+
   test "what Tab reaches is beside both bars", %{ui: ui} do
     show(ui, class: "overflow-auto", width: 390, height: 280)
     press(ui, "tab")

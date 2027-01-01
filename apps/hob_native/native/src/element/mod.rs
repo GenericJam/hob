@@ -1716,9 +1716,7 @@ pub(crate) fn render_container_primitive(
         bottom: bar(gpui::Axis::Horizontal, scroll_x),
     };
     if let Some(state) = &scroll_state {
-        let mut state = state.borrow_mut();
-        state.shown = bars;
-        state.scroll_x = scroll_x;
+        scroll::show(state, bars, scroll_x);
     }
     // State styles are interactivity rather than style: applied below (`state_style`).
     let mut style = style;

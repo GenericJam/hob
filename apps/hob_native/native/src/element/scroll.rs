@@ -60,6 +60,15 @@ impl Bars {
         bottom: Scrollbar::Hidden,
     };
 
+    /// Whether there is a gutter just where the content overflows.
+    fn settled(self, handle: &gpui::ScrollHandle) -> bool {
+        let along = |axis, bar: Scrollbar| match bar {
+            Scrollbar::Gutter(width) => (width > 0.0) == (position_along(handle, axis).1 > 0.0),
+            Scrollbar::Hidden | Scrollbar::Over => true,
+        };
+        along(gpui::Axis::Vertical, self.right) && along(gpui::Axis::Horizontal, self.bottom)
+    }
+
     /// The part of `view` that the gutters leave to the content.
     fn inner(self, mut view: gpui::Bounds<gpui::Pixels>) -> gpui::Bounds<gpui::Pixels> {
         let left =
@@ -111,9 +120,9 @@ pub(crate) struct ScrollState {
     report: Report,
     /// Of the scrollbar along each `gpui::Axis`.
     bars: [BarState; 2],
-    /// Those of the frame being drawn.
-    pub(crate) shown: Bars,
-    pub(crate) scroll_x: bool,
+    /// Those of the frame being drawn (`show`).
+    shown: Bars,
+    scroll_x: bool,
     /// Whether the last frame made it a Tab stop (`KeyboardStop`).
     tab_stop: bool,
     focus: Option<gpui::FocusHandle>,
@@ -398,6 +407,33 @@ pub(crate) fn keep_list_wheel(
         let now = list.scroll_px_offset_for_scrollbar().y;
         if last.replace(now) != now {
             cx.stop_propagation();
+        }
+    }
+}
+
+/// From this frame on the container has `bars`. What was scrolled to its end stays so where one
+/// takes more room than before; the clamp of this frame cuts off what is past it.
+pub(crate) fn show(state: &SharedScroll, bars: Bars, scroll_x: bool) {
+    use gpui::Along;
+
+    let mut state = state.borrow_mut();
+    let before = std::mem::replace(&mut state.shown, bars);
+    state.scroll_x = scroll_x;
+    for (axis, more) in [
+        (
+            gpui::Axis::Horizontal,
+            bars.right.gutter() - before.right.gutter(),
+        ),
+        (
+            gpui::Axis::Vertical,
+            bars.bottom.gutter() - before.bottom.gutter(),
+        ),
+    ] {
+        let (offset, end) = position_along(&state.handle, axis);
+        if more > 0.0 && end > 0.0 && offset >= end {
+            let past = |offset| offset - gpui::px(more);
+            let offset = state.handle.offset().apply_along(axis, past);
+            state.handle.set_offset(offset);
         }
     }
 }
@@ -734,8 +770,11 @@ pub(crate) fn overlay(overlay: Overlay) -> gpui::AnyElement {
             let (view, offset, max) = {
                 let mut scroll = state.borrow_mut();
                 if axis == gpui::Axis::Vertical {
-                    // Revealed by now if the element was there to reveal.
-                    scroll.reveal = None;
+                    // Revealed by now if the element was there to reveal. Not while a gutter is
+                    // still to come: the element could be behind it.
+                    if bars.settled(&scroll.handle) {
+                        scroll.reveal = None;
+                    }
                     scroll.report.event = event.clone();
                 }
                 let (offset, max) = position_along(&scroll.handle, axis);
@@ -755,20 +794,6 @@ pub(crate) fn overlay(overlay: Overlay) -> gpui::AnyElement {
             // Overflow began or ended: lay the gutter out again.
             if let Scrollbar::Gutter(width) = scrollbar {
                 if (width > 0.0) != (max > 0.0) {
-                    use gpui::Along;
-
-                    // What was scrolled to its end is so with less room too. The next frame cuts off
-                    // what is past it.
-                    let handle = &state.borrow().handle;
-                    let (offset, end) = position_along(handle, axis.invert());
-                    if end > 0.0 && offset >= end {
-                        let past = gpui::px(SCROLLBAR_WIDTH * ui_scale);
-                        handle.set_offset(
-                            handle
-                                .offset()
-                                .apply_along(axis.invert(), |offset| offset - past),
-                        );
-                    }
                     redraw_after_frame(window, cx);
                 }
             }
