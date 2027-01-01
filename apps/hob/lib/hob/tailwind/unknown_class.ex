@@ -113,11 +113,18 @@ defmodule Hob.Tailwind.UnknownClass do
 
   defp dark(plain) do
     cond do
-      Tailwind.normalize(plain).unknown != [] -> dark_reason(reason(plain))
-      plain =~ ~r/\Agroup(\/|\z)/ -> ~s(an element is a group in both modes: write class="#{plain}")
+      Tailwind.normalize(plain).unknown != [] ->
+        dark_reason(reason(plain))
+
+      plain =~ ~r/\Agroup(\/|\z)/ ->
+        ~s(an element is a group in both modes: write class="#{plain}")
+
       # Known alone, so it is a second group for its state.
-      plain =~ ":" and without(plain, "dark") == nil -> paints()
-      true -> {:meant, plain}
+      plain =~ ":" and without(plain, "dark") == nil ->
+        paints()
+
+      true ->
+        {:meant, plain}
     end
   end
 
