@@ -60,7 +60,7 @@ defmodule MyApp.Note do
 
   def handle_info({:click, :save, _info}, socket) do
     %{path: path, text: text} = socket.assigns
-    {:noreply, start_async(socket, :save, fn -> save(path, text) end)}
+    {:noreply, start_async(socket, :save, fn -> save(path, text) end, on_close: :finish)}
   end
 
   @impl Hob.Window
@@ -150,9 +150,16 @@ where it was when it was last closed, on the displays there are. Opening a name 
   (`:on_quit`).
 - **The system decides which window has the focus.** `focus_window` asks for it, and the window that gets it
   is sent `{:window, :focus}`.
-- **Slow work belongs in `start_async/3`.** A slow handler delays no other window, but its own
-  window doesn't answer until it is done.
-- **Tasks stop with their window**, before `terminate/2`. A callback that closes it starts none.
+- **Slow work belongs in `start_async/4`.** A slow handler delays no other window, but its own
+  window doesn't answer until it is done. What is quick stays in the handler: a short write to SQLite
+  takes a millisecond or two, and then it is done for certain.
+- **Tasks stop with their window**, before `terminate/2`. A callback that closes it starts none. That is
+  right for a search or a download. In development the log says so, once for each name.
+- **A task that writes something gets `on_close: :finish`.** It runs to its end though its window closes or
+  crashes, and the app stops only then, after the `:close_timeout` at the latest. Those with the same name
+  run one after the other, so an old save never comes after a newer one. `Hob.Socket.start_async/4` shows
+  how to save while somebody types. If the system ends the app at once, as when the power fails or the
+  session ends, such a task ends too.
 
 ## When something goes wrong
 

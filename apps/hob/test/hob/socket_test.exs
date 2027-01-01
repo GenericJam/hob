@@ -148,7 +148,7 @@ defmodule Hob.SocketTest do
       expected =
         Enum.map(requests, fn
           {:open_window, name} -> {:open_window, name, Minimal, %{}, Options.new!([])}
-          {:start_async, name} -> {:start_async, name, fun}
+          {:start_async, name} -> {:start_async, name, fun, :stop}
           {:cancel_async, name} -> {:cancel_async, name, {:shutdown, :cancel}}
           request -> request
         end)

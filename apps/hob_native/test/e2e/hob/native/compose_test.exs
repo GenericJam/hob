@@ -195,6 +195,37 @@ defmodule Hob.Native.ComposeE2ETest do
     assert {:ok, %{text: "日本éab"}} = Buffer.snapshot(buffer)
   end
 
+  # While something is composed the app's edits aren't drawn. So what is committed has to find its place
+  # in a text the surface hasn't shown.
+  for {what, {from, to, text}, composed, undone} <- [
+        {"behind it", {2, 2, "!"}, "a日本b!", "ab!"},
+        {"right where it is", {1, 1, "#"}, "a#日本b", "a#b"},
+        {"of the whole line", {0, 2, "X"}, "X日本", "X"},
+        {"that deletes the text before it", {0, 1, ""}, "日本b", "b"}
+      ] do
+    test "what is composed is put in beside an edit #{what}, and an undo takes only that back",
+         %{runtime: runtime, buffer: buffer} do
+      Inspector.focus(runtime, "body")
+      Inspector.press(runtime, "right")
+      Inspector.compose(runtime, "body", "にほん")
+      {:ok, snapshot} = Buffer.snapshot(buffer)
+      place = &Hob.Text.Position.new(0, &1)
+      range = Hob.Text.Range.new(place.(unquote(from)), place.(unquote(to)))
+      start = [Hob.Text.Selection.caret("primary", place.(0), primary: true)]
+      edits = [Hob.Text.Edit.new(range, unquote(text))]
+      change = Hob.Text.Transaction.new(snapshot, id: "app", edits: edits, selections: start)
+      {:ok, _result} = Buffer.transact(buffer, change)
+      tick(runtime)
+
+      Inspector.compose(runtime, "body", "日本", commit: true)
+      Inspector.settle(runtime)
+      assert {:ok, %{text: unquote(composed)}} = Buffer.snapshot(buffer)
+      Inspector.press(runtime, "secondary-z")
+      Inspector.settle(runtime)
+      assert {:ok, %{text: unquote(undone)}} = Buffer.snapshot(buffer)
+    end
+  end
+
   test "another buffer ends a composition, and neither gets what wasn't committed",
        %{runtime: runtime, buffer: buffer} do
     {:ok, other} = Buffer.new("cd")

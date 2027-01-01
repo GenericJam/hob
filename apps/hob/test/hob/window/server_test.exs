@@ -1002,7 +1002,7 @@ defmodule Hob.Window.ServerTest do
                linked: {:exit, :linked_failed}
              } = assigns(windows)
 
-      assert log =~ "a start_async/3 task failed"
+      assert log =~ "a start_async/4 task failed"
       refute log =~ @secret
     end
 
