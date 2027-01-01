@@ -4,7 +4,7 @@ defmodule Hob.Picture do
 
   It is a value like any other. Any process makes one and any window of `Hob.Windows` shows it:
 
-      def mount(%{path: path}, _session, socket) do
+      def mount(%{path: path}, socket) do
         socket = Socket.assign(socket, :page, nil)
         {:ok, Socket.start_async(socket, :page, fn -> load(path) end)}
       end

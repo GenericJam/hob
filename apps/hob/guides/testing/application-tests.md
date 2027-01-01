@@ -18,7 +18,7 @@ defmodule MyApp.Counter do
   alias Hob.Socket
 
   @impl Hob.Window
-  def mount(args, _session, socket) do
+  def mount(args, socket) do
     {:ok, Socket.assign(socket, count: Map.get(args, :count, 0), name: "", saved: nil)}
   end
 
@@ -97,7 +97,7 @@ is missing. `Hob.Test.Native` stands there, so nothing native is built or loaded
 
 | Helper | What it does |
 |---|---|
-| `open_window!(module, args, opts)` | Opens a window; `args`, a map, go to `mount/3`, and `:session` and `:title` are options |
+| `open_window!(module, args, opts)` | Opens a window; `args`, a map, go to `mount/2`, and `:title` is an option |
 | `click(window, tag)`, `change(window, tag, value)`, `submit(window, tag, text)` | What `on_click={tag}`, `on_change={tag}` and `on_submit={tag}` send. Menu items and shortcuts are clicked by their tag too |
 | `click(window, text: "Save")`, `change(window, [id: "name"], "Ada")` | The same, with the element named as a person or the template would |
 | `text(window)`, `text(window, id: "status")` | The words in the window, or those of one element |

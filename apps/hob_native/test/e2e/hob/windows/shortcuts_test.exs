@@ -12,7 +12,7 @@ defmodule Hob.Windows.ShortcutsE2ETest do
     use Hob.Window
 
     @impl Hob.Window
-    def mount(args, _session, socket) do
+    def mount(args, socket) do
       defaults = %{shortcuts: [], menus: [], text: "", focus: 0}
       {:ok, Socket.assign(socket, Map.merge(defaults, args))}
     end
@@ -122,7 +122,7 @@ defmodule Hob.Windows.ShortcutsE2ETest do
     alias Hob.Text
 
     @impl Hob.Window
-    def mount(args, _session, socket) do
+    def mount(args, socket) do
       {:ok, buffer} = Text.Buffer.new("one")
       {:ok, Socket.assign(socket, Map.put(args, :buffer, buffer))}
     end
@@ -297,7 +297,7 @@ defmodule Hob.Windows.ShortcutsE2ETest do
     @scrolls %{shortcuts: [], menus: [], button: false, field: false, focus: 0, asking: false}
 
     @impl Hob.Window
-    def mount(args, _session, socket),
+    def mount(args, socket),
       do: {:ok, Socket.assign(socket, Map.merge(@scrolls, args))}
 
     @impl Hob.Window
@@ -464,7 +464,7 @@ defmodule Hob.Windows.ShortcutsE2ETest do
       use Hob.Window
 
       @impl Hob.Window
-      def mount(args, _session, socket),
+      def mount(args, socket),
         do: {:ok, Hob.Socket.assign(socket, Map.put(args, :shortcuts, args.read.()))}
 
       @impl Hob.Window

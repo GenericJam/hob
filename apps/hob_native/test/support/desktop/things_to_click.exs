@@ -60,7 +60,7 @@ defmodule Hob.TestSupport.ThingsToClick do
   end
 
   @impl Hob.Window
-  def mount(args, _session, socket),
+  def mount(args, socket),
     do:
       {:ok,
        Socket.assign(

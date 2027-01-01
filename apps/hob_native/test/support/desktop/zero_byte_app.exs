@@ -66,7 +66,7 @@ defmodule Hob.TestSupport.ZeroByteApp.Window do
   alias Hob.TestSupport.ZeroByteApp
 
   @impl Hob.Window
-  def mount(_args, _session, socket), do: {:ok, Socket.assign(socket, ZeroByteApp.assigns())}
+  def mount(_args, socket), do: {:ok, Socket.assign(socket, ZeroByteApp.assigns())}
 
   @impl Hob.Window
   def render(assigns) do

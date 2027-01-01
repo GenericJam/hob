@@ -21,13 +21,13 @@ defmodule Hob.Windows.PicturesE2ETest do
     use Hob.Window
 
     @impl Hob.Window
-    def mount(%{pages: pages, test: test}, _session, socket) do
+    def mount(%{pages: pages, test: test}, socket) do
       # The next process gets the next page, as one that loads it again would.
       send(test, {:mounted, self()})
       {:ok, Hob.Socket.assign(socket, page: Agent.get(pages, & &1), edits: 0)}
     end
 
-    def mount(%{page: page}, _session, socket),
+    def mount(%{page: page}, socket),
       do: {:ok, Hob.Socket.assign(socket, page: page, edits: 0)}
 
     @impl Hob.Window
@@ -121,7 +121,7 @@ defmodule Hob.Windows.PicturesE2ETest do
 
     test = self()
 
-    # The next process waits for this in its mount/3.
+    # The next process waits for this in its mount/2.
     Agent.cast(pages, fn page ->
       send(test, :held)
       receive do: (:go_on -> page)

@@ -7,7 +7,7 @@ defmodule MacDialogs.Asker do
   import Hob.Menu, only: [item: 3]
 
   @impl true
-  def mount(_args, _session, socket), do: {:ok, assign(socket, heard: "nothing")}
+  def mount(_args, socket), do: {:ok, assign(socket, heard: "nothing")}
 
   @impl true
   def menus(_assigns) do

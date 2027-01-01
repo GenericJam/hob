@@ -39,7 +39,7 @@ defmodule Hob.Test.Window do
   # Of those a message lists.
   @most_tags 20
 
-  @for_all_windows [:session, :app_name, :on_quit]
+  @for_all_windows [:app_name, :on_quit]
 
   # ── Opening ───────────────────────────────────────────────────────────────
 

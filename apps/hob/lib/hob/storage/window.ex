@@ -11,7 +11,7 @@ defmodule Hob.Storage.Window do
   @longest 100_000
 
   @impl Hob.Window
-  def mount(%{storage: storage, problem: problem}, _session, socket) do
+  def mount(%{storage: storage, problem: problem}, socket) do
     # After a crash the arguments are old. The answer says where things stand.
     :ok = Start.watch(storage)
     socket = if problem.kind == :updating, do: announce(socket, problem.title), else: socket
