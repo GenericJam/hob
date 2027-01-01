@@ -510,7 +510,9 @@ defmodule Hob.Inspector.Model do
   defp walk(%{type: :ui_rich_text, attrs: %{text: text} = attrs}, index, ancestors, nodes)
        when is_binary(text) do
     node = tree_node(:ui_rich_text, attrs, ancestors, text)
-    {index + 1, Map.put(nodes, index, node), if(displayed?(attrs), do: text, else: "")}
+
+    {index + 1, Map.put(nodes, index, node),
+     if(displayed?(:ui_rich_text, attrs), do: text, else: "")}
   end
 
   defp walk(%{type: :text, attrs: attrs, children: children}, index, ancestors, nodes) do
@@ -521,7 +523,7 @@ defmodule Hob.Inspector.Model do
       |> Enum.map_join(&to_string/1)
 
     node = tree_node(:text, attrs, ancestors, text)
-    {index + 1, Map.put(nodes, index, node), if(displayed?(attrs), do: text, else: "")}
+    {index + 1, Map.put(nodes, index, node), if(displayed?(:text, attrs), do: text, else: "")}
   end
 
   defp walk(%{type: type, attrs: attrs, children: children}, index, ancestors, nodes) do
@@ -533,8 +535,8 @@ defmodule Hob.Inspector.Model do
 
     content = texts |> Enum.reverse() |> Enum.reject(&(&1 == "")) |> Enum.join(" ")
     node = tree_node(type, attrs, ancestors, content)
-    # Text that isn't displayed is no part of its container's name (as natively).
-    {next, Map.put(nodes, index, node), if(displayed?(attrs), do: content, else: "")}
+    # Text that nobody ever sees is no part of its container's name (as natively).
+    {next, Map.put(nodes, index, node), if(displayed?(type, attrs), do: content, else: "")}
   end
 
   defp walk(text, index, ancestors, nodes) when is_binary(text),
@@ -545,8 +547,10 @@ defmodule Hob.Inspector.Model do
 
   defp walk(_other, index, _ancestors, nodes), do: {index, nodes, ""}
 
-  defp displayed?(%{style: style}) when is_list(style), do: style[:display] != :none
-  defp displayed?(_attrs), do: true
+  defp displayed?(type, %{style: style}) when is_list(style),
+    do: Hob.Window.Shown.ever_seen?(type, style)
+
+  defp displayed?(_type, _attrs), do: true
 
   # A rendered node: its type, attributes, ancestors (nearest first) and text content.
   defp tree_node(type, attrs, ancestors, content),

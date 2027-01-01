@@ -52,6 +52,18 @@ defmodule Hob.Test.Native.DataTableTest do
     )
   end
 
+  test "a screen reader hears which row has the focus, and can read its cells", %{ui: ui} do
+    render_table(ui, selected: "omega")
+    focus(ui, "records")
+    settle(ui)
+
+    assert %{name: "omega 3 KB", focused: true, selected: true, children: cells} =
+             accessible(ui, role: "row", name: "omega 3 KB")
+
+    assert ["omega", "3 KB"] = for(%{children: [text]} <- cells, do: text.name)
+    refute accessible(ui, role: "row", name: "alpha 1 KB")[:focused]
+  end
+
   test "keyboard row navigation skips disabled rows", %{ui: ui} do
     render_table(ui)
     focus(ui, "records")

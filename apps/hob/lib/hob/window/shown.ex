@@ -203,8 +203,7 @@ defmodule Hob.Window.Shown do
       cond do
         up.shut -> up.shut
         cut?(element.type, up) -> up.parent
-        style[:display] == :none -> element
-        invisible? and not appears?(element.type, style[:states]) -> element
+        not ever_seen?(element.type, style) -> element
         true -> nil
       end
 
@@ -215,6 +214,13 @@ defmodule Hob.Window.Shown do
       above: up.parent,
       depth: up.depth + 1
     }
+  end
+
+  @doc false
+  # Whether an element with this style is ever seen: also if its group has to make it visible.
+  def ever_seen?(type, style) do
+    style[:display] != :none and
+      (style[:visibility] != :hidden or appears?(type, style[:states]))
   end
 
   # Whether the pointer over its group can make it visible.

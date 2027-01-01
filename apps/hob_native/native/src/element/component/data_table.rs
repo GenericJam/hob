@@ -624,6 +624,13 @@ fn render_visible_rows(
             &runtime,
             window_id,
         );
+        // Named by the text in its cells, as the inspector names it, while a screen reader is
+        // connected: with the arrow keys the focus is on the row. The cells keep their texts, to be
+        // read one by one.
+        let name = window
+            .is_a11y_active()
+            .then(|| crate::element::content_text(&row.cells))
+            .filter(|name| !name.is_empty());
         // The row's own colour for its line, unless the application gives the selected one's.
         let border = table
             .selected_border
@@ -646,6 +653,9 @@ fn render_visible_rows(
             .border_b_1()
             .border_color(border)
             .children(observer);
+        if let Some(name) = name {
+            row_element = row_element.aria_label(name);
+        }
         if selected {
             row_element = row_element
                 .bg(table.selected_background)
