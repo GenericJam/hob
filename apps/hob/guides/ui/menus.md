@@ -33,6 +33,11 @@ A tag is an atom, a number, bytes (a string, or a path that isn't UTF-8), or a t
 Items take `:key`, `:checked`, `:disabled`, `:icon`, `:letter`, `:os_action`, `:in_dialog` and
 `:repeat`; submenus take `:disabled`, `:icon` and `:letter`. `[]` means no menu bar; a Mac still shows the app menu.
 
+`icon: "trash"` is an icon of `Hob.Icon` before the label, and `icon: Hob.Icon.from_file("priv/icons/logo.svg")`
+one of the app's own. The names are looked up while the app runs, and a wrong one leaves the item without an
+icon; `Hob.Menu.validate/2` in a test finds it, with the nearest. On Windows and Linux a checked item shows its
+tick in the icon's place.
+
 While a dialog is open in the window, items that send a click are grey, unless they have
 `in_dialog: true` ([Commands and keyboard shortcuts](commands-and-shortcuts.md)). An item that the window
 disables or removes while its menu is open does nothing when it is chosen.
@@ -70,7 +75,6 @@ window through `handle_close/1`, and Quit asks every window before it stops the 
 
 On Windows and Linux Alt goes to the bar, Alt with a letter opens a menu, and a letter chooses in it.
 The arrow that points at a submenu goes into it: Left, when there was only room on the left.
-Icons aren't drawn yet; the log says so once.
 
 To name one of these in another language, or put it elsewhere, write an item with the tag `:about`,
 `:settings`, `:quit` or `:close_window`. Yours is used instead, with the usual shortcut unless you

@@ -1,8 +1,8 @@
 # Keeping data
 
 A hob app keeps its data in one SQLite database, through Ecto. hob keeps settings and window
-positions there too. This has been tried on Linux only: the tests of updating and replacing a
-database are left out on Windows, and it hasn't been run on a Mac.
+positions there too. The tests of updating and replacing a database run on Linux, macOS and Windows. It hasn't
+been tried by hand on a Mac or on Windows.
 
 hob doesn't bring SQLite with it, so add it to the app's `deps` in `mix.exs`:
 
@@ -89,6 +89,9 @@ version can't go on with a newer database: hob can't know what the change means 
 
 An app that wants a window of its own for this calls `Hob.Storage.migrate/2` before it starts the repo, and
 `Hob.Storage.solve/4` with what the person chose.
+
+On Windows a file that another program has open can't be moved. hob tries for two seconds, and then the problem is
+`:busy`, with nothing changed. And SQLite opens no path there that is longer than 260 characters.
 
 ## Migrations
 

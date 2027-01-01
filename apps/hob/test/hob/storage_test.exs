@@ -15,8 +15,8 @@ defmodule Hob.StorageTest do
   alias Hob.TestSupport.OwnSettings
   alias Hob.TestSupport.TestRepo
 
-  # Never run on Windows: they need `sh`, `kill` and files that can't be written to.
-  @moduletag :unix
+  # With `:unix` are those that need what Windows hasn't: a folder nobody may write to, a file nobody may
+  # read, a limit on a file's size, and a program that goes on with a file that was moved (#162).
   @moduletag :tmp_dir
   @moduletag :capture_log
 
@@ -430,6 +430,39 @@ defmodule Hob.StorageTest do
     refute File.exists?(killed_journal)
   end
 
+  describe "a folder" do
+    test "with spaces and letters that aren't English works, a choice too", %{tmp_dir: tmp_dir} do
+      context = home(Path.join(tmp_dir, "Jörg Müller's Dateien 日本"))
+      migration(context.migrations, 1, "create table(:notes)")
+      assert {:ok, %{migrated: [1]}} = migrate(context.migrations)
+      migration(context.migrations, 2, "create table(:tags)")
+      assert {:ok, %{migrated: [2], copy: copy}} = migrate(context.migrations)
+      before = contents(copy)
+      destroy(context.database)
+      assert {:error, %Problem{kind: :damaged} = problem} = migrate(context.migrations)
+      assert {:ok, %{migrated: [2]}} = solve(context.migrations, problem, :restore)
+      assert contents(context.database)["notes"] == before["notes"]
+    end
+
+    # The name of a copy is longer than that of the database and of the lock file.
+    test "where only the path of a copy is too long is no fault of the update", context do
+      longest = if match?({:win32, _}, :os.type()), do: 260, else: 512
+      folder = Path.dirname(context.database)
+      missing = longest - 32 - String.length(folder)
+      parts = for _ <- 1..div(missing, 60)//1, do: String.duplicate("x", 59)
+      rest = String.duplicate("y", rem(missing, 60))
+      context = home(Path.join([context.tmp_dir | parts] ++ [rest]))
+
+      migration(context.migrations, 1, "create table(:notes)")
+      assert {:ok, %{migrated: [1]}} = migrate(context.migrations)
+      before = contents(context.database)
+      migration(context.migrations, 2, "create table(:tags)")
+      assert {:error, %Problem{kind: :unreadable} = problem} = migrate(context.migrations)
+      assert problem.detail =~ "unable to open database"
+      assert contents(context.database) == before
+    end
+  end
+
   describe "a failed update" do
     setup context do
       migration(context.migrations, 1, "create table(:notes)")
@@ -519,6 +552,7 @@ defmodule Hob.StorageTest do
       assert last =~ "app-1-20260103"
     end
 
+    @tag :unix
     test "for want of room for the copy leaves no half a copy", context do
       sql!(
         context.database,
@@ -538,6 +572,7 @@ defmodule Hob.StorageTest do
     end
 
     @tag skip: @root? and "root can write anywhere"
+    @tag :unix
     test "in a folder that can't be written to names the folder", context do
       folder = Path.dirname(context.database)
       on_exit(fn -> File.chmod!(folder, 0o755) end)
@@ -712,6 +747,8 @@ defmodule Hob.StorageTest do
     end
 
     for choice <- [:start_empty, :restore] do
+      # Windows doesn't move a file that is open: "waits for a program that has the database open" below.
+      @tag :unix
       test "is put aside with all that belongs to it: #{choice}", context do
         # Another copy of the app has the database open, and saved a row that SQLite still has in
         # `app.db-wal` only. Then something writes over the database.
@@ -875,6 +912,43 @@ defmodule Hob.StorageTest do
       assert File.read!(wal) == "rows of the old one"
     end
 
+    for choice <- [:restore, :start_empty] do
+      @tag :windows
+      test "waits for a program that has the database open, and then says so: #{choice}",
+           context do
+        if unquote(choice) == :start_empty, do: File.rm_rf!(backups(context.database))
+        {:error, %Problem{kind: :newer_database} = problem} = migrate(context.migrations)
+        assert Keyword.keys(problem.choices) == [unquote(choice)]
+        sql!(context.database, "PRAGMA journal_mode = DELETE")
+        before = contents(context.database)
+        {:ok, other} = Sqlite3.open(context.database)
+        :ok = Sqlite3.execute(other, "INSERT INTO notes VALUES (2)")
+
+        assert {:error, %Problem{kind: :busy} = busy} =
+                 solve(context.migrations, problem, unquote(choice))
+
+        assert busy.text =~ "Close the other one and try again"
+        assert replaced(context.database) == []
+        refute File.exists?(context.database <> ".new")
+        {definition, [[1]]} = before["notes"]
+        assert contents(context.database) == %{before | "notes" => {definition, [[1], [2]]}}
+
+        # As a virus scanner, which lets go after a moment.
+        closing =
+          Task.async(fn ->
+            Process.sleep(500)
+            Sqlite3.close(other)
+          end)
+
+        assert {:ok, _} = solve(context.migrations, problem, unquote(choice))
+        assert Task.await(closing) == :ok
+        assert [replaced] = replaced(context.database)
+        assert sql!(replaced, "SELECT id FROM notes") == [[1], [2]]
+      end
+    end
+
+    # On Windows the file can't be moved then. The test before this one is for that.
+    @tag :unix
     test "loses nothing of a program that isn't hob and has the database open", context do
       {:error, problem} = migrate(context.migrations)
       # In this mode SQLite can't tell that anyone has it open.
@@ -897,6 +971,7 @@ defmodule Hob.StorageTest do
     end
 
     @tag skip: @root? and "root can read anything"
+    @tag :unix
     test "isn't offered for a file that only can't be read now", context do
       {:ok, other} = Sqlite3.open(context.database)
       :ok = Sqlite3.execute(other, "INSERT INTO notes VALUES (2)")
@@ -1115,6 +1190,7 @@ defmodule Hob.StorageTest do
       assert sql!(context.database, "SELECT id FROM notes") == [[1]]
     end
 
+    @tag :unix
     test "goes on writing keeps every row it saved, and nothing of it gets into the copy",
          context do
       sql!(context.database, "PRAGMA journal_mode = DELETE")
@@ -1141,8 +1217,8 @@ defmodule Hob.StorageTest do
           {"what SQLite keeps beside it", "-wal", false},
           {"the new one", ".new", false}
         ] do
-      test "or nothing at all is there, a kill right before #{moved} is moved leaves the old one or the new",
-           context do
+      # SQLite on Windows opens no path over 260 characters, and this name is a part of it.
+      test "is killed right before #{moved} is moved, the old one or the new is there", context do
         sql!(context.database, "PRAGMA journal_mode = DELETE")
         file = context.database <> unquote(end_)
         app = OtherCopy.start(:restore, [context.migrations, file])
@@ -1178,6 +1254,7 @@ defmodule Hob.StorageTest do
     end
 
     @tag skip: @root? and "root can read anything"
+    @tag :unix
     test "may have it and nobody can tell isn't done", context do
       place = %{
         database: context.database,

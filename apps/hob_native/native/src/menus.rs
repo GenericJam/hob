@@ -41,6 +41,8 @@ pub(crate) struct Submenu {
     label: String,
     letter: Letter,
     disabled: bool,
+    /// Its icon (`crate::icon`).
+    drawing: Option<String>,
     items: Vec<Entry>,
 }
 
@@ -52,6 +54,8 @@ pub(crate) struct Item {
     key: Option<String>,
     checked: bool,
     disabled: bool,
+    /// Its icon (`crate::icon`).
+    drawing: Option<String>,
     does: Option<String>,
 }
 
@@ -278,7 +282,10 @@ fn fill(
                     cx,
                     move |popup, window, cx| fill(popup, &items, &owner, window, cx),
                 )
-                .change_last(|item| with_letter(item, &submenu.letter).disabled(submenu.disabled))
+                .change_last(|item| {
+                    let item = with_letter(item, &submenu.letter).disabled(submenu.disabled);
+                    with_icon(item, submenu.drawing.as_deref())
+                })
         }
         Entry::Services(_label) => popup,
     })
@@ -289,6 +296,10 @@ fn popup_item(item: &Item, owner: &Owner) -> PopupMenuItem {
     let mut shown = with_letter(PopupMenuItem::new(item.label.clone()), &item.letter)
         .checked(item.checked)
         .disabled(item.disabled);
+    // An icon would hide the tick, which has the same place.
+    if !item.checked {
+        shown = with_icon(shown, item.drawing.as_deref());
+    }
     if let Some(key) = keystroke(item) {
         shown = shown.shows_key(key);
     }
@@ -308,6 +319,14 @@ fn popup_item(item: &Item, owner: &Owner) -> PopupMenuItem {
             })
         });
     })
+}
+
+#[cfg(feature = "components")]
+fn with_icon(item: PopupMenuItem, drawing: Option<&str>) -> PopupMenuItem {
+    match crate::icon::of_control(drawing) {
+        Some(icon) => item.icon(icon),
+        None => item,
+    }
 }
 
 #[cfg(feature = "components")]
@@ -361,6 +380,193 @@ pub(crate) fn show_in_system(menus: &[Menu], cx: &mut gpui::App) {
         .map(|menu| system_menu(&menu.label, false, &menu.items))
         .collect::<Vec<_>>();
     cx.set_menus(shown);
+    #[cfg(target_os = "macos")]
+    system_icons::show(menus);
+}
+
+/// What an entry is known by in the system's menu: whether it is a submenu, and its label.
+#[cfg(any(target_os = "macos", test))]
+fn known_by(entry: &Entry) -> Option<(bool, &str)> {
+    match entry {
+        Entry::Separator => None,
+        Entry::Item(item) => Some((false, &item.label)),
+        Entry::Submenu(submenu) => Some((true, &submenu.label)),
+        Entry::Services(label) => Some((true, label)),
+    }
+}
+
+/// Where each of `entries` stands in the system's menu, of which `system` has what its items are known
+/// by, and nothing for one that isn't ours. AppKit puts items of its own into Window and Edit, so the
+/// place alone doesn't tell. One that isn't found has no place, and so no icon.
+#[cfg(any(target_os = "macos", test))]
+fn places(entries: &[Entry], system: &[Option<(bool, String)>]) -> Vec<Option<usize>> {
+    let mut from = 0;
+    entries
+        .iter()
+        .map(|entry| {
+            let known = known_by(entry)?;
+            let at = system[from..].iter().position(|item| {
+                item.as_ref()
+                    .is_some_and(|(submenu, label)| (*submenu, label.as_str()) == known)
+            })?;
+            from += at + 1;
+            Some(from - 1)
+        })
+        .collect()
+}
+
+/// The icons in the menu bar of macOS. GPUI, which has just made the system's menus, has no place for
+/// them.
+#[cfg(target_os = "macos")]
+mod system_icons {
+    use super::{places, Entry, Menu};
+    use objc::runtime::{Object, Sel, BOOL, NO, YES};
+    use objc::{class, msg_send, sel, sel_impl};
+    use std::ffi::{c_char, CStr};
+
+    const SIDE: f64 = 16.0;
+
+    #[repr(C)]
+    struct Size {
+        width: f64,
+        height: f64,
+    }
+
+    // SAFETY: as AppKit's NSSize, two doubles.
+    unsafe impl objc::Encode for Size {
+        fn encode() -> objc::Encoding {
+            unsafe { objc::Encoding::from_str("{CGSize=dd}") }
+        }
+    }
+
+    /// Does nothing if there is no bar, as in a test without an app.
+    pub(super) fn show(menus: &[Menu]) {
+        if !menus.iter().any(|menu| any_icon(&menu.items)) {
+            return;
+        }
+        // SAFETY: AppKit is used on the main thread only, which is asked first. `msg_send!` makes a
+        // reference of its receiver, so a message to nil is undefined: each object AppKit gives is an
+        // `Option` here, and gets a message only if it is there. The menus hold their items, and
+        // nothing changes them meanwhile.
+        unsafe {
+            let main: BOOL = msg_send![class!(NSThread), isMainThread];
+            if main == NO {
+                return;
+            }
+            let _shown = show_in_bar(menus);
+        }
+    }
+
+    fn any_icon(entries: &[Entry]) -> bool {
+        entries.iter().any(|entry| match entry {
+            Entry::Item(item) => item.drawing.is_some(),
+            Entry::Submenu(submenu) => submenu.drawing.is_some() || any_icon(&submenu.items),
+            Entry::Separator | Entry::Services(_) => false,
+        })
+    }
+
+    unsafe fn show_in_bar(menus: &[Menu]) -> Option<()> {
+        let app: *mut Object = msg_send![class!(NSApplication), sharedApplication];
+        let app = app.as_ref()?;
+        let bar: *mut Object = msg_send![app, mainMenu];
+        let titles = items_of(bar.as_ref()?);
+        // GPUI gives its menus the delegate of the app, and AppKit its own doesn't.
+        let delegate: *mut Object = msg_send![app, delegate];
+        if delegate.is_null() || titles.len() != menus.len() {
+            return None;
+        }
+        for (title, menu) in titles.into_iter().zip(menus) {
+            if let Some(shown) = title.and_then(|title| submenu_of(title)) {
+                show_in(shown, &menu.items, delegate);
+            }
+        }
+        Some(())
+    }
+
+    unsafe fn show_in(menu: &Object, entries: &[Entry], delegate: *mut Object) {
+        let items = items_of(menu);
+        let known = items
+            .iter()
+            .map(|item| item.and_then(|item| known_by(item, delegate)))
+            .collect::<Vec<_>>();
+        for (entry, place) in entries.iter().zip(places(entries, &known)) {
+            let Some(item) = place.and_then(|at| items[at]) else {
+                continue;
+            };
+            let drawing = match entry {
+                Entry::Item(item) => item.drawing.as_deref(),
+                Entry::Submenu(submenu) => {
+                    if let Some(inside) = submenu_of(item) {
+                        show_in(inside, &submenu.items, delegate);
+                    }
+                    submenu.drawing.as_deref()
+                }
+                Entry::Separator | Entry::Services(_) => None,
+            };
+            if let Some(svg) = crate::icon::svg_of(drawing) {
+                let _shown = set_image(item, svg.as_bytes());
+            }
+        }
+    }
+
+    unsafe fn items_of(menu: &Object) -> Vec<Option<&Object>> {
+        let count: isize = msg_send![menu, numberOfItems];
+        (0..count)
+            .map(|at| {
+                let item: *mut Object = msg_send![menu, itemAtIndex: at];
+                item.as_ref()
+            })
+            .collect()
+    }
+
+    unsafe fn submenu_of(item: &Object) -> Option<&Object> {
+        let submenu: *mut Object = msg_send![item, submenu];
+        submenu.as_ref()
+    }
+
+    /// As `super::known_by`, for an item GPUI made. Nothing for one of AppKit's.
+    unsafe fn known_by(item: &Object, delegate: *mut Object) -> Option<(bool, String)> {
+        let submenu = submenu_of(item);
+        let ours = match submenu {
+            Some(submenu) => {
+                let its: *mut Object = msg_send![submenu, delegate];
+                its == delegate
+            }
+            None => {
+                let action: Sel = msg_send![item, action];
+                action == sel!(handleGPUIMenuItem:)
+            }
+        };
+        if !ours {
+            return None;
+        }
+        let title: *mut Object = msg_send![item, title];
+        let text: *const c_char = msg_send![title.as_ref()?, UTF8String];
+        if text.is_null() {
+            return None;
+        }
+        let text = CStr::from_ptr(text).to_str().ok()?;
+        Some((submenu.is_some(), text.to_owned()))
+    }
+
+    /// As a template the image has the colour of the text, also of a chosen or a disabled item.
+    unsafe fn set_image(item: &Object, svg: &[u8]) -> Option<()> {
+        let data: *mut Object =
+            msg_send![class!(NSData), dataWithBytes: svg.as_ptr() length: svg.len()];
+        let data = data.as_ref()?;
+        let image: *mut Object = msg_send![class!(NSImage), alloc];
+        let image: *mut Object = msg_send![image.as_ref()?, initWithData: data];
+        let image = image.as_ref()?;
+        let side = Size {
+            width: SIDE,
+            height: SIDE,
+        };
+        let _: () = msg_send![image, setSize: side];
+        let _: () = msg_send![image, setTemplate: YES];
+        let _: () = msg_send![item, setImage: image];
+        let _: () = msg_send![image, release];
+        Some(())
+    }
 }
 
 fn system_menu(label: &str, disabled: bool, entries: &[Entry]) -> gpui::Menu {
@@ -403,6 +609,7 @@ mod tests {
             key: Some(key.into()),
             checked: false,
             disabled,
+            drawing: None,
             does: does.map(Into::into),
         })
     }
@@ -413,6 +620,7 @@ mod tests {
                 label: "More".into(),
                 letter: None,
                 disabled,
+                drawing: None,
                 items: vec![item(tag, key, Some("zoom"), false)],
             })
         };
@@ -428,6 +636,40 @@ mod tests {
                 submenu(true, "off", "f4"),
             ],
         }]
+    }
+
+    #[test]
+    fn an_entry_is_found_among_the_system_s_own_and_never_taken_for_one() {
+        let entries = &menus()[0].items;
+        let ours = |submenu, label: &str| Some((submenu, label.to_string()));
+        let all = [
+            ours(false, "quit"),
+            ours(false, "save"),
+            None,
+            ours(false, "close"),
+            ours(true, "More"),
+            ours(true, "More"),
+        ];
+        let found = [Some(0), Some(1), None, Some(3), Some(4), Some(5)];
+        assert_eq!(places(entries, &all), found);
+
+        // The system's own before, between and after them.
+        let mut mixed = vec![None, None];
+        for item in all.clone() {
+            mixed.extend([item, None]);
+        }
+        let moved = found.map(|at| at.map(|at| 2 + 2 * at));
+        assert_eq!(places(entries, &mixed), moved);
+
+        // One that is missing, renamed or of another kind has no place, and the rest keep theirs.
+        for other in [None, ours(false, "Save"), ours(true, "save")] {
+            let mut changed = all.clone();
+            changed[1] = other;
+            let mut left = found;
+            left[1] = None;
+            assert_eq!(places(entries, &changed), left);
+        }
+        assert_eq!(places(entries, &[]), [None; 6]);
     }
 
     #[test]
