@@ -90,6 +90,14 @@ defmodule Hob.Native.Generated do
         :erlang.nif_error(:nif_not_loaded)
       end
 
+      def app_theme(_appearance, _light, _dark) do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
+      def app_theme_drawn do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
       def set_fonts(_runtime, _paths, _family) do
         :erlang.nif_error(:nif_not_loaded)
       end
@@ -174,11 +182,15 @@ defmodule Hob.Native.Generated do
         :erlang.nif_error(:nif_not_loaded)
       end
 
-      def window_process_open(_window) do
+      def window_process_open(_window, _place, _menus) do
         :erlang.nif_error(:nif_not_loaded)
       end
 
-      def window_process_update(_window_id, _tree) do
+      def window_process_displays do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
+      def window_process_update(_window_id, _tree, _commands, _menus) do
         :erlang.nif_error(:nif_not_loaded)
       end
 
@@ -190,6 +202,30 @@ defmodule Hob.Native.Generated do
         :erlang.nif_error(:nif_not_loaded)
       end
 
+      def window_process_focus_element(_window_id, _id) do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
+      def window_process_quit_answer(_yes) do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
+      def window_process_ask_for_paths(_window_id, _request) do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
+      def window_process_open_external(_window_id, _request) do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
+      def window_process_announce(_window_id, _text, _assertive) do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
+      def window_process_question(_window_id, _texts) do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
       def window_process_follow_focus(_process) do
         :erlang.nif_error(:nif_not_loaded)
       end
@@ -198,11 +234,19 @@ defmodule Hob.Native.Generated do
         :erlang.nif_error(:nif_not_loaded)
       end
 
+      def window_process_ui_scale(_action, _scale) do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
       def window_process_close(_window_id) do
         :erlang.nif_error(:nif_not_loaded)
       end
 
       def window_process_runtime(_window_id) do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
+      def window_process_generation(_window_id) do
         :erlang.nif_error(:nif_not_loaded)
       end
 
@@ -218,7 +262,23 @@ defmodule Hob.Native.Generated do
         :erlang.nif_error(:nif_not_loaded)
       end
 
+      def picture_new(_data, _format, _width, _height, _stride) do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
+      def picture_decode(_bytes, _max_width, _max_height) do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
+      def picture_memory do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
       def stream_open(_runtime, _stream_id) do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
+      def stream_open_shared(_name, _owner) do
         :erlang.nif_error(:nif_not_loaded)
       end
 
@@ -255,6 +315,10 @@ defmodule Hob.Native.Generated do
       end
 
       def native_test_resize(_session, _width, _height) do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
+      def native_test_theme(_session, _dark, _colors, _overlay_opacity) do
         :erlang.nif_error(:nif_not_loaded)
       end
 

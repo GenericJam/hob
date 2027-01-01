@@ -26,7 +26,9 @@ defmodule Hob.Menu.Problem do
     repeated_option: "An option is given more than once; the first counts.",
     bad_checked: "The option checked: must be true or false.",
     bad_disabled: "The option disabled: must be true or false.",
-    bad_icon: "The option icon: must be an atom or a non-empty string; there is no icon.",
+    bad_in_dialog: "The option in_dialog: must be true or false.",
+    bad_repeat: "The option repeat: must be true or false.",
+    bad_icon: "The option icon: must be the name of an icon that Hob.Icon has; there is no icon.",
     bad_letter:
       "The option letter: must be one letter or digit that a keyboard types by itself; hob finds one.",
     bad_os_action: "The option os_action: is none that hob knows; it is ignored.",
@@ -37,6 +39,8 @@ defmodule Hob.Menu.Problem do
     shortcut_one_key:
       "A shortcut has primary and ctrl, which are one key on this system; the item has none.",
     shortcut_types: "A shortcut types a character on a Mac; the item has none.",
+    shortcut_altgr:
+      "A shortcut is Ctrl+Alt with a character, which types a sign on many keyboards; the item keeps it.",
     shortcut_edits_text: "A shortcut edits text in every text field; the item has none.",
     shortcut_taken: "Two items have the same shortcut; the first in the bar keeps it.",
     letter_taken: "Two entries of a menu ask for the same letter; the first has it.",

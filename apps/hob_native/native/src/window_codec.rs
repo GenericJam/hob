@@ -20,6 +20,10 @@ pub(crate) fn lifecycle_appearance() -> Lifecycle {
     Lifecycle::Appearance
 }
 
+pub(crate) fn lifecycle_overflow() -> Lifecycle {
+    Lifecycle::Overflow
+}
+
 pub(crate) fn lifecycle_state() -> Lifecycle {
     Lifecycle::State
 }

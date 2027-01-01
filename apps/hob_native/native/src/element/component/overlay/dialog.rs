@@ -145,6 +145,7 @@ pub(crate) fn render_dialog(
         let content_runtime = context.runtime.clone();
         let content_focus_for_view = content_focus.clone();
         let id_namespace = format!("dialog-{dialog_layer}");
+        let around = context.cx.weak_entity();
         let content_view = context.cx.new(move |_cx| {
             crate::ElixirRoot::new_dialog(
                 content_state_for_view,
@@ -155,6 +156,7 @@ pub(crate) fn render_dialog(
                 dialog_layer,
                 id_namespace,
             )
+            .inside(around)
         });
         context.components.insert_dialog(
             &node.id,

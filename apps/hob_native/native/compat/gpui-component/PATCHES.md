@@ -29,14 +29,16 @@ in `../gpui-base`. Seeing the changes: `diff -r` against the published crate.
     lets a minimum height (its own 6rem too) run off a small window and ignores `max_h`.
 - **Buttons** (`src/button/button.rs`): `Button::observer` draws an element over the button that
   isn't its content, so an icon button stays one. The dialog's close button uses it. Outlined
-  danger, warning, success and info buttons have the text colour of the filled ones.
+  danger, warning, success and info buttons have the text colour of the filled ones. A button that
+  is loading tells assistive technology that it is disabled, since it takes no click.
 - **Inputs** (`src/input/input.rs`): `Input::value_exposed(false)` keeps the text out of the
   accessibility tree. Upstream gives a masked field's once the eye button shows it.
 - **Default themes** (`src/theme/default-theme.json`, which can't have a mark): text has a contrast
   of at least 4.5 to 1. Light: `danger`, `warning`, `success` and `info` are darker shades, and
   their buttons have text of their own (`button.*.foreground`); so has `muted.foreground`. Dark:
   text on a filled tag, the text of those buttons, and table headings. Upstream has 1.5 to 4.4.
-  A test in `hob_nif`'s `theme_colors.rs` measures them.
+  The light `ring` is a shade darker, and the ring isn't half clear (`FOCUS_RING_OPACITY` in
+  `src/styled.rs`, `src/input/group.rs`, `src/slider.rs`): it has 4 to 1 where upstream has under 2. A test in `hob_nif`'s `theme_colors.rs` measures them.
 - **Radio** (`src/radio.rs`): `Radio::focus_handle` tracks a handle its group owns, so the group
   can move the focus with the check.
 - **Switch** (`src/switch.rs`): `Switch::track_focus` tracks a handle the app keeps, as
@@ -49,14 +51,29 @@ in `../gpui-base`. Seeing the changes: `diff -r` against the published crate.
   so the row takes `None` and isn't in the accessibility tree a second time.
 - **Menus** (`src/menu/popup_menu.rs`, `src/menu/mod.rs`): `menu::observe_menus` installs an
   observer that each popup menu calls as it draws itself and its items (`MenuPart`).
+  `PopupMenuItem::shows_key` shows a shortcut that is no binding of the keymap, and
+  `PopupMenuItem::letter` underlines the letter that chooses an item. What is typed in a submenu stays
+  in it.
+- **Menu bar** (`src/menu/app_menu_bar.rs`): `AppMenuBar::of` and `set_own` give a bar menus of its own
+  (`BarMenu`); upstream has one set for the whole application. `open_by_letter` opens one by its
+  letter, `is_on_titles` says whether the keys go to the titles. A submenu that is opened
+  and entered in one step, as by its letter, keeps the focus, though it isn't drawn yet. A menu of
+  such a bar that is opened with the keyboard has its first item highlighted.
 - **Native menus** (`src/native_menu/mod.rs`): `native_menu::set_drawn_menus(true)` draws
   `NativeMenu` in the window on every platform, as on Linux. The menus of macOS and Windows block
   the app until a person dismisses them, which a headless window or an agent can't.
+- **Icon of a large button** (`src/button/button.rs`): 16 points, as high as its text. Upstream has 24.
+- **Tabs** (`src/tab/tab.rs`): a tab with a label and an icon shows both. Upstream shows the icon alone.
 - **Lists** (`src/list/list.rs`): a disabled item's row says so to assistive technology. Upstream
   marks the element inside it, which has no role and so isn't in the tree.
 - **Text colours on popovers**: menu items (`src/menu/menu_item.rs`), options
   (`src/searchable_list/item.rs`) and the search field (`src/list/list.rs`) are drawn in the
   popover's text colour. Upstream draws them in the window's `foreground`.
+- **Lengths in rems** (`sizing::scaled`, `sizing::scaled_px` in `src/sizing.rs`): a window's rem grows
+  with hob's UI scale, and so does what upstream gives in rems. What it gives in pixels didn't: the
+  padding of fields, lists and table cells, a dialog's padding, the default widths of a sidebar, a
+  vertical slider's height, the gap between a dropdown and its field, and where the tick of a checkbox is.
+  One-pixel borders and the corner radii of the theme stay.
 - `Cargo.toml`: the test target `hob`.
 
 Not on the clock: hover and tooltip delays, the clipboard button's feedback, type-to-select,

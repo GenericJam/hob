@@ -82,8 +82,10 @@ defmodule Hob.Menu do
               key: String.t() | nil,
               checked: boolean(),
               disabled: boolean(),
-              icon: atom() | String.t(),
-              os_action: os_action() | nil
+              icon: Hob.Icon.t() | nil,
+              os_action: os_action() | nil,
+              in_dialog: boolean(),
+              repeat: boolean()
             }
           | %{
               kind: :submenu,
@@ -91,7 +93,7 @@ defmodule Hob.Menu do
               mnemonic: String.t() | nil,
               mnemonic_at: non_neg_integer() | nil,
               disabled: boolean(),
-              icon: atom() | String.t(),
+              icon: Hob.Icon.t() | nil,
               items: [normal_entry()]
             }
           | %{
@@ -112,12 +114,18 @@ defmodule Hob.Menu do
 
   @doc """
   An item that sends `{:click, tag, info}`, as a button does. Options: `:key`, `:checked`,
-  `:disabled`, `:icon`, `:letter`, `:os_action`.
+  `:disabled`, `:icon`, `:letter`, `:os_action`, `:in_dialog`, `:repeat`.
 
   `:key` is a shortcut, or one for each system: `[macos: "primary-[", other: "alt-left"]`.
   `nil` keeps the usual shortcut of a tag hob knows; `[other: nil]` means none.
+  `:icon` is the name of an icon, as in `icon: "trash"` (`Hob.Icon`), or `Hob.Icon.from_file/1`. A name that
+  isn't there leaves the item without one; `validate/2` says so, with the nearest. On Windows and Linux a
+  checked item shows its tick in the icon's place.
   `:letter` is the letter that chooses the item with Alt on Windows and Linux. One that is not in
   the label is added to it there, in brackets.
+  `repeat: true` sends a click again and again while the key of an item is held down.
+  `in_dialog: true` keeps an item that sends a click while a dialog is open in the window; the others
+  are disabled then.
   """
   @spec item(String.t(), tag(), keyword()) :: map()
   def item(label, tag, opts \\ []) when is_list(opts),
@@ -168,7 +176,8 @@ defmodule Hob.Menu do
 
     * a label that can't be shown as it is gets a space or `�` for what can't;
     * an item without a label or a tag that can be sent is left out;
-    * a shortcut that can't work is left out and its item stays. Of two items with the same one,
+    * a shortcut that can't work is left out and its item stays. One that only types something on
+      some keyboards stays too. Of two items with the same one,
       the first in the bar keeps it;
     * an option that can't be used gets its default.
 
@@ -230,6 +239,15 @@ defmodule Hob.Menu do
     end
   end
 
+  @doc "Every shortcut in the menus, those of disabled items included."
+  @spec keys([normal_menu()]) :: [String.t()]
+  def keys(menus),
+    do: for({%{key: key}, _disabled} when key != nil <- items(menus, false), do: key)
+
+  @doc "Every item that can be chosen: neither it nor a menu around it is disabled."
+  @spec enabled_items([normal_menu()]) :: [normal_entry()]
+  def enabled_items(menus), do: for({item, false} <- items(menus, false), do: item)
+
   defp read(menus, opts) do
     if normal?(menus) do
       {menus, []}
@@ -261,7 +279,7 @@ defmodule Hob.Menu do
   defp config(opts) do
     keyword? = Keyword.keyword?(opts)
     given = if keyword?, do: Map.new(opts), else: %{}
-    config = Map.merge(%{system: this_system(), app_name: "App", settings: false}, given)
+    config = Map.merge(%{system: Shortcut.this_system(), app_name: "App", settings: false}, given)
     {app_name, name_problems} = Check.text(config.app_name)
 
     problems =
@@ -284,18 +302,10 @@ defmodule Hob.Menu do
       end
 
     {%{
-       system: if(config.system in @systems, do: config.system, else: this_system()),
+       system: if(config.system in @systems, do: config.system, else: Shortcut.this_system()),
        app_name: app_name || "App",
        settings: config.settings not in [nil, false]
      }, problems ++ name_problems ++ unknown}
-  end
-
-  defp this_system do
-    case :os.type() do
-      {:unix, :darwin} -> :macos
-      {:win32, _name} -> :windows
-      _other -> :linux
-    end
   end
 
   defp build([], %{system: system}) when system != :macos, do: {[], []}
@@ -319,8 +329,11 @@ defmodule Hob.Menu do
         path = [item.label | path]
 
         case key_problem(item, path, seen, system) do
-          nil -> {item, {Map.put(seen, key, {item, path}), problems}}
-          problem -> {%{item | key: nil}, {seen, [problem | problems]}}
+          nil ->
+            {item, {Map.put(seen, key, {item, path}), warned(item, path, system) ++ problems}}
+
+          problem ->
+            {%{item | key: nil}, {seen, [problem | problems]}}
         end
 
       %{items: items} = menu, acc ->
@@ -344,6 +357,16 @@ defmodule Hob.Menu do
 
       _free ->
         nil
+    end
+  end
+
+  defp warned(item, path, system) do
+    case Shortcut.warning(item.key, system) do
+      nil ->
+        []
+
+      {kind, reason} ->
+        [{item.at, kind, "#{place(path)} has the shortcut #{inspect(item.key)}, which #{reason}"}]
     end
   end
 

@@ -8,6 +8,7 @@ pub enum GeneratedComponentKind {
     TextSurface,
     Input,
     Image,
+    Icon,
     Text,
     EdgeFadeComponent,
     FrostComponent,
@@ -84,37 +85,9 @@ pub(crate) fn number_value<'a>(term: Term<'a>) -> Option<f32> {
     }
 }
 #[cfg(feature = "real-gpui")]
-pub(crate) fn color_value<'a>(term: Term<'a>) -> Option<u32> {
-    match term.decode::<(Term<'a>, Term<'a>)>() {
-        Ok((unit, value)) => decode_color_value(unit, value),
-        Err(_reason) => color_vector_value(term),
-    }
-}
-#[cfg(feature = "real-gpui")]
-pub(crate) fn decode_color_value<'a>(unit: Term<'a>, value: Term<'a>) -> Option<u32> {
-    match value.decode::<u32>() {
-        Ok(color) => {
-            if atom_eq(unit, "rgb") {
-                if color <= 16777215 { Some(color * 256 + 255) } else { None }
-            } else if atom_eq(unit, "rgba") {
-                Some(color)
-            } else {
-                None
-            }
-        }
-        Err(_reason) => None,
-    }
-}
-#[cfg(feature = "real-gpui")]
-pub(crate) fn color_vector_value<'a>(term: Term<'a>) -> Option<u32> {
-    match term.decode::<Vec<Term<'a>>>() {
-        Ok(values) => {
-            if values.len() == 2 {
-                decode_color_value(values[0], values[1])
-            } else {
-                None
-            }
-        }
+pub(crate) fn count_value<'a>(term: Term<'a>) -> Option<u16> {
+    match term.decode::<u16>() {
+        Ok(value) => if value > 0 { Some(value) } else { None }
         Err(_reason) => None,
     }
 }
@@ -299,6 +272,14 @@ pub(crate) fn component_number_attr<'a>(
     }
 }
 #[cfg(feature = "real-gpui")]
+pub(crate) fn place_attr<'a>(term: Term<'a>) -> NifResult<u32> {
+    match component_attr(term, atoms::__place__()) {
+        Ok(Some(value)) => Ok(value.decode::<u32>()?),
+        Ok(None) => Ok(0),
+        Err(reason) => Err(reason),
+    }
+}
+#[cfg(feature = "real-gpui")]
 pub(crate) fn component_positive_number_attr<'a>(
     term: Term<'a>,
     attr: Atom,
@@ -474,6 +455,7 @@ pub(crate) struct ContainerNode {
     pub(crate) tag: GeneratedElementTag,
     pub(crate) style: StyleAttrs,
     pub(crate) id: Option<String>,
+    pub(crate) place: u32,
     pub(crate) accessibility: AccessibilitySemantics,
     pub(crate) children: Vec<ElementNode>,
     pub(crate) click: Option<String>,
@@ -492,7 +474,7 @@ pub(crate) struct ContainerNode {
     pub(crate) window_control: Option<String>,
     pub(crate) drag_id: Option<String>,
     pub(crate) drag_label: Option<String>,
-    pub(crate) drag_image: Option<String>,
+    pub(crate) drag_image: ImageData,
     pub(crate) drop_axis: String,
     pub(crate) item_drag_start: Option<String>,
     pub(crate) item_drag_end: Option<String>,
@@ -506,6 +488,14 @@ pub(crate) struct ContainerNode {
     pub(crate) scroll_request: u64,
     pub(crate) scroll_top: Option<f64>,
     pub(crate) scroll_to: Option<String>,
+}
+#[derive(Clone, Debug)]
+#[cfg(feature = "real-gpui")]
+pub(crate) struct IconNode {
+    pub(crate) id: Option<String>,
+    pub(crate) drawing: IconDrawing,
+    pub(crate) style: StyleAttrs,
+    pub(crate) label: Option<String>,
 }
 #[derive(Clone, Debug)]
 #[cfg(feature = "real-gpui")]
@@ -729,6 +719,7 @@ pub(crate) fn decode_container_node<'a>(
             tag: element_tag,
             style: decode_style(term)?,
             id: non_empty_string_attr(term, atoms::id()),
+            place: place_attr(term)?,
             accessibility: decode_accessibility(term)?,
             children: decode_children(term)?,
             click: string_attr(term, atoms::phx_click()),
@@ -771,7 +762,7 @@ pub(crate) fn decode_container_node<'a>(
             window_control: string_attr(term, atoms::window_control()),
             drag_id: non_empty_string_attr(term, atoms::drag_id()),
             drag_label: non_empty_string_attr(term, atoms::drag_label()),
-            drag_image: non_empty_string_attr(term, atoms::drag_image()),
+            drag_image: decode_picture_attr(term, atoms::drag_image())?,
             drop_axis: string_attr(term, atoms::drop_axis())
                 .unwrap_or("horizontal".to_string()),
             item_drag_start: string_attr(term, atoms::phx_item_drag_start()),
@@ -819,27 +810,12 @@ pub(crate) fn decode_anchored_layer_node<'a>(
     )
 }
 #[cfg(feature = "real-gpui")]
-pub(crate) fn decode_image_data<'a>(raster: Term<'a>) -> NifResult<ImageData> {
-    let resource_ref = match raster.map_get(atoms::__type__()) {
-        Ok(type_term) => atom_eq(type_term, "resource_ref"),
-        Err(_missing) => false,
-    };
-    if resource_ref {
-        Ok(ImageData::Ref(decode_resource_ref(raster)?))
-    } else {
-        let raster = decode_raster_resource(raster)?;
-        raster.validate()?;
-        Ok(ImageData::Raster(raster))
-    }
-}
-#[cfg(feature = "real-gpui")]
 #[allow(clippy::redundant_field_names)]
 pub(crate) fn decode_image_node<'a>(
     term: Term<'a>,
     _tag: GeneratedElementTag,
 ) -> NifResult<ElementNode> {
-    let attrs = decode_element_attrs(term)?;
-    let image = decode_image_data(attrs.map_get(atoms::raster())?)?;
+    let image = decode_picture_attr(term, atoms::raster())?;
     let label = match non_empty_string_attr(term, atoms::label()) {
         Some(label) => Some(label),
         None => non_empty_string_attr(term, atoms::alt()),
@@ -849,6 +825,20 @@ pub(crate) fn decode_image_node<'a>(
             image,
             style: decode_style(term)?,
             label,
+        }),
+    )
+}
+#[cfg(feature = "real-gpui")]
+pub(crate) fn decode_icon_node<'a>(
+    term: Term<'a>,
+    _tag: GeneratedElementTag,
+) -> NifResult<ElementNode> {
+    Ok(
+        ElementNode::Icon(IconNode {
+            id: non_empty_string_attr(term, atoms::id()),
+            drawing: decode_drawing_attr(term, atoms::drawing())?,
+            style: decode_style(term)?,
+            label: non_empty_string_attr(term, atoms::label()),
         }),
     )
 }
@@ -1062,8 +1052,8 @@ pub(crate) fn decode_text_node<'a>(
 #[derive(Clone, Debug, Default)]
 #[cfg(feature = "real-gpui")]
 pub(crate) struct StyleAttrs {
-    pub(crate) display: Option<String>,
-    pub(crate) position: Option<String>,
+    pub(crate) display: Option<Word>,
+    pub(crate) position: Option<Word>,
     pub(crate) inset: Option<gpui::Length>,
     pub(crate) inset_x: Option<gpui::Length>,
     pub(crate) inset_y: Option<gpui::Length>,
@@ -1071,26 +1061,39 @@ pub(crate) struct StyleAttrs {
     pub(crate) right: Option<gpui::Length>,
     pub(crate) bottom: Option<gpui::Length>,
     pub(crate) left: Option<gpui::Length>,
-    pub(crate) flex: Option<String>,
+    pub(crate) flex: Option<Word>,
     pub(crate) flex_basis: Option<gpui::Length>,
-    pub(crate) flex_direction: Option<String>,
-    pub(crate) align_items: Option<String>,
-    pub(crate) justify_content: Option<String>,
-    pub(crate) flex_wrap: Option<String>,
+    pub(crate) flex_direction: Option<Word>,
+    pub(crate) align_items: Option<Word>,
+    pub(crate) align_self: Option<Word>,
+    pub(crate) align_content: Option<Word>,
+    pub(crate) justify_content: Option<Word>,
+    pub(crate) grid_columns: Option<u16>,
+    pub(crate) grid_rows: Option<u16>,
+    pub(crate) grid_column_span: Option<u16>,
+    pub(crate) grid_column_span_full: bool,
+    pub(crate) grid_row_span: Option<u16>,
+    pub(crate) grid_row_span_full: bool,
+    pub(crate) flex_wrap: Option<Word>,
     pub(crate) flex_grow: Option<f32>,
     pub(crate) flex_shrink: Option<f32>,
-    pub(crate) overflow: Option<String>,
-    pub(crate) white_space: Option<String>,
-    pub(crate) text_overflow: Option<String>,
-    pub(crate) text_align: Option<String>,
+    pub(crate) overflow: Option<Word>,
+    pub(crate) overflow_x: Option<Word>,
+    pub(crate) overflow_y: Option<Word>,
+    pub(crate) white_space: Option<Word>,
+    pub(crate) text_overflow: Option<Word>,
+    pub(crate) text_align: Option<Word>,
     pub(crate) truncate: bool,
-    pub(crate) cursor: Option<String>,
-    pub(crate) background: Option<u32>,
-    pub(crate) color: Option<u32>,
+    pub(crate) cursor: Option<Word>,
+    pub(crate) background: Option<StyleColor>,
+    pub(crate) color: Option<StyleColor>,
     pub(crate) font_size: Option<f32>,
-    pub(crate) font_weight: Option<String>,
-    pub(crate) font_variant_numeric: Option<String>,
+    pub(crate) font_weight: Option<Word>,
+    pub(crate) font_variant_numeric: Option<Word>,
+    pub(crate) font_style: Option<Word>,
+    pub(crate) text_decoration: Option<Word>,
     pub(crate) line_height: Option<f32>,
+    pub(crate) line_clamp: Option<u16>,
     pub(crate) opacity: Option<f32>,
     pub(crate) gap: Option<f32>,
     pub(crate) gap_x: Option<f32>,
@@ -1102,24 +1105,40 @@ pub(crate) struct StyleAttrs {
     pub(crate) padding_right: Option<f32>,
     pub(crate) padding_bottom: Option<f32>,
     pub(crate) padding_left: Option<f32>,
-    pub(crate) margin: Option<f32>,
-    pub(crate) margin_x: Option<f32>,
-    pub(crate) margin_y: Option<f32>,
-    pub(crate) margin_top: Option<f32>,
-    pub(crate) margin_right: Option<f32>,
-    pub(crate) margin_bottom: Option<f32>,
-    pub(crate) margin_left: Option<f32>,
+    pub(crate) margin: Option<gpui::Length>,
+    pub(crate) margin_x: Option<gpui::Length>,
+    pub(crate) margin_y: Option<gpui::Length>,
+    pub(crate) margin_top: Option<gpui::Length>,
+    pub(crate) margin_right: Option<gpui::Length>,
+    pub(crate) margin_bottom: Option<gpui::Length>,
+    pub(crate) margin_left: Option<gpui::Length>,
     pub(crate) width: Option<gpui::DefiniteLength>,
     pub(crate) height: Option<gpui::DefiniteLength>,
     pub(crate) min_width: Option<gpui::DefiniteLength>,
     pub(crate) max_width: Option<gpui::DefiniteLength>,
     pub(crate) min_height: Option<gpui::DefiniteLength>,
     pub(crate) max_height: Option<gpui::DefiniteLength>,
+    pub(crate) aspect_ratio: Option<f32>,
     pub(crate) border_radius: Option<f32>,
+    pub(crate) border_radius_top: Option<f32>,
+    pub(crate) border_radius_right: Option<f32>,
+    pub(crate) border_radius_bottom: Option<f32>,
+    pub(crate) border_radius_left: Option<f32>,
+    pub(crate) border_radius_top_left: Option<f32>,
+    pub(crate) border_radius_top_right: Option<f32>,
+    pub(crate) border_radius_bottom_right: Option<f32>,
+    pub(crate) border_radius_bottom_left: Option<f32>,
     pub(crate) border_width: Option<f32>,
-    pub(crate) border_color: Option<u32>,
-    pub(crate) shadow: Option<String>,
-    pub(crate) visibility: Option<String>,
+    pub(crate) border_x_width: Option<f32>,
+    pub(crate) border_y_width: Option<f32>,
+    pub(crate) border_top_width: Option<f32>,
+    pub(crate) border_right_width: Option<f32>,
+    pub(crate) border_bottom_width: Option<f32>,
+    pub(crate) border_left_width: Option<f32>,
+    pub(crate) border_style: Option<Word>,
+    pub(crate) border_color: Option<StyleColor>,
+    pub(crate) shadow: Option<Word>,
+    pub(crate) visibility: Option<Word>,
     pub(crate) group: Option<String>,
     pub(crate) states: Option<StateStyles>,
 }
@@ -1151,13 +1170,13 @@ pub(crate) fn apply_generated_style_attr<'a>(
 ) -> bool {
     match key {
         value if value == atoms::display() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.display = value;
             valid
         }
         value if value == atoms::position() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.position = value;
             valid
@@ -1205,7 +1224,7 @@ pub(crate) fn apply_generated_style_attr<'a>(
             valid
         }
         value if value == atoms::flex() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.flex = value;
             valid
@@ -1217,25 +1236,73 @@ pub(crate) fn apply_generated_style_attr<'a>(
             valid
         }
         value if value == atoms::flex_direction() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.flex_direction = value;
             valid
         }
         value if value == atoms::align_items() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.align_items = value;
             valid
         }
+        value if value == atoms::align_self() => {
+            let value = word_value(term);
+            let valid = value.is_some();
+            attrs.align_self = value;
+            valid
+        }
+        value if value == atoms::align_content() => {
+            let value = word_value(term);
+            let valid = value.is_some();
+            attrs.align_content = value;
+            valid
+        }
         value if value == atoms::justify_content() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.justify_content = value;
             valid
         }
+        value if value == atoms::grid_columns() => {
+            let value = count_value(term);
+            let valid = value.is_some();
+            attrs.grid_columns = value;
+            valid
+        }
+        value if value == atoms::grid_rows() => {
+            let value = count_value(term);
+            let valid = value.is_some();
+            attrs.grid_rows = value;
+            valid
+        }
+        value if value == atoms::grid_column_span() => {
+            let value = count_value(term);
+            let valid = value.is_some();
+            attrs.grid_column_span = value;
+            valid
+        }
+        value if value == atoms::grid_column_span_full() => {
+            let value = atom_eq(term, "true");
+            let valid = value;
+            attrs.grid_column_span_full = value;
+            valid
+        }
+        value if value == atoms::grid_row_span() => {
+            let value = count_value(term);
+            let valid = value.is_some();
+            attrs.grid_row_span = value;
+            valid
+        }
+        value if value == atoms::grid_row_span_full() => {
+            let value = atom_eq(term, "true");
+            let valid = value;
+            attrs.grid_row_span_full = value;
+            valid
+        }
         value if value == atoms::flex_wrap() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.flex_wrap = value;
             valid
@@ -1253,25 +1320,37 @@ pub(crate) fn apply_generated_style_attr<'a>(
             valid
         }
         value if value == atoms::overflow() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.overflow = value;
             valid
         }
+        value if value == atoms::overflow_x() => {
+            let value = word_value(term);
+            let valid = value.is_some();
+            attrs.overflow_x = value;
+            valid
+        }
+        value if value == atoms::overflow_y() => {
+            let value = word_value(term);
+            let valid = value.is_some();
+            attrs.overflow_y = value;
+            valid
+        }
         value if value == atoms::white_space() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.white_space = value;
             valid
         }
         value if value == atoms::text_overflow() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.text_overflow = value;
             valid
         }
         value if value == atoms::text_align() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.text_align = value;
             valid
@@ -1283,7 +1362,7 @@ pub(crate) fn apply_generated_style_attr<'a>(
             valid
         }
         value if value == atoms::cursor() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.cursor = value;
             valid
@@ -1301,27 +1380,45 @@ pub(crate) fn apply_generated_style_attr<'a>(
             valid
         }
         value if value == atoms::font_size() => {
-            let value = px_value(term);
+            let value = text_size_value(term);
             let valid = value.is_some();
             attrs.font_size = value;
             valid
         }
         value if value == atoms::font_weight() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.font_weight = value;
             valid
         }
         value if value == atoms::font_variant_numeric() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.font_variant_numeric = value;
+            valid
+        }
+        value if value == atoms::font_style() => {
+            let value = word_value(term);
+            let valid = value.is_some();
+            attrs.font_style = value;
+            valid
+        }
+        value if value == atoms::text_decoration() => {
+            let value = word_value(term);
+            let valid = value.is_some();
+            attrs.text_decoration = value;
             valid
         }
         value if value == atoms::line_height() => {
             let value = px_value(term);
             let valid = value.is_some();
             attrs.line_height = value;
+            valid
+        }
+        value if value == atoms::line_clamp() => {
+            let value = count_value(term);
+            let valid = value.is_some();
+            attrs.line_clamp = value;
             valid
         }
         value if value == atoms::opacity() => {
@@ -1391,81 +1488,93 @@ pub(crate) fn apply_generated_style_attr<'a>(
             valid
         }
         value if value == atoms::margin() => {
-            let value = px_value(term);
+            let value = position_length_value(term);
             let valid = value.is_some();
             attrs.margin = value;
             valid
         }
         value if value == atoms::margin_x() => {
-            let value = px_value(term);
+            let value = position_length_value(term);
             let valid = value.is_some();
             attrs.margin_x = value;
             valid
         }
         value if value == atoms::margin_y() => {
-            let value = px_value(term);
+            let value = position_length_value(term);
             let valid = value.is_some();
             attrs.margin_y = value;
             valid
         }
         value if value == atoms::margin_top() => {
-            let value = px_value(term);
+            let value = position_length_value(term);
             let valid = value.is_some();
             attrs.margin_top = value;
             valid
         }
         value if value == atoms::margin_right() => {
-            let value = px_value(term);
+            let value = position_length_value(term);
             let valid = value.is_some();
             attrs.margin_right = value;
             valid
         }
         value if value == atoms::margin_bottom() => {
-            let value = px_value(term);
+            let value = position_length_value(term);
             let valid = value.is_some();
             attrs.margin_bottom = value;
             valid
         }
         value if value == atoms::margin_left() => {
-            let value = px_value(term);
+            let value = position_length_value(term);
             let valid = value.is_some();
             attrs.margin_left = value;
             valid
         }
         value if value == atoms::width() => {
             let value = length_value(term);
-            let valid = value.is_some();
+            let valid = value.is_some() || atom_eq(term, "auto")
+                || atom_eq(term, "none");
             attrs.width = value;
             valid
         }
         value if value == atoms::height() => {
             let value = length_value(term);
-            let valid = value.is_some();
+            let valid = value.is_some() || atom_eq(term, "auto")
+                || atom_eq(term, "none");
             attrs.height = value;
             valid
         }
         value if value == atoms::min_width() => {
             let value = length_value(term);
-            let valid = value.is_some();
+            let valid = value.is_some() || atom_eq(term, "auto")
+                || atom_eq(term, "none");
             attrs.min_width = value;
             valid
         }
         value if value == atoms::max_width() => {
             let value = length_value(term);
-            let valid = value.is_some();
+            let valid = value.is_some() || atom_eq(term, "auto")
+                || atom_eq(term, "none");
             attrs.max_width = value;
             valid
         }
         value if value == atoms::min_height() => {
             let value = length_value(term);
-            let valid = value.is_some();
+            let valid = value.is_some() || atom_eq(term, "auto")
+                || atom_eq(term, "none");
             attrs.min_height = value;
             valid
         }
         value if value == atoms::max_height() => {
             let value = length_value(term);
-            let valid = value.is_some();
+            let valid = value.is_some() || atom_eq(term, "auto")
+                || atom_eq(term, "none");
             attrs.max_height = value;
+            valid
+        }
+        value if value == atoms::aspect_ratio() => {
+            let value = number_value(term);
+            let valid = value.is_some();
+            attrs.aspect_ratio = value;
             valid
         }
         value if value == atoms::border_radius() => {
@@ -1474,10 +1583,100 @@ pub(crate) fn apply_generated_style_attr<'a>(
             attrs.border_radius = value;
             valid
         }
+        value if value == atoms::border_radius_top() => {
+            let value = radius_value(term);
+            let valid = value.is_some();
+            attrs.border_radius_top = value;
+            valid
+        }
+        value if value == atoms::border_radius_right() => {
+            let value = radius_value(term);
+            let valid = value.is_some();
+            attrs.border_radius_right = value;
+            valid
+        }
+        value if value == atoms::border_radius_bottom() => {
+            let value = radius_value(term);
+            let valid = value.is_some();
+            attrs.border_radius_bottom = value;
+            valid
+        }
+        value if value == atoms::border_radius_left() => {
+            let value = radius_value(term);
+            let valid = value.is_some();
+            attrs.border_radius_left = value;
+            valid
+        }
+        value if value == atoms::border_radius_top_left() => {
+            let value = radius_value(term);
+            let valid = value.is_some();
+            attrs.border_radius_top_left = value;
+            valid
+        }
+        value if value == atoms::border_radius_top_right() => {
+            let value = radius_value(term);
+            let valid = value.is_some();
+            attrs.border_radius_top_right = value;
+            valid
+        }
+        value if value == atoms::border_radius_bottom_right() => {
+            let value = radius_value(term);
+            let valid = value.is_some();
+            attrs.border_radius_bottom_right = value;
+            valid
+        }
+        value if value == atoms::border_radius_bottom_left() => {
+            let value = radius_value(term);
+            let valid = value.is_some();
+            attrs.border_radius_bottom_left = value;
+            valid
+        }
         value if value == atoms::border_width() => {
             let value = px_value(term);
             let valid = value.is_some();
             attrs.border_width = value;
+            valid
+        }
+        value if value == atoms::border_x_width() => {
+            let value = px_value(term);
+            let valid = value.is_some();
+            attrs.border_x_width = value;
+            valid
+        }
+        value if value == atoms::border_y_width() => {
+            let value = px_value(term);
+            let valid = value.is_some();
+            attrs.border_y_width = value;
+            valid
+        }
+        value if value == atoms::border_top_width() => {
+            let value = px_value(term);
+            let valid = value.is_some();
+            attrs.border_top_width = value;
+            valid
+        }
+        value if value == atoms::border_right_width() => {
+            let value = px_value(term);
+            let valid = value.is_some();
+            attrs.border_right_width = value;
+            valid
+        }
+        value if value == atoms::border_bottom_width() => {
+            let value = px_value(term);
+            let valid = value.is_some();
+            attrs.border_bottom_width = value;
+            valid
+        }
+        value if value == atoms::border_left_width() => {
+            let value = px_value(term);
+            let valid = value.is_some();
+            attrs.border_left_width = value;
+            valid
+        }
+        value if value == atoms::border_style() => {
+            let value = word_value(term);
+            let valid = value.is_some();
+            attrs.border_style = value;
             valid
         }
         value if value == atoms::border_color() => {
@@ -1487,13 +1686,13 @@ pub(crate) fn apply_generated_style_attr<'a>(
             valid
         }
         value if value == atoms::shadow() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.shadow = value;
             valid
         }
         value if value == atoms::visibility() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.visibility = value;
             valid
@@ -1646,6 +1845,48 @@ pub(crate) fn apply_generated_render_styles(
         }
         _ => {}
     };
+    match style.align_self.as_deref() {
+        Some("start") => {
+            element = element.self_start();
+        }
+        Some("end") => {
+            element = element.self_end();
+        }
+        Some("center") => {
+            element = element.self_center();
+        }
+        Some("baseline") => {
+            element = element.self_baseline();
+        }
+        Some("stretch") => {
+            element = element.self_stretch();
+        }
+        _ => {}
+    };
+    match style.align_content.as_deref() {
+        Some("start") => {
+            element = element.content_start();
+        }
+        Some("end") => {
+            element = element.content_end();
+        }
+        Some("center") => {
+            element = element.content_center();
+        }
+        Some("between") => {
+            element = element.content_between();
+        }
+        Some("around") => {
+            element = element.content_around();
+        }
+        Some("evenly") => {
+            element = element.content_evenly();
+        }
+        Some("stretch") => {
+            element = element.content_stretch();
+        }
+        _ => {}
+    };
     match style.justify_content.as_deref() {
         Some("center") => {
             element = element.justify_center();
@@ -1667,6 +1908,36 @@ pub(crate) fn apply_generated_render_styles(
         }
         _ => {}
     };
+    match style.grid_columns {
+        Some(value) => {
+            element = element.grid_cols(value);
+        }
+        _ => {}
+    };
+    match style.grid_rows {
+        Some(value) => {
+            element = element.grid_rows(value);
+        }
+        _ => {}
+    };
+    match style.grid_column_span {
+        Some(value) => {
+            element = element.col_span(value);
+        }
+        _ => {}
+    };
+    if style.grid_column_span_full {
+        element = element.col_span_full();
+    }
+    match style.grid_row_span {
+        Some(value) => {
+            element = element.row_span(value);
+        }
+        _ => {}
+    };
+    if style.grid_row_span_full {
+        element = element.row_span_full();
+    }
     match style.flex_wrap.as_deref() {
         Some("wrap") => {
             element = element.flex_wrap();
@@ -1694,6 +1965,18 @@ pub(crate) fn apply_generated_render_styles(
     match style.overflow.as_deref() {
         Some("hidden") => {
             element = element.overflow_hidden();
+        }
+        _ => {}
+    };
+    match style.overflow_x.as_deref() {
+        Some("hidden") => {
+            element = element.overflow_x_hidden();
+        }
+        _ => {}
+    };
+    match style.overflow_y.as_deref() {
+        Some("hidden") => {
+            element = element.overflow_y_hidden();
         }
         _ => {}
     };
@@ -1743,17 +2026,71 @@ pub(crate) fn apply_generated_render_styles(
         Some("not_allowed") => {
             element = element.cursor_not_allowed();
         }
+        Some("grab") => {
+            element = element.cursor_grab();
+        }
+        Some("grabbing") => {
+            element = element.cursor_grabbing();
+        }
+        Some("crosshair") => {
+            element = element.cursor_crosshair();
+        }
+        Some("copy") => {
+            element = element.cursor_copy();
+        }
+        Some("alias") => {
+            element = element.cursor_alias();
+        }
+        Some("context_menu") => {
+            element = element.cursor_context_menu();
+        }
+        Some("no_drop") => {
+            element = element.cursor_no_drop();
+        }
+        Some("vertical_text") => {
+            element = element.cursor_vertical_text();
+        }
+        Some("col_resize") => {
+            element = element.cursor_col_resize();
+        }
+        Some("row_resize") => {
+            element = element.cursor_row_resize();
+        }
+        Some("n_resize") => {
+            element = element.cursor_n_resize();
+        }
+        Some("e_resize") => {
+            element = element.cursor_e_resize();
+        }
+        Some("s_resize") => {
+            element = element.cursor_s_resize();
+        }
+        Some("w_resize") => {
+            element = element.cursor_w_resize();
+        }
+        Some("ew_resize") => {
+            element = element.cursor_ew_resize();
+        }
+        Some("ns_resize") => {
+            element = element.cursor_ns_resize();
+        }
+        Some("nesw_resize") => {
+            element = element.cursor_nesw_resize();
+        }
+        Some("nwse_resize") => {
+            element = element.cursor_nwse_resize();
+        }
         _ => {}
     };
     match style.background {
         Some(value) => {
-            element = element.bg(gpui::rgba(value));
+            element = element.bg(gpui::rgba(value.drawn()));
         }
         _ => {}
     };
     match style.color {
         Some(value) => {
-            element = element.text_color(gpui::rgba(value));
+            element = element.text_color(gpui::rgba(value.drawn()));
         }
         _ => {}
     };
@@ -1764,6 +2101,12 @@ pub(crate) fn apply_generated_render_styles(
         _ => {}
     };
     match style.font_weight.as_deref() {
+        Some("thin") => {
+            element = element.font_weight(gpui::FontWeight::THIN);
+        }
+        Some("extra_light") => {
+            element = element.font_weight(gpui::FontWeight::EXTRA_LIGHT);
+        }
         Some("light") => {
             element = element.font_weight(gpui::FontWeight::LIGHT);
         }
@@ -1796,9 +2139,36 @@ pub(crate) fn apply_generated_render_styles(
         }
         _ => {}
     };
+    match style.font_style.as_deref() {
+        Some("italic") => {
+            element = element.italic();
+        }
+        Some("normal") => {
+            element = element.not_italic();
+        }
+        _ => {}
+    };
+    match style.text_decoration.as_deref() {
+        Some("underline") => {
+            element = element.underlined();
+        }
+        Some("line_through") => {
+            element = element.struck_through();
+        }
+        Some("none") => {
+            element = element.without_lines();
+        }
+        _ => {}
+    };
     match style.line_height {
         Some(value) => {
             element = element.line_height(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.line_clamp {
+        Some(value) => {
+            element = element.clamped_lines(value);
         }
         _ => {}
     };
@@ -1870,43 +2240,43 @@ pub(crate) fn apply_generated_render_styles(
     };
     match style.margin {
         Some(value) => {
-            element = element.m(gpui::px(value));
+            element = element.m(value);
         }
         _ => {}
     };
     match style.margin_x {
         Some(value) => {
-            element = element.mx(gpui::px(value));
+            element = element.mx(value);
         }
         _ => {}
     };
     match style.margin_y {
         Some(value) => {
-            element = element.my(gpui::px(value));
+            element = element.my(value);
         }
         _ => {}
     };
     match style.margin_top {
         Some(value) => {
-            element = element.mt(gpui::px(value));
+            element = element.mt(value);
         }
         _ => {}
     };
     match style.margin_right {
         Some(value) => {
-            element = element.mr(gpui::px(value));
+            element = element.mr(value);
         }
         _ => {}
     };
     match style.margin_bottom {
         Some(value) => {
-            element = element.mb(gpui::px(value));
+            element = element.mb(value);
         }
         _ => {}
     };
     match style.margin_left {
         Some(value) => {
-            element = element.ml(gpui::px(value));
+            element = element.ml(value);
         }
         _ => {}
     };
@@ -1946,9 +2316,63 @@ pub(crate) fn apply_generated_render_styles(
         }
         _ => {}
     };
+    match style.aspect_ratio {
+        Some(value) => {
+            element = element.aspect_ratio(value);
+        }
+        _ => {}
+    };
     match style.border_radius {
         Some(value) => {
             element = element.rounded(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_top {
+        Some(value) => {
+            element = element.rounded_t(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_right {
+        Some(value) => {
+            element = element.rounded_r(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_bottom {
+        Some(value) => {
+            element = element.rounded_b(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_left {
+        Some(value) => {
+            element = element.rounded_l(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_top_left {
+        Some(value) => {
+            element = element.rounded_tl(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_top_right {
+        Some(value) => {
+            element = element.rounded_tr(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_bottom_right {
+        Some(value) => {
+            element = element.rounded_br(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_bottom_left {
+        Some(value) => {
+            element = element.rounded_bl(gpui::px(value));
         }
         _ => {}
     };
@@ -1958,15 +2382,78 @@ pub(crate) fn apply_generated_render_styles(
         }
         _ => {}
     };
+    match style.border_x_width {
+        Some(value) => {
+            element = element.border_x(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_y_width {
+        Some(value) => {
+            element = element.border_y(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_top_width {
+        Some(value) => {
+            element = element.border_t(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_right_width {
+        Some(value) => {
+            element = element.border_r(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_bottom_width {
+        Some(value) => {
+            element = element.border_b(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_left_width {
+        Some(value) => {
+            element = element.border_l(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_style.as_deref() {
+        Some("dashed") => {
+            element = element.border_dashed();
+        }
+        _ => {}
+    };
     match style.border_color {
         Some(value) => {
-            element = element.border_color(gpui::rgba(value));
+            element = element.border_color(gpui::rgba(value.drawn()));
         }
         _ => {}
     };
     match style.shadow.as_deref() {
         Some("none") => {
             element = element.shadow_none();
+        }
+        Some("2xs") => {
+            element = element.shadow_2xs();
+        }
+        Some("xs") => {
+            element = element.shadow_xs();
+        }
+        Some("sm") => {
+            element = element.shadow_sm();
+        }
+        Some("md") => {
+            element = element.shadow_md();
+        }
+        Some("lg") => {
+            element = element.shadow_lg();
+        }
+        Some("xl") => {
+            element = element.shadow_xl();
+        }
+        Some("2xl") => {
+            element = element.shadow_2xl();
         }
         _ => {}
     };
@@ -1987,7 +2474,7 @@ pub(crate) fn decode_style<'a>(term: Term<'a>) -> NifResult<StyleAttrs> {
     let attrs = decode_element_attrs(term)?;
     match attrs.map_get(atoms::style()) {
         Ok(style) => {
-            let entries = style.decode::<Vec<(Atom, Term<'a>)>>()?;
+            let entries = style_entries(style)?;
             let mut decoded = default_style();
             let valid = {
                 let mut __rustq_reduce = true;
@@ -2627,6 +3114,8 @@ pub(crate) struct ButtonComponentNode {
     pub(crate) id: String,
     pub(crate) label: String,
     pub(crate) accessibility_label: Option<String>,
+    pub(crate) icon: Option<String>,
+    pub(crate) drawing: Option<String>,
     pub(crate) clipboard_text: Option<String>,
     pub(crate) file_prompt: Option<String>,
     pub(crate) file_max_bytes: u64,
@@ -2654,6 +3143,8 @@ pub(crate) fn decode_generated_button_component<'a>(
         id: component_id(term)?,
         label: component_required_string_attr(term, atoms::label())?,
         accessibility_label: component_string_attr(term, atoms::accessibility_label())?,
+        icon: component_string_attr(term, atoms::icon())?,
+        drawing: component_string_attr(term, atoms::drawing())?,
         clipboard_text: component_string_attr(term, atoms::clipboard_text())?,
         file_prompt: component_string_attr(term, atoms::file_prompt())?,
         file_max_bytes: component_positive_integer_attr(term, atoms::file_max_bytes())?
@@ -2666,7 +3157,11 @@ pub(crate) fn decode_generated_button_component<'a>(
                 "info", "ghost", "link", "text"
             ],
         )?,
-        size: component_enum_attr(term, atoms::size(), &vec!["xs", "sm", "md", "lg"])?,
+        size: component_enum_attr(
+            term,
+            atoms::size(),
+            &vec!["xs", "sm", "md", "lg", "icon"],
+        )?,
         disabled: component_bool_attr(term, atoms::disabled())?.unwrap_or(false),
         selected: component_bool_attr(term, atoms::selected())?.unwrap_or(false),
         loading: component_bool_attr(term, atoms::loading())?.unwrap_or(false),
@@ -2978,6 +3473,8 @@ pub(crate) struct DropdownMenuItemComponentNode {
     pub(crate) style: StyleAttrs,
     pub(crate) value: String,
     pub(crate) label: String,
+    pub(crate) icon: Option<String>,
+    pub(crate) drawing: Option<String>,
     pub(crate) disabled: bool,
     pub(crate) checked: bool,
 }
@@ -2991,6 +3488,8 @@ pub(crate) fn decode_generated_dropdown_menu_item_component<'a>(
         style: decode_style(term)?,
         value: component_string_attr(term, atoms::value())?.unwrap_or_default(),
         label: component_string_attr(term, atoms::label())?.unwrap_or_default(),
+        icon: component_string_attr(term, atoms::icon())?,
+        drawing: component_string_attr(term, atoms::drawing())?,
         disabled: component_bool_attr(term, atoms::disabled())?.unwrap_or(false),
         checked: component_bool_attr(term, atoms::checked())?.unwrap_or(false),
     })
@@ -3972,6 +4471,8 @@ pub(crate) struct SidebarItemComponentNode {
     pub(crate) id: String,
     pub(crate) label: String,
     pub(crate) accessibility_label: Option<String>,
+    pub(crate) icon: Option<String>,
+    pub(crate) drawing: Option<String>,
     pub(crate) active: bool,
     pub(crate) disabled: bool,
     pub(crate) click: Option<String>,
@@ -3987,6 +4488,8 @@ pub(crate) fn decode_generated_sidebar_item_component<'a>(
         id: component_id(term)?,
         label: component_required_string_attr(term, atoms::label())?,
         accessibility_label: component_string_attr(term, atoms::accessibility_label())?,
+        icon: component_string_attr(term, atoms::icon())?,
+        drawing: component_string_attr(term, atoms::drawing())?,
         active: component_bool_attr(term, atoms::active())?.unwrap_or(false),
         disabled: component_bool_attr(term, atoms::disabled())?.unwrap_or(false),
         click: component_string_attr(term, atoms::phx_click())?,
@@ -4080,6 +4583,7 @@ pub(crate) struct TabsComponentNode {
     pub(crate) id: String,
     pub(crate) value: Option<String>,
     pub(crate) options: Vec<SelectOptionNode>,
+    pub(crate) drawings: Vec<String>,
     pub(crate) variant: Option<String>,
     pub(crate) size: Option<String>,
     pub(crate) disabled: bool,
@@ -4097,6 +4601,7 @@ pub(crate) fn decode_generated_tabs_component<'a>(
         id: component_id(term)?,
         value: component_string_attr(term, atoms::value())?,
         options: decode_select_options(term)?,
+        drawings: component_string_list_attr(term, atoms::drawings())?,
         variant: component_enum_attr(
             term,
             atoms::variant(),
@@ -4220,6 +4725,7 @@ pub(crate) enum ElementNode {
     TabsComponent(TabsComponentNode),
     SliderComponent(SliderComponentNode),
     Image(ImageNode),
+    Icon(IconNode),
     Text(TextNode),
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -4235,6 +4741,7 @@ pub enum GeneratedElementTag {
     TextSurface,
     TextInput,
     Img,
+    UiIcon,
     Text,
     UiEdgeFade,
     UiFrost,
@@ -4300,6 +4807,7 @@ pub fn decode_generated_element_tag(tag: &str) -> GeneratedElementTag {
         "text_surface" => GeneratedElementTag::TextSurface,
         "text_input" => GeneratedElementTag::TextInput,
         "img" => GeneratedElementTag::Img,
+        "ui_icon" => GeneratedElementTag::UiIcon,
         "text" => GeneratedElementTag::Text,
         "ui_edge_fade" => GeneratedElementTag::UiEdgeFade,
         "ui_frost" => GeneratedElementTag::UiFrost,
@@ -4366,6 +4874,7 @@ pub fn generated_component_kind(tag: GeneratedElementTag) -> GeneratedComponentK
         GeneratedElementTag::TextSurface => GeneratedComponentKind::TextSurface,
         GeneratedElementTag::TextInput => GeneratedComponentKind::Input,
         GeneratedElementTag::Img => GeneratedComponentKind::Image,
+        GeneratedElementTag::UiIcon => GeneratedComponentKind::Icon,
         GeneratedElementTag::Text => GeneratedComponentKind::Text,
         GeneratedElementTag::UiEdgeFade => GeneratedComponentKind::EdgeFadeComponent,
         GeneratedElementTag::UiFrost => GeneratedComponentKind::FrostComponent,
@@ -4468,6 +4977,7 @@ pub(crate) fn decode_generated_element_node<'a>(
         GeneratedComponentKind::TextSurface => decode_text_surface_node(term, tag),
         GeneratedComponentKind::Input => decode_input_node(term, tag),
         GeneratedComponentKind::Image => decode_image_node(term, tag),
+        GeneratedComponentKind::Icon => decode_icon_node(term, tag),
         GeneratedComponentKind::Text => decode_text_node(term, tag),
         GeneratedComponentKind::EdgeFadeComponent => {
             decode_generated_edge_fade_component(term)
@@ -4676,167 +5186,276 @@ pub(crate) fn render_generated_component_node(
 ) -> gpui::AnyElement {
     match node {
         ElementNode::EdgeFadeComponent(node) => {
-            element::component::edge_fade::render_edge_fade(node, context)
+            element::apart(|| element::component::edge_fade::render_edge_fade(
+                node,
+                context,
+            ))
         }
         ElementNode::FrostComponent(node) => {
-            element::component::frost::render_frost(node, context)
+            element::apart(|| element::component::frost::render_frost(node, context))
         }
         ElementNode::PaintComponent(node) => {
-            element::component::paint::render_paint(node, context)
+            element::apart(|| element::component::paint::render_paint(node, context))
         }
         ElementNode::DropTargetComponent(node) => {
-            element::component::drop_target::render(element_id, node, context)
+            element::apart(|| element::component::drop_target::render(
+                element_id,
+                node,
+                context,
+            ))
         }
         ElementNode::SplitComponent(node) => {
-            element::component::split::render(node, context)
+            element::apart(|| element::component::split::render(node, context))
         }
         ElementNode::PanZoomComponent(node) => {
-            element::component::pan_zoom::render(element_id, node, context)
+            element::apart(|| element::component::pan_zoom::render(
+                element_id,
+                node,
+                context,
+            ))
         }
         ElementNode::ButtonComponent(node) => {
-            element::component::controls::render_button_component(node, context)
+            element::apart(|| element::component::controls::render_button_component(
+                node,
+                context,
+            ))
         }
         ElementNode::ProgressComponent(node) => {
-            element::component::display::render_progress(node, context)
+            element::apart(|| element::component::display::render_progress(
+                node,
+                context,
+            ))
         }
         ElementNode::PopoverComponent(node) => {
-            element::component::overlay::render(element_id, node, context)
+            element::apart(|| element::component::overlay::render(
+                element_id,
+                node,
+                context,
+            ))
         }
         ElementNode::PopoverTriggerComponent(node) => {
-            element::component::overlay::render_trigger(node, context)
+            element::apart(|| element::component::overlay::render_trigger(node, context))
         }
         ElementNode::PopoverContentComponent(node) => {
-            element::component::overlay::render_content(node, context)
+            element::apart(|| element::component::overlay::render_content(node, context))
         }
         ElementNode::TooltipComponent(node) => {
-            element::component::overlay::tooltip::render_tooltip(
+            element::apart(|| element::component::overlay::tooltip::render_tooltip(
                 element_id,
                 node,
                 context,
-            )
+            ))
         }
         ElementNode::TooltipTriggerComponent(node) => {
-            element::component::overlay::tooltip::render_tooltip_trigger(node, context)
+            element::apart(|| element::component::overlay::tooltip::render_tooltip_trigger(
+                node,
+                context,
+            ))
         }
         ElementNode::DialogComponent(node) => {
-            element::component::overlay::dialog::render_dialog(element_id, node, context)
+            element::apart(|| element::component::overlay::dialog::render_dialog(
+                element_id,
+                node,
+                context,
+            ))
         }
         ElementNode::DialogTriggerComponent(node) => {
-            element::component::overlay::dialog::render_dialog_trigger(node, context)
+            element::apart(|| element::component::overlay::dialog::render_dialog_trigger(
+                node,
+                context,
+            ))
         }
         ElementNode::DialogContentComponent(node) => {
-            element::component::overlay::dialog::render_dialog_content(node, context)
+            element::apart(|| element::component::overlay::dialog::render_dialog_content(
+                node,
+                context,
+            ))
         }
         ElementNode::DropdownMenuComponent(node) => {
-            element::component::overlay::dropdown::render(element_id, node, context)
+            element::apart(|| element::component::overlay::dropdown::render(
+                element_id,
+                node,
+                context,
+            ))
         }
         ElementNode::DropdownMenuTriggerComponent(node) => {
-            element::component::overlay::render_dropdown_menu_trigger(node, context)
+            element::apart(|| element::component::overlay::render_dropdown_menu_trigger(
+                node,
+                context,
+            ))
         }
         ElementNode::DropdownMenuItemComponent(node) => {
-            element::component::overlay::render_dropdown_menu_item(node, context)
+            element::apart(|| element::component::overlay::render_dropdown_menu_item(
+                node,
+                context,
+            ))
         }
         ElementNode::CheckboxComponent(node) => {
-            element::component::controls::render_checkbox_component(node, context)
+            element::apart(|| element::component::controls::render_checkbox_component(
+                node,
+                context,
+            ))
         }
         ElementNode::InputComponent(node) => {
-            element::component::form::render_input_component(element_id, node, context)
+            element::apart(|| element::component::form::render_input_component(
+                element_id,
+                node,
+                context,
+            ))
         }
         ElementNode::SelectComponent(node) => {
-            element::component::form::render_select_component(element_id, node, context)
+            element::apart(|| element::component::form::render_select_component(
+                element_id,
+                node,
+                context,
+            ))
         }
         ElementNode::ComboboxComponent(node) => {
-            element::component::form::render_combobox_component(node, context)
+            element::apart(|| element::component::form::render_combobox_component(
+                node,
+                context,
+            ))
         }
         ElementNode::SwitchComponent(node) => {
-            element::component::switch::render(node, context)
+            element::apart(|| element::component::switch::render(node, context))
         }
         ElementNode::RadioGroupComponent(node) => {
-            element::component::radio::render(node, context)
+            element::apart(|| element::component::radio::render(node, context))
         }
         ElementNode::AccordionComponent(node) => {
-            element::component::accordion::render(element_id, node, context)
+            element::apart(|| element::component::accordion::render(
+                element_id,
+                node,
+                context,
+            ))
         }
         ElementNode::AccordionItemComponent(node) => {
-            element::component::accordion::render_item(node, context)
+            element::apart(|| element::component::accordion::render_item(node, context))
         }
         ElementNode::VirtualListComponent(node) => {
-            element::component::virtual_list::render(element_id, node, context)
+            element::apart(|| element::component::virtual_list::render(
+                element_id,
+                node,
+                context,
+            ))
         }
         ElementNode::VirtualListItemComponent(node) => {
-            element::component::virtual_list::render_item(node, context)
+            element::apart(|| element::component::virtual_list::render_item(
+                node,
+                context,
+            ))
         }
         ElementNode::VirtualCollectionComponent(node) => {
-            element::component::virtual_collection::render(element_id, node, context)
+            element::apart(|| element::component::virtual_collection::render(
+                element_id,
+                node,
+                context,
+            ))
         }
         ElementNode::VirtualItemComponent(node) => {
-            element::component::virtual_collection::render_item(node, context)
+            element::apart(|| element::component::virtual_collection::render_item(
+                node,
+                context,
+            ))
         }
         ElementNode::RichTextComponent(node) => {
-            element::component::rich_text::render(node, context)
+            element::apart(|| element::component::rich_text::render(node, context))
         }
         ElementNode::DataTableComponent(node) => {
-            element::component::data_table::render(element_id, node, context)
+            element::apart(|| element::component::data_table::render(
+                element_id,
+                node,
+                context,
+            ))
         }
         ElementNode::TableColumnComponent(node) => {
-            element::component::data_table::render_column(node, context)
+            element::apart(|| element::component::data_table::render_column(
+                node,
+                context,
+            ))
         }
         ElementNode::TableRowComponent(node) => {
-            element::component::data_table::render_row(node, context)
+            element::apart(|| element::component::data_table::render_row(node, context))
         }
         ElementNode::TreeComponent(node) => {
-            element::component::tree::render(element_id, node, context)
+            element::apart(|| element::component::tree::render(
+                element_id,
+                node,
+                context,
+            ))
         }
         ElementNode::TreeItemComponent(node) => {
-            element::component::tree::render_item(node, context)
+            element::apart(|| element::component::tree::render_item(node, context))
         }
         ElementNode::CodeViewerComponent(node) => {
-            element::component::code_viewer::render(node, context)
+            element::apart(|| element::component::code_viewer::render(
+                element_id,
+                node,
+                context,
+            ))
         }
         ElementNode::CodeLineComponent(node) => {
-            element::component::code_viewer::render_line(node, context)
+            element::apart(|| element::component::code_viewer::render_line(
+                node,
+                context,
+            ))
         }
         ElementNode::SidebarComponent(node) => {
-            element::component::shell::render_sidebar_component(
+            element::apart(|| element::component::shell::render_sidebar_component(
                 element_id,
                 node,
                 context,
-            )
+            ))
         }
         ElementNode::SidebarHeaderComponent(node) => {
-            element::component::shell::render_sidebar_header_component(node, context)
+            element::apart(|| element::component::shell::render_sidebar_header_component(
+                node,
+                context,
+            ))
         }
         ElementNode::SidebarGroupComponent(node) => {
-            element::component::shell::render_sidebar_group_component(node, context)
+            element::apart(|| element::component::shell::render_sidebar_group_component(
+                node,
+                context,
+            ))
         }
         ElementNode::SidebarMenuComponent(node) => {
-            element::component::shell::render_sidebar_menu_component(node, context)
+            element::apart(|| element::component::shell::render_sidebar_menu_component(
+                node,
+                context,
+            ))
         }
         ElementNode::SidebarItemComponent(node) => {
-            element::component::shell::render_sidebar_item_component(
+            element::apart(|| element::component::shell::render_sidebar_item_component(
                 element_id,
                 node,
                 context,
-            )
+            ))
         }
         ElementNode::StatusBarComponent(node) => {
-            element::component::shell::render_status_bar_component(
+            element::apart(|| element::component::shell::render_status_bar_component(
                 element_id,
                 node,
                 context,
-            )
+            ))
         }
         ElementNode::StatusItemComponent(node) => {
-            element::component::shell::render_status_item_component(node, context)
+            element::apart(|| element::component::shell::render_status_item_component(
+                node,
+                context,
+            ))
         }
         ElementNode::SeparatorComponent(node) => {
-            element::component::shell::render_separator_component(node, context)
+            element::apart(|| element::component::shell::render_separator_component(
+                node,
+                context,
+            ))
         }
         ElementNode::TabsComponent(node) => {
-            element::component::tabs::render(node, context)
+            element::apart(|| element::component::tabs::render(node, context))
         }
         ElementNode::SliderComponent(node) => {
-            element::component::slider::render(node, context)
+            element::apart(|| element::component::slider::render(node, context))
         }
         _ => unreachable!(),
     }

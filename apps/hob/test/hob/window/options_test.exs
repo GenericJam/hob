@@ -4,7 +4,15 @@ defmodule Hob.Window.OptionsTest do
 
   alias Hob.Window.Options
 
-  @defaults %{title: "", size: nil, min_size: nil, resizable: true, chrome: :system}
+  @defaults %{
+    title: "",
+    size: nil,
+    min_size: nil,
+    resizable: true,
+    chrome: :system,
+    place: nil,
+    remember: nil
+  }
 
   property "valid options are kept, and the others get their defaults" do
     size = tuple({positive_integer(), positive_integer()})
@@ -15,7 +23,9 @@ defmodule Hob.Window.OptionsTest do
         size: one_of([constant(nil), size]),
         min_size: one_of([constant(nil), size]),
         resizable: boolean(),
-        chrome: member_of([:system, :content])
+        chrome: member_of([:system, :content]),
+        place: constant(%Hob.WindowPlacement{x: -5, y: 0.5, width: 10, height: 10}),
+        remember: member_of([nil, :main, "main window", {:note, 7}])
       })
 
     check all(options <- valid, names <- list_of(member_of(Map.keys(@defaults)))) do
@@ -24,11 +34,28 @@ defmodule Hob.Window.OptionsTest do
     end
   end
 
+  test "a title may have a file's name in it, whatever bytes that has" do
+    assert Options.new!(title: <<"caf", 233, ".jpg">>).title == "caf\uFFFD.jpg"
+    assert Options.new!(title: <<"a", 0, "b">>).title == "a\uFFFDb"
+  end
+
+  defmodule Odd do
+    def __hob_window_options__, do: :persistent_term.get(__MODULE__)
+  end
+
+  test "a module's own options are checked too" do
+    on_exit(fn -> :persistent_term.erase(Odd) end)
+
+    for options <- [:no_list, [:title], [width: 480], [size: 480]] do
+      :persistent_term.put(Odd, options)
+      assert_raise ArgumentError, fn -> Options.new!(Odd, title: "A") end
+    end
+  end
+
   test "a wrong value or name raises, and the value is not quoted" do
     wrong = [
       title: nil,
       title: :secret,
-      title: "secret" <> <<255>>,
       title: String.duplicate("a", 513),
       size: {0, 10},
       size: {10.5, 10},
@@ -36,7 +63,13 @@ defmodule Hob.Window.OptionsTest do
       size: [10, 10],
       min_size: {10, -1},
       resizable: nil,
-      chrome: :none
+      chrome: :none,
+      place: %{x: 1, y: 1, width: 1, height: 1},
+      place: %Hob.WindowPlacement{x: "1", y: 1, width: 1, height: 1},
+      remember: true,
+      remember: "",
+      remember: 1,
+      remember: {:secret, self()}
     ]
 
     for {name, value} <- wrong do

@@ -8,6 +8,9 @@ selection,
 undo, scrolling, shaping, hit testing, and geometry mechanics without adding
 file, language, syntax, gutter, tab, completion, or IDE policy.
 
+The examples here are of a `Hob.View`. In a `Hob.Window` the events have other names and bring structs
+([Events of a window](events.md)); buffers, edits and requests are the same.
+
 Use `Hob.UI.input/1` for ordinary controlled single-line form fields. Use
 `<text_surface>` when text needs persistent Rope storage, revisioned external
 edits, native undo and redo, multiline composition, or document geometry.
@@ -37,13 +40,13 @@ Render the persistent resource directly:
 ```elixir
 <text_surface
   id="document"
-  buffer={assigns.buffer}
-  focus_request={assigns.focus_request}
+  buffer={@buffer}
+  focus_request={@focus_request}
   soft_wrap={true}
   tab_size={2}
   phx-transaction="document-transaction"
   phx-selection-change="document-selection"
-  class="grow min-h-0 p-3 bg-slate-900 text-sm"
+  class="grow min-h-0 p-3 bg-muted text-sm"
 />
 ```
 
@@ -51,6 +54,16 @@ The stable component ID retains surface interaction state across ordinary
 rerenders. The buffer owns the current Rope text, revision, selections, and
 history independently of any one mounted surface. Multiple surfaces may refer
 to the same buffer.
+
+Another buffer under the same ID is another document, as when an editor opens another file. Its text and
+its own selection are shown, scrolled to its caret, with no undo history in the surface. The keyboard stays
+where it was. Text that an input method hasn't committed yet is dropped, and a selection somebody is dragging
+ends. If the text is the same, the caret
+and the scroll position stay. That is so when a window's process crashed and its successor makes the buffer
+anew. What wasn't saved by then is gone with the old buffer.
+
+Events of the last document can still arrive after the switch. So put into the tag what the document is, as in
+`on_transaction={{:edit, file}}` in a `Hob.Window`, and don't take it from the assigns.
 
 Native editing updates the buffer before emitting `phx-transaction`, so a
 keystroke does not wait for a BEAM round trip before repainting. The event's
@@ -121,9 +134,22 @@ with different content returns a conflict, and applying against an old revision
 returns a stale-revision error. Take a fresh snapshot and reconcile application
 intent rather than silently overwriting newer text.
 
-A mounted surface observes successful external edits through the shared buffer
-revision. External transactions, undo, and redo are not echoed as local
-`phx-transaction` events.
+A mounted surface draws external edits, also if no assign of the window changed. External transactions,
+undo, and redo are not echoed as local `phx-transaction` events.
+
+Somebody can type while the application edits the same text. Both stay: what was typed is carried past the
+application's edit, and its event tells where it came to be. An undo in the surface takes back what was typed
+since the application's last edit, and never that edit. Of what was selected only that is replaced which the
+application hasn't changed meanwhile. Text that is being composed is put in when it is committed.
+
+A transaction says where the caret is afterwards. So move it along when you edit the text before it. If
+somebody has moved the caret meanwhile, theirs counts, past your edit.
+
+An edit doesn't scroll anybody away: the first line in view stays where it is. Only a caret that was in view
+is kept there. To take somebody to a place use `scroll_to`.
+
+Several surfaces can show one buffer, in several windows too. What is typed in one is drawn in the others,
+and each keeps its own caret. The buffer has the selection of the one that was used last.
 
 ## Snapshots, undo, and redo
 
@@ -156,8 +182,8 @@ A surface can act as a bounded multiline composer:
 ```elixir
 <text_surface
   id="composer"
-  buffer={assigns.draft_buffer}
-  focus_request={assigns.composer_focus_request}
+  buffer={@draft_buffer}
+  focus_request={@composer_focus_request}
   soft_wrap={true}
   auto_grow={true}
   min_lines={2}
@@ -165,7 +191,7 @@ A surface can act as a bounded multiline composer:
   submit_policy="submit"
   phx-transaction="draft-transaction"
   phx-submit="submit-draft"
-  class="w-full p-3 bg-slate-800 rounded-lg text-sm"
+  class="w-full p-3 bg-muted rounded-lg text-sm"
 />
 ```
 
@@ -198,9 +224,9 @@ To move the primary caret and reveal a logical position, update both
 ```elixir
 <text_surface
   id="document"
-  buffer={assigns.buffer}
-  scroll_to={assigns.scroll_to}
-  scroll_request={assigns.scroll_request}
+  buffer={@buffer}
+  scroll_to={@scroll_to}
+  scroll_request={@scroll_request}
 />
 ```
 
@@ -216,8 +242,8 @@ while their bounded values remain unchanged.
 ```elixir
 <text_surface
   id="document"
-  buffer={assigns.buffer}
-  geometry_ranges={assigns.geometry_ranges}
+  buffer={@buffer}
+  geometry_ranges={@geometry_ranges}
   phx-viewport-change="viewport-changed"
   phx-geometry-change="caret-changed"
   phx-range-geometry-change="ranges-changed"
@@ -261,11 +287,11 @@ language, diagnostic, completion, and product policy:
 ```elixir
 <text_surface
   id="document"
-  buffer={assigns.buffer}
-  decorations={assigns.decorations}
-  style_runs={assigns.style_runs}
-  inline_projections={assigns.inline_projections}
-  block_projections={assigns.block_projections}
+  buffer={@buffer}
+  decorations={@decorations}
+  style_runs={@style_runs}
+  inline_projections={@inline_projections}
+  block_projections={@block_projections}
 />
 ```
 

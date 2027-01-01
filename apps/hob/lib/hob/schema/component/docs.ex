@@ -58,11 +58,13 @@ defmodule Hob.Schema.Component.Docs do
   end
 
   defp option_rows(component) do
+    required = Component.required_attrs(component)
+
     attrs =
       component.attrs
       |> Enum.reject(fn {name, _type} -> name in component.public_hidden_attrs end)
       |> Enum.map(fn {name, type} ->
-        required? = required_attr?(component, name, type)
+        required? = name in required
         {name, type, required?, if(required?, do: :none, else: default(type))}
       end)
 
@@ -89,15 +91,6 @@ defmodule Hob.Schema.Component.Docs do
 
     attrs ++ events ++ slots ++ common
   end
-
-  defp required_attr?(_component, :id, _type), do: true
-
-  defp required_attr?(component, name, type),
-    do: name in component.public_required_attrs or unwrap_default(type) == :required_string
-
-  defp unwrap_default({:default, type}), do: type
-  defp unwrap_default({:default, type, _value}), do: type
-  defp unwrap_default(type), do: type
 
   defp default({:default, _type, value}), do: {:value, value}
   defp default({:default, type}), do: scalar_default(type)
@@ -135,7 +128,11 @@ defmodule Hob.Schema.Component.Docs do
   defp type_doc(:radio_options), do: "list of `t:Hob.UI.radio_option/0`"
   defp type_doc(:rich_text_runs), do: "list of `t:Hob.Text.RichRun.t/0`"
   defp type_doc(:paint_commands), do: "at most 256 bounded rectangle or line commands"
-  defp type_doc(:resource), do: "resource map"
+
+  defp type_doc(:resource),
+    do: "`t:Hob.Picture.t/0`, `t:Hob.Raster.t/0` or `t:Hob.ResourceRef.t/0`"
+
+  defp type_doc(:resource_or_id), do: "`t:Hob.Picture.t/0` or the ID of a resource"
 
   defp type_doc({:enum, values}) do
     Enum.map_join(values, ", ", &"`#{inspect(&1)}`")
@@ -149,7 +146,7 @@ defmodule Hob.Schema.Component.Docs do
   defp type_doc({:slot, :required}), do: "one named slot"
   defp type_doc({:slot, :optional}), do: "zero or one named slot"
   defp type_doc({:slot, :one_or_more}), do: "one or more named slots"
-  defp type_doc(:class), do: "`String.t()`"
+  defp type_doc(:class), do: "`t:Hob.Tailwind.classes/0`"
   defp type_doc(:style), do: "`keyword()` or `map()`"
   defp type_doc(:children), do: "list of `t:Hob.Element.child/0`"
 
@@ -186,11 +183,12 @@ defmodule Hob.Schema.Component.Docs do
   defp type_ast(:rich_text_runs), do: quote(do: [Hob.Text.RichRun.t()])
   defp type_ast(:paint_commands), do: quote(do: [map()])
   defp type_ast(:resource), do: quote(do: map())
+  defp type_ast(:resource_or_id), do: quote(do: map() | String.t())
   defp type_ast({:enum, _values}), do: quote(do: String.t())
   defp type_ast({:enum_list, _values}), do: quote(do: [String.t() | atom()])
   defp type_ast(:event), do: quote(do: String.t())
   defp type_ast({:slot, _cardinality}), do: quote(do: [Hob.UI.Overlay.slot()])
-  defp type_ast(:class), do: quote(do: String.t())
+  defp type_ast(:class), do: quote(do: Hob.Tailwind.classes())
   defp type_ast(:style), do: quote(do: keyword() | map())
   defp type_ast(:children), do: quote(do: [Hob.Element.child()])
 end

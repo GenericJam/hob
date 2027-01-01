@@ -20,7 +20,146 @@ defmodule Hob.WindowsTest do
 
   setup do
     start_supervised!({Fake, subscriber: self()})
-    %{windows: start_supervised!({Windows, native: Fake, session: %{user: :alice}})}
+    %{windows: start_supervised!({Windows, native: Fake})}
+  end
+
+  describe "light and dark" do
+    test "the app follows the system unless it says otherwise", %{windows: windows} do
+      assert {:system, colors} = Fake.theme()
+      assert Hob.Theme.none?(colors)
+      assert Windows.appearance(windows) == %{chosen: :system, drawn: :light}
+
+      assert Windows.set_appearance(windows, :dark) == :ok
+      assert {:dark, ^colors} = Fake.theme()
+      assert Windows.appearance(windows) == %{chosen: :dark, drawn: :dark}
+    end
+
+    test "the app's choice and colours are there before a window, and stay with a change" do
+      stop_supervised!(Windows)
+      opts = [native: Fake, appearance: :dark, theme_colors: %{dark: %{primary: 0x2DD4BF}}]
+      windows = start_supervised!({Windows, opts})
+      assert {:dark, %{dark: %{colors: [{"primary", 0x2DD4BF}]}} = colors} = Fake.theme()
+
+      :ok = Windows.set_appearance(windows, :system)
+      assert Fake.theme() == {:system, colors}
+    end
+
+    test "a wrong value is refused by its name", %{windows: windows} do
+      message = "the appearance must be :system, :light or :dark, got: :drak"
+
+      assert_raise ArgumentError, message, fn ->
+        Windows.start_link(native: Fake, appearance: :drak)
+      end
+
+      assert_raise ArgumentError, message, fn -> Windows.set_appearance(windows, :drak) end
+
+      assert_raise ArgumentError, ~r/^theme_colors: dark: unknown colour :primry/, fn ->
+        Windows.start_link(native: Fake, theme_colors: %{dark: %{primry: 1}})
+      end
+
+      assert {:system, _colors} = Fake.theme()
+    end
+  end
+
+  describe "an observer" do
+    test "is told of every step, what was in it and how the window is after", %{windows: windows} do
+      {:ok, a, pid} = Windows.open(windows, :a, Scripted, %{count: 1})
+      Windows.observe(windows, self())
+      Windows.observe(windows, self())
+      assert_receive {:hob_window, ^a, ^pid, {:step, %{events: [], assigns: %{count: 1}}}}
+
+      {:ok, b, _pid} = Windows.open(windows, :b, Scripted, %{count: 5})
+      assert_receive {:hob_window, ^b, _pid, {:step, %{events: [], tree: %{count: 5}}}}
+      forget_steps(windows)
+
+      events = [{:change, :count, 2}, {:change, :count, 3}]
+      :ok = Fake.inject_on_next_drain(a, events)
+      Fake.push(a, {:change, :count, 0})
+      assert_receive {:hob_window, ^a, _, {:step, %{events: [{:change, :count, 0}]}}}
+
+      assert_receive {:hob_window, ^a, _, {:step, %{events: ^events, tree: %{count: 3}} = step}}
+      assert step.assigns == %{count: 3}
+      # A Mac always has the app's own menu.
+      own = if match?({:unix, :darwin}, :os.type()), do: ["App"], else: []
+      assert Enum.map(step.menus, & &1.label) == own
+
+      send(pid, {:run, &Socket.assign(&1, :count, 4)})
+      assert_receive {:hob_window, ^a, _, {:step, %{events: [], assigns: %{count: 4}}}}
+      refute_received {:hob_window, _id, _pid, _what}
+    end
+
+    test "is told what failed before the step it was in", %{windows: windows} do
+      Windows.observe(windows, self())
+      {:ok, id, _pid} = Windows.open(windows, :a, Scripted, %{count: 1})
+      forget_steps(windows)
+
+      Fake.click(id, :unknown_tag)
+      assert_receive {:hob_window, ^id, _, first}
+      assert {:unhandled, {:click, :unknown_tag, %{modifiers: []}}} = first
+      assert_receive {:hob_window, ^id, _, {:step, %{assigns: %{count: 1}}}}
+
+      Fake.click(id, fn _socket -> raise "SECRET" end)
+      assert_receive {:hob_window, ^id, _, {:failed, :handle_info, [{:click, _, _}], failure}}
+      assert {:error, %RuntimeError{message: "SECRET"}, [_ | _]} = failure
+      assert_receive {:hob_window, ^id, _, {:step, _step}}
+
+      Fake.click(id, fn _socket -> :nothing end)
+      assert_receive {:hob_window, ^id, _, {:failed, :handle_info, _args, failure}}
+      assert failure == {:bad_return_value, :nothing}
+      assert_receive {:hob_window, ^id, _, {:step, _step}}
+
+      Fake.click(id, &Socket.assign(&1, :render, fn _assigns -> throw(:no) end))
+      assert_receive {:hob_window, ^id, _, {:failed, :render, [], {:throw, :no, _stacktrace}}}
+      assert_receive {:hob_window, ^id, _, {:step, %{assigns: assigns}}}
+      assert assigns == %{count: 1}
+
+      {:error, _reason} = Windows.open(windows, :b, Scripted, %{mount: fn _ -> exit(:no) end})
+      assert_receive {:hob_window, _id, _, {:failed, :open, [], {:exit, :no, _stacktrace}}}
+    end
+
+    test "hears of the step that closes a window, without what came after", %{windows: windows} do
+      Windows.observe(windows, self())
+      {:ok, id, pid} = Windows.open(windows, :a, Scripted)
+      forget_steps(windows)
+      close = {:click, &Socket.close_window/1, %{modifiers: []}}
+      :ok = :sys.suspend(pid)
+      for event <- [{:change, :count, 1}, close, {:change, :count, 2}], do: Fake.push(id, event)
+      :ok = :sys.resume(pid)
+      assert_receive {:hob_window, ^id, _, {:step, %{events: events, assigns: %{count: 1}}}}
+      assert events == [{:change, :count, 1}, close]
+    end
+
+    test "that has ended is forgotten", %{windows: windows} do
+      test = self()
+
+      observer =
+        spawn(fn ->
+          receive do: ({:hob_window, _, _, _} -> send(test, :told))
+        end)
+
+      Windows.observe(windows, observer)
+      monitor = Process.monitor(observer)
+      {:ok, id, pid} = Windows.open(windows, :a, Scripted)
+      assert_receive :told
+      assert_receive {:DOWN, ^monitor, :process, ^observer, _reason}
+      Fake.click(id, :info)
+      assert %{observers: []} = :sys.get_state(windows)
+      assert %{observers: []} = :sys.get_state(pid)
+    end
+
+    # A window that opens gets the focus, which is a step too.
+    defp forget_steps(windows) do
+      Windows.list(windows)
+      flush_steps()
+    end
+
+    defp flush_steps do
+      receive do
+        {:hob_window, _id, _pid, {:step, _step}} -> flush_steps()
+      after
+        0 -> :ok
+      end
+    end
   end
 
   describe "opening" do
@@ -34,14 +173,14 @@ defmodule Hob.WindowsTest do
       assert state(windows, :a).assigns == %{count: 1}
     end
 
-    test "a window stuck in mount/3 holds up no other", %{windows: windows} do
+    test "a window stuck in mount/2 holds up no other", %{windows: windows} do
       {:ok, _id, _pid} = Windows.open(windows, :other, Scripted)
       test = self()
 
       opening =
         Task.async(fn ->
           Windows.open(windows, :stuck, Scripted, %{
-            mount: fn _, socket -> {:ok, block(test, socket)} end
+            mount: fn socket -> {:ok, block(test, socket)} end
           })
         end)
 
@@ -59,10 +198,10 @@ defmodule Hob.WindowsTest do
       assert %{status: :ok, focused: true} = state(windows, :stuck)
     end
 
-    test "mount/3 can ask about other windows without waiting for itself", %{windows: windows} do
+    test "mount/2 can ask about other windows without waiting for itself", %{windows: windows} do
       {:ok, _id, _pid} = Windows.open(windows, :first, Scripted)
 
-      mount = fn _session, socket ->
+      mount = fn socket ->
         {:ok, Socket.assign(socket, :others, Enum.map(Windows.list(windows), & &1.name))}
       end
 
@@ -72,13 +211,13 @@ defmodule Hob.WindowsTest do
 
     test "fails with the reason, and the name is free again", %{windows: windows} do
       assert {:error, :no_file} =
-               Windows.open(windows, :a, Scripted, %{mount: fn _, _ -> {:error, :no_file} end})
+               Windows.open(windows, :a, Scripted, %{mount: fn _ -> {:error, :no_file} end})
 
       assert {:error, {%{exception: ArgumentError}, _stacktrace}} =
-               Windows.open(windows, :a, Scripted, %{mount: fn _, _ -> raise ArgumentError end})
+               Windows.open(windows, :a, Scripted, %{mount: fn _ -> raise ArgumentError end})
 
       assert {:error, {:bad_return_value, :mount}} =
-               Windows.open(windows, :a, Scripted, %{mount: fn _, socket -> socket end})
+               Windows.open(windows, :a, Scripted, %{mount: fn socket -> socket end})
 
       assert {:error, {%{exception: KeyError}, _stacktrace}} =
                Windows.open(windows, :a, Scripted, %{render: & &1.missing})
@@ -91,10 +230,10 @@ defmodule Hob.WindowsTest do
       assert {:ok, _id, _pid} = Windows.open(windows, :a, Scripted)
     end
 
-    test "a window that closes itself in mount/3 is never shown", %{windows: windows} do
+    test "a window that closes itself in mount/2 is never shown", %{windows: windows} do
       test = self()
 
-      mount = fn _session, socket ->
+      mount = fn socket ->
         {:ok, socket |> Socket.open_window(:instead, Scripted) |> Socket.close_window()}
       end
 
@@ -110,8 +249,9 @@ defmodule Hob.WindowsTest do
       assert Windows.open(windows, nil, Scripted) == {:error, :invalid_name}
       assert Windows.open(windows, :self, Scripted) == {:error, :invalid_name}
       assert Windows.open(windows, "", Scripted) == {:error, :invalid_name}
+      # It would be taken for a window's ID.
+      assert Windows.open(windows, 7, Scripted) == {:error, :invalid_name}
       assert Windows.open(windows, :a, "Scripted") == {:error, :invalid_module}
-      assert Windows.open(windows, :a, Scripted, [:no]) == {:error, :invalid_args}
 
       for opts <- [[:no], [size: {0, 1}], [commands: []]] do
         assert_raise ArgumentError, fn -> Windows.open(windows, :a, Scripted, %{}, opts) end
@@ -128,11 +268,11 @@ defmodule Hob.WindowsTest do
       assert Process.alive?(windows)
     end
 
-    test "a process killed in its first mount/3 is an error, not a crash to repair", %{
+    test "a process killed in its first mount/2 is an error, not a crash to repair", %{
       windows: windows
     } do
       test = self()
-      mount = fn _session, socket -> {:ok, block(test, socket)} end
+      mount = fn socket -> {:ok, block(test, socket)} end
       opening = Task.async(fn -> Windows.open(windows, :a, Scripted, %{mount: mount}) end)
       assert_receive {:blocked, pid}
       Process.exit(pid, :kill)
@@ -144,7 +284,7 @@ defmodule Hob.WindowsTest do
       windows: windows
     } do
       test = self()
-      fail = fn _session, socket -> block(test, socket) && {:error, :failed} end
+      fail = fn socket -> block(test, socket) && {:error, :failed} end
       first = Task.async(fn -> Windows.open(windows, :a, Scripted, %{mount: fail}) end)
       assert_receive {:blocked, pid}
 
@@ -172,7 +312,15 @@ defmodule Hob.WindowsTest do
       pid = spawn(fn -> :ok end)
       monitor = Process.monitor(pid)
       assert_receive {:DOWN, ^monitor, :process, ^pid, _reason}
-      assert {:error, _reason} = Fake.open(1, Options.new!([]), %{tree: nil, menus: []}, pid)
+
+      assert {:error, _reason} =
+               Fake.open(
+                 1,
+                 Map.delete(Options.new!([]), :remember),
+                 %{tree: nil, menus: [], shortcuts: []},
+                 pid
+               )
+
       assert Fake.windows() == %{}
     end
 
@@ -218,9 +366,35 @@ defmodule Hob.WindowsTest do
     end
   end
 
+  describe "the UI scale" do
+    test "is the system's text size, or the app's own number", %{windows: windows} do
+      assert_received {:hob_fake, :ui_scale, :system}
+      assert :ok = Windows.set_ui_scale(windows, 2)
+      assert_received {:hob_fake, :ui_scale, 2.0}
+      assert :ok = Windows.set_ui_scale(windows, :system)
+      assert_received {:hob_fake, :ui_scale, :system}
+
+      for wrong <- [0, -1, 1.0e-50, 0.2, 8.1, 150, "1", nil] do
+        assert_raise ArgumentError, ~r/from 0.25 to 8, .* 150 times/, fn ->
+          Windows.set_ui_scale(windows, wrong)
+        end
+      end
+    end
+
+    test "can be given as the coordinator starts" do
+      stop_supervised!(Windows)
+      start_supervised!({Windows, native: Fake, ui_scale: 1.25})
+      assert_received {:hob_fake, :ui_scale, 1.25}
+
+      assert_raise ArgumentError, ~r/UI scale/, fn ->
+        Windows.start_link(native: Fake, ui_scale: 0)
+      end
+    end
+  end
+
   describe "called from a window about itself" do
     test "open/5 and close/3 say so instead of waiting for it", %{windows: windows} do
-      ask = fn _session, socket ->
+      ask = fn socket ->
         {:ok, Socket.assign(socket, :opened, Windows.open(windows, :a, Scripted))}
       end
 
@@ -264,7 +438,7 @@ defmodule Hob.WindowsTest do
       windows: windows
     } do
       test = self()
-      mount = fn _session, socket -> {:ok, block(test, socket)} end
+      mount = fn socket -> {:ok, block(test, socket)} end
 
       for {last, name} <- [{:slow, "first"}, {:quick, "second"}] do
         {:ok, quick, _pid} = Windows.open(windows, :quick, Scripted)
@@ -317,7 +491,7 @@ defmodule Hob.WindowsTest do
       test = self()
       {:ok, agent} = Agent.start_link(fn -> false end)
 
-      mount = fn _session, socket ->
+      mount = fn socket ->
         if Agent.get_and_update(agent, &{&1, true}), do: block(test, socket)
         {:ok, socket}
       end
@@ -365,7 +539,7 @@ defmodule Hob.WindowsTest do
 
     test "goes to a window that is opening even if the one before it crashes", %{windows: windows} do
       test = self()
-      mount = fn _session, socket -> {:ok, block(test, socket)} end
+      mount = fn socket -> {:ok, block(test, socket)} end
       {:ok, a, a_pid} = Windows.open(windows, :a, Scripted)
       opening = Task.async(fn -> Windows.open(windows, :b, Scripted, %{mount: mount}) end)
       assert_receive {:blocked, pid}
@@ -402,7 +576,7 @@ defmodule Hob.WindowsTest do
       test = self()
       {:ok, agent} = Agent.start_link(fn -> false end)
 
-      mount = fn _session, socket ->
+      mount = fn socket ->
         if Agent.get_and_update(agent, &{&1, true}), do: block(test, socket)
         {:ok, socket}
       end
@@ -434,7 +608,7 @@ defmodule Hob.WindowsTest do
 
     test "is not wasted on a window that is closed while it opens", %{windows: windows} do
       test = self()
-      mount = fn _session, socket -> {:ok, block(test, socket)} end
+      mount = fn socket -> {:ok, block(test, socket)} end
       {:ok, _c, _pid} = Windows.open(windows, :c, Scripted)
       b = Task.async(fn -> Windows.open(windows, :b, Scripted, %{mount: mount}) end)
       assert_receive {:blocked, b_pid}
@@ -456,7 +630,7 @@ defmodule Hob.WindowsTest do
       {:ok, _c, _pid} = Windows.open(windows, :c, Scripted)
 
       slow = fn result ->
-        fn _session, socket ->
+        fn socket ->
           block(test, socket) && if(result == :ok, do: {:ok, socket}, else: result)
         end
       end
@@ -481,7 +655,7 @@ defmodule Hob.WindowsTest do
       windows: windows
     } do
       test = self()
-      mount = fn _session, socket -> {:ok, block(test, socket)} end
+      mount = fn socket -> {:ok, block(test, socket)} end
       {:ok, a, _pid} = Windows.open(windows, :a, Scripted)
       {:ok, _c, _pid} = Windows.open(windows, :c, Scripted)
       opening = Task.async(fn -> Windows.open(windows, :b, Scripted, %{mount: mount}) end)
@@ -527,7 +701,7 @@ defmodule Hob.WindowsTest do
       test = self()
       {:ok, agent} = Agent.start_link(fn -> false end)
 
-      mount = fn _session, socket ->
+      mount = fn socket ->
         if Agent.get_and_update(agent, &{&1, true}), do: block(test, socket)
         {:ok, socket}
       end
@@ -537,7 +711,7 @@ defmodule Hob.WindowsTest do
       %{id: id, pid: pid}
     end
 
-    test "closes it at once, though the next one is stuck in mount/3", %{
+    test "closes it at once, though the next one is stuck in mount/2", %{
       windows: windows,
       id: id,
       pid: pid
@@ -630,7 +804,7 @@ defmodule Hob.WindowsTest do
     test "goes by when a window was asked for, not by when it was ready", %{windows: windows} do
       {:ok, a, _pid} = Windows.open(windows, :a, Scripted)
       test = self()
-      mount = fn _session, socket -> {:ok, block(test, socket)} end
+      mount = fn socket -> {:ok, block(test, socket)} end
 
       Fake.click(
         a,
@@ -722,7 +896,7 @@ defmodule Hob.WindowsTest do
 
     test "a crash leaves the other windows alone, and the window comes back as it was opened",
          %{windows: windows} do
-      {:ok, a, a_pid} = Windows.open(windows, :a, Scripted, [count: 7], title: "A", size: {8, 9})
+      {:ok, a, a_pid} = Windows.open(windows, :a, Scripted, %{count: 7}, title: "A", size: {8, 9})
       {:ok, _id, b_pid} = Windows.open(windows, :b, Scripted, %{count: 0})
       Fake.click(a, &count/1)
       assert_receive {:hob_fake, :update, ^a, %{tree: %{count: 8}}, 1}
@@ -737,7 +911,10 @@ defmodule Hob.WindowsTest do
       # The window was there all the time.
       assert Enum.any?(Fake.log(a), &match?({:take_over, %{tree: %{count: 7}}}, &1))
       refute Enum.any?(Fake.log(a), &match?({:close, _dropped, _by}, &1))
-      assert Fake.windows()[a].options == Options.new!(title: "A", size: {8, 9})
+
+      assert Fake.windows()[a].options ==
+               Map.delete(Options.new!(title: "A", size: {8, 9}), :remember)
+
       assert %{pid: ^b_pid, assigns: %{count: 1}} = state(windows, :b)
       # Restarting it doesn't bring it to the front.
       assert focused(windows) == :b
@@ -801,7 +978,7 @@ defmodule Hob.WindowsTest do
     test "is given up on when the window can't be mounted again", %{windows: windows} do
       {:ok, agent} = Agent.start_link(fn -> {:ok, :first} end)
 
-      mount = fn _session, socket ->
+      mount = fn socket ->
         case Agent.get_and_update(agent, &{&1, {:error, :gone}}) do
           {:ok, _} -> {:ok, socket}
           error -> error
@@ -824,7 +1001,7 @@ defmodule Hob.WindowsTest do
       test = self()
       {:ok, agent} = Agent.start_link(fn -> false end)
 
-      mount = fn _session, socket ->
+      mount = fn socket ->
         if Agent.get_and_update(agent, &{&1, true}), do: block(test, socket)
         {:ok, socket}
       end
@@ -1282,7 +1459,7 @@ defmodule Hob.WindowsTest do
 
       Fake.click(a, &Socket.open_window(&1, :b, Scripted, %{count: 10}, title: "B"))
       assert_receive {:hob_fake, :open, b, %{tree: %{count: 10}}, 0}
-      assert Fake.windows()[b].options == Options.new!(title: "B")
+      assert Fake.windows()[b].options == Map.delete(Options.new!(title: "B"), :remember)
       await(fn -> focused(windows) == :b end)
 
       Fake.click(a, &Socket.focus_window(&1, :self))
@@ -1356,6 +1533,326 @@ defmodule Hob.WindowsTest do
     end
   end
 
+  describe "quitting" do
+    setup do
+      :ok = stop_supervised(Windows)
+      test = self()
+      options = [native: Fake, close_timeout: 200, on_quit: fn -> send(test, :quit) end]
+      %{windows: start_supervised!({Windows, options}, id: :quitting)}
+    end
+
+    # Asks the test, which answers with `{pid, answer}`.
+    defp asks(test, name) do
+      fn socket ->
+        send(test, {:asked, name, self()})
+
+        receive do
+          {:answer, answer} -> {answer, Socket.update(socket, :asked, &(&1 + 1))}
+        end
+      end
+    end
+
+    defp open_asked(windows, name, args \\ %{}) do
+      args = Map.merge(%{close: asks(self(), name), asked: 0}, args)
+      {:ok, _id, pid} = Windows.open(windows, name, Scripted, args)
+      pid
+    end
+
+    defp answer(name, answer) do
+      assert_receive {:asked, ^name, pid}
+      send(pid, {:answer, answer})
+      pid
+    end
+
+    test "asks one after the other, and closes none before all agree", %{windows: windows} do
+      test = self()
+      terminate = fn reason, _socket -> send(test, {:terminated, self(), reason}) end
+      pids = for name <- [:a, :b], do: open_asked(windows, name, %{terminate: terminate})
+      :ok = Windows.quit(windows)
+      assert_receive {:asked, :a, a}
+      refute_receive {:asked, :b, _pid}, 20
+
+      # Another quit starts nothing new.
+      :ok = Windows.quit(windows)
+      send(a, {:answer, :close})
+      assert_receive {:asked, :b, b}
+      assert [a, b] == pids
+      assert Process.alive?(a)
+      assert Enum.all?(Fake.windows(), fn {_id, window} -> window.open? end)
+      refute_received {:terminated, _pid, _reason}
+
+      send(b, {:answer, :close})
+      assert_receive :quit
+      # Everything a window has to do as it closes is done by then.
+      for pid <- pids, do: assert_received({:terminated, ^pid, :shutdown})
+      refute Enum.any?(Fake.windows(), fn {_id, window} -> window.open? end)
+      assert Windows.list(windows) == []
+      refute_received :quit
+    end
+
+    test "is called off by the first that stays, which gets the focus", %{windows: windows} do
+      [a, b, c] = for name <- [:a, :b, :c], do: open_asked(windows, name)
+      assert focused(windows) == :c
+      :ok = Windows.quit(windows)
+      assert answer(:a, :close) == a
+      assert answer(:b, :stay) == b
+      await(fn -> focused(windows) == :b end)
+      assert %{status: :ok, assigns: %{asked: 1}} = state(windows, :a)
+      assert %{assigns: %{asked: 1}} = state(windows, :b)
+      refute_received {:asked, :c, _pid}
+      refute_received :quit
+
+      # As if nobody had asked: each can still refuse to close, and all are asked again.
+      closing = Task.async(fn -> Windows.close(windows, :a) end)
+      answer(:a, :stay)
+      assert Task.await(closing) == {:error, :refused}
+      :ok = Windows.quit(windows)
+      for name <- [:a, :b, :c], do: answer(name, :close)
+      assert_receive :quit
+      for pid <- [a, b, c], do: refute(Process.alive?(pid))
+    end
+
+    test "asks a window opened meanwhile, and not one that closed by itself", %{windows: windows} do
+      a = open_asked(windows, :a)
+      b = open_asked(windows, :b)
+      :ok = Windows.quit(windows)
+      assert_receive {:asked, :a, ^a}
+      open_asked(windows, :late)
+      send(b, {:run, &Socket.close_window/1})
+      await(fn -> Windows.whereis(windows, :b) == nil end)
+      send(a, {:answer, :close})
+      answer(:late, :close)
+      assert_receive :quit
+      refute_received {:asked, :b, _pid}
+    end
+
+    test "asks the window that the last one opens as it is asked", %{windows: windows} do
+      args = %{close: asks(self(), :late), asked: 0}
+      opens = &{:close, Socket.open_window(&1, :late, Scripted, args)}
+      open_asked(windows, :last, %{close: opens})
+      :ok = Windows.quit(windows)
+      answer(:late, :stay)
+      assert %{status: :ok} = state(windows, :last)
+      refute_received :quit
+    end
+
+    test "opens no window any more once it closes them", %{windows: windows} do
+      test = self()
+
+      terminate = fn _reason, _socket ->
+        send(test, {:ending, self()})
+        receive(do: (:go_on -> :ok))
+      end
+
+      asked = Windows.open(windows, :a, Scripted, %{terminate: terminate})
+      assert {:ok, _id, _pid} = asked
+      other = %{terminate: fn _reason, _socket -> :ok end}
+      {:ok, _id, _pid} = Windows.open(windows, :b, Scripted, other)
+      :ok = Windows.quit(windows)
+      assert_receive {:ending, ending}
+
+      log =
+        capture_log(fn ->
+          # A new name, and that of a window which is closing.
+          assert Windows.open(windows, :new, Scripted) == {:error, :closed}
+          again = Task.async(fn -> Windows.open(windows, :a, Scripted) end)
+          options = Hob.Window.Options.new!([])
+          request = {:open_window, :asked_for, Scripted, %{}, options}
+          send(windows, {:hob_window_request, request})
+          assert Windows.whereis(windows, :asked_for) == nil
+          send(ending, :go_on)
+          assert Task.await(again) == {:error, :closed}
+          assert_receive :quit
+        end)
+
+      assert log =~ "window :asked_for"
+      assert log =~ "did not open: the app is quitting"
+      # This one went on, so windows open again.
+      assert {:ok, _id, _pid} = Windows.open(windows, :new, Scripted)
+    end
+
+    test "is possible with a stuck window though windows have for ever to close" do
+      :ok = stop_supervised(:quitting)
+      test = self()
+      options = [native: Fake, close_timeout: :infinity, on_quit: fn -> send(test, :quit) end]
+      windows = start_supervised!({Windows, options}, id: :patient)
+      stuck = open_asked(windows, :stuck)
+
+      log =
+        capture_log(fn ->
+          :ok = Windows.quit(windows)
+          assert_receive {:asked, :stuck, ^stuck}
+          # The question is given up after 5 s; then quitting asks nobody.
+          Process.sleep(5_500)
+          refute_received :quit
+          :ok = Windows.quit(windows)
+          assert_receive :quit, 7_000
+        end)
+
+      assert log =~ "did not answer in time whether the app may quit"
+      refute Process.alive?(stuck)
+
+      # One that takes long to save is waited for, and named.
+      saves = fn _reason, _socket -> receive(do: (:saved -> :ok)) end
+      {:ok, _id, saving} = Windows.open(windows, :saving, Scripted, %{terminate: saves})
+
+      log =
+        capture_log(fn ->
+          :ok = Windows.quit(windows)
+          Process.sleep(5_500)
+          refute_received :quit
+          assert Process.alive?(saving)
+          send(saving, :saved)
+          assert_receive :quit
+        end)
+
+      assert [_] = Regex.scan(~r/can't quit yet: terminate\/2 .* in :saving/, log)
+    end
+
+    test "goes on without a window that closes or crashes as it is asked", %{windows: windows} do
+      crash = fn _socket -> exit(:kill_me) end
+      dies = fn _socket -> Process.exit(self(), :kill) end
+      closes = &{:close, Socket.close_window(&1)}
+      for {name, fun} <- [a: dies, b: closes], do: open_asked(windows, name, %{close: fun})
+      open_asked(windows, :last)
+      :ok = Windows.quit(windows)
+      answer(:last, :close)
+      assert_receive :quit
+
+      # One whose handle_close/1 only fails stays, as with its close button.
+      open_asked(windows, :fails, %{close: crash})
+      :ok = Windows.quit(windows)
+      refute_receive :quit, 50
+      assert %{status: :ok} = state(windows, :fails)
+    end
+
+    test "is given up for a window that doesn't answer, and does without it the next time", %{
+      windows: windows
+    } do
+      a = open_asked(windows, :a)
+      stuck = open_asked(windows, :stuck)
+
+      log =
+        capture_log(fn ->
+          :ok = Windows.quit(windows)
+          answer(:a, :close)
+          assert_receive {:asked, :stuck, ^stuck}
+          await(fn -> focused(windows) == :stuck end)
+          Process.sleep(300)
+        end)
+
+      assert log =~ "did not answer in time whether the app may quit"
+      assert Process.alive?(a) and Process.alive?(stuck)
+      refute_received :quit
+
+      :ok = Windows.quit(windows)
+      answer(:a, :close)
+      assert_receive :quit, 2_000
+      refute Process.alive?(stuck)
+    end
+
+    test "asks one again that has answered late", %{windows: windows} do
+      late = open_asked(windows, :late)
+      :ok = Windows.quit(windows)
+      assert_receive {:asked, :late, ^late}
+      Process.sleep(300)
+      send(late, {:answer, :close})
+      assert %{status: :ok, assigns: %{asked: 1}} = state(windows, :late)
+      refute_received :quit
+      :ok = Windows.quit(windows)
+      answer(:late, :stay)
+      assert %{status: :ok, assigns: %{asked: 2}} = state(windows, :late)
+      refute_received :quit
+    end
+
+    test "of the system asks each window, and answers yes when all is done", %{windows: windows} do
+      a = open_asked(windows, :a)
+      b = open_asked(windows, :b)
+      send(windows, {:hob_quit, :system, 60_000})
+      answer(:a, :close)
+      assert_receive {:asked, :b, ^b}
+      refute_received {:hob_fake, :quit_answer, _answer}
+      send(b, {:answer, :close})
+      assert_receive {:hob_fake, :quit_answer, :yes}
+      assert_received :quit
+      refute Process.alive?(a) or Process.alive?(b)
+    end
+
+    test "of the system is told no as soon as one stays", %{windows: windows} do
+      for name <- [:a, :b], do: open_asked(windows, name)
+      send(windows, {:hob_quit, :system, 60_000})
+      answer(:a, :stay)
+      assert_receive {:hob_fake, :quit_answer, :no}
+      assert %{status: :ok} = state(windows, :a)
+      refute_received {:asked, :b, _pid}
+
+      # The user's own quit has nothing to answer.
+      :ok = Windows.quit(windows)
+      answer(:a, :stay)
+      assert %{assigns: %{asked: 2}} = state(windows, :a)
+      refute_received {:hob_fake, :quit_answer, _answer}
+    end
+
+    test "of the system goes on without a stuck window, and still hears the others", %{
+      windows: windows
+    } do
+      stuck = open_asked(windows, :stuck)
+      open_asked(windows, :b)
+      started = System.monotonic_time(:millisecond)
+      send(windows, {:hob_quit, :system, 1_000})
+      assert_receive {:asked, :stuck, ^stuck}
+      answer(:b, :stay)
+      assert_receive {:hob_fake, :quit_answer, :no}
+      assert Process.alive?(stuck)
+
+      send(windows, {:hob_quit, :system, 1_000})
+      answer(:b, :close)
+      assert_receive {:hob_fake, :quit_answer, :yes}, 5_000
+      refute Process.alive?(stuck)
+      # Once for the first quit's share, and the second one doesn't ask it.
+      assert System.monotonic_time(:millisecond) - started < 10_000
+    end
+
+    test "of the system takes over one of the user's", %{windows: windows} do
+      stuck = open_asked(windows, :stuck)
+      :ok = Windows.quit(windows)
+      assert_receive {:asked, :stuck, ^stuck}
+      send(windows, {:hob_quit, :system, 100})
+      assert_receive {:hob_fake, :quit_answer, :yes}
+      assert_received :quit
+      refute Process.alive?(stuck)
+    end
+
+    test "without a window just stops, and in a test only says so", %{windows: windows} do
+      :ok = Windows.quit(windows)
+      assert_receive :quit
+
+      :ok = stop_supervised(:quitting)
+      windows = start_supervised!({Windows, native: Fake}, id: :developing)
+
+      log =
+        capture_log(fn ->
+          :ok = Windows.quit(windows)
+          assert Windows.list(windows) == []
+        end)
+
+      assert log =~ "which ends the app, but not in iex and in tests"
+      :ok = stop_supervised(:developing)
+
+      # Whatever the app asks for, a test's VM goes on.
+      windows = start_supervised!({Windows, native: Fake, on_quit: :stop}, id: :stops)
+
+      log =
+        capture_log(fn ->
+          :ok = Windows.quit(windows)
+          assert Windows.list(windows) == []
+        end)
+
+      assert log =~ "which ends the app, but not in iex and in tests"
+      assert_raise ArgumentError, fn -> Windows.start_link(native: Fake, on_quit: :halt) end
+    end
+  end
+
   describe "stopping the coordinator" do
     test "waits for every window's terminate/2 and keeps its own reason", %{windows: windows} do
       test = self()
@@ -1396,8 +1893,9 @@ defmodule Hob.WindowsTest do
     end
 
     test "is given longer by its supervisor than it gives its windows" do
-      assert %{shutdown: 10_000} = Windows.child_spec(native: Fake)
-      assert %{shutdown: 65_000} = Windows.child_spec(native: Fake, close_timeout: 60_000)
+      # Once for the windows, and once for the tasks that outlive them.
+      assert %{shutdown: 15_000} = Windows.child_spec(native: Fake)
+      assert %{shutdown: 125_000} = Windows.child_spec(native: Fake, close_timeout: 60_000)
       longest = Windows.child_spec(native: Fake, close_timeout: 0xFFFFFFFF)
       assert longest.shutdown == 0xFFFFFFFF
       assert %{shutdown: :infinity} = Windows.child_spec(native: Fake, close_timeout: :infinity)
@@ -1436,7 +1934,8 @@ defmodule Hob.WindowsTest do
     :ok = stop_supervised(Windows)
 
     for fail <- [call, message] do
-      {:ok, windows} = GenServer.start(Windows, native: Fake, session: %{token: secret})
+      options = [native: Fake, dev_warnings: false]
+      {:ok, windows} = GenServer.start(Windows, options)
       {:ok, id, _pid} = Windows.open(windows, :a, Scripted, %{secret: secret})
       monitor = Process.monitor(windows)
       :sys.replace_state(windows, &put_in(%{&1 | wanted: broken}.windows[id].status, :opening))
@@ -1452,9 +1951,9 @@ defmodule Hob.WindowsTest do
     end
   end
 
-  test "what OTP prints of the coordinator holds no arguments and no session" do
+  test "what OTP prints of the coordinator holds no arguments" do
     secret = "SECRET-ARGUMENT"
-    options = [native: Fake, session: %{token: secret}]
+    options = [native: Fake]
     :ok = stop_supervised(Windows)
     windows = start_supervised!({Windows, options}, id: :secretive)
     {:ok, _id, _pid} = Windows.open(windows, :a, Scripted, %{secret: secret}, title: secret)
@@ -1644,14 +2143,16 @@ defmodule Hob.WindowsTest do
     :hob_window_failed,
     :hob_window_closed,
     :hob_window_request,
+    :hob_close_clicked,
     :hob_close_asked,
     :hob_close_refused,
     :hob_window_crashed,
     :hob_close_request,
     :hob_focus,
+    :hob_tasks_ended,
     :EXIT
   ]
-  @from_itself [:close_timeout, :kill, :ack]
+  @from_itself [:close_timeout, :unanswered, :kill, :ack]
   @from_this_test [:system]
 
   # How a trace shows a `receive` that timed out; nothing was sent.

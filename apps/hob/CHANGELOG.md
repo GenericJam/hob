@@ -2,8 +2,355 @@
 
 ## Unreleased
 
+### Added
+
+- `open_url/3`, `open_file/3` and `show_file/3` in a `Hob.Window` open a link or a file in the program the
+  system has for it, and show a file in the file manager. With `tag: :export` the answer comes as
+  `{:open_file, :export, :ok | {:error, reason}}`. Only `https`, `http` and `mailto` are opened unless the
+  app names more, and no programs without `programs: true`. `Hob.Test` has `opened/1` and `fail_open/3`.
+  (#169)
+- In a test an element is named by keywords, in every helper the same: `click(window, text: "Save")`,
+  `change(window, [id: "name"], "Ada")`, `text(window, id: "status")`. `text:` is a part of what it says, or a
+  regex. If several fit or none does, the message lists those there are. New is
+  `has_element?(window, id: "status", text: "Saved")`, and `find`, `find!`, `all` and `path` of `Hob.Tree` take a
+  window as well as a tree. `find(window, id: "save")` gave `nil` whatever was in the window. (#83)
+- In a test with `use Hob.Test` the words of `Phoenix.LiveViewTest`, such as `render_click` or `element`, raise and
+  name hob's, and so do `render(window)` and `"#add"`. The guide
+  [Application tests](https://hob.hexdocs.pm/application-tests.html) has a table. (#83)
+- `use Hob.Windows, otp_app: :notes, name: "Notes", id: "com.example.notes"` makes the module that says who
+  the app is, as an `Ecto.Repo` is for a database. The menus, the system, `mix hob.doctor`, `mix hob.icon`
+  and `mix hob.gen.flow_test` take it from there, and a release has it too. (#67, #83)
+- `{Hob.Storage, repo: Notes.Repo, windows: Notes.Windows, then: [...]}` updates the database, starts the repo and
+  then the children in `then:`. If the data can't be used, it opens a window that says why and what the person
+  can do. Every app had to write that itself, with the last settings saved as it stops. (#141)
+- An update of the database that takes longer than a second shows a window, "Your data is being updated", with the
+  step it is at. Before, nothing was on the screen until it was done. `Hob.Storage.migrate/2` takes `:on_step`. (#161)
+- `open:` of `Hob.Windows` lists the windows to open first. They come back after a crash of `Hob.Windows`,
+  which left the app running with nothing to see. (#67, #83)
+- `start_async(socket, name, fun, on_close: :finish)` for a task that writes something: it runs to its end
+  though its window closes or crashes, and the app quits only then. Those with one name run one after the
+  other. In development the log names a task that was cut off with its window, and `Hob.Test` has
+  `ended_tasks/1`. (#142)
+- `open_files/3`, `open_folders/3` and `save_file/3` in a `Hob.Window` show the system's dialog. The
+  answer comes as `{:open_files, tag, answer}` with `{:ok, paths}`, `:cancelled` or `{:error, reason}`,
+  and the window goes on meanwhile. `announce/3` has screen readers say a text. `Hob.Test` has
+  `answer_dialog/3` and `announced/1` for them. (#65)
+- Those dialogs take `types: [{"Pictures", ["png", "jpg"]}]` and `start: folder`. (#114)
+- The key of a menu item of a `Hob.Window` no longer repeats while it is held, unless the item has
+  `repeat: true`. (#65)
+- An app of `Hob.Windows` is light or dark as the system is, and changes with it. `appearance: :light` or
+  `:dark` fixes it, and `Hob.Windows.set_appearance/2` changes it. `theme_colors:` has the app's own
+  colours. A window with fixed light colours may need `appearance: :light`. (#109)
+- Colours with a name: `bg-background`, `text-muted-foreground`, `border-border` and the others of
+  `Hob.Theme`, also with an opacity and after `hover:`. They change with the theme without a new
+  `render/1`. (#109)
+- `dark:` before a class has it count only while the app is drawn dark: `dark:bg-slate-900`, `dark:hidden`,
+  `dark:hover:bg-slate-800`. It takes every class but `group`. In a tree without it nothing is slower. `Hob.Test` and
+  the inspector show the tree of the mode that is drawn. (#109)
+- Icons: `<.icon name="trash" class="size-4" />` after `import Hob.UI`, with every name of Lucide, and
+  `file="priv/icons/logo.svg"` for the app's own. They have the colour of the text around them, also under the
+  pointer and in the dark. A wrong name, and a file that can't be drawn in one colour, is a compile error. A
+  `label` is for screen readers, which aren't told of an icon without one. (#123)
+- `icon: "trash"` draws an icon beside an item of `menus/1`, or a submenu, on all three systems. (#123)
+- `Hob.Icon.from_file/1`: the app's own file as an icon for a control. (#123)
+- `Hob.Template.Control` has `:icons` and `:icon_files`, for packages whose controls take an icon. (#123)
+- In development the log names a background like `bg-white` on which a text without a colour, or a control, can't be
+  read once the system is dark, or light. (#109)
+- `Hob.Test` has `system_appearance/2` and `appearance/1`, and `tree/1` and the inspector say what a named
+  colour is now. (#109)
+- The app ends when its last window is closed. On macOS it stays, and a click on the Dock opens the first
+  windows again. `:on_last_window_closed` of `Hob.Windows` changes it. (#67)
+- `Hob.Windows.reopen/1` and `reopen/0` open the windows of `open:` that aren't open. (#67)
+- `config :hob, :stay_running, true` keeps the VM running after Quit and after the last window, for a program
+  that runs the app. (#67)
+- `Hob.Windows.list/2` has the status `:restarting`, and a window whose process has just died is no longer
+  missing from it, nor from the inspector. (#67)
+- A window whose process hangs can be closed. If it doesn't answer its close button within 5 seconds, the
+  user is asked whether to wait or to close it. (#67)
+- `Hob.Windows.list/2` has the status `:not_responding`, while the user is asked that. (#67)
+- `shortcuts/1`: a window's shortcuts described from its assigns. Each sends a click with its
+  tag, and so does the shortcut of a menu item. (#62)
+- A window is told when the system goes dark, when it is minimized, maximized or fullscreen, and
+  where it is. Opened with `remember: :main` it comes back where it was, and as large as it was at
+  any UI scale; the name can be any term a window's name can be. (#17, #62)
+- A focused text field keeps all its editing keys, word movement too, whatever shortcut or command
+  has them. On a dark Linux desktop the first window is dark from the start.
+- `Hob.Socket.focus/2` gives an element the focus by its `id`. In development the log names an `id`
+  that isn't there. (#83)
+- `Hob.Windows.quit/1` asks every window whether the app may stop, and stops it if all agree. (#67)
+- Windows show the menus of `menus/1`: in a bar with letters for Alt on Windows and Linux, and in the
+  system's menu bar on a Mac. (#65)
+- While a dialog is open in a `Hob.Window`, its shortcuts and the menu items that send a click rest.
+  `in_dialog: true` keeps one. (#65)
+- `Hob.Test` has `press_shortcut/2`, `focused/1` and `quit_app/2` for a `Hob.Window`, and `Hob.Inspector.menus/2` and
+  `menu/3` take its menus. (#65)
+- `Hob.Picture`: a picture as a value, for `img` in a `Hob.Window`. Any process makes one, any window
+  shows it, and it is freed when nobody holds or shows it. (#64) A large one is drawn in tiles, a few
+  each frame, so no window waits for it. (#107)
+- The windows of `Hob.Windows` are drawn at the text size the user has set for all apps, and follow it.
+  `Hob.Windows.set_ui_scale/2` and the option `:ui_scale` give an app a setting of its own. (#64)
+- `Hob.Stream.open/2`: a stream for the windows of `Hob.Windows`. (#64)
+- The windows of `Hob.Window` are on the screen: `Hob.Native.GPUI` in `hob_native` shows them. A window
+  stays on the screen while its process is restarted. What it can't do yet is refused by name. (#12)
+- `on_click={tag}` and `on_change={tag}` in `~HOB`, with any term as the tag.
+- `use Hob.Window, title: "To-do", size: {420, 560}`: the options of `Hob.Window.Options` are the
+  window's own, and what it is opened with wins. They were ignored. Any other option is a compile
+  error that names the right ones. (#83)
+- `use Hob.Window` imports what `Hob.Socket` has for a socket: `assign`, `update`, `assign_new`,
+  `start_async`, `cancel_async`, `open_window`, `focus_window` and `close_window`. (#83)
+- A window's name is any term, such as `{:details, id}`, but no integer, which is a window's ID. (#83)
+- Every event of every element reaches a `Hob.Window`, each under its own name: `on_submit={tag}` arrives as
+  `{:submit, tag, text}`, and so do `on_range`, `on_drop`, `on_transaction` and the others. The guide
+  "Events of a window" has the table. (#63)
+- `<list>` and `<item>` can be dragged and take a drop, as a `<div>` can: `drag_id`, `on_drop` and the
+  others, or `phx-item-drop` in a `Hob.View`. (#63)
+- `Hob.Test.open_window!/3` opens a window in a test, without a screen or drawn by GPUI. `click/3`,
+  `change/4`, `assigns/2`, `tree/2` and others take it, and a callback that raises fails the
+  test. `Hob.Windows.observe/2` tells a tool what the windows handle. (#66)
+- `Hob.Inspector`, `mix hob.inspect`, the MCP server, flows and traces take a `Hob.Windows` as they
+  take a `Hob.Runtime`. Windows are found by name too, a busy one says so and holds up no other, and
+  `Hob.Native` has two optional functions for it, `tools/0` and `tool/3`. (#66)
+- In a `Hob.Window` an `id`, a `drag_id` and the `value` of a choice may be any bytes, as the name of a file
+  on Linux is. They come back as they were. They raised if they weren't UTF-8, and still do in a
+  `Hob.View`. (#93)
+
+### Changed
+
+- An image whose pixels take more than 256 MiB is refused before memory is taken for it, with
+  `{:error, :too_large}`. `Hob.Image` said `:invalid_image` for some of these and made others.
+  `Hob.Raster.new/4` raises for one, and `Hob.Stream.push/3` refuses such a frame. (#64)
+- A name that a control of `Hob.UI` or `Hob.UI.Overlay` doesn't have is a compile error at its line, as it is
+  for a lowercase tag: `a <UI.button> has no on_clck; did you mean on_click?`. So are an unknown slot, and a
+  control without an attribute, event, slot or content it can't be without. They raised when the window was
+  drawn. So did these, which are compile errors too: text beside the slots of a dialog, or inside a control
+  that shows none, two `<:content>`, and `on_change` with `phx-change` or `label=` with text if both values
+  stand in the template. Other values are still checked when the window is drawn. (#83)
+
+  **What an app may notice:** some names did nothing, and nobody heard of it. They are compile errors now:
+  `children=` on a control (put `{@children}` between the tags), `text=` on a tooltip, and on a slot any name
+  but `id`, `class`, `style`, and `value`, `disabled` and `checked` of a menu's `<:item>`.
+- A package with controls of its own gets the same: `Hob.Template.Control`. (#83)
+- **What an app may notice:** in a `Hob.Window` an event has one name, `on_click={tag}`. `phx-click="save"` is a
+  compile error there, on lowercase tags and controls, and so is `on_click` in a `Hob.View`. Both say what to
+  write. `phx-click` worked in a window, and arrived as `{:click, "save", info}`. A function component of
+  another module may be drawn by both, so there it is refused when it is drawn. If one stands in a window's
+  module and a view draws it, or the other way round, put it into a module of its own. (#83)
+- `<.card class="p-4" />` gives your component `@class`, as `class={"p-4"}` did, also on a slot. It was turned into
+  `@style`, so `@class` raised, or was lost if the component gave it a default. What a template writes now
+  reaches a function component as it is. `children=` on one is a compile error: what stands between the tags
+  always took its place. (#83)
+- A tag of HTML that hob doesn't have is refused with what to write in its place (`<p>`, `<h1>`, `<input>`,
+  `<a>`, `<form>` and others), and with the tags there are. (#83)
+- `overflow-y-auto`, `overflow-x-auto`, `overflow-auto` and those with `-scroll` make an element scroll, as in a
+  browser. Without an `id` it keeps its position, also when something before it comes or goes, and so does a
+  `<scroll>`, which went back to the top. `overflow-x-hidden` and `overflow-y-hidden` cut off one way. (#83)
+- Of two scrolling elements, one in the other, the wheel moves the inner one until it is at its end. It moved
+  both at once.
+- A wheel that turns sideways doesn't move a `<scroll>` up and down any more, as in a browser: with Shift held, or
+  on a touchpad.
+- `underline`, `line-through`, `no-underline`, `italic` and `not-italic`, and the first three in a state too:
+  `hover:underline`. (#83)
+- More classes of Tailwind: a border on one side (`border-b`, `border-t-2`) and of any width, `border-dashed`, corners
+  by themselves (`rounded-t-lg`), `shadow-sm` to `shadow-2xl`, `mx-auto` and negative margins, `space-x` and `space-y`,
+  `grid-cols-3`, `col-span-2` and their like, `self-end`, `aspect-square`, `line-clamp-2`, `text-4xl`, `max-w-md`, `leading-6`,
+  lengths in `rem`, and more cursors. The guide "Layout, styling and presentation" has them all. (#83)
+- A border without a colour has the theme's in a `Hob.Window`, light and dark, and was invisible. It still is in a
+  `Hob.View`. (#83)
+- **What an app may notice:** the outermost element of a `Hob.Window` fills the window, as with `w-full h-full`. So
+  `flex-1` and `overflow-y-auto` in it work, and its background reaches the edges. A size of its own stays:
+  `h-auto` is as it was. In a row (`flex`) its children become as high as the window too, and `items-center` is
+  the middle of the window; `items-start` or `h-auto` keep a tool bar at the top. (#83)
+- In development the log says once if the content of a `Hob.Window` is larger than the window and nothing scrolls:
+  by how much, and which element to give `overflow-y-auto`. Before, the rest was out of reach without a word. (#83)
+- **What an app may notice:** `rounded-sm` is 4 pixels, as in Tailwind 4, and was 2. What was `rounded-sm` is
+  `rounded-xs`. (#83)
+- A component that `Hob.UI` doesn't have, as `<Hob.UI.row>` or `<UI.Button>`, is a compile error that says what to
+  write. Elixir only warned, and the window raised. (#83)
+- A class that stands in a template and that hob doesn't know is a warning of the compiler, at its line:
+  `hob has no class uppercase: write String.upcase(...)`. Each text in a
+  list or a condition is looked at, on lowercase tags and controls. On your own component `class` may be
+  anything. A class that is only known when the window is drawn is logged as
+  before, in the same words. `config :hob, :unknown_classes` can be `:keep` or `:error` for both, and holds
+  for the packages you use too. (#83)
+- The README and the guide "Your first application" begin with a `Hob.Window`. `Hob.Application` and
+  `Hob.View` are described after it. (#83)
+- The guides about templates, forms, collections, files and text show a `Hob.Window`. What is different in a
+  `Hob.View` stands at the end of each. The learning examples are windows too, and those with a `Hob.View` are
+  in `examples/with_views`. (#83)
+- `on_click` and `on_change` on an element of a `Hob.View` raise when it is rendered. They are for
+  a `Hob.Window`; a view got an event it couldn't read, or none.
+- A control given without an event it needs, or with one it doesn't have, raises
+  `Hob.Element.RefusedError`, which names both. It was an `ArgumentError`.
+- `handle_event/3` in a `Hob.Window` is a compile error that shows the right form, and so are
+  `handle_window_event/3`, `handle_params/3`, `handle_call/3`, `handle_cast/2` and
+  `handle_continue/2`. Nothing ever called them. (#83)
+- The arguments of `Hob.Windows.open/5` are a map, as those of `Hob.Socket.open_window/5` were. Anything
+  else raises. In a keyword list there, options such as `title:` were lost among the assigns. (#83)
+- Outside production the log tells a window's failure in full, where it said `:redacted` or "message
+  withheld", and the exception `Hob.Windows.open/5` returns has its message. Its shape is the same as in
+  production. In a production log a window's name is now reduced to its atoms. `:dev_warnings` decides,
+  and raises if it isn't a boolean. (#83)
+- `Hob.Windows.open/5` returns a `Hob.Element.RefusedError` as it is, no longer wrapped. (#83)
+- `@name` in `~HOB` is `assigns.name`, as in HEEx: in text, attributes, `:if`, `:for`, `:key`, components,
+  slots and `<%= %>`. It was a module attribute, so the text stayed empty. `assigns.name` works as before.
+
+  **What an app changes:** a template that read a module attribute, as in `{@colours}`, calls a
+  function (`defp colours, do: @colours`, then `{colours()}`) or gets it as an assign. Otherwise it
+  raises, or doesn't compile where there is no variable `assigns`.
+- A name that isn't in the assigns raises `Hob.Template.MissingAssignError`, with the names that are and the
+  nearest one. The log of a `Hob.Window` shows it.
+- A template that reads no assign no longer causes the warning that `assigns` is unused.
+- `<.name>` finds an imported function, so `<.button>` works after `import Hob.UI`, and a private one of the
+  module. It looked for a public function of the module only. When there is none, the compile error names
+  the module that has it, or the nearest name. (#83)
+- White space in the text of a template follows the rule of HTML: between two texts it is one space, a line
+  break too, and at the ends and beside an element it is nothing. In a `<text>` and a `<span>` it is a space
+  beside an element too. `{@first} {@last}` had no space.
+
+  **What an app may notice:** a text written over several lines is one line now. Put a line break
+  that should be drawn into an expression, as in `{"one\ntwo"}`.
+- `class` takes lists, nested, with `nil` and `false` left out, as in HEEx, on elements, controls, slots and
+  `UI.field`. A list was passed on and no style was applied. Any other value that isn't text raises. (#83)
+- `style=` wins over `class`, always. Beside a `class="..."` it lost. `style={nil}` and `style={%{...}}` work
+  beside any class.
+- An attribute that a lowercase tag doesn't have is a compile error, with the nearest name or the tags that
+  have it. It was ignored in silence. `data-*`, `aria-*` and `phx-value-*` say what hob has in their place.
+- A value of the wrong shape in an attribute of a lowercase tag raises, as a `phx-click` that is an atom.
+  It was ignored in silence.
+- An `id` may be an integer, on lowercase tags and controls: `id={note.id}`. It becomes its text, and
+  `Hob.Test` and `Hob.Inspector` find the element by either. The attributes that name an id take an
+  integer too, as `selected`, `reveal`, `expanded`, `parent_id` and `scroll_to`.
+- `&lt;`, `&gt;`, `&amp;`, `&quot;`, `&#39;`, `&apos;` and `&nbsp;` in the text of a template and in quoted
+  attributes are the characters they stand for. They were shown as written, though the error about a `<`
+  in text advises `&lt;`. What an expression returns stays as it is.
+- `<!-- a comment -->` in a template draws nothing. It was shown.
+- `nil` between the tags shows nothing, as in HEEx. In a `<text>` it showed "nil", and in a `<div>` the
+  window refused the whole tree, as it did for a number there. A value that can't be shown raises and says
+  what to write.
+- `<div {@rest}>` is a compile error; the attributes were ignored.
+- The message about a value of the wrong shape says what kind of value it is, not the value, which can be the
+  user's.
+- A text that is shown may hold any bytes, as the name of a file does: `\uFFFD` is drawn for what isn't
+  UTF-8. That goes for texts, labels, names for screen readers, values of fields and titles of windows. It
+  ended a `Hob.View`'s app. An ID or an event's name that isn't UTF-8 raises
+  `Hob.Element.RefusedError`, which names the attribute. (#63)
+- Up to 100,000 files can be dropped at once, and their paths are binaries that needn't be UTF-8. More than
+  64, or one such path, was refused without a word. A drop or a paste of more than that, or than 16 MiB,
+  isn't given, and `Hob.Transfer.Payload` says so in `refused`; a paste of more than 1 MiB looked like an
+  empty clipboard. Copied files are in `external_paths` of a paste on macOS and Windows. (#63)
+- The `name` of a file picked with `phx-file-read` is the system's own bytes, and needn't be UTF-8 on
+  Linux. What wasn't came as `\uFFFD`, so it wasn't the file's name. (#63)
+- `use Hob.Test` without `native:` no longer imports the helpers that only a native UI has: `press`,
+  `type`, `hover`, `focus`, `scroll`, `drag`, `resize`, `bounds`, `settle`, `advance`, `accessible` and
+  `aria_snapshot`. They clashed with a test's own helpers of these names. (#83)
+- In a `Hob.Window`, a dialog, popover or menu with a trigger and without `on_change` raises
+  `Hob.Element.RefusedError`. It never opened. (#66)
+- `find!` of `Hob.Tree` raises if several elements fit. It took the first, as `find` does. (#83)
+- `find`, `find!`, `all` and `path` raise for an attribute or a type that no element can have, for a value of
+  another kind, as `id: :save` or `disabled: "true"`, for no keywords at all, and for what is neither a window nor
+  a tree, as `nil`. They found nothing, so a test that something isn't there passed. (#83)
+- In `click/3`, `change/3`, `dispatch/2` and the others for a `Hob.Window` a list of keywords names an element. An app
+  with the tag `[sort: :name]` writes `click(window, on_click: [sort: :name])`. (#83)
+- `text/1` has the labels of tabs, of a radio group's options and of the chosen option of a select or combobox, and
+  the text of a `code_line` and a `rich_text`. (#83)
+- `use Hob.Test` imports new names: `open_window!`, `window!`, `close_window`, `text`, `has_element?`, `await_window`,
+  `await_async`, `press_shortcut`, `focused`, `quit_app`, `answer_dialog` and
+  `announced`. A test module with a function `text/1` of its own no longer compiles. Leave the
+  helper out: `use Hob.Test, except: [text: 1]`. The same goes for `text/2` and `has_element?/2`, with
+  `except: [text: 2, has_element?: 2]`. (#66, #83)
+
 ### Fixed
 
+- A window that crashed and came back hears the answer to a dialog for files it opens at once. The answer was
+  lost if it came before the window was drawn again. (#197)
+- `Hob.Storage` on Windows: a database that another program has open can't be replaced there, and the person read
+  that the app may not write to the folder. Now hob tries for two seconds, for a virus scanner that holds it for a
+  moment, and then says that the data is in use. (#162)
+- A database or a copy whose path is too long for SQLite was called a fault of the update. Now the problem is
+  `:unreadable`. (#162)
+- A very large text size, such as `text-[99999px]`, ended the program with all its windows. A text is drawn at 2,000
+  points at most now, with the UI scale counted in, and the first larger one is told on standard error. A very high `ui_scale` of a display did the same. (#155)
+- What gets the focus by Tab or another key, or by `Hob.Socket.focus/2`, is scrolled into view. The focus
+  could be where nobody saw it. (#156)
+- `Hob.Test.click/2` and `hover/2` on an element out of view scroll to it, or raise if nothing can
+  bring it into view. They did nothing and said nothing. (#156)
+- The inspector reaches a target in a list that is itself out of view in another list. (#156)
+- F5 and the other function keys reach their shortcut while a text field has the focus, also those of a
+  `Hob.Command`. They did nothing there. (#152)
+- On Linux, screen readers are told that a button, a tab, a tree, an item of a menu or the sidebar, the head
+  of an accordion or a row is disabled. AccessKit's adapter said it of some kinds of control only. And the
+  trigger of a disabled `UI.Overlay.dropdown_menu` and a `UI.button` with `loading` say it on all systems. (#124)
+- Screen readers aren't told of what is `hidden` or `invisible`, nor of what is in it. With `invisible
+  group-hover:visible` they are, since it can be clicked. (#125)
+- `Hob.Test` refuses a click on a control of `Hob.UI` with `invisible group-hover:visible`. Controls take no
+  state styles, so nobody ever sees it. (#125)
+- The inspector says of a control in a disabled list or accordion that it is enabled, since it takes its
+  clicks, and of a `UI.button` with `loading` that it isn't. An agent could not click the one and tried the
+  other. (#96)
+- `UI.code_viewer` and its lines are in the inspector's layout and found by their ids, as other lists. Tests
+  with `native:` find the viewer by its id. (#96)
+- A click of the inspector scrolls to its target once what covered the list is gone, as a select that was
+  closing. It gave up after twenty turns of the wheel, in less than half a second, and waited out its time. (#91)
+- `aria_snapshot` says of a tree's branches whether they are open. (#75)
+- On a Mac a disabled menu item is grey and can't be chosen, also in the menus of a `Hob.Runtime`. It looked
+  like any other. (#65)
+- At a UI scale other than 1 the controls of `Hob.UI` take as much room as they are drawn with. Fields,
+  selects, comboboxes and sliders kept the height of scale 1, so they overlapped and a click could land in
+  the next one. The default padding of a `<button>`, a dialog and a field, the font of a code viewer, a
+  sidebar's default width and others grow too, also under `Hob.Runtime`. (#64, #108)
+- `Hob.Picture.decode/2` with `:fit` and `Hob.Image.decode_thumbnail/3` give clear pictures no dark edges.
+  (#64)
+- What appears under a resting pointer, as a button in the place of the one that was clicked, loses its
+  `hover:` look when the pointer leaves. It kept it until something else drew the window. (#111)
+- `disabled` on a `UI.virtual_list`, `UI.data_table`, `UI.tree` or `UI.code_viewer` stops the mouse too: no row is
+  chosen, opened or folded and no column sorted. It stopped the keys only. Such a list is drawn faint and
+  says to screen readers that it is disabled, and so does a disabled row. It still scrolls, now with the
+  keys too, and a control in a row works, unless it is disabled itself. (#96)
+- The inspector shows a button or another control that stands directly in a list, table or tree row, an
+  accordion item, a drop target, an edge fade, a frost or a status item, and finds it by its id.
+  Screen readers always had it. (#97)
+- `Hob.Storage` says `:busy` when another program has the database locked and it isn't in WAL mode yet.
+  It said that the update didn't work with the person's data. If the connection fails for another
+  reason, that is in the problem's `:detail`. (#90)
+- The text for `:busy` says that another program can have the file open too, and which file. Its title was
+  "The app is running a second time" and is "Your data is in use". (#90)
+- `Hob.Storage` waits for a database others use as long as the repo's `:busy_timeout` says. It waited 5
+  seconds whatever that was. (#90)
+- If another program has the copy locked that `:restore` would use, `Hob.Storage` still offers it and says
+  `:busy`. It offered to start empty instead. (#90)
+- `Hob.Storage.solve/4` replaces no database another program is writing to. That program lost what it was
+  writing if the file wasn't in WAL mode. (#90)
+- `Hob.Storage` refuses a repo that isn't for SQLite, and a `:busy_timeout` that is no number, by name. (#90)
+- On Windows a window that the app brings to the front no longer presses Alt for it. That gave the keyboard
+  to a menu bar, also to the one of another program that was in front. (#65)
+- On Windows with two displays of different scales, a window could open smaller or larger than it was
+  asked for, by the ratio of the two: two thirds of its size from 150 % to 100 %. (#65)
+- `Hob.Windows` starts in a script that can load Mix and doesn't run it. (#83)
+- In production, neither the reason why the native side couldn't be followed nor the file in a stacktrace
+  an app made up can bring data into a log. (#83)
+- A file that doesn't answer, as a pipe or one on a lost network drive, no longer stops all file
+  access of the app when `Hob.Image.load/1` reads it or `Hob.Surface` starts a program in such a
+  folder. The guide's example has it right now too. (#83)
+- `<%= expression %>` in `~HOB` works. It and any other EEx crashed the compiler; `<% %>` and EEx
+  blocks are now a compile error that says what to write. `<%!-- a comment --%>` draws nothing.
+- A syntax error in an expression of `~HOB` names the file. It said `nofile`.
+- An attribute without a value (`<UI.input multiline />`) is `true`. It crashed the compiler.
+- A zero byte in a shown text no longer ends accessibility on Linux. D-Bus can't carry one, so a screen
+  reader got nothing more from the app until it was restarted. A file's contents in a `<text>` were
+  enough. It is shown as `\uFFFD`, as what isn't UTF-8 is: in texts, labels, values and titles. An ID
+  with one raises. `clipboard_text` is copied as it is.
+
+## 0.1.0-rc.2 - 2026-12-31
+
+### Fixed
+
+- A secret given to a flow (`secrets:`, `--secret`) is also masked where `inspect/1` or JSON quotes it,
+  and where a text was cut short in the middle of it. With a quote, a backslash or a line break in it, it
+  stayed readable in the flow's errors, its trace, the output of `mix hob.smoke` and the JUnit file. (#78)
+- A trace that records a whole `run_flow` as one step masks the flow's secrets in the application's
+  log messages too. (#78)
+- A secret that is also a word of the report, like `failure`, no longer makes a flow pass whose
+  application logged an error, or its trace unreadable. (#78)
 - `Hob.Settings.get/2` and `all/0` no longer raise at the start of an app on a slow disk or a busy
   machine. They did when a `put/2` came first and the settings took over 200 ms to read, and
   `Hob.WindowPlacement.load/1` then said that no placement was saved.
@@ -79,22 +426,13 @@
   dialogs, `dialogs/2`, `modal`, `tab_order`, `covering/3`, and `dialog_close` stay
   accurate. (#127)
 
-### Changed
-
-- `on_click` and `on_change` on an element of a `Hob.View` raise when it is rendered. They are for
-  a `Hob.Window`; a view got an event it couldn't read, or none.
-- A control given without an event it needs, or with one it doesn't have, raises
-  `Hob.Element.RefusedError`, which names both. It was an `ArgumentError`.
-
 ### Added
 
-- hob's new core. What an app uses today is unchanged. Its windows are on the screen; menus,
-  plugins and surfaces have nothing native yet.
+- The Elixir half of hob's new core. Nothing native shows it yet: it has only met a stand-in
+  in hob's tests, and what an app uses today is unchanged.
   - `Hob.Window`, `Hob.Windows` and `Hob.Socket`: one process for each window, opened by name
-    and restarted if it dies. The window stays on the screen meanwhile. Native input arrives in
-    `handle_info/2`; a click is always `{:click, tag, info}`, with the keys held in `info`.
-    `Hob.Native.GPUI` in `hob_native` shows them. What it can't do yet is refused by name. (#12)
-  - `on_click={tag}` and `on_change={tag}` in `~HOB`, with any term as the tag.
+    and restarted if it dies. Native input arrives in `handle_info/2`; a click is always
+    `{:click, tag, info}`, with the keys held in `info`.
   - `Hob.Menu`: menus described in `menus/1`, checked, and completed with each system's
     standard items. A menu with a mistake in it is still shown, without what can't work.
   - `Hob.History`: back and forward for a window or each pane, with each system's shortcuts.

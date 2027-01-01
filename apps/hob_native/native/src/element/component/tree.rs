@@ -92,7 +92,7 @@ pub(crate) fn render(
                 expanded: item.expanded,
                 position: item.position.and_then(|value| usize::try_from(value).ok()),
                 set_size: item.set_size.and_then(|value| usize::try_from(value).ok()),
-                disabled: item.disabled,
+                disabled: item.disabled || node.disabled,
                 style: item.style,
                 children: item.children,
             }),
@@ -192,7 +192,7 @@ pub(crate) fn render(
         "ui_tree",
         crate::inspect::InspectScroll::Handle {
             handle: scroll_handle.0.borrow().base_handle.clone(),
-            scrollbar: crate::element::scroll::Scrollbar::Hidden,
+            bars: crate::element::scroll::Bars::NONE,
         },
         Some(focus_handle.clone()),
         context,
@@ -205,12 +205,15 @@ pub(crate) fn render(
     let toggle_event = node.toggle.unwrap_or_default();
     let key_items = keys.clone();
     let key_scroll = scroll_handle.clone();
+    let key_row = context.points(node.item_height).max(1.0);
     let key_focus = focus_handle.clone();
     let disabled = node.disabled;
     let selected_for_keys = selected_index
         .and_then(|selected_index| keys.iter().position(|key| key.index == selected_index));
 
-    let container = apply_generated_render_styles(gpui::div(), node.style).id(node.id.clone());
+    let container =
+        apply_generated_render_styles(super::uniform_collection::base(disabled), node.style)
+            .id(node.id.clone());
     crate::element::register_test_target(
         container,
         node.id.clone(),
@@ -218,13 +221,26 @@ pub(crate) fn render(
         context,
     )
     .role(Role::Tree)
+    .a11y_synthetic_children(super::uniform_collection::say_disabled(disabled))
     .aria_label(node.label.unwrap_or_else(|| "Tree".to_string()))
     .child(clicks.observer())
     .children(observer)
-    .track_focus(&focus_handle.tab_stop(!disabled))
+    .on_scroll(crate::element::scroll::keep_wheel(&scroll_handle))
+    .track_focus(&focus_handle.tab_stop(true))
     .on_key_down(move |event, window, cx| {
         // A control in an item keeps its keys.
-        if disabled || !key_focus.is_focused(window) {
+        if !key_focus.is_focused(window) {
+            return;
+        }
+        if disabled {
+            super::uniform_collection::scroll_by_key(
+                event,
+                &key_scroll.0.borrow().base_handle,
+                None,
+                key_row,
+                window,
+                cx,
+            );
             return;
         }
         let Some(action) = key_action(
@@ -348,6 +364,7 @@ fn render_visible(
             item.index,
             &item.id,
             "ui_tree_item",
+            None,
             !item.disabled,
             &runtime,
             window_id,
@@ -373,6 +390,7 @@ fn render_visible(
                 cx,
                 radio_group: None,
                 scroll_reveal: None,
+                extents: None,
                 said: name.clone(),
                 item_clicks: Some(item_clicks.clone()),
             };
@@ -385,6 +403,7 @@ fn render_visible(
             .h(gpui::px(tree.item_height))
             .id(item_element_id)
             .role(Role::TreeItem)
+            .a11y_synthetic_children(super::uniform_collection::say_disabled(item.disabled))
             .aria_level(item.level)
             .aria_selected(selected)
             .children(observer)

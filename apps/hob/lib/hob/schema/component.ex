@@ -37,6 +37,7 @@ defmodule Hob.Schema.Component do
           | :select_options
           | :radio_options
           | :resource
+          | :resource_or_id
           | :text_buffer
           | :text_ranges
           | :text_position
@@ -66,6 +67,15 @@ defmodule Hob.Schema.Component do
           public_hidden_attrs: [atom()],
           public_slots: [{atom(), :required | :optional | :one_or_more}]
         }
+
+  @doc "The attributes a control can't be without. Its events are in `:required_events`."
+  @spec required_attrs(t()) :: [atom()]
+  def required_attrs(%__MODULE__{} = component) do
+    for {name, type} <- component.attrs,
+        name == :id or type == :required_string or
+          name in component.public_required_attrs,
+        do: name
+  end
 
   @doc "Returns whether a schema component exists only for renderer orchestration."
   @spec renderer_internal?(t()) :: boolean()

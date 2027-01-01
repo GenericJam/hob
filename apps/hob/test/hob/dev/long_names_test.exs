@@ -22,10 +22,11 @@ defmodule Hob.Dev.LongNamesTest do
   @tag skip: not match?({:win32, _}, :os.type()) && "PowerShell runs on Windows"
   test "a PowerShell run that outlives its time is ended, and is an error", %{tmp_dir: tmp} do
     pid_file = Path.join(tmp, "pid")
-    script = "$PID | Set-Content -LiteralPath $env:HOB_PID_FILE; Start-Sleep -Seconds 30"
+    script = "$PID | Set-Content -LiteralPath $env:HOB_PID_FILE; Start-Sleep -Seconds 90"
 
-    # Long enough for PowerShell to start and write its process id; far short of 30 s.
-    assert PowerShell.run(script, [{"HOB_PID_FILE", pid_file}], 5_000) == :error
+    # Long enough for PowerShell to start and write its process id, which took over 5 s on a busy
+    # machine; far short of 90 s.
+    assert PowerShell.run(script, [{"HOB_PID_FILE", pid_file}], 20_000) == :error
 
     os_pid = pid_file |> File.read!() |> String.trim()
     {tasks, 0} = System.cmd("tasklist", ["/FI", "PID eq #{os_pid}", "/FO", "CSV", "/NH"])
@@ -35,8 +36,8 @@ defmodule Hob.Dev.LongNamesTest do
   @tag skip: not match?({:win32, _}, :os.type()) && "PowerShell runs on Windows"
   test "PowerShell output and a failing exit" do
     assert {:ok, "a\r\nb\r\n"} =
-             PowerShell.run("Write-Output a; Write-Output $env:HOB_X", [{"HOB_X", "b"}], 10_000)
+             PowerShell.run("Write-Output a; Write-Output $env:HOB_X", [{"HOB_X", "b"}], 25_000)
 
-    assert PowerShell.run("exit 3", [], 10_000) == :error
+    assert PowerShell.run("exit 3", [], 25_000) == :error
   end
 end

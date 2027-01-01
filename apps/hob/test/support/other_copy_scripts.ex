@@ -7,8 +7,16 @@ defmodule Hob.TestSupport.OtherCopy.Scripts do
   alias Hob.Storage
   alias Hob.TestSupport.TestRepo
 
-  @spec run(atom(), [term()]) :: term()
-  def run(script, args) do
+  @doc "Runs the function that `OtherCopy.start/3` was given."
+  @spec run_told() :: term()
+  def run_told do
+    {script, args} =
+      "HOB_TEST_TOLD" |> System.fetch_env!() |> Base.decode64!() |> :erlang.binary_to_term()
+
+    run(script, args)
+  end
+
+  defp run(script, args) do
     {:ok, _} = Application.ensure_all_started([:logger, :ecto_sqlite3])
     Logger.configure(level: :error)
     Application.put_env(:hob, :repo, TestRepo)
@@ -33,6 +41,36 @@ defmodule Hob.TestSupport.OtherCopy.Scripts do
   def migrate(migrations, repo_config \\ []) do
     Application.put_env(:hob, TestRepo, repo_config)
     say(Storage.migrate(TestRepo, migrations_path: migrations))
+  end
+
+  @doc "Goes back to the copy, as the older version of the app. Stops for good before it moves `file`."
+  @spec restore(String.t(), String.t()) :: :ok
+  def restore(migrations, file) do
+    {:error, problem} = Storage.migrate(TestRepo, migrations_path: migrations)
+    stop_before_moving(file)
+    say(Storage.solve(TestRepo, problem, :restore, migrations_path: migrations))
+  end
+
+  # `File.rename/2` asks the process with this name. From now on that is one that passes everything
+  # on to it, but for this file.
+  defp stop_before_moving(file) do
+    files = Process.whereis(:file_server_2)
+    Process.unregister(:file_server_2)
+    Process.register(spawn(fn -> pass_on(files, file) end), :file_server_2)
+  end
+
+  defp pass_on(files, file) do
+    receive do
+      {:"$gen_call", _from, {:rename, from, _to}} = request ->
+        if IO.chardata_to_string(from) == file,
+          do: say({:stopped_before, file}),
+          else: send(files, request)
+
+      request ->
+        send(files, request)
+    end
+
+    pass_on(files, file)
   end
 
   @doc "Stays between the update and the start of the repo until it is killed."
@@ -64,6 +102,33 @@ defmodule Hob.TestSupport.OtherCopy.Scripts do
         end)
 
       write_pairs(stop, written + 2)
+    end
+  end
+
+  @doc """
+  A program that isn't hob: it saves numbers in the table `notes` with one connection, each in a
+  transaction that takes a few milliseconds, until it can't. Then it says which are saved, and why it stopped.
+  """
+  @spec write_notes(String.t()) :: :ok
+  def write_notes(database) do
+    {:ok, db} = Exqlite.Sqlite3.open(database)
+    :ok = Exqlite.Sqlite3.set_busy_timeout(db, 10_000)
+    say(write_notes(db, 100))
+    :ok = Exqlite.Sqlite3.close(db)
+    say(:closed)
+  end
+
+  defp write_notes(db, number) do
+    if number == 110, do: say(:writing)
+
+    with :ok <-
+           Exqlite.Sqlite3.execute(db, "BEGIN IMMEDIATE; INSERT INTO notes VALUES (#{number})"),
+         :ok <- Process.sleep(5),
+         :ok <- Exqlite.Sqlite3.execute(db, "COMMIT") do
+      Process.sleep(5)
+      write_notes(db, number + 1)
+    else
+      {:error, reason} -> {:stopped, Enum.to_list(100..(number - 1)), reason}
     end
   end
 
@@ -100,8 +165,10 @@ defmodule Hob.TestSupport.OtherCopy.Scripts do
   @doc "Waits for the word go. Stops when the copy that started this one is gone."
   @spec wait() :: :ok
   def wait do
-    case IO.read(:line) do
-      "go\n" -> :ok
+    with line when is_binary(line) <- IO.read(:line),
+         "go" <- String.trim(line) do
+      :ok
+    else
       _gone -> System.halt(1)
     end
   end

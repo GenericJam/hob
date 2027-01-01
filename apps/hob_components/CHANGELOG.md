@@ -1,11 +1,35 @@
 # Changelog
 
-## 0.1.0-rc.1 - 2026-12-31
+## Unreleased
+
+### Added
+
+- `UI.icon`, which is `Hob.Icon.icon/1`. An app with an `icon/1` of its own leaves it out of the import:
+  `import Hob.UI, except: [icon: 1]`. (#123)
+
+- `icon="trash"` on `UI.button`, `UI.sidebar_item` and the items of `UI.Overlay.dropdown_menu`, and `icon:` in an
+  option of `UI.tabs`: an icon before the label. A button with `size="icon"` shows the icon alone, and its
+  label is the tooltip and what screen readers say. Without an icon it raises. (#123)
 
 ### Changed
 
+- The attributes, events and slots of the controls are checked when a template is compiled. (#83)
+- `UI.rich_text` says so if `runs` is missing. It raised a `KeyError`.
+- The documentation of `UI.tree` has `phx-change` and `phx-toggle` as required, which they were.
+- `<UI.button id="add">Add</UI.button>`: the text between the tags is the label, also with expressions in it.
+  The same goes for the checkbox, switch, sidebar item, table column and separator. `label=` works as
+  before. Both at once raise: the control drew both. (#83)
+- An `id` may be an integer; it becomes its text. So do `selected`, `reveal`, `expanded`, `parent_id`,
+  `selected_column` and `sort_column`, which name one.
+- A control that shows nothing of what stands between its tags raises if something does. It was ignored.
 - `on_click` or `on_change` on a slot of a tooltip, dialog, popover or dropdown menu raises. A slot
   sends no events, so it did nothing.
+
+## 0.1.0-rc.2 - 2026-12-31
+
+Nothing changed here. The packages have one version.
+
+## 0.1.0-rc.1 - 2026-12-31
 
 ### Added
 

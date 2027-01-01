@@ -4,7 +4,7 @@ mod generated_test_operations {
     #[cfg(feature = "native-test")]
     use crate::native_test::{
         accessibility, advance, bounds, click, click_at, drag, events, focus, hover, idle, input,
-        key, render, resize, scroll, start, stop,
+        key, render, resize, scroll, start, stop, theme,
     };
     use crate::*;
     use rustler::Error;
@@ -15,7 +15,7 @@ pub(crate) use generated_test_operations::{
     native_test_click_at_impl, native_test_click_impl, native_test_drag_impl,
     native_test_events_impl, native_test_focus_impl, native_test_hover_impl, native_test_idle_impl,
     native_test_input_impl, native_test_key_impl, native_test_render_impl, native_test_resize_impl,
-    native_test_scroll_impl, native_test_start_impl, native_test_stop_impl,
+    native_test_scroll_impl, native_test_start_impl, native_test_stop_impl, native_test_theme_impl,
 };
 
 pub(crate) fn host_info_impl<'a>(env: Env<'a>) -> NifResult<Term<'a>> {
@@ -252,10 +252,24 @@ fn encode_text_buffer_error<'a>(env: Env<'a>, error: TextBufferError) -> NifResu
     Ok((atoms::error(), reason).encode(env))
 }
 
+/// `{:error, "invalid_image"}`, or `{:error, {"too_large", {width, height, bytes, limit}}}`.
+pub(crate) fn image_error(env: Env, error: hob_core::image_decode::DecodeError) -> Term {
+    use hob_core::image_decode::DecodeError;
+
+    match error {
+        DecodeError::Invalid => (atoms::error(), "invalid_image").encode(env),
+        DecodeError::TooLarge(size) => (atoms::error(), ("too_large", measures(size))).encode(env),
+    }
+}
+
+pub(crate) fn measures(size: hob_core::image_decode::TooLarge) -> (u32, u32, u64, u64) {
+    (size.width, size.height, size.bytes, size.limit)
+}
+
 pub(crate) fn decode_image_impl<'a>(env: Env<'a>, bytes: Binary<'a>) -> NifResult<Term<'a>> {
     let (width, height, data) = match hob_core::image_decode::decode(bytes.as_slice()) {
         Ok(decoded) => decoded,
-        Err(_error) => return Ok((atoms::error(), "invalid_image").encode(env)),
+        Err(error) => return Ok(image_error(env, error)),
     };
     let mut binary = rustler::OwnedBinary::new(data.len())
         .ok_or_else(|| rustler::Error::Term(Box::new("image_allocation_failed")))?;
@@ -270,10 +284,12 @@ pub(crate) fn decode_image_thumbnail_impl<'a>(
     max_width: u32,
     max_height: u32,
 ) -> NifResult<Term<'a>> {
+    use hob_core::image_decode::{decode_thumbnail, pixel_bytes};
+
     let (width, height, data) =
-        match hob_core::image_decode::decode_thumbnail(bytes.as_slice(), max_width, max_height) {
+        match decode_thumbnail(bytes.as_slice(), max_width, max_height, pixel_bytes) {
             Ok(decoded) => decoded,
-            Err(_error) => return Ok((atoms::error(), "invalid_image").encode(env)),
+            Err(error) => return Ok(image_error(env, error)),
         };
     let mut binary = rustler::OwnedBinary::new(data.len())
         .ok_or_else(|| rustler::Error::Term(Box::new("image_allocation_failed")))?;
@@ -585,17 +601,17 @@ pub(crate) fn set_theme_impl<'a>(
     colors: Vec<(String, u32)>,
     overlay_opacity: Option<f64>,
 ) -> NifResult<Term<'a>> {
-    let (native_mode, encoded_mode) = match mode {
-        Theme::Light => (NativeThemeMode::Light, atoms::light()),
-        Theme::Dark => (NativeThemeMode::Dark, atoms::dark()),
+    let (dark, encoded_mode) = match mode {
+        Theme::Light => (false, atoms::light()),
+        Theme::Dark => (true, atoms::dark()),
     };
+    crate::app_theme::stop_following();
     let (reply, receiver) = std::sync::mpsc::sync_channel(1);
-    let command = WindowCommand::SetTheme {
-        mode: native_mode,
+    let given = crate::app_theme::Given {
         colors,
         overlay_opacity,
-        reply,
     };
+    let command = WindowCommand::SetTheme { dark, given, reply };
 
     encode_command_result(
         env,
@@ -950,6 +966,10 @@ pub(crate) fn inject_event_impl<'a>(
         },
     };
 
+    #[cfg(feature = "real-gpui")]
+    if let (InjectKind::WindowCloseRequest, Some(window_id)) = (kind, runtime.state.own_window) {
+        crate::unanswered::tell_close_clicked_from(env, window_id);
+    }
     let pushed = queue_event(&runtime.state, event)?;
     #[cfg(feature = "real-gpui")]
     if let Some(notice) = crate::window_process::Notice::of(&runtime.state, &pushed) {

@@ -3,7 +3,7 @@ defmodule Hob.Inspector.Server do
   A local endpoint that lets tools outside the running application (an agent, a shell,
   `mix hob.inspect`) use `Hob.Inspector` on it.
 
-  Started with each `Hob.Runtime` when the application runs with `HOB_INSPECT=1` (or
+  Started with each `Hob.Runtime` or `Hob.Windows` when the application runs with `HOB_INSPECT=1` (or
   `config :hob, inspect: true`); never otherwise. It listens on 127.0.0.1 on a free
   port and writes `<user cache>/hob/inspect/<os pid>-<n>.json` (owner-only) with the
   `port`, a random `token`, the `app`, `os_pid` and `cwd`; the file is removed when the
@@ -400,7 +400,10 @@ defmodule Hob.Inspector.Server do
     "description" => "A scale (1.0 = as written) or \"system\"."
   }
 
-  @window %{"type" => "integer", "description" => "Window id (default: the first window)."}
+  @window %{
+    "type" => ["integer", "string"],
+    "description" => "A window's id, or the name `windows` gives (default: the first window)."
+  }
   @timeout %{
     "type" => "integer",
     "description" => "Milliseconds to wait for the target to be actionable (default 5000)."
@@ -607,7 +610,7 @@ defmodule Hob.Inspector.Server do
           "focus, focus-visible, focus-within, group-hover[/name], group-active[/name]); one a " <>
           "state hides is not visible. A scrollable area has scroll: offset and max " <>
           "([x, y] points) and its scrollbar's thumb [x, y, width, height] (drag it to " <>
-          "scroll). A string query matches id, label, name or " <>
+          "scroll), thumb_x that of the one at the bottom. A string query matches id, label, name or " <>
           "text by case-insensitive substring; a selector object matches as targets do: every " <>
           "match, or with nth only that one ([] when there is no nth match). Returns the " <>
           "array of elements itself, not an object.",
@@ -1143,20 +1146,21 @@ defmodule Hob.Inspector.Server do
     %{
       name: "menus",
       description:
-        "The application menu bar: each menu's name and items (label, command, shortcut). Needs HOB_INSPECT=1.",
-      args: %{}
+        "The application menu bar: each menu's name and items (label, command, shortcut). Needs " <>
+          "HOB_INSPECT=1. In an app of Hob.Windows each window has its own.",
+      args: %{"window" => @window}
     },
     %{
       name: "menu",
       description:
         ~s(Choose a menu item by path [menu, item], e.g. ["File", "Save"] \(case-insensitive\); ) <>
-          "its command reaches the window as choosing it from the menu bar does. #{@action_result}",
+          "its command reaches the window as choosing it from the menu bar does. In an app of " <>
+          "Hob.Windows the path may go deeper: [menu, menu in it, item]. #{@action_result}",
       args: %{
         "path" => %{
           "type" => "array",
           "items" => %{"type" => "string"},
-          "minItems" => 2,
-          "maxItems" => 2
+          "minItems" => 2
         },
         "window" => @window
       },
@@ -1363,7 +1367,8 @@ defmodule Hob.Inspector.Server do
         "The light or dark appearance the app's windows report. mode light or dark makes " <>
           "every window report it as if the system's appearance changed (views hear " <>
           ":appearance, themes that follow it follow); system goes back to the system's; " <>
-          "none reads it. The OS setting is never touched. Returns {appearance, simulated} " <>
+          "none reads it. The OS setting is never touched. Returns {appearance, simulated, " <>
+          "drawn}, drawn being the theme now (an app can fix its own), " <>
           "once the app is quiet and drawn.",
       args: %{"mode" => %{"type" => "string", "enum" => ~w(light dark system)}}
     },
@@ -1692,7 +1697,7 @@ defmodule Hob.Inspector.Server do
             "Absolute path of the flow JSON to write; it is rewritten as the recording grows."
         },
         "name" => %{"type" => "string", "description" => "The flow's name (default recording)."},
-        "window" => %{"type" => "integer", "description" => "Record only this window."},
+        "window" => %{@window | "description" => "Record only this window (its id or name)."},
         "stable_targets" => %{
           "type" => "boolean",
           "description" =>

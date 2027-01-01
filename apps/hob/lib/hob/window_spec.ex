@@ -73,7 +73,7 @@ defmodule Hob.WindowSpec do
           release_focus: release_focus
         } = window
       ) do
-    validate_title!(title)
+    title = shown_title!(title)
     validate_key!(key)
 
     unless valid_size?(size) do
@@ -106,17 +106,20 @@ defmodule Hob.WindowSpec do
       end
     end
 
-    window
+    %{window | title: title}
   end
 
-  defp validate_title!(title) when is_binary(title) and byte_size(title) <= @max_title_bytes do
-    unless String.valid?(title), do: raise(ArgumentError, "window title must be valid UTF-8")
+  # The name of a file is in many a title, and needn't be UTF-8.
+  defp shown_title!(title) when is_binary(title) do
+    title = Hob.ShownText.new(title)
+
+    if byte_size(title) > @max_title_bytes,
+      do: raise(ArgumentError, "window title must be at most #{@max_title_bytes} bytes")
+
+    title
   end
 
-  defp validate_title!(title) when is_binary(title),
-    do: raise(ArgumentError, "window title must be at most #{@max_title_bytes} bytes")
-
-  defp validate_title!(_title), do: raise(ArgumentError, "window title must be a string")
+  defp shown_title!(_title), do: raise(ArgumentError, "window title must be a string")
 
   defp validate_key!(nil), do: :ok
 

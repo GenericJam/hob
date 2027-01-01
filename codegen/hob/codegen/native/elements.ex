@@ -31,6 +31,7 @@ defmodule Hob.Codegen.Native.Elements do
           required(:tag) => GeneratedElementTag.t(),
           required(:style) => StyleAttrs.t(),
           required(:id) => R.option(String.t()),
+          required(:place) => R.u32(),
           required(:accessibility) => AccessibilitySemantics.t(),
           required(:children) => R.vec(ElementNode.t()),
           required(:click) => R.option(String.t()),
@@ -49,7 +50,7 @@ defmodule Hob.Codegen.Native.Elements do
           required(:window_control) => R.option(String.t()),
           required(:drag_id) => R.option(String.t()),
           required(:drag_label) => R.option(String.t()),
-          required(:drag_image) => R.option(String.t()),
+          required(:drag_image) => ImageData.t(),
           required(:drop_axis) => String.t(),
           required(:item_drag_start) => R.option(String.t()),
           required(:item_drag_end) => R.option(String.t()),
@@ -81,6 +82,13 @@ defmodule Hob.Codegen.Native.Elements do
 
   @type image_node :: %{
           required(:image) => ImageData.t(),
+          required(:style) => StyleAttrs.t(),
+          required(:label) => R.option(String.t())
+        }
+
+  @type icon_node :: %{
+          required(:id) => R.option(String.t()),
+          required(:drawing) => IconDrawing.t(),
           required(:style) => StyleAttrs.t(),
           required(:label) => R.option(String.t())
         }
@@ -297,6 +305,7 @@ defmodule Hob.Codegen.Native.Elements do
          tag: element_tag,
          style: unwrap!(decode_style(term)),
          id: non_empty_string_attr(term, Atoms.id()),
+         place: unwrap!(place_attr(term)),
          accessibility: unwrap!(decode_accessibility(term)),
          children: unwrap!(decode_children(term)),
          click: string_attr(term, Atoms.phx_click()),
@@ -324,7 +333,7 @@ defmodule Hob.Codegen.Native.Elements do
          window_control: string_attr(term, Atoms.window_control()),
          drag_id: non_empty_string_attr(term, Atoms.drag_id()),
          drag_label: non_empty_string_attr(term, Atoms.drag_label()),
-         drag_image: non_empty_string_attr(term, Atoms.drag_image()),
+         drag_image: unwrap!(decode_picture_attr(term, Atoms.drag_image())),
          drop_axis: string_attr(term, Atoms.drop_axis()).unwrap_or("horizontal".to_string()),
          item_drag_start: string_attr(term, Atoms.phx_item_drag_start()),
          item_drag_end: string_attr(term, Atoms.phx_item_drag_end()),
@@ -369,29 +378,11 @@ defmodule Hob.Codegen.Native.Elements do
      )}
   end
 
-  @spec decode_image_data(term()) :: R.nif_result(ImageData.t())
-  defrustp decode_image_data(raster) do
-    resource_ref =
-      case raster.map_get(Atoms.__type__()) do
-        {:ok, type_term} -> atom_eq(type_term, "resource_ref")
-        {:error, _missing} -> false
-      end
-
-    if resource_ref do
-      {:ok, enum_variant(ImageData, :ref, unwrap!(decode_resource_ref(raster)))}
-    else
-      raster = unwrap!(decode_raster_resource(raster))
-      unwrap!(raster.validate())
-      {:ok, enum_variant(ImageData, :raster, raster)}
-    end
-  end
-
   @allow Clippy.redundant_field_names()
   @spec decode_image_node(term(), GeneratedElementTag.t()) ::
           R.nif_result(ElementNode.t())
   defrust decode_image_node(term, _tag) do
-    attrs = unwrap!(decode_element_attrs(term))
-    image = unwrap!(decode_image_data(unwrap!(attrs.map_get(Atoms.raster()))))
+    image = unwrap!(decode_picture_attr(term, Atoms.raster()))
 
     # The text alternative: `label`, else `alt` (an empty `alt` marks it decorative).
     label =
@@ -408,6 +399,21 @@ defmodule Hob.Codegen.Native.Elements do
          image: image,
          style: unwrap!(decode_style(term)),
          label: label
+       )
+     )}
+  end
+
+  @spec decode_icon_node(term(), GeneratedElementTag.t()) :: R.nif_result(ElementNode.t())
+  defrust decode_icon_node(term, _tag) do
+    {:ok,
+     enum_variant(
+       ElementNode,
+       :icon,
+       struct_literal(IconNode,
+         id: non_empty_string_attr(term, Atoms.id()),
+         drawing: unwrap!(decode_drawing_attr(term, Atoms.drawing())),
+         style: unwrap!(decode_style(term)),
+         label: non_empty_string_attr(term, Atoms.label())
        )
      )}
   end
@@ -618,6 +624,7 @@ defmodule Hob.Codegen.Native.Elements do
             :container_node,
             :anchored_layer_node,
             :image_node,
+            :icon_node,
             :text_node,
             :input_node
           ],

@@ -80,13 +80,24 @@ pub(crate) fn render_button_component(
     if node.compact {
         button = button.compact();
     }
-    let name = node.accessibility_label.as_ref().unwrap_or(&node.label);
-    button = context
-        .render_inside_control(name, |context| {
-            button.children(node.children.into_iter().map(|child| child.render(context)))
-        })
-        .accessibility_label(name.clone())
-        .label(node.label);
+    if let Some(icon) = crate::icon::of_control(node.drawing.as_deref()) {
+        button = button.icon(icon);
+    }
+    if node.size.as_deref() == Some("icon") {
+        // The tooltip is the button's name, or describes it if it has another one.
+        button = button.tooltip(node.label);
+        if let Some(name) = node.accessibility_label {
+            button = button.accessibility_label(name);
+        }
+    } else {
+        let name = node.accessibility_label.as_ref().unwrap_or(&node.label);
+        button = context
+            .render_inside_control(name, |context| {
+                button.children(node.children.into_iter().map(|child| child.render(context)))
+            })
+            .accessibility_label(name.clone())
+            .label(node.label);
+    }
     if click_event.is_some()
         || clipboard_event.is_some()
         || clipboard_write_event.is_some()
@@ -106,18 +117,13 @@ pub(crate) fn render_button_component(
                 }
             }
             if let Some(event) = clipboard_event.as_ref() {
-                let text = super::display::bounded_clipboard_text(
-                    cx.read_from_clipboard().and_then(|item| item.text()),
-                );
+                let payload = super::display::clipboard_payload(cx.read_from_clipboard());
                 let _ = push_event(
                     &runtime,
                     NativeEvent::ClipboardRead {
                         window_id,
                         event: event.clone(),
-                        payload: crate::TransferPayload {
-                            text,
-                            external_paths: Vec::new(),
-                        },
+                        payload,
                     },
                 );
             }

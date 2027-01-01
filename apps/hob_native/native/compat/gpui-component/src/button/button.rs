@@ -723,6 +723,8 @@ impl RenderOnce for Button {
         }
         let icon_size = self.icon_size.unwrap_or_else(|| match self.size {
             Size::Size(v) => Size::Size(v * 0.75),
+            // HOB PATCH: 16 beside its text of 16, and not 24.
+            Size::Large => Size::Medium,
             _ => self.size,
         });
         let caret_color = if disabled {
@@ -1010,6 +1012,8 @@ impl RenderOnce for Button {
         })
         .when(loading, |this| {
             this.on_click(|_, _, cx| cx.stop_propagation())
+                // HOB PATCH: it takes no click, so assistive technology hears that it is disabled.
+                .a11y_synthetic_children(|builder| builder.parent_node().set_disabled())
         })
         .when_some(self.on_hover.filter(|_| hoverable), |this, on_hover| {
             this.on_hover(move |hovered, window, cx| {

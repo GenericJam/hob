@@ -10,7 +10,8 @@ defmodule Hob.Command do
   A shortcut without `primary`, `ctrl`, or `alt` is a plain-key command, such
   as `r`, `delete`, or `shift-down`. Plain-key commands never fire while an
   editable text input has focus or after a focused control handled the key, so
-  they cannot steal typing or control navigation. `space` and `enter` likewise
+  they cannot steal typing or control navigation. F1 and the other function keys type
+  nothing and work in a text input too. `space` and `enter` likewise
   stay with a focused button or other activatable control. `escape` still fires
   from a focused text input (it leaves the field's task, not its text).
 
@@ -142,7 +143,8 @@ defmodule Hob.Command do
   end
 
   defp validate_id!(id) do
-    unless is_binary(id) and id != "" and byte_size(id) <= @max_id_bytes and String.valid?(id) do
+    unless is_binary(id) and id != "" and byte_size(id) <= @max_id_bytes and
+             Hob.ShownText.plain?(id) do
       raise ArgumentError,
             "command id must be a non-empty string of at most #{@max_id_bytes} bytes; got: #{inspect(id)}"
     end

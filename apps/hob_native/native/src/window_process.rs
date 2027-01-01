@@ -16,11 +16,13 @@
 //! A NIF runs on after its process was killed, and the window may be closed or have another
 //! process by then. So a call looks its window up once and then works on that one. Once closed it
 //! takes no tree and no event, whatever has its ID by then, and a tree is only taken from the
-//! process that has the window (`WindowState::replace_tree_of`).
+//! process that has the window (`WindowState::replace_frame`).
 
 use crate::event_queue::{Closed, Pushed, Told};
+use crate::menus::Menu;
 use crate::runtime::RuntimeState;
-use crate::window::{SharedWindow, WindowCommandReply, WindowState};
+use crate::window::{CommandBinding, SharedWindow, WindowCommandReply, WindowState};
+use crate::window_place::OpensAt;
 use crate::*;
 use rustler::{Error, LocalPid, OwnedEnv};
 use std::collections::HashMap;
@@ -89,6 +91,9 @@ static DROPPED: AtomicU64 = AtomicU64::new(0);
 /// How long a window may take to open. Software rendering can take long over the first.
 const OPEN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// How long a window waits for the system's text size before it opens without.
+const TEXT_SCALE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(500);
+
 type Windows = HashMap<u64, Arc<ProcessWindow>>;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -125,6 +130,22 @@ fn own(env: Env, id: u64) -> NifResult<Arc<ProcessWindow>> {
     })
 }
 
+/// What `Hob.Native.GPUI.Shortcuts` makes of the shortcuts of a frame, a tag's string first.
+fn shortcuts(described: Vec<(String, String, bool, bool)>) -> NifResult<Vec<CommandBinding>> {
+    described
+        .into_iter()
+        .map(|(tag, shortcut, window_priority, repeat)| {
+            CommandBinding::tagged(tag, &shortcut)
+                .map(|command| {
+                    command
+                        .with_window_priority(window_priority)
+                        .with_repeat(repeat)
+                })
+                .map_err(|_error| Error::Term(Box::new(atoms::invalid_shortcut())))
+        })
+        .collect()
+}
+
 /// A tree that can't be read is an answer, not a crash: a crash would cost the window its state.
 fn readable<T>(result: NifResult<T>) -> NifResult<T> {
     result.map_err(|error| match error {
@@ -156,6 +177,29 @@ impl ProcessWindow {
         Ok(())
     }
 
+    /// Has the window drawn at another UI scale. Its process is told, and gives it its tree again:
+    /// lengths are scaled as a tree is read. `env` is a NIF's, and none on a thread of our own.
+    fn scale(&self, scale: f32, env: Option<Env>) {
+        let runtime = &self.runtime.state;
+        runtime.set_ui_scale(scale);
+        let _ = self.command(WindowCommand::UiScale {
+            runtime_id: self.runtime.id,
+            reply: nobody(),
+        });
+        let event = NativeEvent::UiScale {
+            window_id: self.id,
+            scale: f64::from(scale),
+        };
+        let notice = queue_event(runtime, event)
+            .ok()
+            .and_then(|pushed| Notice::of(runtime, &pushed));
+        match (notice, env) {
+            (Some(notice), Some(env)) => notice.send_from(env),
+            (Some(notice), None) => notice.send(),
+            (None, _) => {}
+        }
+    }
+
     /// Ends the window. The queue is what says so: from here on no call finds the window, and no
     /// event gets in. Returns how many events were still waiting, and whose window it was.
     fn close(&self) -> Result<(usize, Option<LocalPid>), Closed> {
@@ -176,22 +220,37 @@ impl ProcessWindow {
 
 /// Opens a window for the calling process and waits until it is there, or gives it the one that
 /// is kept for it: on a dirty IO scheduler.
-pub(crate) fn window_process_open_impl<'a>(env: Env<'a>, window: Term<'a>) -> NifResult<Term<'a>> {
-    let config = readable(window.decode::<Decoded>().and_then(normalize))?;
+pub(crate) fn window_process_open_impl<'a>(
+    env: Env<'a>,
+    window: Term<'a>,
+    place: Term<'a>,
+    menus: Term<'a>,
+) -> NifResult<Term<'a>> {
+    let menus = menus.decode::<Vec<Menu>>()?;
+    let place = place.decode::<Option<OpensAt>>()?;
+    let mut config = readable(window.decode::<Decoded>().and_then(normalize))?;
+    let commands = shortcuts(std::mem::take(&mut config.commands))?;
     let kept = find(config.id)
         .ok()
         .filter(|window| window.process.is_none());
     match kept {
-        Some(window) => take_over(env, &window, config.tree),
-        None => open(env, config),
+        Some(window) => take_over(env, &window, config.tree, commands, menus),
+        None => open(env, config, commands, menus, place),
     }
 }
 
 /// Gives the calling process a window whose process has died. Its first tree is drawn after
 /// everything the user did before: nobody will answer that any more.
-fn take_over<'a>(env: Env<'a>, kept: &Arc<ProcessWindow>, tree: Term<'a>) -> NifResult<Term<'a>> {
+fn take_over<'a>(
+    env: Env<'a>,
+    kept: &Arc<ProcessWindow>,
+    tree: Term<'a>,
+    commands: Vec<CommandBinding>,
+    menus: Vec<Menu>,
+) -> NifResult<Term<'a>> {
     let runtime = &kept.runtime.state;
-    let tree = readable(ui_scale::decoding(runtime.ui_scale(), || decode_tree(tree)))?;
+    let scale = runtime.ui_scale();
+    let tree = readable(ui_scale::decoding(scale, || decode_tree(tree)))?;
     let window = Arc::new(ProcessWindow {
         process: Some(alive(env)?),
         ..(**kept).clone()
@@ -208,13 +267,22 @@ fn take_over<'a>(env: Env<'a>, kept: &Arc<ProcessWindow>, tree: Term<'a>) -> Nif
         }
         let generation = kept
             .state
-            .replace_tree_of(kept.owner, tree, runtime.events.drained())
+            .replace_frame(
+                kept.owner,
+                tree,
+                Some((commands, menus)),
+                runtime.events.drained(),
+            )
             .ok_or_else(unknown_window)?;
         runtime
             .events
             .take_over(process, generation)
             .map_err(|Closed| unknown_window())?;
         windows.insert(kept.id, window.clone());
+        // It changed since the tree was read, when there was no process to tell.
+        if runtime.ui_scale() != scale {
+            window.scale(runtime.ui_scale(), Some(env));
+        }
         Ok(())
     })?;
     window.redraw()?;
@@ -231,15 +299,27 @@ fn alive(env: Env) -> NifResult<LocalPid> {
     }
 }
 
-fn open<'a>(env: Env<'a>, config: Config<'a>) -> NifResult<Term<'a>> {
+fn open<'a>(
+    env: Env<'a>,
+    config: Config<'a>,
+    commands: Vec<CommandBinding>,
+    menus: Vec<Menu>,
+    place: Option<OpensAt>,
+) -> NifResult<Term<'a>> {
+    system_text_scale::await_first_answer(TEXT_SCALE_TIMEOUT);
     let id = config.id;
     let runtime = RuntimeResource::of_window(id, env.pid())
         .map_err(|reason| Error::Term(Box::new(reason)))?;
     let tree = readable(ui_scale::decoding(runtime.state.ui_scale(), || {
         decode_tree(config.tree)
     }))?;
-    let state =
-        Arc::new(WindowState::new(tree, Vec::new()).with_release_focus(config.release_focus));
+    let state = Arc::new(
+        WindowState::new(tree, commands)
+            .with_release_focus(config.release_focus)
+            .telling_overflow(config.overflow)
+            .with_menus(menus)
+            .opening_at(place),
+    );
     // Room for every answer: the window's, its closing's, and that of the call that closes it.
     let (opened, answer) = std::sync::mpsc::sync_channel(3);
     let command = open_command(&runtime, config, state.clone(), opened.clone());
@@ -262,6 +342,10 @@ fn open<'a>(env: Env<'a>, config: Config<'a>) -> NifResult<Term<'a>> {
         }
         window.command(command)?;
         windows.insert(id, window.clone());
+        // It changed since the tree was read.
+        if window.runtime.state.ui_scale() != ui_scale::of_windows() {
+            window.scale(ui_scale::of_windows(), Some(env));
+        }
         Ok(())
     })?;
 
@@ -287,6 +371,20 @@ fn open<'a>(env: Env<'a>, config: Config<'a>) -> NifResult<Term<'a>> {
     Err(Error::Term(Box::new(reason)))
 }
 
+/// The displays there are. It starts GPUI, as the first window would: on a dirty IO scheduler.
+pub(crate) fn window_process_displays_impl(env: Env) -> NifResult<Term> {
+    let failed = |reason: &str| Error::Term(Box::new(reason.to_string()));
+    let (reply, answer) = std::sync::mpsc::sync_channel(1);
+    crate::runtime::gpui_command_sender()
+        .map_err(failed)?
+        .unbounded_send(WindowCommand::Displays { reply })
+        .map_err(|_| failed("hob_runtime_stopped"))?;
+    let displays = answer
+        .recv_timeout(OPEN_TIMEOUT)
+        .map_err(|_| failed("hob_command_timeout"))?;
+    Ok((atoms::ok(), displays).encode(env))
+}
+
 /// Takes window `id` out of `WINDOWS`, unless its ID is another window's by now.
 fn forget(id: u64, runtime: &ResourceArc<RuntimeResource>) {
     with_windows(|windows| {
@@ -299,13 +397,17 @@ fn forget(id: u64, runtime: &ResourceArc<RuntimeResource>) {
     });
 }
 
-/// Gives the window a new tree: on a dirty CPU scheduler, for the decoding.
+/// Gives the window a new tree and new shortcuts: on a dirty CPU scheduler, for the decoding.
 pub(crate) fn window_process_update_impl<'a>(
     env: Env<'a>,
     id: u64,
     tree: Term<'a>,
+    commands: Vec<(String, String, bool, bool)>,
+    menus: Term<'a>,
 ) -> NifResult<Term<'a>> {
     let window = own(env, id)?;
+    let menus = menus.decode::<Vec<Menu>>()?;
+    let commands = shortcuts(commands)?;
     let runtime = &window.runtime.state;
     // Before the decoding: the tree was drawn after the events drained up to this call.
     let drained = runtime.events.drained();
@@ -316,7 +418,7 @@ pub(crate) fn window_process_update_impl<'a>(
     // None as well if the window is another process's by now.
     window
         .state
-        .replace_tree_of(window.owner, tree, drained)
+        .replace_frame(window.owner, tree, Some((commands, menus)), drained)
         .ok_or_else(unknown_window)?;
     window.redraw()?;
     Ok(atoms::ok().encode(env))
@@ -345,6 +447,91 @@ pub(crate) fn window_process_focus_impl(env: Env, id: u64) -> NifResult<Term> {
         window_id: id,
         focus: true,
         reply: nobody(),
+    })?;
+    Ok(atoms::ok().encode(env))
+}
+
+/// Gives an element of the window the focus once the newest tree is drawn. If it isn't there by then
+/// the window is told.
+pub(crate) fn window_process_focus_element_impl(
+    env: Env,
+    window_id: u64,
+    id: String,
+) -> NifResult<Term> {
+    let window = own(env, window_id)?;
+    window.command(WindowCommand::FocusElement {
+        runtime_id: window.runtime.id,
+        window_id,
+        id,
+    })?;
+    Ok(atoms::ok().encode(env))
+}
+
+/// Shows a dialog for files. The answer is an event.
+pub(crate) fn window_process_ask_for_paths_impl<'a>(
+    env: Env<'a>,
+    window_id: u64,
+    request: Term<'a>,
+) -> NifResult<Term<'a>> {
+    let asked = request.decode::<crate::file_dialogs::Request>()?.asked();
+    let window = own(env, window_id)?;
+    window.command(WindowCommand::AskForPaths {
+        runtime_id: window.runtime.id,
+        window_id,
+        asker: env.pid(),
+        asked,
+    })?;
+    Ok(atoms::ok().encode(env))
+}
+
+/// Has the system open a link or a file, or show one. The answer is an event.
+pub(crate) fn window_process_open_external_impl<'a>(
+    env: Env<'a>,
+    window_id: u64,
+    request: Term<'a>,
+) -> NifResult<Term<'a>> {
+    let asked = request.decode::<crate::external::Request>()?.asked()?;
+    let window = own(env, window_id)?;
+    window.command(WindowCommand::OpenExternal {
+        runtime_id: window.runtime.id,
+        window_id,
+        asker: env.pid(),
+        asked,
+    })?;
+    Ok(atoms::ok().encode(env))
+}
+
+/// Has screen readers say a text (`crate::announce`).
+pub(crate) fn window_process_announce_impl(
+    env: Env,
+    window_id: u64,
+    text: String,
+    assertive: bool,
+) -> NifResult<Term> {
+    let window = own(env, window_id)?;
+    window.command(WindowCommand::Announce {
+        runtime_id: window.runtime.id,
+        window_id,
+        text,
+        assertive,
+        reply: nobody(),
+    })?;
+    Ok(atoms::ok().encode(env))
+}
+
+/// Asks the user whether to close a window whose process doesn't answer, or takes the question away
+/// (`crate::unanswered`). Whoever calls.
+pub(crate) fn window_process_question_impl<'a>(
+    env: Env<'a>,
+    window_id: u64,
+    texts: Term<'a>,
+) -> NifResult<Term<'a>> {
+    let texts = texts.decode::<Option<crate::unanswered::Texts>>()?;
+    let window = find(window_id)?;
+    window.command(WindowCommand::Question {
+        runtime_id: window.runtime.id,
+        window_id,
+        texts,
     })?;
     Ok(atoms::ok().encode(env))
 }
@@ -388,6 +575,43 @@ pub(crate) fn window_process_keep_impl(env: Env, id: u64) -> NifResult<Term> {
     Ok(atoms::ok().encode(env))
 }
 
+/// The UI scale of every window that has a process, now open or later: `action` is "set" with
+/// `scale`, 0 to follow the system's text size, or "read". Returns the scale they have now, and
+/// whether it follows the system's.
+pub(crate) fn window_process_ui_scale_impl(
+    env: Env,
+    action: String,
+    scale: f64,
+) -> NifResult<Term> {
+    if action == "read" {
+        system_text_scale::await_first_answer(TEXT_SCALE_TIMEOUT);
+    } else if action != "set" {
+        return Err(Error::BadArg);
+    } else if scale == 0.0 {
+        system_text_scale::windows_follow(true);
+    } else if ui_scale::OF_WINDOWS_RANGE.contains(&scale) {
+        system_text_scale::windows_follow(false);
+        scale_windows(scale as f32, Some(env));
+    } else {
+        return Err(Error::Term(Box::new(atoms::invalid_ui_scale())));
+    }
+    let now = f64::from(ui_scale::of_windows());
+    Ok((atoms::ok(), (now, system_text_scale::windows_follow_it())).encode(env))
+}
+
+/// Gives every window that has a process the UI scale `scale`. `env` is a NIF's, and none on a
+/// thread of our own. The lock is held until each has it: it is what orders two changes, and without
+/// it the older one could come last. So nothing in `ProcessWindow::scale` may take it.
+pub(crate) fn scale_windows(scale: f32, env: Option<Env>) {
+    with_windows(|windows| {
+        if ui_scale::set_of_windows(scale) {
+            for window in windows.values().filter(|window| window.is_open()) {
+                window.scale(scale, env);
+            }
+        }
+    });
+}
+
 /// Closes the window and says how many of its events nobody saw.
 pub(crate) fn window_process_close_impl(env: Env, id: u64) -> NifResult<Term> {
     let window = with_windows(|windows| windows.remove(&id)).ok_or_else(unknown_window)?;
@@ -399,6 +623,11 @@ pub(crate) fn window_process_close_impl(env: Env, id: u64) -> NifResult<Term> {
 /// `capture_window`, `frame_token`).
 pub(crate) fn window_process_runtime_impl(env: Env, id: u64) -> NifResult<Term> {
     Ok((atoms::ok(), find(id)?.runtime.clone()).encode(env))
+}
+
+/// The number of the window's newest tree. The layout of a frame has that of the tree it drew.
+pub(crate) fn window_process_generation_impl(env: Env, id: u64) -> NifResult<Term> {
+    Ok((atoms::ok(), find(id)?.state.tree_generation()).encode(env))
 }
 
 pub(crate) fn window_process_dropped_impl(env: Env) -> NifResult<Term> {
@@ -445,6 +674,7 @@ pub(crate) fn window_process_follow_focus_impl<'a>(
         }
         follower.process = Some(process);
     }
+    crate::quitting::tell_unheard(env, &process);
     let left_behind = with_windows(|windows| {
         let left = |window: &Arc<ProcessWindow>| {
             !window.process.is_some_and(|process| process.is_alive(env))
@@ -457,6 +687,11 @@ pub(crate) fn window_process_follow_focus_impl<'a>(
         let _ = window.close();
     }
     Ok(atoms::ok().encode(env))
+}
+
+/// `Hob.Windows`, if there has been one. It may have died.
+pub(crate) fn follower() -> Option<LocalPid> {
+    lock(&FOLLOWER).process
 }
 
 #[derive(Debug, PartialEq)]

@@ -330,7 +330,8 @@ defmodule Hob.Inspector.Flow do
     before = if health?, do: health(runtime)
 
     trace = start_trace(runtime, name, opts)
-    secret_values = secrets |> Map.values() |> Enum.filter(&(is_binary(&1) and &1 != ""))
+    secret_values = secret_values(secrets)
+    scrubber = scrubber(secret_values)
 
     context =
       []
@@ -354,14 +355,20 @@ defmodule Hob.Inspector.Flow do
     trace_summary = if trace, do: stop_trace(trace)
 
     # The application may quote what a step entered in an error or a log entry.
-    failed = scrub_values(failed, secret_values)
+    failed =
+      failed &&
+        %{
+          failed
+          | args: scrub_args(failed.args, scrubber),
+            error: scrubber.(Log.for_files(failed.error))
+        }
 
     findings =
       if health?,
         do:
           before
           |> findings(health(runtime), Log.since(mark, :warning))
-          |> scrub_values(secret_values),
+          |> Enum.map(&%{&1 | message: scrubber.(Log.for_files(&1.message))}),
         else: []
 
     %{
@@ -495,20 +502,168 @@ defmodule Hob.Inspector.Flow do
   defp redact_secret_values(_other), do: "[masked]"
 
   @doc false
-  # Replaces the secrets a flow was given wherever `term`'s text holds one.
+  # Replaces the secrets a flow was given wherever `term`'s text holds one: as it is, as `inspect/1`
+  # and JSON write it, or the first part of one where a text was cut short.
   @spec scrub_values(term(), [String.t()]) :: term()
-  def scrub_values(term, []), do: term
+  def scrub_values(term, secrets), do: scrubber(secrets).(term)
 
-  def scrub_values(text, secrets) when is_binary(text),
-    do: Enum.reduce(secrets, text, &String.replace(&2, &1, "[masked]"))
+  @doc false
+  # `scrub_values/2` for several terms.
+  @spec scrubber([String.t()]) :: (term() -> term())
+  def scrubber(secrets) do
+    case Enum.reject(secrets, &(&1 == "")) do
+      [] ->
+        & &1
 
-  def scrub_values(map, secrets) when is_map(map),
-    do: Map.new(map, fn {key, value} -> {key, scrub_values(value, secrets)} end)
+      secrets ->
+        spellings = spellings(secrets)
+        longest = spellings |> Enum.map(&byte_size/1) |> Enum.max()
+        starts = Enum.reduce(spellings, %{}, &put_start/2)
+        &scrub(&1, %{spellings: spellings, starts: starts, longest: longest})
+    end
+  end
 
-  def scrub_values(list, secrets) when is_list(list),
-    do: Enum.map(list, &scrub_values(&1, secrets))
+  @doc false
+  # A step's arguments, whose names stay: a flow is replayed by them.
+  @spec scrub_args(map(), (term() -> term())) :: map()
+  def scrub_args(args, scrubber),
+    do: Map.new(args, fn {name, value} -> {name, scrubber.(value)} end)
 
-  def scrub_values(value, _secrets), do: value
+  @doc false
+  # The values in the `secrets` of a flow, `%{field => value}`.
+  @spec secret_values(term()) :: [String.t()]
+  def secret_values(%{} = secrets), do: secrets |> Map.values() |> Enum.filter(&is_binary/1)
+  def secret_values(_none), do: []
+
+  defp scrub(text, known) when is_binary(text) do
+    whole =
+      for spelling <- known.spellings,
+          {at, size} <- :binary.matches(text, spelling),
+          do: {at, at + size}
+
+    mask(text, Enum.sort(whole ++ cut_short(text, known)))
+  end
+
+  defp scrub(map, known) when is_map(map),
+    do: Map.new(map, fn {key, value} -> {scrub(key, known), scrub(value, known)} end)
+
+  defp scrub(list, known) when is_list(list), do: Enum.map(list, &scrub(&1, known))
+  defp scrub(value, _known), do: value
+
+  # An error can quote a text that quotes the secret already, which escapes it once more.
+  @quoted_times 3
+
+  defp spellings(secrets) do
+    # A captured program's output is read by lines, where `\r\n` becomes `\n`.
+    quoted =
+      secrets
+      |> Enum.flat_map(&[&1, String.replace(&1, "\r\n", "\n")])
+      |> Enum.flat_map(&Enum.uniq([&1, String.replace_invalid(&1) | erlang(&1)]))
+      |> Stream.iterate(fn texts -> texts |> Enum.flat_map(&quoted/1) |> Enum.uniq() end)
+      |> Enum.take(@quoted_times + 1)
+      |> Enum.concat()
+
+    Enum.uniq(quoted ++ Enum.flat_map(secrets, &bytes/1))
+  end
+
+  defp quoted(text) do
+    inspected = inspect(text, binaries: :as_strings, printable_limit: :infinity)
+    json = if String.valid?(text), do: [JSON.encode!(text)], else: []
+    for quoted <- [inspected | json], do: binary_part(quoted, 1, byte_size(quoted) - 2)
+  end
+
+  # `inspect/1` writes a text that can't be printed as its bytes, Erlang without the spaces.
+  defp bytes(secret),
+    do: for(between <- [", ", ","], do: Enum.join(:binary.bin_to_list(secret), between))
+
+  # Erlang's log messages quote with `~p`: other characters are escaped than in Elixir, and bytes that
+  # aren't UTF-8 are shown as Latin-1.
+  defp erlang(secret) do
+    for format <- ["~0p", "~0tp"],
+        [_, quoted] <- [
+          Regex.run(
+            ~r/\A<<"(.*)"(?:\/utf8)?>>\z/su,
+            IO.chardata_to_string(:io_lib.format(format, [secret]))
+          )
+        ],
+        do: quoted
+  end
+
+  # The starts of the spellings, byte by byte: `%{?h => %{?u => ...}}`.
+  defp put_start(<<byte, rest::binary>>, starts),
+    do: Map.put(starts, byte, put_start(rest, Map.get(starts, byte, %{})))
+
+  defp put_start(<<>>, starts), do: starts
+
+  # Where the start of a spelling stands before a cut. The text is read once, and only as far before
+  # each cut as a spelling is long. A secret that repeats itself, like `aaaa`, takes longer: each of
+  # its places can be where it begins.
+  defp cut_short(text, known) do
+    {cuts, _read} =
+      text
+      |> :binary.matches(["…", "..."])
+      |> Enum.flat_map(fn {at, _size} -> before_cut(text, at) end)
+      |> Enum.uniq()
+      |> Enum.sort()
+      |> Enum.flat_map_reduce({0, []}, fn to, {read, open} ->
+        {from, open} =
+          if to - known.longest > read, do: {to - known.longest, []}, else: {read, open}
+
+        open = read(binary_part(text, from, to - from), from, open, known.starts)
+        cut = if open == [], do: [], else: [{open |> List.last() |> elem(0), to}]
+        {cut, {to, open}}
+      end)
+
+    cuts
+  end
+
+  # `open` has every spelling that has begun, the longest last: where, and what can follow.
+  defp read(<<byte, rest::binary>>, at, open, starts) do
+    open =
+      for {from, following} <- [{at, starts} | open],
+          next = following[byte],
+          do: {from, next}
+
+    read(rest, at + 1, open, starts)
+  end
+
+  defp read(<<>>, _at, open, _starts), do: open
+
+  # Where the text ended before it was cut at `at`, with and without what may stand between the two:
+  # half a character that was replaced, or the end of a quotation, as in `"hunt" <> ...`.
+  defp before_cut(text, at) do
+    unquoted = text |> without(" <> ", at) |> then(&without(text, "\"", &1))
+    [at, without_all(text, "\uFFFD", at), unquoted, without_all(text, "\\", unquoted)]
+  end
+
+  defp without(text, last, at) do
+    from = at - byte_size(last)
+    if from >= 0 and binary_part(text, from, byte_size(last)) == last, do: from, else: at
+  end
+
+  defp without_all(text, last, at) do
+    case without(text, last, at) do
+      ^at -> at
+      from -> without_all(text, last, from)
+    end
+  end
+
+  # `ranges` are sorted, and can overlap.
+  defp mask(text, ranges) do
+    {pieces, done} =
+      Enum.reduce(ranges, {[], 0}, fn
+        {_from, to}, {pieces, done} when to <= done ->
+          {pieces, done}
+
+        {from, to}, {[_ | _] = pieces, done} when from <= done ->
+          {pieces, to}
+
+        {from, to}, {pieces, done} ->
+          {[pieces, binary_part(text, done, from - done), "[masked]"], to}
+      end)
+
+    IO.iodata_to_binary([pieces, binary_part(text, done, byte_size(text) - done)])
+  end
 
   defp normalize_secrets(secrets) when is_map(secrets),
     do: Map.new(secrets, fn {k, v} -> {to_string(k), v} end)
@@ -597,8 +752,8 @@ defmodule Hob.Inspector.Flow do
 
   defp health(runtime) do
     pid = GenServer.whereis(runtime) || raise ArgumentError, "the runtime is not running"
-    state = :sys.get_state(pid)
-    {:ok, %{report: Diagnostics.health(pid), pids: {pid, state.session, state.display}}}
+    tools = Hob.Runtime.tools(pid)
+    {:ok, %{report: Diagnostics.health(pid), pids: {pid, tools.session, tools.display}}}
   rescue
     error in ArgumentError -> {:error, Exception.message(error)}
   catch

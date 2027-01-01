@@ -287,7 +287,7 @@ defmodule Hob.InspectorTest do
     error = assert_raise ArgumentError, fn -> Inspector.drag(runtime, "grip-9", "row-9") end
 
     assert error.message ==
-             ~s(no drag: div #grip-9 scrolled out of view in div #pane when "row-9" was ) <>
+             ~s(no drag: div #grip-9 scrolled out of view in scrollable #pane when "row-9" was ) <>
                "brought into view"
 
     refute_received {:injected, %{kind: "down"}}
@@ -328,11 +328,9 @@ defmodule Hob.InspectorTest do
     assert_received {:injected, %{kind: "down", x: 314.0, y: 146.0}}
   end
 
+  @tag :tmp_dir
   test "a file drop enters at the nearest window edge with the paths, moves, then drops or leaves",
-       %{runtime: runtime} do
-    dir = Path.join(System.tmp_dir!(), "hob-drop-files-#{System.unique_integer([:positive])}")
-    on_exit(fn -> File.rm_rf(dir) end)
-    File.mkdir_p!(dir)
+       %{runtime: runtime, tmp_dir: dir} do
     File.write!(Path.join(dir, "a.txt"), "a")
     File.mkdir_p!(Path.join(dir, "folder"))
     # Relative paths are the working directory's (as the OS names it: /private/var on macOS).

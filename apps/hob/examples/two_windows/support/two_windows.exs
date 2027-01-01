@@ -11,7 +11,7 @@ defmodule Examples.TwoWindows.Writing do
   @slow_ms 300
 
   @impl Hob.Window
-  def mount(_args, _session, socket) do
+  def mount(_args, socket) do
     send(self(), :tick)
     {:ok, Socket.assign(socket, text: "", ticks: 0, slow: false)}
   end
@@ -19,12 +19,12 @@ defmodule Examples.TwoWindows.Writing do
   @impl Hob.Window
   def render(assigns) do
     ~HOB"""
-    <div class="flex flex-col w-full h-full gap-3 p-4 bg-white text-slate-900">
-      <Hob.UI.input id="text" label="Text" focus_request={1} value={assigns.text} on_change={:text} />
-      <text id="handled">Handled: {String.length(assigns.text)} characters</text>
-      <text id="ticks">Ticks: {assigns.ticks}</text>
+    <div class="flex flex-col w-full h-full gap-3 p-4">
+      <Hob.UI.input id="text" label="Text" focus_request={1} value={@text} on_change={:text} />
+      <text id="handled">Handled: {String.length(@text)} characters</text>
+      <text id="ticks">Ticks: {@ticks}</text>
       <div class="flex gap-2">
-        <Hob.UI.button id="slow" label={slow_label(assigns.slow)} on_click={:slow} />
+        <Hob.UI.button id="slow" label={slow_label(@slow)} on_click={:slow} />
         <Hob.UI.button id="crash" label="Crash this window" on_click={:crash} />
       </div>
     </div>
@@ -59,7 +59,7 @@ defmodule Examples.TwoWindows.Busy do
   alias Hob.Socket
 
   @impl Hob.Window
-  def mount(_args, _session, socket) do
+  def mount(_args, socket) do
     send(self(), :next)
     {:ok, Socket.assign(socket, :count, 0)}
   end
@@ -67,10 +67,10 @@ defmodule Examples.TwoWindows.Busy do
   @impl Hob.Window
   def render(assigns) do
     ~HOB"""
-    <div class="flex flex-col w-full h-full gap-3 p-4 bg-slate-900 text-white">
-      <text id="count">Messages handled: {assigns.count}</text>
+    <div class="flex flex-col w-full h-full gap-3 p-4 bg-muted">
+      <text id="count">Messages handled: {@count}</text>
       <div class="flex flex-wrap gap-1">
-        <text :for={number <- 1..60} class="text-slate-400">{assigns.count + number}</text>
+        <text :for={number <- 1..60} class="text-muted-foreground">{@count + number}</text>
       </div>
     </div>
     """

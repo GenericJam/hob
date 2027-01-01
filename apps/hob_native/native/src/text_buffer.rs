@@ -9,6 +9,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 #[cfg(feature = "components")]
+use futures::channel::mpsc::Sender;
+
+#[cfg(feature = "components")]
 static NEXT_NATIVE_TRANSACTION_ID: AtomicU64 = AtomicU64::new(1);
 #[cfg(feature = "components")]
 pub(crate) fn next_native_transaction_id(surface_id: &str) -> String {
@@ -18,9 +21,56 @@ pub(crate) fn next_native_transaction_id(surface_id: &str) -> String {
 
 pub(crate) struct TextBufferResource {
     state: Mutex<core::Buffer>,
+    #[cfg(feature = "components")]
+    surfaces: Mutex<Surfaces>,
+}
+
+/// The surfaces that show a buffer, to be told of edits that they didn't make.
+#[cfg(feature = "components")]
+#[derive(Default)]
+struct Surfaces {
+    shown_in: Vec<(SurfaceId, Sender<()>)>,
+    /// Whose caret the buffer has: the last one that typed or moved it.
+    caret_of: Option<SurfaceId>,
+}
+
+/// One surface on the screen. Two can have the same id in two windows.
+#[cfg(feature = "components")]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SurfaceId(u64);
+
+#[cfg(feature = "components")]
+impl SurfaceId {
+    pub(crate) fn next() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
+/// What a surface has to catch up with.
+#[cfg(feature = "components")]
+pub(crate) struct News {
+    pub(crate) snapshot: TextSnapshot,
+    /// Edit by edit, or `None` if they are too long ago.
+    pub(crate) since: Option<Vec<Vec<core::Change>>>,
+    /// The caret in `snapshot` is another surface's.
+    pub(crate) caret_of_another: bool,
 }
 #[rustler::resource_impl]
 impl rustler::Resource for TextBufferResource {}
+
+/// What somebody typed, as it went into `newest`, the text with the app's edits.
+#[cfg(feature = "components")]
+pub(crate) struct MergedEdit {
+    /// The app's edits.
+    pub(crate) since: Vec<Vec<core::Change>>,
+    pub(crate) newest: String,
+    pub(crate) edits: Vec<(std::ops::Range<usize>, String)>,
+    pub(crate) caret: usize,
+    pub(crate) selection: TextSelection,
+    pub(crate) transaction: TextTransaction,
+    pub(crate) revision: u64,
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum TextBufferError {
@@ -52,6 +102,8 @@ impl TextBufferResource {
                 )
                 .map_err(map_error)?,
             ),
+            #[cfg(feature = "components")]
+            surfaces: Mutex::default(),
         })
     }
     #[cfg(feature = "components")]
@@ -74,59 +126,143 @@ impl TextBufferResource {
         &self,
         transaction: TextTransaction,
     ) -> Result<TransactionResult, TextBufferError> {
-        Ok(from_core_result(
-            self.state
-                .lock()
-                .map_err(|_| TextBufferError::LockFailed)?
-                .transact(to_core_transaction(transaction))
-                .map_err(map_error)?,
-        ))
+        self.edit(|buffer| buffer.transact(to_core_transaction(transaction)))
+            .map(from_core_result)
     }
     pub(crate) fn undo(&self, revision: u64) -> Result<TextSnapshot, TextBufferError> {
-        Ok(from_core_snapshot(
-            self.state
-                .lock()
-                .map_err(|_| TextBufferError::LockFailed)?
-                .undo(revision)
-                .map_err(map_error)?,
-        ))
+        self.edit(|buffer| buffer.undo(revision))
+            .map(from_core_snapshot)
     }
     pub(crate) fn redo(&self, revision: u64) -> Result<TextSnapshot, TextBufferError> {
-        Ok(from_core_snapshot(
-            self.state
-                .lock()
-                .map_err(|_| TextBufferError::LockFailed)?
-                .redo(revision)
-                .map_err(map_error)?,
-        ))
+        self.edit(|buffer| buffer.redo(revision))
+            .map(from_core_snapshot)
+    }
+    /// An edit of the app's, which every surface with this buffer draws.
+    fn edit<T>(
+        &self,
+        edit: impl FnOnce(&mut core::Buffer) -> Result<T, core::Error>,
+    ) -> Result<T, TextBufferError> {
+        let result = edit(&mut *self.state.lock().map_err(|_| TextBufferError::LockFailed)?)
+            .map_err(map_error)?;
+        #[cfg(feature = "components")]
+        self.tell_all_but(None);
+        Ok(result)
+    }
+    /// Has every surface draw the text, but not the one that was typed in.
+    #[cfg(feature = "components")]
+    fn tell_all_but(&self, typed_in: Option<SurfaceId>) {
+        if let Ok(mut surfaces) = self.surfaces.lock() {
+            // One that is full has been told and hasn't drawn yet.
+            surfaces.shown_in.retain_mut(|(id, redraw)| {
+                Some(*id) == typed_in || !redraw.try_send(()).is_err_and(|e| e.is_disconnected())
+            });
+        }
+    }
+    /// Has `surface` told of every edit it doesn't make.
+    #[cfg(feature = "components")]
+    pub(crate) fn tell(&self, surface: SurfaceId, redraw: &Sender<()>) {
+        if let Ok(mut surfaces) = self.surfaces.lock() {
+            surfaces
+                .shown_in
+                .retain(|(id, known)| *id != surface && !known.is_closed());
+            surfaces.shown_in.push((surface, redraw.clone()));
+        }
+    }
+    /// `surface` shows another buffer now.
+    #[cfg(feature = "components")]
+    pub(crate) fn forget(&self, surface: SurfaceId) {
+        if let Ok(mut surfaces) = self.surfaces.lock() {
+            surfaces.shown_in.retain(|(id, _redraw)| *id != surface);
+        }
+    }
+    #[cfg(feature = "components")]
+    fn caret_is_of(&self, surface: SurfaceId) {
+        if let Ok(mut surfaces) = self.surfaces.lock() {
+            surfaces.caret_of = Some(surface);
+        }
+    }
+    /// The text now, and what has changed in the one `surface` shows, that of `revision`.
+    #[cfg(feature = "components")]
+    pub(crate) fn news(&self, revision: u64, surface: SurfaceId) -> Result<News, TextBufferError> {
+        let buffer = self.state.lock().map_err(|_| TextBufferError::LockFailed)?;
+        let surfaces = self
+            .surfaces
+            .lock()
+            .map_err(|_| TextBufferError::LockFailed)?;
+        // One that is gone has left its caret to whoever shows the text now.
+        let caret_of_another = surfaces.shown_in.iter().any(|(id, redraw)| {
+            *id != surface && Some(*id) == surfaces.caret_of && !redraw.is_closed()
+        });
+        Ok(News {
+            snapshot: from_core_snapshot(buffer.snapshot()),
+            since: buffer.changes_since(revision),
+            caret_of_another,
+        })
+    }
+    /// What somebody typed into `before`, the text at `revision`, in the newest text
+    /// (`crate::text_merge`).
+    #[cfg(feature = "components")]
+    pub(crate) fn merge_from_surface(
+        &self,
+        surface: SurfaceId,
+        revision: u64,
+        id: String,
+        before: &str,
+        after: &str,
+    ) -> Result<MergedEdit, TextBufferError> {
+        let mut buffer = self.state.lock().map_err(|_| TextBufferError::LockFailed)?;
+        let newest = buffer.snapshot().text;
+        let since = crate::text_merge::since(before, &newest, buffer.changes_since(revision));
+        let merged = crate::text_merge::merge(before, after, &newest, &since)
+            .ok_or(TextBufferError::NoChange)?;
+        let (transaction, revision) = buffer
+            .apply_from_surface(id, merged.edits.clone(), merged.caret)
+            .map_err(map_error)?;
+        let transaction = from_core_transaction(transaction);
+        self.caret_is_of(surface);
+        drop(buffer);
+        self.tell_all_but(Some(surface));
+        Ok(MergedEdit {
+            since,
+            newest,
+            edits: merged.edits,
+            caret: merged.caret,
+            selection: transaction.selections[0].clone(),
+            transaction,
+            revision,
+        })
     }
     #[cfg(feature = "components")]
     pub(crate) fn replace_from_surface(
         &self,
+        surface: SurfaceId,
         revision: u64,
         id: String,
         text: String,
         selection: TextSelection,
     ) -> Result<(TextTransaction, u64), TextBufferError> {
-        let (transaction, revision) = self
-            .state
-            .lock()
-            .map_err(|_| TextBufferError::LockFailed)?
+        let mut buffer = self.state.lock().map_err(|_| TextBufferError::LockFailed)?;
+        let (transaction, revision) = buffer
             .replace_from_surface(revision, id, text, to_core_selection(selection))
             .map_err(map_error)?;
+        self.caret_is_of(surface);
+        drop(buffer);
+        self.tell_all_but(Some(surface));
         Ok((from_core_transaction(transaction), revision))
     }
     #[cfg(feature = "components")]
     pub(crate) fn update_selection_from_surface(
         &self,
+        surface: SurfaceId,
         revision: u64,
         selection: TextSelection,
     ) -> Result<u64, TextBufferError> {
-        self.state
-            .lock()
-            .map_err(|_| TextBufferError::LockFailed)?
+        let mut buffer = self.state.lock().map_err(|_| TextBufferError::LockFailed)?;
+        let revision = buffer
             .update_selection_from_surface(revision, to_core_selection(selection))
-            .map_err(map_error)
+            .map_err(map_error)?;
+        self.caret_is_of(surface);
+        Ok(revision)
     }
 }
 

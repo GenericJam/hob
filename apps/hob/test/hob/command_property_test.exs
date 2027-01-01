@@ -2,7 +2,7 @@ defmodule Hob.CommandPropertyTest do
   use ExUnit.Case, async: true
   use ExUnitProperties
 
-  alias Hob.{Command, Event, WindowSpec}
+  alias Hob.{Command, Event, ShownText, WindowSpec}
   alias Hob.TestSupport.Generators
 
   @modifiers ~w(primary ctrl alt shift)
@@ -43,8 +43,9 @@ defmodule Hob.CommandPropertyTest do
         WindowSpec.new(title, key: key, size: size, commands: [Command.new(id, "primary-s")])
       end
 
-      with {:ok, _window} <- refusable(window) do
-        assert String.valid?(title)
+      with {:ok, window} <- refusable(window) do
+        assert ShownText.plain?(window.title)
+        assert window.title == title or not ShownText.plain?(title)
         assert {:ok, _event} = Event.normalize(%{type: :command, window_id: 1, event: id})
       end
     end
@@ -54,9 +55,13 @@ defmodule Hob.CommandPropertyTest do
     assert_raise ArgumentError, ~r/one lowercase key/, fn -> Command.new("save", "s\n") end
   end
 
-  test "text that isn't UTF-8 is refused" do
-    assert_raise ArgumentError, ~r/command id/, fn -> Command.new(<<255>>, "s") end
-    assert_raise ArgumentError, ~r/window title/, fn -> WindowSpec.new(<<255>>) end
+  test "a command's ID must be UTF-8, and a title is shown as well as it can be" do
+    for id <- [<<255>>, <<0>>] do
+      assert_raise ArgumentError, ~r/command id/, fn -> Command.new(id, "s") end
+    end
+
+    assert WindowSpec.new(<<"a", 0, "b">>).title == "a\uFFFDb"
+    assert WindowSpec.new(<<"caf", 233, ".jpg">>).title == "caf\uFFFD.jpg"
   end
 
   # Refusing is raising `ArgumentError`; anything else raised fails the test.

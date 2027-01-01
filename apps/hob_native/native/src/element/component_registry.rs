@@ -271,12 +271,16 @@ impl InputLines {
         lines.is_some_and(|lines| !lines.newlines)
     }
 
-    /// `text` with its line breaks (a pasted CRLF as one) as spaces, when the field takes
-    /// none and it has some.
-    pub(crate) fn flattened(lines: Option<Self>, text: &str) -> Option<String> {
-        lines
+    /// `text` as the field takes it, when that differs: its line breaks (a pasted CRLF as
+    /// one) as spaces if it takes none, and U+FFFD for a zero byte, as `Hob.ShownText` has it.
+    pub(crate) fn corrected(lines: Option<Self>, text: &str) -> Option<String> {
+        let flat = lines
             .filter(|lines| !lines.newlines)
-            .and_then(|_lines| hob_components::controlled::line_breaks_as_spaces(text))
+            .and_then(|_lines| hob_components::controlled::line_breaks_as_spaces(text));
+        if !text.contains('\0') {
+            return flat;
+        }
+        Some(flat.as_deref().unwrap_or(text).replace('\0', "\u{FFFD}"))
     }
 }
 
@@ -371,6 +375,7 @@ pub(crate) struct DropdownMenuItemConfig {
     pub(crate) label: String,
     pub(crate) disabled: bool,
     pub(crate) checked: bool,
+    pub(crate) drawing: Option<String>,
 }
 
 pub(crate) struct ComponentDropdownMenu {

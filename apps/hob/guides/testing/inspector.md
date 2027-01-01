@@ -13,6 +13,9 @@ state, targets are selectors, actions wait until they can act, assertions retry,
 the parts the operating system draws (file dialogs, the menu bar) are driveable in the
 library, the same on macOS, Windows and Linux.
 
+It works the same on both kinds of app, that of a `Hob.Application` and that of `Hob.Window`s.
+[Windows with a process of their own](#windows-with-a-process-of-their-own) says what differs.
+
 ## The agent loop
 
 1. **Launch** the app with `HOB_INSPECT=1` (`HOB_INSPECT=1 mix run --no-halt`, or
@@ -97,7 +100,9 @@ With `HOB_INSPECT=1`, queue the answer before the action that opens a file dialo
 system dialog opens. With nothing queued the system dialog opens as usual, and only a
 person can answer it. `file_chooser` alone lists the queued answers. An answer no dialog
 used stays queued for the next dialog; `file_chooser --clear` drops them all. `menus`
-lists the application menus and `menu File Save` chooses an item as the menu bar would.
+lists the application menus and `menu File Save` chooses an item as the menu bar would. In an app of
+`Hob.Windows` each window has its own menus (`--window`), and a path goes as deep as they do:
+`menu File Export PDF`.
 
 A text field's context menu (Cut, Copy, Paste, Select All, from a right-click) is drawn
 in the window while the inspector is on (`HOB_INSPECT=1`, `mix hob.server`, or once
@@ -123,7 +128,7 @@ dialogs above; queue their answers.
 `HOB_INSPECT=1`: URLs it opened with `Hob.Display.Native.open_url/2` (`kind: "url"`),
 files and folders opened with their default application by `open_path/2` (`"path"`) and
 paths shown in the file manager by `reveal_path/2` (`"reveal"`), each with its
-`target`. `opened --clear` lists them and forgets them, so the next `opened` shows only
+`target`. Of a `Hob.Window` it lists `open_url/3`, `open_file/3` and `show_file/3` under the same kinds. `opened --clear` lists them and forgets them, so the next `opened` shows only
 what came after. A
 headless app opens none of them on the screen (see below), so this is how to check
 that a link or an "Open in…" button would have worked.
@@ -158,8 +163,8 @@ endpoint against the app's.
 
 The result's `outcome` says what happened: `dropped on attachments`; `no drop: released
 over sidebar, which is no drop target for files`; `no drop: drop target attachments has
-no phx-drop handler`; `rejected: drop target attachments took no drop` (over 64 paths,
-or paths too long); or `cancelled: ...`. In layouts and `at`, a drop target for files
+no phx-drop handler`; `rejected: drop target attachments took no drop`; `refused:
+drop target attachments was offered more than 100,000 files or 16 MiB of paths`; or `cancelled: ...`. In layouts and `at`, a drop target for files
 has the feature `file_drop`. The same on macOS, Linux X11 and Wayland and Windows,
 headless too.
 
@@ -205,8 +210,8 @@ marked text or a cancel with nothing marked fails with `nothing_composed`.
 
 A `<scroll>` in `find` and layouts has `scroll`: its `offset` (how far its content is
 scrolled) and `max` (how far it can be), `[x, y]` in window points, and while its
-scrollbar is drawn the scrollbar's `thumb`, `[x, y, width, height]`. Drive it as a
-person does, the same on every platform and headless:
+scrollbar is drawn the scrollbar's `thumb`, `[x, y, width, height]`, and `thumb_x` for the one at the
+bottom. Drive it as a person does, the same on every platform and headless:
 
 ```sh
 mix hob.inspect scroll list 120          # the wheel: 120 points down
@@ -406,7 +411,7 @@ HOB_INSPECT=1 mix run --no-halt          # then: mix hob.inspect aria_snapshot
 `mix hob.server` (the `hob_dev` package) sets `HOB_INSPECT=1` itself for the apps it
 launches. `mix hob.dev` is unrelated: it runs the bundled examples with source reload.
 
-Each runtime then records its windows' layout every frame and opens a local endpoint
+Each `Hob.Runtime` or `Hob.Windows` then records its windows' layout every frame and opens a local endpoint
 (127.0.0.1, a random port and token, written owner-only to
 `<user cache>/hob/inspect/<os pid>-<n>.json` and removed when the app stops). Without
 the variable nothing is recorded or opened. `HOB_INSPECT_FILE=<path>` writes the endpoint file there instead,
@@ -688,7 +693,7 @@ went (`focused`).
   which one an app runs. `precompiled` is `nil` for a source build; for a downloaded
   precompiled release it names the release `version`, the Rust `target`, the `variant`,
   the `artifact` (archive) and its `checksum`, and `commit` is the release's commit.
-- `windows`: each window's id, title, size, platform, screen bounds, scale and focus, and
+- `windows`: each window's id, name (of a `Hob.Window`), title, size, platform, screen bounds, scale and focus, and
   what the operating system knows it by: `handle` (the `HWND`, X11 window, Wayland
   surface or `NSView`, in hex), the process's `pid`, `dpi` (Windows: the window's;
   elsewhere 96 × scale), `icon` (`set`: whether it shows the application icon, the Dock
@@ -829,9 +834,10 @@ and each with `{}` to read; from Elixir, `Hob.Inspector.ui_scale/2`, `text_scale
 `appearance/2` and `clipboard/2`. A change returns once the app has handled it and every
 window is quiet and drawn.
 
-- **`ui_scale`** sets the app's scale (`Hob.Display.Native`'s `:ui_scale`): every
+- **`ui_scale`** sets the app's scale (the `:ui_scale` of `Hob.Display.Native` or `Hob.Windows`): every
   template length is multiplied by it, the windows lay out again and each window's root
-  view hears `handle_info({:ui_scale, scale}, assigns)`. A window smaller than its
+  view hears `handle_info({:ui_scale, scale}, assigns)`, and a `Hob.Window` hears
+  `{:window, :ui_scale, scale}`. A window smaller than its
   `min_size` at the new scale grows to it, and goes back to its earlier size and place
   when the scale drops again, unless it was resized or moved since.
 - **`text_scale`** simulates the operating system's text size setting. An app started
@@ -843,12 +849,17 @@ window is quiet and drawn.
   display in the app that follows the system sees it; end it when you are done.
 - **`appearance`** makes every window report light or dark: views exporting
   `handle_window_event/3` hear `:appearance` with the new value, as for a change of the
-  system's setting, and whatever they derive from it (their theme) follows. The window
+  system's setting, and whatever they derive from it (their theme) follows. So do the theme and the
+  named colours of an app that follows the system. `drawn` in the answer is how the app is drawn: one
+  with a fixed appearance stays as it is, and its windows aren't told. The window
   frame the operating system draws keeps the system's look. It is the application's,
   for every window; `appearance system` follows the system again.
 - **`clipboard`** is the app's: headless, the process's own (nothing else sees it);
   otherwise the system's, which other apps share. Set it before the app pastes (its
   Cmd/Ctrl+V), read it after the app copies.
+
+An element with colours of `Hob.Theme` has them in `colors`, by name and as they are now
+(`%{background: "muted #262626"}`), and so have its `states`.
 
 The operating system's settings are never changed. `capabilities` says `environment:
 true` where the display supports these; others answer `{:error, :unsupported}`.
@@ -969,7 +980,7 @@ element named otherwise).
 | `focus_trap` | error | Tab stuck on an element or in a region |
 | `focus_hidden` | error | a Tab stop that isn't visible |
 | `focus_order` | warning | focus lost, an unidentified or double stop, Shift+Tab disagreeing |
-| `contrast` | error | text below WCAG AA: 4.5:1, or 3:1 for large text (24 points, or 18.66 bold) |
+| `contrast` | error | text below WCAG AA: 4.5:1, or 3:1 for large text (24 points, or 18.66 bold) and for an icon with a label |
 
 `rules` / `exclude` choose rules, `within` limits the findings to one element. The
 keyboard rules walk the Tab order. Contrast takes the text's color, size and weight and
@@ -980,7 +991,8 @@ measured in a capture of the window (`source: "pixels"`, development builds): th
 commonest color in the text's box is its background, the color contrasting most with it
 the text's. What neither can measure is listed under `contrast.unchecked`. A text run's
 own background (`<text class="bg-black text-white">`) counts as what it is drawn on.
-An empty input without a placeholder has no text and is left out.
+An empty input without a placeholder has no text and is left out. So is an icon without a label, which
+is decoration.
 Disabled controls and the text inside them are exempt, as WCAG exempts inactive
 components. Opacity applied to a whole element is not taken into account.
 
@@ -1111,7 +1123,7 @@ wherever the inspector has them.
 Reading turns the app's accessibility on, as a screen reader does. A window that last
 drew with it off is drawn again first, and accessibility stays on afterwards.
 
-Sample: in the controlled-form example (`apps/hob/examples/getting_started/04_controlled_form.exs`),
+Sample: in the controlled-form example (`apps/hob/examples/with_views/controlled_form.exs`),
 each piece of standalone text (the heading, the field's visible label, the status line)
 is a UI Automation Text element named by its text, as `aria_snapshot` lists it. Before
 #102, Hob's plain `<text>` had no AccessKit node, and `os_a11y` reported these three
@@ -1127,6 +1139,38 @@ snapshot:
 - text: Saved
 differences: []
 ```
+
+## Windows with a process of their own
+
+Nothing has to be set up for `Hob.Window`s: start the app with `HOB_INSPECT=1`, and every command
+here works on it. The endpoint opens with the first window.
+
+```sh
+HOB_INSPECT=1 mix run --no-halt
+mix hob.inspect windows
+mix hob.inspect aria_snapshot --window settings
+mix hob.inspect click '{"role": "button", "name": "Save"}' --window settings
+mix hob.inspect assigns --window settings
+```
+
+What differs:
+
+- **A window has a name**, the one it was opened with. `--window` and `window` take it as text, or the
+  id. Without either, commands use the first window. A window that isn't there yet is waited for, up to
+  the timeout: an app opens its windows one after the other.
+- **Events show the tag**: `on_click={{:remove, 3}}` is `{"type": "click", "event": ["remove", 3]}`, and in
+  `tree` `"events": {"click": ["remove", 3]}`. An event whose handler raised, or that no clause of
+  `handle_info/2` takes, has an `error`, which says what the log says: in development in full, in
+  production the exception and the line without its message. A trace and a flow's report, which people
+  share, never have the message. What was typed into a masked field is
+  `[masked]` in all of them, also in development.
+- **A window that is busy holds up no other.** `windows` says `"busy": true`, and `assigns` shows what the
+  window had before the callback it is in. A look at its layout, or an action, waits for it up to the
+  timeout and then says that it is busy.
+- **`settle` waits for one window**, the one it is given.
+- **`close` asks the window**, which can refuse in `handle_close/1`.
+- **`runtime` in `eval`** is the app's `Hob.Windows`: `Hob.Windows.whereis(runtime, :settings)`.
+- **File dialogs** of these windows can't be answered yet. Their commands fail and say so.
 
 ## Tracing
 
@@ -1261,9 +1305,26 @@ Replaying a flow containing a secret placeholder raises an error naming the fiel
 the caller supplies it via `secrets: %{"password" => value}` (`Hob.Inspector.Flow.run/3`),
 `"secrets": {"password": "..."}` (`run_flow` over the endpoint/MCP), or `--secret
 password` (reads `HOB_SECRET_PASSWORD`, preferred) / `--secret password=...` (visible in
-the process list) on `mix hob.smoke` and `mix hob.inspect run_flow`. Supplied secrets
-are never written to traces or failure reports. `mix hob.gen.flow_test` turns secret
-steps into `System.fetch_env!("HOB_SECRET_<FIELD>")`.
+the process list) on `mix hob.smoke` and `mix hob.inspect run_flow`. `mix hob.gen.flow_test`
+turns secret steps into `System.fetch_env!("HOB_SECRET_<FIELD>")`.
+
+Your application may print, log or return a secret it was given. Hob looks for it in the finished
+text and masks what it finds. That is a net and not a wall: if you need to be certain, use the
+password of a test account. In the flow's report and
+trace, and in what `mix hob.smoke` prints and writes, it is replaced by `[masked]`: as it is,
+as `inspect/1` or JSON quotes it, and its first part where a text was cut (`hunt…`). This has
+limits:
+
+- **Short secrets.** There is no shortest one: with the secret `a`, every `a` in a value or a
+  message is masked, and the report is hard to read. Use a long test secret that appears nowhere
+  else. Before a cut, even one letter or number is masked if the secret can start with it:
+  `step 1...` can become `step [masked]...`.
+- **Changed secrets.** One your application changed is not found: in base64, as a hash, in upper
+  case, as a number instead of a text, or only its middle or end.
+- **Pictures.** A screenshot or video shows what the window shows.
+- **Other commands.** `logs`, `events`, `assigns`, `stubs`, `eval`, the dev server's `output` and
+  its dashboard don't know the secrets of an earlier flow. They show what your application wrote.
+  So do the crash reports in `HOB_CRASH_DIR`.
 
 Steps run in order and the first that fails stops the flow; the reply's `failed` names
 it (`index` from 1, `cmd`, `args`, `error`). Around the flow the app's health is
@@ -1499,7 +1560,7 @@ From Elixir: `Hob.Inspector.Coverage.start(runtime)`, `report(runtime)`,
 ## From Elixir
 
 ```elixir
-runtime = hd(Hob.Inspector.runtimes())
+runtime = hd(Hob.Inspector.runtimes())    # or the name of your Hob.Windows: MyApp.Windows
 Hob.Inspector.layout(runtime)
 Hob.Inspector.drag(runtime, "grip-3", {640, 410}, steps: 20)
 Hob.Inspector.drop_files(runtime, "attachments", ["/tmp/report.pdf"])

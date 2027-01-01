@@ -12,7 +12,12 @@ defmodule Hob.OTPApplication do
     repo = Application.get_env(:hob, :repo)
 
     if is_atom(repo),
-      do: Supervisor.start_link([Hob.Settings], strategy: :one_for_one, name: Hob.Supervisor),
+      do:
+        Supervisor.start_link(
+          [Hob.Settings, Hob.Windows.Running | Hob.Window.Finishing.children()],
+          strategy: :one_for_one,
+          name: Hob.Supervisor
+        ),
       else: {:error, "config :hob, :repo must be a module, got #{inspect(repo)}"}
   end
 end

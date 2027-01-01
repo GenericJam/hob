@@ -69,7 +69,7 @@ defmodule Hob.Schema.Core do
         motion_from_y: {:default, :number, 0.0},
         drag_id: :string,
         drag_label: :string,
-        drag_image: :string,
+        drag_image: :resource_or_id,
         drop_axis: {:default, {:enum, ["horizontal", "vertical"]}, "horizontal"}
       ],
       children: false,
@@ -379,10 +379,21 @@ defmodule Hob.Schema.Core do
         motion_policy: {:default, {:enum, ["respect_system", "disabled"]}, "respect_system"},
         motion_from_opacity: {:default, :number, 1.0},
         motion_from_x: {:default, :number, 0.0},
-        motion_from_y: {:default, :number, 0.0}
+        motion_from_y: {:default, :number, 0.0},
+        drag_id: :string,
+        drag_label: :string,
+        drag_image: :resource_or_id,
+        drop_axis: {:default, {:enum, ["horizontal", "vertical"]}, "horizontal"}
       ],
       children: false,
-      events: [click: :"phx-click", bounds: :"phx-bounds-change"],
+      events: [
+        click: :"phx-click",
+        bounds: :"phx-bounds-change",
+        item_drag_start: :"phx-item-drag-start",
+        item_drag_end: :"phx-item-drag-end",
+        item_drag_over: :"phx-item-drag-over",
+        item_drop: :"phx-item-drop"
+      ],
       extension: nil,
       kind: :container,
       public_hidden_attrs: [],
@@ -442,10 +453,21 @@ defmodule Hob.Schema.Core do
         motion_policy: {:default, {:enum, ["respect_system", "disabled"]}, "respect_system"},
         motion_from_opacity: {:default, :number, 1.0},
         motion_from_x: {:default, :number, 0.0},
-        motion_from_y: {:default, :number, 0.0}
+        motion_from_y: {:default, :number, 0.0},
+        drag_id: :string,
+        drag_label: :string,
+        drag_image: :resource_or_id,
+        drop_axis: {:default, {:enum, ["horizontal", "vertical"]}, "horizontal"}
       ],
       children: false,
-      events: [click: :"phx-click", bounds: :"phx-bounds-change"],
+      events: [
+        click: :"phx-click",
+        bounds: :"phx-bounds-change",
+        item_drag_start: :"phx-item-drag-start",
+        item_drag_end: :"phx-item-drag-end",
+        item_drag_over: :"phx-item-drag-over",
+        item_drop: :"phx-item-drop"
+      ],
       extension: nil,
       kind: :container,
       public_hidden_attrs: [],
@@ -537,6 +559,20 @@ defmodule Hob.Schema.Core do
       required_events: [],
       stateful: false,
       tag: :img
+    },
+    %{
+      __struct__: Hob.Schema.Component,
+      attrs: [icon: :string, drawing: :string, label: :string],
+      children: false,
+      events: [],
+      extension: nil,
+      kind: :icon,
+      public_hidden_attrs: [],
+      public_required_attrs: [],
+      public_slots: [],
+      required_events: [],
+      stateful: false,
+      tag: :ui_icon
     },
     %{
       __struct__: Hob.Schema.Component,

@@ -161,6 +161,9 @@ pub(crate) fn render(
         .role(Role::Button)
         .aria_label(accessibility.label)
         .aria_expanded(accessibility.expanded)
+        .a11y_synthetic_children(crate::element::component::uniform_collection::say_disabled(
+            disabled,
+        ))
         .track_focus(&trigger_focus.clone().tab_stop(!disabled))
         .on_mouse_down(MouseButton::Left, move |_event, window, cx| {
             if disabled {
@@ -239,8 +242,12 @@ fn build_menu(
             let item_binding = menu_binding.clone();
             let item_effective_open = menu_effective_open.clone();
             let value = item.value.clone();
+            let mut menu_item = PopupMenuItem::new(item.label.clone());
+            if let Some(icon) = crate::icon::of_control(item.drawing.as_deref()) {
+                menu_item = menu_item.icon(icon);
+            }
             menu = menu.item(
-                PopupMenuItem::new(item.label.clone())
+                menu_item
                     .disabled(item.disabled)
                     .checked(item.checked)
                     .on_click(move |_event, _window, _cx| {
@@ -347,6 +354,7 @@ fn item_config(
         label: item.label.clone(),
         disabled: item.disabled,
         checked: item.checked,
+        drawing: item.drawing.clone(),
     }
 }
 

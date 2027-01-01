@@ -9,8 +9,12 @@ defmodule Hob.Test.NativeSession do
 
   use GenServer
 
+  # In hob_native, which is there whenever this process is.
+  @compile {:no_warn_undefined, Hob.Native.GPUI.Events}
+
+  alias Hob.Native.GPUI.Events
   alias Hob.Native.TestDriver, as: NativeTest
-  alias Hob.Test.{NativeError, UI}
+  alias Hob.Test.{NativeError, UI, Window}
 
   @max_target_bytes 1_024
   @max_input_bytes 1_048_576
@@ -39,22 +43,22 @@ defmodule Hob.Test.NativeSession do
   @spec render(UI.t(), module(), map() | keyword()) :: UI.t()
   def render(%UI{} = ui, view, assigns), do: call(ui, {:render, view, assigns})
 
-  @spec focus(UI.t(), String.t()) :: UI.t()
+  @spec focus(UI.t(), String.t() | integer()) :: UI.t()
   def focus(%UI{} = ui, target), do: call(ui, {:focus, target!(target)})
 
   @spec press(UI.t(), atom() | String.t(), keyword()) :: UI.t()
   def press(%UI{} = ui, key, opts \\ []), do: call(ui, {:press, key!(key), repeats!(opts)})
 
-  @spec click(UI.t(), String.t() | {number(), number()}) :: UI.t()
+  @spec click(UI.t(), String.t() | integer() | {number(), number()}) :: UI.t()
   def click(%UI{} = ui, {x, y}), do: call(ui, {:click, point!({x, y})})
   def click(%UI{} = ui, target), do: call(ui, {:click, target!(target)})
 
-  @spec hover(UI.t(), String.t()) :: UI.t()
+  @spec hover(UI.t(), String.t() | integer()) :: UI.t()
   def hover(%UI{} = ui, target), do: call(ui, {:hover, target!(target)})
 
   def drag(%UI{} = ui, from, to), do: call(ui, {:drag, point!(from), point!(to)})
 
-  @spec scroll(UI.t(), String.t(), keyword()) :: UI.t()
+  @spec scroll(UI.t(), String.t() | integer(), keyword()) :: UI.t()
   def scroll(%UI{} = ui, target, opts),
     do: call(ui, {:scroll, target!(target), scroll_opts!(opts)})
 
@@ -64,7 +68,7 @@ defmodule Hob.Test.NativeSession do
   @spec resize(UI.t(), {number(), number()}) :: UI.t()
   def resize(%UI{} = ui, size), do: call(ui, {:resize, size!(size)})
 
-  @spec bounds(UI.t(), String.t()) :: map()
+  @spec bounds(UI.t(), String.t() | integer()) :: map()
   def bounds(%UI{} = ui, target), do: call(ui, {:bounds, target!(target)})
 
   @spec settle(UI.t()) :: UI.t()
@@ -75,6 +79,29 @@ defmodule Hob.Test.NativeSession do
 
   @spec accessibility(UI.t()) :: [map()]
   def accessibility(%UI{} = ui), do: call(ui, :accessibility)
+
+  @doc """
+  Shows a window of `Hob.Windows` from now on.
+
+  Its process then hears of the native events, not the test. Every operation first draws what the
+  window has become, and afterwards waits until it has answered.
+  """
+  @spec show_window(UI.t(), Window.t()) :: :ok
+  def show_window(%UI{} = ui, window), do: request(ui, {:show_window, window})
+
+  @doc "Draws frame number `frame` of the window, unless it is there already, and drains the events."
+  @spec draw(UI.t(), pos_integer(), term(), {:light | :dark, Hob.Theme.t()}) ::
+          [Hob.Native.event()]
+  def draw(%UI{} = ui, frame, tree, theme), do: request(ui, {:draw, frame, tree, theme})
+
+  @doc "The tree of the window it shows, or of the view rendered last."
+  @spec tree(UI.t()) :: Hob.Tree.element_node()
+  def tree(%UI{} = ui) do
+    case request(ui, :window) do
+      nil -> request(ui, :tree)
+      window -> Window.tree(window)
+    end
+  end
 
   @impl GenServer
   def init(opts) do
@@ -99,14 +126,40 @@ defmodule Hob.Test.NativeSession do
 
     ref = make_ref()
     Process.monitor(owner)
-    {:ok, %{session: session, owner: owner, ref: ref}}
+
+    {:ok,
+     %{session: session, owner: owner, ref: ref, window: nil, tree: nil, frame: 0, theme: nil}}
   end
 
   @impl GenServer
   def handle_call(:ui, _from, state), do: {:reply, handle(state), state}
 
+  def handle_call({:window, ref}, _from, %{ref: ref} = state), do: {:reply, state.window, state}
+
+  def handle_call({:tree, ref}, _from, %{ref: ref} = state), do: {:reply, state.tree, state}
+
+  def handle_call({:show_window, ref, _window}, _from, %{ref: ref, window: %Window{}} = state),
+    do: {:reply, {:error, error(state, :show_window, nil, "it shows a window already")}, state}
+
+  def handle_call({:show_window, ref, window}, _from, %{ref: ref} = state),
+    do: {:reply, :ok, %{state | window: window}}
+
+  def handle_call({:draw, ref, frame, tree, theme}, _from, %{ref: ref} = state) do
+    with {:ok, state} <- draw_theme(theme, state),
+         :ok <- draw_new(frame, tree, state) do
+      events = native!(state, :events, nil, NativeTest.events(state.session))
+      {:reply, Events.from_native(events), %{state | frame: frame}}
+    else
+      {:error, error} -> {:reply, {:error, error}, state}
+    end
+  end
+
+  def handle_call({:render, ref, _view, _assigns}, _from, %{ref: ref, window: %Window{}} = state),
+    do: {:reply, {:error, error(state, :render, nil, "it shows a Hob.Window")}, state}
+
   def handle_call({:render, ref, view, assigns}, _from, %{ref: ref} = state) do
     tree = view |> Hob.Test.render(assigns) |> Hob.Element.to_payload()
+    state = %{state | tree: tree}
     reply(state, :render, view, NativeTest.render(state.session, viewport(tree)))
   end
 
@@ -181,7 +234,16 @@ defmodule Hob.Test.NativeSession do
     :ok
   end
 
-  defp call(%UI{} = ui, command) do
+  # A window is brought up to date first, which raises if it has closed. The command may close it.
+  defp call(ui, command) do
+    window = request(ui, :window)
+    if window, do: Window.assigns(window)
+    value = request(ui, command)
+    if window, do: Window.settle(window)
+    value
+  end
+
+  defp request(%UI{} = ui, command) do
     case GenServer.call(ui.pid, Tuple.insert_at(command_tuple(command), 1, ui.ref)) do
       {:error, %NativeError{} = error} -> raise error
       value -> value
@@ -209,11 +271,32 @@ defmodule Hob.Test.NativeSession do
   defp command_tuple(command) when is_tuple(command), do: command
   defp command_tuple(command), do: {command}
 
+  # They wait for the next `draw/3`, which gives them to the window.
+  defp deliver_events(%{window: %Window{}} = state), do: state
+
   defp deliver_events(state) do
     events = native!(state, :events, nil, NativeTest.events(state.session))
     ui = handle(state)
     Enum.each(events, &send(state.owner, {:hob, ui, {:event, &1}}))
     state
+  end
+
+  defp draw_theme(theme, %{theme: theme} = state), do: {:ok, state}
+
+  defp draw_theme({appearance, colors} = theme, state) do
+    %{colors: given, overlay_opacity: opacity} = colors[appearance]
+    drawn = NativeTest.theme(state.session, appearance == :dark, given, opacity)
+
+    with {:ok, _drawn} <- native_result(state, :theme, appearance, drawn),
+         do: {:ok, %{state | theme: theme}}
+  end
+
+  defp draw_new(frame, _tree, %{frame: frame}), do: :ok
+
+  defp draw_new(_frame, tree, state) do
+    with {:ok, _drawn} <-
+           native_result(state, :render, nil, NativeTest.render(state.session, viewport(tree))),
+         do: :ok
   end
 
   defp native!(_state, _operation, _subject, {:ok, :ok}), do: :ok
@@ -258,8 +341,12 @@ defmodule Hob.Test.NativeSession do
     end
   end
 
+  defp target!(target) when is_integer(target), do: target |> Hob.Schema.id_text() |> target!()
+
   defp target!(target) when is_binary(target) do
-    if target != "" and byte_size(target) <= @max_target_bytes and String.valid?(target) do
+    target = Hob.Element.Name.readable(target)
+
+    if target != "" and byte_size(target) <= @max_target_bytes do
       target
     else
       raise ArgumentError,
@@ -268,7 +355,11 @@ defmodule Hob.Test.NativeSession do
   end
 
   defp target!(target),
-    do: raise(ArgumentError, "expected target ID to be a string, got: #{inspect(target)}")
+    do:
+      raise(
+        ArgumentError,
+        "expected target ID to be a string or an integer, got: #{inspect(target)}"
+      )
 
   defp point!({x, y} = point) do
     if finite_number?(x) and finite_number?(y) and abs(x) <= @max_coordinate and

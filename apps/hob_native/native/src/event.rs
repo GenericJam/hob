@@ -1,4 +1,8 @@
 use crate::event_queue::{Pushed, Unheard};
+#[cfg(feature = "real-gpui")]
+use crate::file_dialogs::{encode_paths_event, Answer};
+#[cfg(feature = "real-gpui")]
+use crate::window_place::{encode_window_place_event, Place};
 use crate::{atoms, SharedRuntime};
 #[cfg(feature = "components")]
 use crate::{TextPosition, TextSelection, TextTransaction};
@@ -12,6 +16,52 @@ include!("generated/event_geometry.rs");
 use crate::element::component::display::FileDialogResult;
 
 include!("generated/events.rs");
+
+/// A path as the system has it, in Elixir a binary. Not a string: a file's name needn't be UTF-8.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "components"), allow(dead_code))]
+pub(crate) struct ExternalPath(pub(crate) Vec<u8>);
+
+impl Encoder for ExternalPath {
+    fn encode<'a>(&self, env: Env<'a>) -> Term<'a> {
+        let mut binary = rustler::NewBinary::new(env, self.0.len());
+        binary.as_mut_slice().copy_from_slice(&self.0);
+        binary.into()
+    }
+}
+
+impl<'a> rustler::Decoder<'a> for ExternalPath {
+    fn decode(term: Term<'a>) -> NifResult<Self> {
+        rustler::Binary::from_term(term).map(|binary| Self(binary.as_slice().to_vec()))
+    }
+}
+
+/// Why nothing of a paste or a drop is given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, rustler::NifUnitEnum)]
+#[cfg_attr(not(feature = "components"), allow(dead_code))]
+pub(crate) enum TransferRefusal {
+    TooLarge,
+}
+
+#[cfg(feature = "components")]
+impl TransferPayload {
+    /// What was pasted or dropped, or that it was too large.
+    pub(crate) fn of(
+        given: Result<(Option<String>, Vec<Vec<u8>>), hob_core::transfer::TooLarge>,
+    ) -> Self {
+        let (refused, (text, paths)) = match given {
+            Ok(given) => (None, given),
+            Err(hob_core::transfer::TooLarge) => {
+                (Some(TransferRefusal::TooLarge), Default::default())
+            }
+        };
+        Self {
+            text,
+            external_paths: paths.into_iter().map(ExternalPath).collect(),
+            refused,
+        }
+    }
+}
 
 include!("generated/event_payloads.rs");
 
@@ -98,6 +148,27 @@ pub(crate) fn encode_window_appearance_event<'a>(
     )
 }
 
+/// `%{type: :ui_scale, window_id:, value: scale}`: a window with a process is drawn at another
+/// UI scale.
+#[cfg(feature = "real-gpui")]
+pub(crate) fn encode_ui_scale_event<'a>(
+    env: Env<'a>,
+    window_id: u64,
+    scale: f64,
+) -> NifResult<Term<'a>> {
+    encode_event_map(
+        env,
+        vec![
+            (
+                atoms::type_atom(),
+                Atom::from_str(env, "ui_scale")?.to_term(env),
+            ),
+            (atoms::window_id(), window_id.encode(env)),
+            (atoms::value(), scale.encode(env)),
+        ],
+    )
+}
+
 /// `%{type: :window_state, window_id:, value: %{minimized:, maximized:, fullscreen:,
 /// display:, scale:}}`: the window's state after the window system changed it.
 #[cfg(feature = "real-gpui")]
@@ -145,11 +216,26 @@ pub(crate) fn push_event(runtime: &SharedRuntime, event: NativeEvent) -> NifResu
 /// (`crate::window_process::Notice`).
 #[cfg(feature = "real-gpui")]
 pub(crate) fn push_event_sequenced(runtime: &SharedRuntime, event: NativeEvent) -> NifResult<u64> {
+    if let (NativeEvent::WindowCloseRequest { .. }, Some(window_id)) = (&event, runtime.own_window)
+    {
+        crate::unanswered::tell_close_clicked(window_id);
+    }
     let pushed = queue_event(runtime, event)?;
     if let Some(notice) = crate::window_process::Notice::of(runtime, &pushed) {
         notice.send();
     }
     Ok(pushed.sequence)
+}
+
+/// Queues the answer to something the process `asker` asked for, and tells it. It comes to nothing if
+/// that has the window no more. Only for the thread that draws.
+#[cfg(feature = "real-gpui")]
+pub(crate) fn push_answer(runtime: &SharedRuntime, event: NativeEvent, asker: rustler::LocalPid) {
+    if let Ok(pushed) = runtime.events.push_answer(event, asker) {
+        if let Some(notice) = crate::window_process::Notice::of(runtime, &pushed) {
+            notice.send();
+        }
+    }
 }
 
 /// Queues `event` and tells nobody.
@@ -161,8 +247,63 @@ pub(crate) fn queue_event(runtime: &SharedRuntime, event: NativeEvent) -> NifRes
     })
 }
 
+/// The content of a window is larger than the window (`crate::overflow`): `{points, before, index}`
+/// each way.
+#[cfg(feature = "real-gpui")]
+pub(crate) fn encode_content_overflow_event(
+    env: Env,
+    window_id: u64,
+    across: Option<(f64, f64, u64)>,
+    down: Option<(f64, f64, u64)>,
+) -> NifResult<Term> {
+    let value = encode_event_map(
+        env,
+        vec![
+            (Atom::from_str(env, "across")?, across.encode(env)),
+            (Atom::from_str(env, "down")?, down.encode(env)),
+        ],
+    )?;
+    encode_event_map(
+        env,
+        vec![
+            (
+                atoms::type_atom(),
+                Atom::from_str(env, "content_overflow")?.to_term(env),
+            ),
+            (atoms::window_id(), window_id.encode(env)),
+            (atoms::value(), value),
+        ],
+    )
+}
+
+/// `id` was to get the focus and isn't there to take it (`WindowCommand::FocusElement`).
+#[cfg(feature = "real-gpui")]
+pub(crate) fn encode_focus_missed_event(env: Env, window_id: u64, id: String) -> NifResult<Term> {
+    encode_event_map(
+        env,
+        vec![
+            (
+                atoms::type_atom(),
+                Atom::from_str(env, "focus_missed")?.to_term(env),
+            ),
+            (atoms::window_id(), window_id.encode(env)),
+            (atoms::id(), id.encode(env)),
+        ],
+    )
+}
+
+#[cfg(feature = "real-gpui")]
+fn about_window(event: &NativeEvent) -> Option<u64> {
+    match event {
+        NativeEvent::WindowPlace { window_id, .. }
+        | NativeEvent::WindowState { window_id, .. }
+        | NativeEvent::WindowAppearance { window_id, .. } => Some(*window_id),
+        _other => None,
+    }
+}
+
 /// The queued event that `event` makes out of date, if it is one of those of which only the
-/// latest counts: a drag or a pointer that moved on. No other event may ever take the place of
+/// latest counts: a drag, a pointer or a window that moved on. No other event may ever take the place of
 /// another.
 pub(crate) fn superseded(queued: &[NativeEvent], event: &NativeEvent) -> Option<usize> {
     #[cfg(feature = "components")]
@@ -188,6 +329,20 @@ pub(crate) fn superseded(queued: &[NativeEvent], event: &NativeEvent) -> Option<
         });
     }
 
+    // Of a window that is being moved, resized or turned dark only the latest is worth telling.
+    #[cfg(feature = "real-gpui")]
+    if matches!(
+        event,
+        NativeEvent::WindowPlace { .. }
+            | NativeEvent::WindowState { .. }
+            | NativeEvent::WindowAppearance { .. }
+    ) {
+        return queued.iter().rposition(|pending| {
+            std::mem::discriminant(pending) == std::mem::discriminant(event)
+                && about_window(pending) == about_window(event)
+        });
+    }
+
     // A pointer move replaces a queued move of the same pointer: the view only needs the latest.
     #[cfg(feature = "real-gpui")]
     if let Some(key) = crate::element::pointer::is_move(event) {
@@ -195,6 +350,13 @@ pub(crate) fn superseded(queued: &[NativeEvent], event: &NativeEvent) -> Option<
             .len()
             .checked_sub(1)
             .filter(|last| crate::element::pointer::is_move(&queued[*last]) == Some(key));
+    }
+
+    #[cfg(feature = "real-gpui")]
+    if matches!(event, NativeEvent::UiScale { .. }) {
+        return queued
+            .iter()
+            .position(|pending| matches!(pending, NativeEvent::UiScale { .. }));
     }
 
     #[cfg(not(feature = "real-gpui"))]
@@ -218,7 +380,7 @@ fn encode_file_dialog_result(
             encode_file_dialog_selected(
                 env,
                 operation_id,
-                name,
+                ExternalPath(name),
                 size,
                 binary.release(env).encode(env),
             )

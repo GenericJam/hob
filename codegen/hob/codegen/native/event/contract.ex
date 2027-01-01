@@ -64,6 +64,30 @@ defmodule Hob.Codegen.Native.Event.Contract do
              scale: quote(do: RustQ.Type.f64())
            ], :encode_window_state_event,
          [:env, :window_id, :minimized, :maximized, :fullscreen, :display, :scale]},
+        {:WindowPlace, "real-gpui", window ++ [value: quote(do: Place.t())],
+         :encode_window_place_event, [:env, :window_id, :value]},
+        {:Paths, "real-gpui",
+         window ++
+           [
+             event: quote(do: String.t()),
+             answer: quote(do: Answer.t())
+           ], :encode_paths_event, [:env, :window_id, :event, :answer]},
+        {:FocusMissed, "real-gpui", window ++ [id: quote(do: String.t())],
+         :encode_focus_missed_event, [:env, :window_id, :id]},
+        {:ContentOverflow, "real-gpui",
+         window ++
+           [
+             across:
+               quote(
+                 do: RustQ.Type.option({RustQ.Type.f64(), RustQ.Type.f64(), RustQ.Type.u64()})
+               ),
+             down:
+               quote(
+                 do: RustQ.Type.option({RustQ.Type.f64(), RustQ.Type.f64(), RustQ.Type.u64()})
+               )
+           ], :encode_content_overflow_event, [:env, :window_id, :across, :down]},
+        {:UiScale, "real-gpui", window ++ [scale: quote(do: RustQ.Type.f64())],
+         :encode_ui_scale_event, [:env, :window_id, :scale]},
         {:VirtualRange, "components",
          named ++ [first: quote(do: RustQ.Type.u64()), last: quote(do: RustQ.Type.u64())],
          :encode_virtual_range_event, [:env, :window_id, :event, :first, :last]},

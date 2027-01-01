@@ -8,9 +8,10 @@ defmodule Hob.Inspector do
   file dialogs, screenshots, assertions that retry until they hold, and what each action
   changed.
 
-  Every function takes a `Hob.Runtime` (`runtimes/0` lists this node's) and options:
+  Every function takes an app and options. The app is its `Hob.Runtime` or, if its windows are
+  `Hob.Window`s, its `Hob.Windows`, by process or name (`runtimes/0` lists this node's):
 
-    * `:window` - a window id; the first window by default.
+    * `:window` - a window's id or name; the first window by default.
 
   Positions are window points from the content's top-left. A *target* is an element id,
   an accessibility label, a text run's text, `{x, y}`, or a selector such as
@@ -123,11 +124,11 @@ defmodule Hob.Inspector do
   @spec modifiers() :: [String.t()]
   def modifiers, do: @modifiers
 
-  @doc "The `Hob.Runtime` processes running on this node."
+  @doc "The apps running on this node: the processes of `Hob.Runtime` and `Hob.Windows`."
   @spec runtimes() :: [pid()]
   def runtimes do
     for pid <- Process.list(),
-        match?({Hob.Runtime, :init, 1}, initial_call(pid)),
+        initial_call(pid) in [{Hob.Runtime, :init, 1}, {Hob.Windows, :init, 1}],
         do: pid
   end
 
@@ -139,7 +140,7 @@ defmodule Hob.Inspector do
   end
 
   @doc """
-  The runtime's windows: `id`, `title`, `size` (its content's `[width, height]` now, in
+  The app's windows: `id`, the `name` a `Hob.Window` was opened with, `title`, `size` (its content's `[width, height]` now, in
   window points, as `layout/2` measures; without a display that knows, the template's
   `size`) and, from the display, `platform`, its `screen` bounds (points, the frame
   around the content included where the platform reports it; where the window is now,
@@ -153,11 +154,18 @@ defmodule Hob.Inspector do
   pixel sizes of the images showing one) and `app_id` (Windows: the process's
   AppUserModelID as Windows reports it; Linux: the X11 `WM_CLASS` / Wayland `app_id` its
   identity gave it; macOS: the bundle identifier, `nil` for an unbundled app).
+
+  A window of `Hob.Windows` whose process gave no answer has `busy: true`, and `not_responding: true` too
+  while the user is asked whether to close it. `press/3` answers that question, but what reads the
+  window's layout says that it is busy.
   """
   @spec windows(GenServer.server()) :: [map()]
   def windows(runtime) do
     for window <- snapshot!(runtime).windows do
-      base = %{id: window.id, title: window[:title], size: size(window[:size])}
+      base =
+        window
+        |> Map.take([:name, :busy, :not_responding])
+        |> Map.merge(%{id: window.id, title: window[:title], size: size(window[:size])})
 
       case Runtime.inspect_window(runtime, window.id) do
         {:ok, info} ->
@@ -214,7 +222,8 @@ defmodule Hob.Inspector do
   `Hob.UI.virtual_collection/1` or a `Hob.UI.sidebar/1`'s groups, whose bounds are
   those of the list below its header) has `scroll`: its `offset` (how far its content is
   scrolled) and `max` (how far it can be), `[x, y]` in points, and its scrollbar's
-  `thumb` `[x, y, width, height]` while one is drawn (drag it to scroll).
+  `thumb` `[x, y, width, height]` while one is drawn (drag it to scroll), `thumb_x` that of
+  the one at the bottom (a `Hob.UI.data_table/1`'s isn't named).
   """
   @spec layout(GenServer.server(), keyword()) :: map()
   def layout(runtime, opts \\ []) do
@@ -749,7 +758,11 @@ defmodule Hob.Inspector do
   """
   @spec announcements(GenServer.server(), keyword()) :: map()
   def announcements(runtime, opts \\ []),
-    do: Announcements.list(runtime, Keyword.take(opts, [:since, :clear, :window]))
+    do:
+      Announcements.list(
+        runtime,
+        opts |> Keyword.take([:since, :clear, :window]) |> with_window_id(runtime)
+      )
 
   ## Acting
 
@@ -1205,6 +1218,9 @@ defmodule Hob.Inspector do
     over = if zone, do: " (it was over drop target #{name(zone)})", else: ""
 
     cond do
+      dropped && dropped.value.payload.refused ->
+        "refused: drop target #{dropped.value.target_id} was offered more than 100,000 files or 16 MiB of paths"
+
       dropped ->
         "dropped on #{dropped.value.target_id}"
 
@@ -1219,8 +1235,7 @@ defmodule Hob.Inspector do
         "no drop: drop target #{name(zone)} has no phx-drop handler"
 
       true ->
-        "rejected: drop target #{name(zone)} took no drop (it refuses more than 64 paths, " <>
-          "a path over 4 KiB, over 256 KiB of paths in all, or one that isn't valid UTF-8)"
+        "rejected: drop target #{name(zone)} took no drop"
     end
   end
 
@@ -2671,18 +2686,64 @@ defmodule Hob.Inspector do
   @doc """
   The application menus (`set_menus`): each `name` and its `items` (`label`, `command`,
   `shortcut`). Needs inspection on (`HOB_INSPECT=1`).
+
+  Each window of a `Hob.Windows` has its own: `window:` says which. Its items also have `checked` and
+  `disabled`, a menu in a menu has `items`, and `command` is the tag as code.
   """
   @spec menus(GenServer.server(), keyword()) :: [map()]
-  def menus(runtime, _opts \\ []), do: native_ui!(runtime, :describe).menus
+  def menus(runtime, opts \\ []) do
+    if own_menus?(runtime),
+      do: native_ui!(runtime, {:menus, window_id(runtime, opts)}).menus,
+      else: native_ui!(runtime, :describe).menus
+  end
+
+  # Whether the app has a `Hob.Windows`.
+  defp own_menus?(runtime), do: match?(%{revisions: _by_window}, Runtime.info(runtime))
 
   @doc """
   Chooses a menu item by its path, `["File", "Save"]` (menu name, then item label,
   case-insensitive): its command reaches the window as choosing it from the menu bar
   does. Needs inspection on.
+
+  In a `Hob.Windows` the path may go into a menu in a menu, `["File", "Export", "PDF"]`. An item that
+  the system or the field with the focus does, as Copy, isn't chosen this way: press its shortcut.
   """
   @spec menu(GenServer.server(), [String.t()], keyword()) :: map()
-  def menu(runtime, [menu_name, label], opts \\ []) do
+  def menu(runtime, [_menu, _item | _deeper] = path, opts \\ []) do
     window_id = window_id(runtime, opts)
+
+    if own_menus?(runtime),
+      do: window_menu(runtime, window_id, path, opts),
+      else: app_menu(runtime, window_id, path)
+  end
+
+  defp window_menu(runtime, window_id, path, opts) do
+    case native_ui!(runtime, {:menu_item, window_id, path}) do
+      %{does: nil, command: command} ->
+        act(runtime, window_id, %{menu: path}, fn -> command!(runtime, window_id, command) end)
+
+      %{does: :close_window} ->
+        runtime |> close(Keyword.put(opts, :window, window_id)) |> Map.put(:menu, path)
+
+      %{does: :quit} ->
+        :ok = Hob.Windows.quit(runtime)
+        %{menu: path, window: window_id}
+
+      %{does: _of_the_system_or_a_field} ->
+        raise ArgumentError,
+              "#{inspect(List.last(path))} is done by the system or in the field with the focus; " <>
+                "press its shortcut"
+    end
+  end
+
+  defp command!(runtime, window_id, command) do
+    case Runtime.inject_event(runtime, %{type: :command, window_id: window_id, event: command}) do
+      {:ok, _} -> :ok
+      {:error, reason} -> raise ArgumentError, "menu command failed: #{inspect(reason)}"
+    end
+  end
+
+  defp app_menu(runtime, window_id, [menu_name, label]) do
     menus = menus(runtime)
     same? = &(String.downcase(&1) == String.downcase(&2))
 
@@ -2698,16 +2759,12 @@ defmodule Hob.Inspector do
                 Enum.map_join(menu.items, ", ", &inspect(&1.label))
 
     act(runtime, window_id, %{menu: [menu.name, item.label], command: item.command}, fn ->
-      case Runtime.inject_event(runtime, %{
-             type: :command,
-             window_id: window_id,
-             event: item.command
-           }) do
-        {:ok, _} -> :ok
-        {:error, reason} -> raise ArgumentError, "menu command failed: #{inspect(reason)}"
-      end
+      command!(runtime, window_id, item.command)
     end)
   end
+
+  defp app_menu(_runtime, _window_id, path),
+    do: raise(ArgumentError, "a path is [menu, item] in this app, got #{inspect(path)}")
 
   @doc """
   Queues the answer to the application's next file dialog (`prompt_path`) while inspection
@@ -2738,15 +2795,18 @@ defmodule Hob.Inspector do
   (the last 100): `%{opened: [%{kind: :url | :path | :reveal, target: String.t()}]}` for
   `Hob.Display.Native.open_url/2` (a URL for its handler, the browser say),
   `open_path/2` (a file or folder for its default application) and `reveal_path/2` (a
-  path to show in the file manager). A headless app (`HOB_HEADLESS=1`) hands none of
+  path to show in the file manager), and of a `Hob.Window` for `Hob.Socket.open_url/3`, `open_file/3`
+  and `show_file/3`. A headless app (`HOB_HEADLESS=1`) hands none of
   them to the system: nothing opens on the screen, and this is how to see that it would
   have. `clear: true` also forgets them, so the next call lists only newer ones.
   """
   @spec opened(GenServer.server(), keyword()) :: %{opened: [map()]}
   def opened(runtime, opts \\ []) do
-    if Keyword.get(opts, :clear, false),
-      do: %{opened: native_ui!(runtime, :take_opened)},
-      else: Map.take(native_ui!(runtime, :describe), [:opened])
+    cond do
+      Keyword.get(opts, :clear, false) -> %{opened: native_ui!(runtime, :take_opened)}
+      own_menus?(runtime) -> %{opened: native_ui!(runtime, :opened)}
+      true -> Map.take(native_ui!(runtime, :describe), [:opened])
+    end
   end
 
   ## Stubs
@@ -2816,6 +2876,9 @@ defmodule Hob.Inspector do
 
       {:error, :unsupported} ->
         raise ArgumentError, "this display has no native menus, file dialogs or system opener"
+
+      {:error, reason} when is_binary(reason) ->
+        raise ArgumentError, reason
 
       {:error, reason} ->
         raise ArgumentError, "native UI unavailable: #{inspect(reason)}"
@@ -2984,11 +3047,13 @@ defmodule Hob.Inspector do
   new value, and what follows it (a theme the view picks, say) follows. `:system` reports
   the system's again. The operating system's setting is never touched, and the window
   frame the system draws keeps the system's look. Returns `%{appearance: :light | :dark,
-  simulated:}`, after a change once the app is quiet and drawn.
+  simulated:, drawn: :light | :dark}`, after a change once the app is quiet and drawn. `drawn`
+  is the theme: an app with a fixed one (`Hob.Windows`) stays as it is.
   """
   @spec appearance(GenServer.server(), :light | :dark | :system | nil) :: %{
-          appearance: :light | :dark,
-          simulated: boolean()
+          required(:appearance) => :light | :dark,
+          required(:simulated) => boolean(),
+          optional(:drawn) => :light | :dark
         }
   def appearance(runtime, mode \\ nil)
   def appearance(runtime, nil), do: environment!(runtime, :appearance)
@@ -3067,7 +3132,8 @@ defmodule Hob.Inspector do
   Returns the recorder; fails when the app runs headless (its windows get no real input).
   """
   @spec record_start(GenServer.server(), keyword()) :: {:ok, pid()} | {:error, String.t()}
-  def record_start(runtime, opts \\ []), do: Hob.Inspector.Recorder.start(runtime, opts)
+  def record_start(runtime, opts \\ []),
+    do: Hob.Inspector.Recorder.start(runtime, with_window_id(opts, runtime))
 
   @doc """
   Stops a recording `record_start/2` started; returns `%{name:, steps:, path:}`, the
@@ -3097,7 +3163,7 @@ defmodule Hob.Inspector do
   def perf(runtime, opts \\ []) do
     name = to_string(opts[:since] || "default")
     since = Perf.get_mark(runtime, name)
-    measure = Keyword.take(opts, [:window, :slow_ms, :gc])
+    measure = opts |> Keyword.take([:window, :slow_ms, :gc]) |> with_window_id(runtime)
 
     case opts[:mark] do
       mark when mark in [nil, false] ->
@@ -3119,21 +3185,28 @@ defmodule Hob.Inspector do
 
   @doc """
   Waits until the application is quiet: no events left to handle and a frame drawn of
-  the current state. Returns the runtime's revision.
+  the current state. Returns the runtime's revision. Of `Hob.Window`s, waits for the one window
+  and returns its revision.
   """
   @spec settle(GenServer.server(), keyword()) :: map()
   def settle(runtime, opts \\ []) do
     window_id = window_id(runtime, opts)
-    settle_quiet(runtime, window_id, Runtime.info(runtime).revision, 50)
+    settle_quiet(runtime, window_id, revision(runtime, window_id), 50)
   end
 
   defp settle_quiet(runtime, window_id, revision, attempts) do
     settle_frame(runtime, window_id, @settle_ms)
-    now = Runtime.info(runtime).revision
+    now = revision(runtime, window_id)
 
     if now == revision or attempts == 0,
       do: %{revision: now, quiet: now == revision},
       else: settle_quiet(runtime, window_id, now, attempts - 1)
+  end
+
+  # Of the window, if each has its own process. Then another may go on.
+  defp revision(runtime, window_id) do
+    info = Runtime.info(runtime)
+    get_in(info, [:revisions, window_id]) || info.revision
   end
 
   @doc """
@@ -3879,7 +3952,13 @@ defmodule Hob.Inspector do
 
   @doc "The window's root view assigns."
   @spec assigns(GenServer.server(), keyword()) :: map()
-  def assigns(runtime, opts \\ []), do: window(runtime, opts).root.assigns
+  def assigns(runtime, opts \\ []) do
+    window = window(runtime, opts)
+
+    window.root.assigns ||
+      raise ArgumentError,
+            "window #{window.id} is busy, and has been since before anybody asked for its assigns"
+  end
 
   @doc """
   Open dialogs in the window: `id`, `title` and the `buttons` in them (id, label or text),
@@ -3960,7 +4039,9 @@ defmodule Hob.Inspector do
   A PNG of the window, or with `target:` (any element target, as for `click/3`; scrolled
   into view first) of just that element. The window renders its last frame again
   offscreen for it, so it works
-  the same on every platform and whether or not the window is covered by others.
+  the same on every platform and whether or not the window is covered by others. A large
+  `Hob.Picture` is drawn in tiles that arrive over a few frames; the PNG has all those in
+  view, also of a minimized window.
 
   With a `path` the PNG is written there and `%{path:, width:, height:}` returned; with
   `nil`, `%{png: bytes, mime: "image/png", width:, height:}`. Sizes are in pixels (points
@@ -4067,12 +4148,79 @@ defmodule Hob.Inspector do
 
     case Keyword.get(opts, :window) do
       nil -> List.first(windows) || raise ArgumentError, "the application has no windows"
-      id -> Enum.find(windows, &(&1.id == id)) || raise ArgumentError, "no window #{id}"
+      wanted -> find_window(windows, wanted) || await_window!(runtime, wanted, deadline(opts))
     end
   end
 
-  defp window_id(runtime, opts),
-    do: Keyword.get_lazy(opts, :window, fn -> window(runtime, []).id end)
+  # An app opens its windows one after the other, and the first question can come before the last one
+  # is there. So a name is waited for, as an element is.
+  defp await_window!(runtime, wanted, deadline) do
+    windows = snapshot!(runtime).windows
+    named? = not is_integer(wanted) and Enum.any?(windows, &is_map_key(&1, :name))
+
+    cond do
+      window = find_window(windows, wanted) ->
+        window
+
+      named? and System.monotonic_time(:millisecond) < deadline ->
+        Process.sleep(50)
+        await_window!(runtime, wanted, deadline)
+
+      true ->
+        no_window!(wanted, windows)
+    end
+  end
+
+  defp deadline(opts),
+    do: System.monotonic_time(:millisecond) + Keyword.get(opts, :timeout, @timeout)
+
+  # A number is an ID, or else the name of a window that is named by a number.
+  defp find_window(windows, wanted) when is_integer(wanted),
+    do: Enum.find(windows, &(&1.id == wanted)) || find_window(windows, Integer.to_string(wanted))
+
+  defp find_window(windows, wanted), do: Enum.find(windows, &window?(&1, wanted))
+
+  # A name as it is, or as text: a terminal has only that.
+  defp window?(%{name: name}, wanted) do
+    name === wanted or inspect(name) === wanted or
+      (is_atom(name) and Atom.to_string(name) === wanted)
+  end
+
+  defp window?(window, wanted), do: window[:key] == wanted
+
+  defp no_window!(wanted, windows) do
+    names = for %{name: name} <- windows, do: inspect(name)
+    there = if names == [], do: "", else: "; there is #{Enum.join(names, ", ")}"
+
+    raise ArgumentError,
+          "no window #{if is_integer(wanted), do: wanted, else: inspect(wanted)}" <> there
+  end
+
+  defp window_id(runtime, opts) do
+    case Keyword.get(opts, :window) do
+      id when is_integer(id) ->
+        if named_window?(runtime, id), do: window(runtime, opts).id, else: id
+
+      _name_or_first ->
+        window(runtime, opts).id
+    end
+  end
+
+  # Whether `number` is no ID, in an app whose windows have names. The windows aren't asked for it.
+  defp named_window?(runtime, number) do
+    case Runtime.info(runtime) do
+      %{revisions: windows} when not is_map_key(windows, number) ->
+        find_window(snapshot!(runtime).windows, number) != nil
+
+      _known ->
+        false
+    end
+  end
+
+  # Options for what takes a window's id only.
+  defp with_window_id(opts, runtime) do
+    if opts[:window], do: Keyword.put(opts, :window, window_id(runtime, opts)), else: opts
+  end
 
   defp bounds(element), do: Map.take(element, [:x, :y, :width, :height])
 
@@ -4125,7 +4273,7 @@ defmodule Hob.Inspector do
     checks = if opts[:force], do: [], else: checks
     timeout = Keyword.get(opts, :timeout, @timeout)
     deadline = System.monotonic_time(:millisecond) + timeout
-    state = %{previous: nil, scrolls: 0, target: target, timeout: timeout}
+    state = %{previous: nil, scrolls: 0, area_scroll: nil, target: target, timeout: timeout}
     await_actionable(runtime, window_id, Locator.parse(target), checks, deadline, state)
   end
 
@@ -4138,8 +4286,28 @@ defmodule Hob.Inspector do
 
       {:scroll, area, element} when state.scrolls < @scroll_attempts ->
         scroll_step(runtime, window_id, model, area, element)
-        state = %{state | scrolls: state.scrolls + 1, previous: nil}
-        await_actionable(runtime, window_id, locator, checks, deadline, state)
+
+        # A turn that moved nothing proves nothing: what covers the area, as a select that is still
+        # closing, can have taken the wheel. It doesn't count, and the next may reach the area.
+        moved? = area.scroll != state.area_scroll
+        state = %{state | previous: nil, area_scroll: area.scroll}
+
+        if moved? do
+          state = %{state | scrolls: state.scrolls + 1}
+          await_actionable(runtime, window_id, locator, checks, deadline, state)
+        else
+          retry(
+            runtime,
+            window_id,
+            locator,
+            checks,
+            deadline,
+            state,
+            :visible,
+            "#{Model.describe(element)} won't scroll into view in #{Model.describe(area)}: the " <>
+              "wheel doesn't move it. Is something open over it?"
+          )
+        end
 
       {:scroll, area, element} ->
         retry(
@@ -4217,7 +4385,7 @@ defmodule Hob.Inspector do
   # Why `element` fails `check` now, or nil when it passes.
   defp failed(:visible, element, model, _previous) do
     cond do
-      area = needs_scroll(model, element) -> {:scroll, area, element}
+      scroll = needs_scroll(model, element) -> Tuple.insert_at(scroll, 0, :scroll)
       not element.visible -> {:fail, :visible, hidden_reason(element, model)}
       true -> nil
     end
@@ -4272,18 +4440,26 @@ defmodule Hob.Inspector do
     end
   end
 
-  # The scrollable area to scroll when `element` isn't wholly inside it (or, taller than
-  # it, isn't showing at all).
-  defp needs_scroll(model, element) do
-    with %{} = area <- Model.scroll_area(model, element) do
-      inside? =
-        element.y >= area.y - 0.5 and element.y + element.height <= area.y + area.height + 0.5 and
-          element.x >= area.x - 0.5 and element.x + element.width <= area.x + area.width + 0.5
-
-      showing? = Model.intersect(rect(element), rect(area)) != nil
-      too_big? = element.height > area.height or element.width > area.width
-      if not inside? and not (too_big? and showing?), do: area
+  # What to scroll to show `element`, `{area, target}`: the scrollable area that doesn't hold it
+  # whole (or, when it is larger than the area, at all), from the innermost outwards. Nobody can
+  # turn the wheel over an area that is out of view itself, so that one is the target first.
+  defp needs_scroll(model, element, within \\ nil) do
+    with %{} = area <- Model.scroll_area(model, within || element) do
+      cond do
+        area.visible_rect == nil -> needs_scroll(model, area)
+        inside?(element, area) -> needs_scroll(model, element, area)
+        true -> {area, element}
+      end
     end
+  end
+
+  defp inside?(element, area) do
+    whole? =
+      element.y >= area.y - 0.5 and element.y + element.height <= area.y + area.height + 0.5 and
+        element.x >= area.x - 0.5 and element.x + element.width <= area.x + area.width + 0.5
+
+    too_big? = element.height > area.height or element.width > area.width
+    whole? or (too_big? and Model.intersect(rect(element), rect(area)) != nil)
   end
 
   defp rect(element), do: {element.x, element.y, element.width, element.height}
@@ -4322,7 +4498,8 @@ defmodule Hob.Inspector do
 
   defp scroll_step(runtime, window_id, _model, area, element) do
     {dx, dy} = scroll_delta(area, element)
-    center = {area.x + area.width / 2, area.y + area.height / 2}
+    {x, y, width, height} = area.visible_rect
+    center = {x + width / 2, y + height / 2}
     input!(runtime, window_id, :move, center)
     input!(runtime, window_id, :scroll, center, delta_x: -dx, delta_y: -dy)
     settle_frame(runtime, window_id, @settle_ms)
@@ -4473,7 +4650,7 @@ defmodule Hob.Inspector do
   end
 
   defp effect_probe(runtime, window_id, clipboard?) do
-    assigns = window(runtime, window: window_id).root.assigns
+    assigns = window(runtime, window: window_id).root.assigns || %{}
 
     frame =
       case Runtime.frame_token(runtime, window_id) do

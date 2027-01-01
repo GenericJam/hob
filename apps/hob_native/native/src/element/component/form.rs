@@ -156,11 +156,11 @@ impl InputEvents {
                 let Some(event) = event else {
                     return;
                 };
-                // Pasted or dropped line breaks in a field that takes none: the edit with
-                // spaces instead follows as its own change.
-                if let Some(flat) = InputLines::flattened(self.lines, &value) {
+                // Pasted or dropped line breaks in a field that takes none, or a zero byte:
+                // the edit with what it takes instead follows as its own change.
+                if let Some(corrected) = InputLines::corrected(self.lines, &value) {
                     state.update(cx, |state, cx| {
-                        replace_input_value(state, &flat, window, cx)
+                        replace_input_value(state, &corrected, window, cx)
                     });
                     return;
                 }
@@ -244,7 +244,7 @@ pub(crate) fn render_input_component(
         ActiveTheme, Sizable,
     };
 
-    let component_height = component_input_height(node.size.as_deref(), node.style.height);
+    let component_height = component_input_height(node.size.as_deref(), node.style.height, context);
     let lines = node.multiline.then(|| InputLines {
         min: node.min_lines as usize,
         max: node.max_lines.max(node.min_lines) as usize,
@@ -588,7 +588,7 @@ pub(crate) fn render_select_component(
         IndexPath, Sizable,
     };
 
-    let component_height = component_input_height(node.size.as_deref(), node.style.height);
+    let component_height = component_input_height(node.size.as_deref(), node.style.height, context);
     let recorder = context
         .components
         .select_mut(&node.id)
@@ -752,7 +752,7 @@ pub(crate) fn render_combobox_component(
         IndexPath, Sizable,
     };
 
-    let component_height = component_input_height(node.size.as_deref(), node.style.height);
+    let component_height = component_input_height(node.size.as_deref(), node.style.height, context);
     let options = native_select_options(&node.options);
     let mut accessibility = choice_accessibility(
         node.label.clone(),

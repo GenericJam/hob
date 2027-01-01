@@ -63,6 +63,8 @@ pub(crate) struct InspectElement {
     pub(crate) scroll: Option<Vec<f64>>,
     /// A scroll container's scrollbar thumb, `[x, y, width, height]`, while it is drawn.
     pub(crate) scrollbar: Option<Vec<f64>>,
+    /// The thumb of the one at the bottom.
+    pub(crate) scrollbar_x: Option<Vec<f64>>,
     /// The interaction states that hold now for a container with state styles or a group
     /// (`element::state_style::InteractionProbe`): `hover`, `active`, `focus`,
     /// `focus-visible`, `focus-within`.
@@ -76,7 +78,7 @@ pub(crate) enum InspectScroll {
     /// container's own are recorded inside its scrolled content and move with it).
     Handle {
         handle: gpui::ScrollHandle,
-        scrollbar: crate::element::scroll::Scrollbar,
+        bars: crate::element::scroll::Bars,
     },
     /// A virtual collection's list (`UI.virtual_collection`): its bounds are the list's
     /// viewport, once it has been laid out.
@@ -121,39 +123,41 @@ impl InspectScroll {
         use crate::element::scroll;
 
         let view = self.view(bounds);
-        let (rows, columns, scrollbar) = match self {
-            Self::Handle { handle, scrollbar } => (handle, None, *scrollbar),
+        let (rows, columns, bars) = match self {
+            Self::Handle { handle, bars } => (handle, None, *bars),
             // The rows scroll down, the columns sideways.
             Self::Grid {
                 rows,
                 columns,
                 scrollbar,
-            } => (rows, Some(columns), *scrollbar),
+            } => {
+                let bars = scroll::Bars {
+                    right: *scrollbar,
+                    ..scroll::Bars::NONE
+                };
+                (rows, Some(columns), bars)
+            }
             Self::List(list) => {
                 return DrawnScroll {
                     view,
                     scroll: list_scroll(list),
-                    thumb: None,
+                    thumbs: [None, None],
                 }
             }
         };
         let (offset, max) = scroll::position(rows);
         let sideways = columns.unwrap_or(rows);
         let positive = |value: f32| if value > 0.0 { value as f64 } else { 0.0 };
-        let thumb = scroll::thumb(
-            scroll::view(rows, columns),
-            offset,
-            max,
-            scrollbar,
-            ui_scale,
-        )
-        .map(|(_track, thumb)| {
-            vec![
+        let bar_view = scroll::view(rows, columns);
+        let thumbs = [gpui::Axis::Vertical, gpui::Axis::Horizontal].map(|axis| {
+            let (_track, thumb) = bars.drawn(axis, rows, bar_view, ui_scale)?;
+            let thumb = scroll::upright(axis, thumb);
+            Some(vec![
                 f32::from(thumb.origin.x - origin.x) as f64,
                 f32::from(thumb.origin.y - origin.y) as f64,
                 f32::from(thumb.size.width) as f64,
                 f32::from(thumb.size.height) as f64,
-            ]
+            ])
         });
         DrawnScroll {
             view,
@@ -163,7 +167,7 @@ impl InspectScroll {
                 positive(f32::from(sideways.max_offset().x)),
                 max as f64,
             ],
-            thumb,
+            thumbs,
         }
     }
 }
@@ -172,8 +176,8 @@ struct DrawnScroll {
     view: gpui::Bounds<gpui::Pixels>,
     /// `InspectElement::scroll`.
     scroll: Vec<f64>,
-    /// `InspectElement::scrollbar`.
-    thumb: Option<Vec<f64>>,
+    /// `InspectElement::scrollbar` and `scrollbar_x`.
+    thumbs: [Option<Vec<f64>>; 2],
 }
 
 /// What an element contributes to the layout, besides its bounds.
@@ -204,6 +208,9 @@ pub(crate) struct InspectMeta {
     pub(crate) scroll: Option<InspectScroll>,
 }
 
+/// The tag of an icon, which is painted in the colour of the text where it is.
+pub(crate) const ICON: &str = "ui_icon";
+
 /// What a record observed while the element was prepainted.
 struct Observed {
     focused: bool,
@@ -213,6 +220,7 @@ struct Observed {
     truncated: bool,
     scroll: Option<Vec<f64>>,
     scrollbar: Option<Vec<f64>>,
+    scrollbar_x: Option<Vec<f64>>,
     interaction: Vec<String>,
 }
 
@@ -490,6 +498,7 @@ impl Inspector {
                 pan_zoom: meta.pan_zoom.clone(),
                 scroll: observed.scroll,
                 scrollbar: observed.scrollbar,
+                scrollbar_x: observed.scrollbar_x,
                 interaction: observed.interaction,
             });
         }
@@ -526,7 +535,7 @@ impl Inspector {
         index: u32,
         bounds: gpui::Bounds<gpui::Pixels>,
         scroll: Vec<f64>,
-        thumb: Option<Vec<f64>>,
+        thumbs: [Option<Vec<f64>>; 2],
     ) {
         if let Ok(mut layers) = self.layers.lock() {
             if let Some(layout) = layers.get_mut(&key) {
@@ -545,7 +554,7 @@ impl Inspector {
                     element.width = f32::from(bounds.size.width) as f64;
                     element.height = f32::from(bounds.size.height) as f64;
                     element.scroll = Some(scroll);
-                    element.scrollbar = thumb;
+                    [element.scrollbar, element.scrollbar_x] = thumbs;
                 }
             }
         }
@@ -647,8 +656,8 @@ impl Inspector {
 }
 
 /// What a control component (button, input, checkbox, select, combobox, switch) or a text
-/// surface records: its id, kind and label. Components draw their own elements, so their
-/// parent records their bounds (`children_recorder`). None for other nodes.
+/// surface records: its id, kind and label. Components draw their own elements, so they
+/// are recorded from around them (`recorded`). None for other nodes.
 #[cfg(feature = "components")]
 pub(crate) fn component_meta(
     node: &ElementNode,
@@ -732,29 +741,105 @@ pub(crate) fn component_meta(
     None
 }
 
-/// Records the bounds of a container's component children, given as (position among the
-/// container's children, meta) pairs. A scroll container passes its handle: gpui gives
-/// such a container's listener no bounds, and the handle's are laid out, not scrolled.
+/// Records the options of a radio group, given as (position among the group's children, meta)
+/// pairs.
+#[cfg(feature = "components")]
 pub(crate) fn children_recorder(
     metas: Vec<(usize, InspectMeta)>,
-    scroll: Option<gpui::ScrollHandle>,
     runtime: SharedRuntime,
     window_id: u64,
 ) -> impl Fn(Vec<gpui::Bounds<gpui::Pixels>>, &mut gpui::Window, &mut gpui::App) + 'static {
     let key = (window_id, current_layer());
     move |bounds, window, _cx| {
         for (position, meta) in &metas {
-            let child = match &scroll {
-                Some(handle) => handle.bounds_for_item(*position).map(|child| gpui::Bounds {
-                    origin: child.origin + handle.offset(),
-                    size: child.size,
-                }),
-                None => bounds.get(*position).copied(),
-            };
-            if let Some(child) = child {
-                observe(&runtime, key, meta, child, window, Vec::new());
+            if let Some(child) = bounds.get(*position) {
+                observe(&runtime, key, meta, *child, window, Vec::new());
             }
         }
+    }
+}
+
+/// `control`, a control component, recorded as `meta` wherever it stands: whatever holds it
+/// needs to know nothing of it.
+pub(crate) fn recorded(
+    control: gpui::AnyElement,
+    meta: InspectMeta,
+    runtime: SharedRuntime,
+    window_id: u64,
+) -> gpui::AnyElement {
+    use gpui::IntoElement;
+
+    Recorded {
+        control,
+        meta,
+        runtime,
+        key: (window_id, current_layer()),
+    }
+    .into_any_element()
+}
+
+/// See `recorded`. It takes the control's own place in the layout.
+struct Recorded {
+    control: gpui::AnyElement,
+    meta: InspectMeta,
+    runtime: SharedRuntime,
+    key: LayerKey,
+}
+
+impl gpui::Element for Recorded {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<gpui::ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&gpui::GlobalElementId>,
+        _inspector_id: Option<&gpui::InspectorElementId>,
+        window: &mut gpui::Window,
+        cx: &mut gpui::App,
+    ) -> (gpui::LayoutId, ()) {
+        (self.control.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&gpui::GlobalElementId>,
+        _inspector_id: Option<&gpui::InspectorElementId>,
+        bounds: gpui::Bounds<gpui::Pixels>,
+        _request_layout: &mut (),
+        window: &mut gpui::Window,
+        cx: &mut gpui::App,
+    ) {
+        // Under what it draws, as a container is recorded.
+        observe(
+            &self.runtime,
+            self.key,
+            &self.meta,
+            bounds,
+            window,
+            Vec::new(),
+        );
+        self.control.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&gpui::GlobalElementId>,
+        _inspector_id: Option<&gpui::InspectorElementId>,
+        _bounds: gpui::Bounds<gpui::Pixels>,
+        _request_layout: &mut (),
+        _prepaint: &mut (),
+        window: &mut gpui::Window,
+        cx: &mut gpui::App,
+    ) {
+        self.control.paint(window, cx);
     }
 }
 
@@ -796,7 +881,7 @@ fn observe(
         f32::from(mask.size.height) as f64,
     ];
     // A text run is prepainted inside its own and its ancestors' text styles.
-    let text = meta.text.as_ref().map(|_text| {
+    let text = (meta.text.is_some() || meta.tag == ICON).then(|| {
         let style = window.text_style();
         TextLook {
             color: rgba(style.color),
@@ -810,12 +895,12 @@ fn observe(
         (Some(drawn), Some(text)) => drawn.text() != *text,
         _ => false,
     };
-    let (bounds, scroll, scrollbar) = match &meta.scroll {
+    let (bounds, scroll, [scrollbar, scrollbar_x]) = match &meta.scroll {
         Some(view) => {
             let drawn = view.drawn(bounds, origin, runtime.ui_scale());
-            (drawn.view, Some(drawn.scroll), drawn.thumb)
+            (drawn.view, Some(drawn.scroll), drawn.thumbs)
         }
-        None => (bounds, None, None),
+        None => (bounds, None, [None, None]),
     };
     runtime.inspector.record(
         key,
@@ -832,6 +917,7 @@ fn observe(
             truncated,
             scroll,
             scrollbar,
+            scrollbar_x,
             interaction,
         },
     );
@@ -994,7 +1080,7 @@ pub(crate) fn layer_observer(
                         size: drawn.view.size,
                     },
                     drawn.scroll,
-                    drawn.thumb,
+                    drawn.thumbs,
                 );
             }
         },
@@ -1476,11 +1562,18 @@ pub(crate) fn inspect_layout_impl<'a>(
         elements,
         focus,
         generation,
+        palette: crate::app_theme::named_colors(),
+        appearance: if crate::app_theme::drawn().is_some_and(|(dark, _palette)| dark) {
+            atoms::dark()
+        } else {
+            atoms::light()
+        },
     };
     Ok((atoms::ok(), layout).encode(env))
 }
 
 #[derive(NifMap)]
+#[rustler(encode)]
 struct InspectLayout {
     window_id: u64,
     frame: u64,
@@ -1493,6 +1586,10 @@ struct InspectLayout {
     /// The generation of the window tree the frame drew (`update_window`'s reply); 0 when
     /// unknown (an open dialog's content was drawn from another one).
     generation: u64,
+    /// The colours a template names, as they are now: `(name, 0xRRGGBBAA)`.
+    palette: Vec<(&'static str, u32)>,
+    /// "light" or "dark", as the app is drawn.
+    appearance: rustler::Atom,
 }
 
 /// `names` is `[kind, button, key, paths...]` (a file drag's paths follow the key) and
@@ -1963,6 +2060,7 @@ mod tests {
             truncated: false,
             scroll: None,
             scrollbar: None,
+            scrollbar_x: None,
             interaction: Vec::new(),
         }
     }

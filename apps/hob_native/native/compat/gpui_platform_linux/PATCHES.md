@@ -56,6 +56,22 @@ The published crate `gpui_platform_linux` 0.3.0 from crates.io, substituted thro
   an Expose would draw. `hob_nif`'s `covered.rs` calls it so the inspector reads a covered
   window. Only a window the Composite extension doesn't redirect is ever reported obscured
   (`Xvfb -extension Composite`).
+- **`appearance_pending`** (`src/linux/xdg_desktop_portal.rs`, `src/linux.rs`,
+  `src/gpui_platform_linux.rs`): whether the desktop portal has yet to say if the desktop is dark.
+  `hob_nif`'s `window.rs` holds the first window for the answer, a moment at most: upstream opens
+  it light and turns it dark.
+- **Changes of the desktop's settings** (`src/linux/xdg_desktop_portal.rs`): hob listens before it asks for
+  the first values. Upstream asks for five first, and misses a change that comes meanwhile.
+- **Files dragged over X11** (`src/linux/x11/xdnd.rs`, which is wholly ours; `client.rs`; `INCR` in
+  `window.rs`): upstream reads the first 4 KB of the list of files a drag brings, asks for the list again at
+  each move until it is there, takes nothing from a source that sends it in pieces (INCR), forgets a drop
+  that comes before the list, and believes any message of any program. `xdnd::Drag` is a state machine for
+  one drag over one window: idle, requested, receiving, done. It says what counts as an answer and stops
+  at 16 MiB and 100,000 files; the `xdnd_` functions of the client do what it says, with a window for each request and a
+  timer of 10 seconds while one runs. A refused or failed drop is told to the source (`XdndFinished`),
+  and a source that dies ends its drag. `uri_list_paths` keeps bytes that aren't UTF-8. Tested in the file,
+  by `file_drop_test.exs` and by `windows/transfers_test.exs`, whose driver plays well-behaved and
+  hostile sources through the X server.
 - **Window geometry follows the client inset** (`src/linux/wayland/window.rs`,
   `set_client_inset`): a toplevel's geometry is set again when the inset changes. Upstream
   sets it only at the next configure; until then the shadow counts as part of the window, and
@@ -87,11 +103,21 @@ No patch was dropped: 0.3.0 has none of them.
 - `current_platform(false)` is headless whenever `GPUI_HEADLESS` is set, to any value. Use
   `linux_platform(WindowingModes::all())` for real windows regardless.
 - `compositor_name()` says `headless` until `Application::run` has connected.
+- **`path_dialog`** (`src/linux/path_dialog.rs`, which is wholly ours; `platform.rs`,
+  `display_connection.rs`, `window_identifier_of` in both clients): the dialogs for files of the portal,
+  as the patch to `gpui` describes them. Besides the window that asks, the types and the folder: a
+  portal that dies is an answer, so is a dialog that ended by itself, which upstream tells as
+  cancelled, and of files without a path on this computer upstream leaves some out without a word.
+- **`open_external`** (`src/linux/open_external.rs`, which is wholly ours; `platform.rs`): the portal, with the
+  window that asks and with its answer, the file manager on the bus to show a file, and only without
+  them `xdg-open`. Upstream runs `xdg-open` first for a link, and nobody hears how it went.
 
 ## Tests
 
-The unit tests are in `src/linux/x11/client.rs` (coalescing, held keys, KeymapNotify) and
-`src/linux/x11/window.rs` (the window manager check and opening focus, on an Xvfb of the
-test's own). This crate is no workspace member: copy it into a scratch workspace to run them.
+The unit tests are in `src/linux/x11/client.rs` (coalescing, held keys, KeymapNotify),
+`src/linux/x11/xdnd.rs` (dragged files) and `src/linux/x11/window.rs` (the window manager check and
+opening focus, on an Xvfb of the test's own). On Linux `mix rust.test`, a part of `mix ci`, runs them and
+upstream's with the workspace's. The crate is no member, so alone it needs hob's own beside it:
+`cargo test -p hob_nif -p gpui_platform_linux --all-features --lib`.
 The E2E suite covers the rest in real windows; `covered_window_test.exs` needs
 `xvfb-run -s "-screen 0 1280x1024x24 -extension Composite"`.

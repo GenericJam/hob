@@ -9,6 +9,7 @@ require_file("apps/hob/lib/hob/schema/component.ex")
 require_file("apps/hob/lib/hob/schema/component/docs.ex")
 require_file("apps/hob/lib/hob/schema/resource.ex")
 require_file("apps/hob/lib/hob/schema/style.ex")
+require_file("apps/hob/lib/hob/event/tag.ex")
 require_file("apps/hob/lib/hob/schema/registry.ex")
 require_file("apps/hob/lib/hob/schema/provider.ex")
 require_file("apps/hob/lib/hob/accessibility.ex")
@@ -273,6 +274,8 @@ generate "native-stubs", "apps/hob/lib/hob/native/generated.ex" do
           frame_token: MetaAST.function!(Hob.Codegen.Native.Window, :frame_token),
           await_frame_after: MetaAST.function!(Hob.Codegen.Native.Window, :await_frame_after),
           set_theme: MetaAST.function!(Hob.Codegen.Native.Window, :set_theme),
+          app_theme: MetaAST.function!(Hob.Codegen.Native.Window, :app_theme),
+          app_theme_drawn: MetaAST.function!(Hob.Codegen.Native.Window, :app_theme_drawn),
           set_fonts: MetaAST.function!(Hob.Codegen.Native.Window, :set_fonts),
           set_ui_scale: MetaAST.function!(Hob.Codegen.Native.Window, :set_ui_scale),
           set_menus: MetaAST.function!(Hob.Codegen.Native.Window, :set_menus),
@@ -296,24 +299,47 @@ generate "native-stubs", "apps/hob/lib/hob/native/generated.ex" do
           observe_input: MetaAST.function!(Hob.Codegen.Native.Window, :observe_input),
           os_accessibility: MetaAST.function!(Hob.Codegen.Native.Window, :os_accessibility),
           window_process_open: MetaAST.function!(Hob.Codegen.Native.Window, :window_process_open),
+          window_process_displays:
+            MetaAST.function!(Hob.Codegen.Native.Window, :window_process_displays),
           window_process_update:
             MetaAST.function!(Hob.Codegen.Native.Window, :window_process_update),
           window_process_drain:
             MetaAST.function!(Hob.Codegen.Native.Window, :window_process_drain),
           window_process_focus:
             MetaAST.function!(Hob.Codegen.Native.Window, :window_process_focus),
+          window_process_focus_element:
+            MetaAST.function!(Hob.Codegen.Native.Window, :window_process_focus_element),
+          window_process_quit_answer:
+            MetaAST.function!(Hob.Codegen.Native.Window, :window_process_quit_answer),
+          window_process_ask_for_paths:
+            MetaAST.function!(Hob.Codegen.Native.Window, :window_process_ask_for_paths),
+          window_process_open_external:
+            MetaAST.function!(Hob.Codegen.Native.Window, :window_process_open_external),
+          window_process_announce:
+            MetaAST.function!(Hob.Codegen.Native.Window, :window_process_announce),
+          window_process_question:
+            MetaAST.function!(Hob.Codegen.Native.Window, :window_process_question),
           window_process_follow_focus:
             MetaAST.function!(Hob.Codegen.Native.Window, :window_process_follow_focus),
           window_process_keep: MetaAST.function!(Hob.Codegen.Native.Window, :window_process_keep),
+          window_process_ui_scale:
+            MetaAST.function!(Hob.Codegen.Native.Window, :window_process_ui_scale),
           window_process_close:
             MetaAST.function!(Hob.Codegen.Native.Window, :window_process_close),
           window_process_runtime:
             MetaAST.function!(Hob.Codegen.Native.Window, :window_process_runtime),
+          window_process_generation:
+            MetaAST.function!(Hob.Codegen.Native.Window, :window_process_generation),
           window_process_dropped:
             MetaAST.function!(Hob.Codegen.Native.Window, :window_process_dropped),
           put_resource: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :put_resource),
           drop_resource: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :drop_resource),
+          picture_new: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :picture_new),
+          picture_decode: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :picture_decode),
+          picture_memory: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :picture_memory),
           stream_open: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :stream_open),
+          stream_open_shared:
+            MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :stream_open_shared),
           stream_push: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :stream_push),
           stream_close: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :stream_close),
           stream_stats: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :stream_stats),
@@ -326,6 +352,8 @@ generate "native-stubs", "apps/hob/lib/hob/native/generated.ex" do
             MetaAST.function!(Hob.Codegen.Native.TestBoundary, :native_test_render),
           native_test_resize:
             MetaAST.function!(Hob.Codegen.Native.TestBoundary, :native_test_resize),
+          native_test_theme:
+            MetaAST.function!(Hob.Codegen.Native.TestBoundary, :native_test_theme),
           native_test_bounds:
             MetaAST.function!(Hob.Codegen.Native.TestBoundary, :native_test_bounds),
           native_test_focus:

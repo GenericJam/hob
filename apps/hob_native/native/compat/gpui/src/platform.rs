@@ -491,6 +491,52 @@ pub trait Platform: 'static {
         directory: &Path,
         suggested_name: Option<&str>,
     ) -> oneshot::Receiver<Result<Option<PathBuf>>>;
+    // HOB PATCH: the one call for both, with the window that asks, types of file and the folder to
+    // start in. A platform that doesn't know it shows its own dialogs, without those.
+    /// Shows the system's dialog for files. `None` is a dialog that was cancelled.
+    fn path_dialog(
+        &self,
+        dialog: PathDialog,
+    ) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
+        if dialog.kind != PathDialogKind::Save {
+            return self.prompt_for_paths(PathPromptOptions {
+                files: dialog.kind == PathDialogKind::Files,
+                directories: dialog.kind == PathDialogKind::Folders,
+                multiple: dialog.multiple,
+                prompt: dialog.button,
+            });
+        }
+        let start = dialog.start.unwrap_or_default();
+        let chosen = self.prompt_for_new_path(&start, dialog.name.as_deref());
+        let (sender, receiver) = oneshot::channel();
+        self.foreground_executor()
+            .spawn(async move {
+                let chosen = match chosen.await {
+                    Ok(chosen) => chosen.map(|path| path.map(|path| vec![path])),
+                    Err(error) => Err(error.into()),
+                };
+                sender.send(chosen).ok();
+            })
+            .detach();
+        receiver
+    }
+    // HOB PATCH: `open_url`, `open_with_system` and `reveal_path` tell nobody whether it worked. A
+    // platform that doesn't know this one does as they do, and says that it did.
+    /// Hands a link or a file to the system, for the window `parent`, and says whether it was taken.
+    fn open_external(
+        &self,
+        target: ExternalTarget,
+        _parent: Option<AnyWindowHandle>,
+    ) -> oneshot::Receiver<Result<()>> {
+        match target {
+            ExternalTarget::Url(url) => self.open_url(&url),
+            ExternalTarget::File(path) => self.open_with_system(&path),
+            ExternalTarget::Show(path) => self.reveal_path(&path),
+        }
+        let (sender, receiver) = oneshot::channel();
+        sender.send(Ok(())).ok();
+        receiver
+    }
     fn can_select_mixed_files_and_dirs(&self) -> bool;
     fn reveal_path(&self, path: &Path);
     fn open_with_system(&self, path: &Path);
@@ -3208,6 +3254,51 @@ pub enum TextRenderingMode {
     Subpixel,
     /// Use grayscale text rendering.
     Grayscale,
+}
+
+// HOB PATCH: see `Platform::open_external`.
+/// What the system is to open. Who asks has checked it, and a path is a full one.
+#[derive(Clone, Debug)]
+pub enum ExternalTarget {
+    /// A link, for the program of its scheme.
+    Url(String),
+    /// A file, for the program it belongs to.
+    File(PathBuf),
+    /// A file or folder, for the file manager to show in its folder.
+    Show(PathBuf),
+}
+
+// HOB PATCH: see `Platform::path_dialog`.
+/// What a dialog for files is for.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum PathDialogKind {
+    /// Choosing files that are there.
+    Files,
+    /// Choosing folders.
+    Folders,
+    /// Choosing where to save one file.
+    Save,
+}
+
+// HOB PATCH: see `Platform::path_dialog`.
+/// A dialog for files.
+#[derive(Clone, Debug)]
+pub struct PathDialog {
+    /// The window that asks. The dialog belongs to it.
+    pub parent: Option<AnyWindowHandle>,
+    /// What it is for.
+    pub kind: PathDialogKind,
+    /// Whether more than one can be chosen. Not for `Save`.
+    pub multiple: bool,
+    /// The text of the button that chooses. Not for `Save`.
+    pub button: Option<SharedString>,
+    /// The folder it starts in.
+    pub start: Option<PathBuf>,
+    /// The name it suggests, for `Save`.
+    pub name: Option<String>,
+    /// The types of file it offers: a label, and the endings of names without the dot. All files if
+    /// there are none. Not for `Folders`.
+    pub types: Vec<(String, Vec<String>)>,
 }
 
 /// The options that can be configured for a file dialog prompt

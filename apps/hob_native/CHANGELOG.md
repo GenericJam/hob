@@ -2,6 +2,78 @@
 
 ## Unreleased
 
+### Added
+
+- What is wider than its view has a scrollbar at the bottom (`overflow-x-auto`, `overflow-auto`), to drag and to page
+  with. It takes 10 points of the height while there is something to scroll; `<scroll scrollbar={false}>` has none. (#139)
+- What scrolls, `<scroll>` or an element with `overflow-y-auto`, can be scrolled with the keyboard: arrows, Page Up
+  and Down, Home, End, and Space once it has the focus. Tab stops at it if it has more than it shows and nothing in it
+  takes the focus. A menu item, shortcut or command of the app on one of these keys goes first. (#140, #188)
+- `Hob.Native.GPUI` draws an app light or dark as the system is, from its first picture, and looks up the
+  named colours of `Hob.Theme` as it draws. The title bar the system draws goes with it, on Windows also
+  against the system's mode and at once. (GenericJam/hob#109)
+- `Hob.Display.Native` takes `theme: :system`, also in `set_theme/2`, and `theme_colors` has `card`, `accent`
+  and, as another name for `danger`, `destructive`. (GenericJam/hob#109)
+- `Hob.Native.GPUI` shows the windows of `Hob.Windows`. Each has a native event queue of its own,
+  and its process is told when events wait: hob polls nothing. Two idle windows need about a seventh
+  of the processor time they need under `Hob.Runtime`. Its docs list what is still missing there.
+  (GenericJam/hob#12)
+- The inspector sees and drives the windows of `Hob.Native.GPUI`, screenshots included.
+  (GenericJam/hob#66)
+- These windows show pictures (`Hob.Picture`) and streams (`Hob.Stream.open/2`), and are drawn at the
+  user's text size. `Hob.Native.GPUI.pictures/0` says how many pictures there are and how much
+  memory they take. (#64)
+- On macOS a `Hob.Window` is asked before the user logs out, restarts or shuts down, and one that stays keeps
+  the session open. Quit in the Dock asks too. Before, both ended the app without asking. (#94)
+
+### Changed
+
+- `<img raster={...}>` with a `Hob.Raster` makes the image once for each tree. It made it again for
+  each frame drawn, on the thread that draws. (#64)
+- While no window shows a stream its frames aren't decoded. The latest one waits. (#64)
+
+### Fixed
+
+- On macOS VoiceOver is told whether an accordion's section, a tree's branch, or what a button opens, such as
+  a menu or a popover, is open, and when that changes. (#75)
+- On Linux a change between light and dark isn't lost that comes while the desktop still answers the app's first
+  questions. (GenericJam/hob#109)
+- The ring around what has the focus has a contrast of 3 to 1 or more in both modes. Around a checkbox, a
+  button or a slider it had under 2 to 1, and the keyboard's blue one 2.5 to 1 on white. Both are darker in the
+  light theme, the first isn't half clear any more, and the keyboard's is another blue in the dark.
+  Marked rich text has the theme's `selection`, and what hangs at the pointer while you drag an item its
+  `primary`. An app of `Hob.View` looks a little different too. (GenericJam/hob#109)
+- A `Hob.Window` with a control on a host without controls names the control and the setting.
+  `Hob.Windows.open/5` returned `{:error, :invalid_tree}`. (#83)
+- On Linux (X11) all files of a drop arrive. Of a long list only the first 4 KB did, some 60 files, the
+  last with its name cut off, and nothing of a list that the other program sent in pieces. (#63)
+- A program that drags something over a window on Linux (X11) can't fill the app's memory, stop its drops
+  for good or pass a text off as files. At most 100,000 files and 16 MiB are read, within 10 seconds, and only from
+  the program whose drag it is. (#63)
+- A `UI.virtual_collection` with `alignment="bottom"` tells the rows on the screen in `on_range` and
+  `phx-range`. It told an empty range, such as 40 to 40 of 40 items, so a chat couldn't load older messages.
+  A collection whose items don't fill it no longer tells one more than it has when somebody
+  scrolls, and after a scroll the rows before it aren't told first. (#104)
+- A list asks for its rows again when its `phx-range` has another name, and places (`phx-bounds-change`,
+  `phx-scroll` and those of a `text_surface`) are told again. (#63)
+- On Linux no text with a zero byte is handed to AT-SPI, where it ended accessibility for the whole app.
+  In a `text_surface`, whose document stays as it is, a screen reader gets a space for it. Pasted into a field
+  it becomes `\uFFFD`.
+- A `text_surface` that gets another `Hob.Text.Buffer` under the same ID shows it, and what is typed goes into
+  it. It could go on showing the old text, and every edit still went into the old buffer: so it did after a
+  crash of the window's process. With the same text the caret and the scroll position stay. (#128)
+- A `text_surface` shows what the app changes with `Hob.Text.Buffer.transact/2`, `undo/2` and `redo/2`. It
+  passed over that, and the next letter typed undid it. (#128)
+- What somebody types into a `text_surface` while the app edits the same text stays, and so does the app's edit.
+  A letter typed before the edit was drawn was lost. An edit of the app's is drawn by itself, also if no
+  assign of the window changed.
+- An edit of the app's in a `text_surface` no longer takes back an arrow key pressed just before, and no longer
+  scrolls a reader to the caret: what is in view stays there.
+- What is typed into one `text_surface` is drawn in the others with the same buffer, and each keeps its own
+  caret. They showed the old text until something else drew them.
+
+## 0.1.0-rc.2 - 2026-12-31
+
 ### Changed
 
 - The default host is `:gpui_component`, which draws the controls of `hob_components`. It was
@@ -51,11 +123,6 @@
   (RUSTSEC-2026-0724, RUSTSEC-2026-0740, RUSTSEC-2026-0741).
 
 ### Added
-
-- `Hob.Native.GPUI` shows the windows of `Hob.Windows`. Each has a native event queue of its own,
-  and its process is told when events wait: hob polls nothing. Two idle windows need about a seventh
-  of the processor time they need under `Hob.Runtime`. Menus, images by reference, streams, file dialogs,
-  announcements, the inspector and the UI scale are missing there. (GenericJam/hob#12)
 
 - `HOB_DISPLAY=2` opens the windows of a development build on the second display.
 - macOS no longer slows the Erlang VM down while the app's windows are covered or hidden

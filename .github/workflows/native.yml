@@ -14,8 +14,8 @@ on:
       - "apps/hob/lib/hob/native/**"
       - "apps/hob/lib/hob/runtime.ex"
       - "apps/hob/lib/hob/session.ex"
-      - "dev/mix/tasks/hob/test/native.ex"
-      - "dev/mix/tasks/hob/test/mode_switch.ex"
+      - "dev/**"
+      - "test/**"
       - "rust-toolchain.toml"
       - "rustq.exs"
       - "mix.exs"
@@ -33,8 +33,8 @@ on:
       - "apps/hob/lib/hob/native/**"
       - "apps/hob/lib/hob/runtime.ex"
       - "apps/hob/lib/hob/session.ex"
-      - "dev/mix/tasks/hob/test/native.ex"
-      - "dev/mix/tasks/hob/test/mode_switch.ex"
+      - "dev/**"
+      - "test/**"
       - "rust-toolchain.toml"
       - "rustq.exs"
       - "mix.exs"
@@ -70,7 +70,7 @@ jobs:
         with:
           otp-version: "29.0.2"
           elixir-version: "1.20.2"
-          cache-prefix: mode-switch-linux-v2
+          cache-prefix: mode-switch-linux-${{ hashFiles('mix.exs', 'apps/*/mix.exs') }}
       - name: Restore native dependency cache
         uses: Swatinem/rust-cache@v2
         with:
@@ -100,7 +100,7 @@ jobs:
         with:
           otp-version: "29.0.2"
           elixir-version: "1.20.2"
-          cache-prefix: native-quality-v2
+          cache-prefix: native-quality-${{ hashFiles('mix.exs', 'apps/*/mix.exs') }}
       - name: Restore stable native dependency cache
         uses: Swatinem/rust-cache@v2
         with:

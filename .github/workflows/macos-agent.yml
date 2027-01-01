@@ -1,0 +1,379 @@
+name: macOS agent driving
+
+# The counterpart of windows-agent.yml: builds the development NIF on macOS, runs the
+# suites that need nobody at the screen, and starts a real app, drives it through the
+# inspector endpoint (`mix hob.inspect`) and takes pictures of the screen, menu bar
+# included. VoiceOver, sleep and more than one display still need a Mac with a person.
+
+on:
+  push:
+    # A branch called macos-... runs by itself; any other with `gh workflow run`.
+    branches: [main, "macos-*"]
+    paths:
+      - "apps/**"
+      - "dev/**"
+      - "config/**"
+      - ".cargo/**"
+      - "mix.exs"
+      - "mix.lock"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/scripts/**"
+      - ".github/workflows/macos-agent.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-agent-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HOB_BUILD_FROM_SOURCE: "1"
+
+jobs:
+  suites:
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      MIX_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: macos-suites
+          workspaces: . -> target
+      - uses: elixir-vibe/actions/setup-elixir@v1
+        with:
+          otp-version: "29.0.2"
+          elixir-version: "1.20.2"
+          cache-prefix: macos-suites-${{ hashFiles('mix.exs', 'apps/*/mix.exs') }}
+          restore-plt-cache: "false"
+      - name: Select full Xcode toolchain
+        run: sudo xcode-select --switch /Applications/Xcode.app
+      - run: mix compile --warnings-as-errors
+      - name: Elixir tests
+        run: mix test --exclude native
+      # As in windows-agent.yml: rust.test needs the dev/ modules of a compile in the same run.
+      - name: Rust tests
+        if: success() || failure()
+        run: mix do compile + rust.test
+      - name: Generator and maintainer tool tests
+        if: success() || failure()
+        run: mix hob.test.codegen
+      - name: Native harness tests
+        if: success() || failure()
+        run: mix hob.test.native
+
+  drive:
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      MIX_ENV: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: macos-agent
+          workspaces: . -> target
+      - uses: elixir-vibe/actions/setup-elixir@v1
+        with:
+          otp-version: "29.0.2"
+          elixir-version: "1.20.2"
+          cache-prefix: macos-agent-${{ hashFiles('mix.exs', 'apps/*/mix.exs') }}
+          restore-plt-cache: "false"
+      - name: Select full Xcode toolchain
+        run: sudo xcode-select --switch /Applications/Xcode.app
+      - run: mix compile
+      - name: Drive the example with two windows
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          HOB_INSPECT=1 mix run --no-halt apps/hob/examples/two_windows/run.exs \
+            > artifacts/app.log 2>&1 &
+          app=$!
+          trap 'kill $app 2> /dev/null || true' EXIT
+
+          inspect() { echo "+ hob.inspect $*"; mix hob.inspect "$@"; echo; }
+
+          for _ in $(seq 1 90); do
+            if mix hob.inspect windows > /dev/null 2>&1; then break; fi
+            if ! kill -0 $app 2> /dev/null; then echo "the app has ended"; exit 1; fi
+            sleep 2
+          done
+
+          inspect windows
+          inspect aria_snapshot --window writing
+          inspect screenshot "$PWD/artifacts/window.png" --window writing
+          # In front, so the menu bar on the picture of the whole screen is the app's.
+          inspect activate --window writing
+          sleep 2
+          screencapture -x artifacts/screen.png || echo "no picture of the screen here"
+          inspect health
+      - name: Menus, shortcuts and Quit
+        if: success() || failure()
+        run: |
+          set -uo pipefail
+          mkdir -p artifacts
+          HOB_INSPECT=1 mix run --no-halt .github/scripts/macos_menus.exs > artifacts/menus.log 2>&1 &
+          app=$!
+          trap 'kill $app 2> /dev/null || true; cat artifacts/menus.log' EXIT
+
+          inspect() { echo "+ hob.inspect $*"; mix hob.inspect "$@" 2>&1 | head -60; echo; }
+          front() { osascript -e "tell application \"System Events\" to tell (first process whose frontmost is true) to $1" 2>&1; }
+          picture() { screencapture -x "artifacts/$1.png" || echo "no picture $1"; }
+          enabled() { front "get enabled of menu item \"$1\" of menu 1 of menu bar item \"File\" of menu bar 1"; }
+          failed=0
+          check() { if eval "$2"; then echo "OK   $1"; else echo "FAIL $1"; failed=1; fi; }
+          heard() { mix hob.inspect aria_snapshot --window notes 2>&1 | grep -o 'Heard: [^"]*' | head -1; }
+
+          for _ in $(seq 1 90); do
+            if mix hob.inspect windows > /dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          inspect windows
+          inspect activate --window notes
+          sleep 2
+          picture menus-notes
+          echo "bar: $(front 'get name of every menu bar item of menu bar 1')"
+          for menu in File Edit Window Help; do
+            echo "$menu: $(front "get name of every menu item of menu 1 of menu bar item \"$menu\" of menu bar 1")"
+          done
+          (front 'click menu bar item "File" of menu bar 1' &) ; sleep 2
+          picture menus-file-open
+          front 'key code 53'; sleep 1
+          for menu in Edit Window; do
+            (front "click menu bar item \"$menu\" of menu bar 1" &) ; sleep 2
+            picture "menus-$menu-open"
+            front 'key code 53'; sleep 1
+          done
+
+          check "a disabled item is grey" '[ "$(enabled Save)" = false ]'
+          check "a disabled submenu is grey" '[ "$(enabled Share)" = false ]'
+          check "an enabled item is not grey" '[ "$(enabled "Save Automatically")" = true ]'
+          front 'keystroke "s" using command down'; sleep 1
+          check "the key of a disabled item does nothing ($(heard))" '[[ "$(heard)" == *nothing* ]]'
+          front 'keystroke "d" using command down'; sleep 2
+          check "items rest behind a dialog" '[ "$(enabled "Save Automatically")" = false ]'
+          (front 'click menu bar item "File" of menu bar 1' &) ; sleep 2
+          picture menus-behind-dialog
+          front 'key code 53'; sleep 1
+          front 'key code 53'; sleep 1
+          check "and wake when it is closed" '[ "$(enabled "Save Automatically")" = true ]'
+
+          front 'click menu item "PDF…" of menu 1 of menu item "Export" of menu 1 of menu bar item "File" of menu bar 1'; sleep 1
+          check "a submenu's item is heard ($(heard))" '[[ "$(heard)" == *export* ]]'
+
+          inspect click text --window notes; sleep 1
+          front 'keystroke "hello"'; sleep 1
+          check "typed text arrives" 'mix hob.inspect aria_snapshot --window notes 2>&1 | grep -q hello'
+          check "Save is enabled after typing" '[ "$(enabled Save)" = true ]'
+          front 'key code 96'; sleep 1
+          check "F5 is heard in a text field ($(heard))" '[[ "$(heard)" == *refresh* ]]'
+          front 'keystroke "a" using command down'; front 'keystroke "c" using command down'; sleep 1
+          check "Command+C copies once ($(pbpaste))" '[ "$(pbpaste)" = hello ]'
+          front 'key code 124'; front 'keystroke "v" using command down'; sleep 1
+          inspect aria_snapshot --window notes
+          picture menus-typed
+
+          front 'keystroke "q" using command down'; sleep 3
+          check "Quit is refused by the window with unsaved text ($(heard))" '[[ "$(heard)" == *stays* ]]'
+          check "both windows are still there" '[ "$(mix hob.inspect windows 2> /dev/null | jq length)" = 2 ]'
+          front 'keystroke "s" using command down'; sleep 1
+          check "Command+S is heard ($(heard))" '[[ "$(heard)" == *save* ]]'
+
+          check "both windows are there before the last Quit" '[ "$(mix hob.inspect windows 2> /dev/null | jq length)" = 2 ]'
+          inspect activate --window plain; sleep 2
+          picture menus-plain
+          echo "bar of the other window: $(front 'get name of every menu bar item of menu bar 1')"
+          front 'keystroke "q" using command down'
+          for _ in $(seq 1 15); do kill -0 $app 2> /dev/null || break; sleep 1; done
+          check "Quit ends the app once all agree" '! kill -0 $app 2> /dev/null'
+          exit $failed
+      - name: The last window and the Dock
+        if: success() || failure()
+        run: |
+          set -uo pipefail
+          mkdir -p artifacts
+          HOB_INSPECT=1 mix run --no-halt .github/scripts/macos_dock.exs > artifacts/dock.log 2>&1 &
+          app=$!
+          trap 'kill $app 2> /dev/null || true; cat artifacts/dock.log' EXIT
+
+          front() { osascript -e "tell application \"System Events\" to tell (first process whose frontmost is true) to $1" 2>&1; }
+          dock() { osascript -e "tell application \"System Events\" to tell process \"Dock\" to $1" 2>&1; }
+          picture() { screencapture -x "artifacts/$1.png" || echo "no picture $1"; }
+          windows() { mix hob.inspect windows 2> /dev/null | jq length; }
+          failed=0
+          check() { if eval "$2"; then echo "OK   $1"; else echo "FAIL $1"; failed=1; fi; }
+
+          for _ in $(seq 1 90); do
+            if mix hob.inspect windows > /dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          mix hob.inspect activate --window main; sleep 2
+          name=$(osascript -e 'tell application "System Events" to get name of first process whose frontmost is true')
+          echo "the process: $name; in the Dock: $(dock 'get name of every UI element of list 1')"
+          picture dock-before
+
+          front 'keystroke "w" using command down'; sleep 3
+          check "the window is closed ($(windows))" '[ "$(windows)" = 0 ]'
+          check "the app stays" 'kill -0 $app 2> /dev/null'
+          picture dock-none
+
+          dock "click UI element \"$name\" of list 1"; sleep 4
+          check "a click on the Dock opens it again ($(windows))" '[ "$(windows)" = 1 ]'
+          picture dock-again
+
+          front 'keystroke "m" using command down'; sleep 3
+          dock "click UI element \"$name\" of list 1"; sleep 4
+          check "a minimized one comes back, and no second one ($(windows))" '[ "$(windows)" = 1 ]'
+          front 'keystroke "q" using command down'
+          for _ in $(seq 1 15); do kill -0 $app 2> /dev/null || break; sleep 1; done
+          check "Quit ends the app" '! kill -0 $app 2> /dev/null'
+          exit $failed
+      - name: A window that hangs
+        if: success() || failure()
+        run: |
+          set -uo pipefail
+          mkdir -p artifacts
+          HOB_INSPECT=1 mix run --no-halt .github/scripts/hanging_window.exs > artifacts/hangs.log 2>&1 &
+          app=$!
+          trap 'kill $app 2> /dev/null || true; cat artifacts/hangs.log' EXIT
+
+          front() { osascript -e "tell application \"System Events\" to tell (first process whose frontmost is true) to $1" 2>&1; }
+          read_out() { mix hob.inspect eval '{:ok, r} = Hob.Native.GPUI.runtime(1); {:ok, tree} = Hob.Native.Backend.os_accessibility(r, 1); for node <- tree.nodes, do: node |> Map.take([:role, :control_type, :title, :name, :focused]) |> Map.values()' 2>&1; }
+          failed=0
+          check() { if eval "$2"; then echo "OK   $1"; else echo "FAIL $1"; failed=1; fi; }
+
+          for _ in $(seq 1 90); do
+            if mix hob.inspect windows > /dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          mix hob.inspect activate --window main; sleep 2
+          front 'keystroke "w" using command down'; sleep 1
+          check "nothing is asked at once" '! mix hob.inspect windows 2> /dev/null | grep -q not_responding'
+          for _ in $(seq 1 15); do mix hob.inspect windows 2> /dev/null | grep -q not_responding && break; sleep 1; done
+          check "the question is there" 'mix hob.inspect windows 2> /dev/null | grep -q not_responding'
+          screencapture -x artifacts/hangs.png || echo "no picture"
+          read_out > artifacts/hangs-accessibility.txt
+          check "VoiceOver finds it" 'grep -q "Notes isn.t responding" artifacts/hangs-accessibility.txt'
+          front 'key code 48'; sleep 1
+          screencapture -x artifacts/hangs-tab.png || echo "no picture"
+          front 'key code 36'
+          for _ in $(seq 1 15); do kill -0 $app 2> /dev/null || break; sleep 1; done
+          check "Tab and Return close it, and the app ends" '! kill -0 $app 2> /dev/null'
+          check "without terminate/2" '! grep -q "terminate/2 ran" artifacts/hangs.log'
+          exit $failed
+      - name: Dialogs for files
+        if: success() || failure()
+        run: |
+          set -uo pipefail
+          mkdir -p artifacts
+          export DIALOG_DIR="$HOME/hob-dialogs"
+          mkdir -p "$DIALOG_DIR"
+          for file in one.txt picture.png; do echo "$file" > "$DIALOG_DIR/$file"; done
+          echo kept > "$DIALOG_DIR/taken.txt"
+          HOB_INSPECT=1 mix run --no-halt .github/scripts/macos_dialogs.exs > artifacts/dialogs.log 2>&1 &
+          app=$!
+          trap 'kill $app 2> /dev/null || true; cat artifacts/dialogs.log' EXIT
+
+          front() { osascript -e "tell application \"System Events\" to tell (first process whose frontmost is true) to $1" 2>&1; }
+          picture() { screencapture -x "artifacts/$1.png" || echo "no picture $1"; }
+          sheets() { front "get count of sheets of window \"$1\""; }
+          heard() { mix hob.inspect aria_snapshot --window asker 2>&1 | grep -o 'Heard: .*' | head -1; }
+          failed=0
+          check() { if eval "$2"; then echo "OK   $1"; else echo "FAIL $1"; failed=1; fi; }
+
+          for _ in $(seq 1 90); do
+            if mix hob.inspect windows > /dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          mix hob.inspect activate --window asker; sleep 2
+
+          front 'keystroke "o" using command down'; sleep 4
+          picture dialogs-open
+          check "the dialog is a sheet on the window that asked ($(sheets Asker))" '[ "$(sheets Asker)" = 1 ]'
+          front 'keystroke "g" using {command down, shift down}'; sleep 2
+          front "keystroke \"$DIALOG_DIR/one.txt\""; sleep 2
+          front 'key code 36'; sleep 2
+          picture dialogs-chosen
+          front 'key code 36'; sleep 3
+          check "the file is heard ($(heard))" '[[ "$(heard)" == *:ok*one.txt* ]]'
+
+          front 'keystroke "o" using command down'; sleep 3
+          front 'key code 53'; sleep 2
+          check "cancelling is heard ($(heard))" '[[ "$(heard)" == *:cancelled* ]]'
+
+          front 'keystroke "l" using command down'; sleep 1
+          mix hob.inspect activate --window other; sleep 8
+          picture dialogs-other-in-front
+          check "it is on the window that asked, though another has the focus" '[ "$(sheets Asker)" = 1 ] && [ "$(sheets Other)" = 0 ]'
+          mix hob.inspect activate --window asker; sleep 2
+          front 'key code 53'; sleep 2
+          check "and is cancelled there ($(heard))" '[[ "$(heard)" == *:cancelled* ]]'
+
+          front 'keystroke "e" using command down'; sleep 4
+          picture dialogs-save
+          front 'key code 36'; sleep 3
+          picture dialogs-replace
+          check "nothing is heard while the system asks whether to replace ($(heard))" '[[ "$(heard)" != *save_file* ]]'
+          echo "buttons: $(front 'get name of every button of sheet 1 of sheet 1 of window "Asker"')"
+          front 'click button "Replace" of sheet 1 of sheet 1 of window "Asker"'; sleep 3
+          check "the name is heard after that ($(heard))" '[[ "$(heard)" == *save_file*:ok*taken.txt* ]]'
+          check "hob writes nothing itself" '[ "$(cat "$DIALOG_DIR/taken.txt")" = kept ]'
+          exit $failed
+      - name: Opening files
+        if: success() || failure()
+        run: |
+          set -uo pipefail
+          mkdir -p artifacts
+          export OPEN_DIR="$HOME/hob-open"
+          mkdir -p "$OPEN_DIR"
+          echo text > "$OPEN_DIR/hob note.txt"
+          echo text > "$OPEN_DIR/a.hobunknown"
+          printf '#!/bin/sh\ntouch "%s/ran"\n' "$OPEN_DIR" > "$OPEN_DIR/run.command"
+          chmod +x "$OPEN_DIR/run.command"
+          HOB_INSPECT=1 mix run --no-halt .github/scripts/macos_open.exs > artifacts/open.log 2>&1 &
+          app=$!
+          trap 'kill $app 2> /dev/null || true; cat artifacts/open.log' EXIT
+
+          press() { mix hob.inspect activate --window opens; sleep 2; osascript -e "tell application \"System Events\" to keystroke \"$1\" using command down"; sleep 6; }
+          picture() { screencapture -x "artifacts/$1.png" || echo "no picture $1"; }
+          heard() { mix hob.inspect aria_snapshot --window opens 2>&1 | grep -o 'Heard: .*' | head -1; }
+          names() { osascript -e "tell application \"System Events\" to get name of every window of process \"$1\"" 2>&1; }
+          failed=0
+          check() { if eval "$2"; then echo "OK   $1"; else echo "FAIL $1"; failed=1; fi; }
+
+          for _ in $(seq 1 90); do
+            if mix hob.inspect windows > /dev/null 2>&1; then break; fi
+            sleep 2
+          done
+
+          press r
+          check "a program is refused ($(heard))" '[[ "$(heard)" == *:error,*:program* ]]'
+          check "and doesn't run" '[ ! -e "$OPEN_DIR/ran" ]'
+          press o
+          picture open-file
+          check "the text is taken ($(heard))" '[[ "$(heard)" == *open_file*note.txt*:ok* ]]'
+          check "TextEdit has it ($(names TextEdit))" '[[ "$(names TextEdit)" == *"hob note"* ]]'
+          press e
+          picture open-show
+          check "showing is taken ($(heard))" '[[ "$(heard)" == *show_file*:ok* ]]'
+          check "the Finder has the folder ($(names Finder))" '[[ "$(names Finder)" == *hob-open* ]]'
+          press u
+          picture open-unknown
+          echo "a file no program opens: $(heard)"
+          exit $failed
+      - name: What the app said
+        if: always()
+        run: cat artifacts/app.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-agent
+          path: artifacts
+          if-no-files-found: ignore

@@ -81,6 +81,7 @@ defmodule Hob.Native.ComposeE2ETest do
     # A render for something else while text is being composed.
     @impl Hob.View
     def handle_info(:tick, assigns), do: {:noreply, %{assigns | ticks: assigns.ticks + 1}}
+    def handle_info({:open, buffer}, assigns), do: {:noreply, %{assigns | buffer: buffer}}
   end
 
   defmodule FieldsApp do
@@ -194,6 +195,55 @@ defmodule Hob.Native.ComposeE2ETest do
     assert {:ok, %{text: "日本éab"}} = Buffer.snapshot(buffer)
   end
 
+  # While something is composed the app's edits aren't drawn. So what is committed has to find its place
+  # in a text the surface hasn't shown.
+  for {what, {from, to, text}, composed, undone} <- [
+        {"behind it", {2, 2, "!"}, "a日本b!", "ab!"},
+        {"right where it is", {1, 1, "#"}, "a#日本b", "a#b"},
+        {"of the whole line", {0, 2, "X"}, "X日本", "X"},
+        {"that deletes the text before it", {0, 1, ""}, "日本b", "b"}
+      ] do
+    test "what is composed is put in beside an edit #{what}, and an undo takes only that back",
+         %{runtime: runtime, buffer: buffer} do
+      Inspector.focus(runtime, "body")
+      Inspector.press(runtime, "right")
+      Inspector.compose(runtime, "body", "にほん")
+      {:ok, snapshot} = Buffer.snapshot(buffer)
+      place = &Hob.Text.Position.new(0, &1)
+      range = Hob.Text.Range.new(place.(unquote(from)), place.(unquote(to)))
+      start = [Hob.Text.Selection.caret("primary", place.(0), primary: true)]
+      edits = [Hob.Text.Edit.new(range, unquote(text))]
+      change = Hob.Text.Transaction.new(snapshot, id: "app", edits: edits, selections: start)
+      {:ok, _result} = Buffer.transact(buffer, change)
+      tick(runtime)
+
+      Inspector.compose(runtime, "body", "日本", commit: true)
+      Inspector.settle(runtime)
+      assert {:ok, %{text: unquote(composed)}} = Buffer.snapshot(buffer)
+      Inspector.press(runtime, "secondary-z")
+      Inspector.settle(runtime)
+      assert {:ok, %{text: unquote(undone)}} = Buffer.snapshot(buffer)
+    end
+  end
+
+  test "another buffer ends a composition, and neither gets what wasn't committed",
+       %{runtime: runtime, buffer: buffer} do
+    {:ok, other} = Buffer.new("cd")
+    Inspector.focus(runtime, "body")
+    Inspector.compose(runtime, "body", "にほん")
+
+    [%{id: window_id} | _] = Hob.Runtime.snapshot!(runtime).windows
+    {:ok, _snapshot} = Hob.Runtime.send_view(runtime, window_id, {:open, other})
+    Inspector.settle(runtime)
+    assert %{changes: []} = Inspector.assigns(runtime)
+
+    # The keyboard stays in the surface.
+    Inspector.compose(runtime, "body", "日本", commit: true)
+    assert %{pass: true} = Inspector.expect(runtime, nil, assigns: [:changes], equals: ["日本cd"])
+    assert {:ok, %{text: "ab"}} = Buffer.snapshot(buffer)
+    assert {:ok, %{text: "日本cd"}} = Buffer.snapshot(other)
+  end
+
   test "composing needs something focused that takes text", %{runtime: runtime} do
     assert_raise ArgumentError, ~r/no_text_input/, fn ->
       Inspector.compose(runtime, "ticks", "x")
@@ -209,10 +259,9 @@ defmodule Hob.Native.ComposeE2ETest do
   # A headless app (its own OS process), over the endpoint as `mix hob.inspect` and MCP
   # drive it.
   @tag timeout: 240_000
-  test "a headless app composes over the endpoint as a shown one does" do
+  @tag :tmp_dir
+  test "a headless app composes over the endpoint as a shown one does", %{tmp_dir: tmp} do
     id = System.unique_integer([:positive])
-    tmp = Path.join(System.tmp_dir!(), "hob-compose-headless-#{id}")
-    on_exit(fn -> File.rm_rf(tmp) end)
     wire = HeadlessProcess.start!("Hob Compose Headless E2E #{id}", tmp)
     compose = &request!(wire, "compose", Map.put(&1, "target", "note"))
 

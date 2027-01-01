@@ -16,12 +16,16 @@ defmodule Hob.Storage.Files do
   alias Exqlite.Sqlite3
 
   # An app without a database compiles hob without it.
-  @compile {:no_warn_undefined, Exqlite.Sqlite3}
+  @compile {:no_warn_undefined, [Exqlite.Connection, Exqlite.Sqlite3]}
 
   @busy_timeout 5_000
   @lock_timeout 10_000
+  # For a program that is just closing the file.
+  @closing_time 1_000
   # What Exqlite says when another process has what is needed, from SQLite or in its own words.
   @busy ["database is locked", "Database busy"]
+  # How long a virus scanner or a backup may hold a file that is to be moved, on Windows.
+  @held_time 2_000
   @kept_copies 3
   # A disk with less room than this is as good as full.
   @room 1_000_000
@@ -31,6 +35,7 @@ defmodule Hob.Storage.Files do
           required(:folder) => String.t(),
           required(:name) => String.t(),
           required(:backups) => String.t(),
+          required(:busy_timeout) => non_neg_integer(),
           optional(atom()) => term()
         }
   @typedoc "With `file` if it isn't about the database or its folder."
@@ -40,16 +45,72 @@ defmodule Hob.Storage.Files do
 
   # ── SQLite ────────────────────────────────────────────────────────────────
 
-  @doc "Gives `fun` a connection to the database at `path`, which has to be there."
-  @spec open(String.t(), (term() -> result)) :: result | {:error, term()} when result: term()
-  def open(path, fun) do
+  @doc """
+  Gives `fun` a connection to the database at `path`, which has to be there. It waits for others as
+  long as the app's repo does.
+  """
+  @spec open(String.t(), place(), (term() -> result)) :: result | {:error, term()}
+        when result: term()
+  def open(path, place, fun) do
     with {:ok, db} <- Sqlite3.open(path, mode: :readwrite) do
       try do
-        :ok = Sqlite3.set_busy_timeout(db, @busy_timeout)
+        :ok = Sqlite3.set_busy_timeout(db, place.busy_timeout)
         fun.(db)
       after
         Sqlite3.close(db)
       end
+    end
+  end
+
+  @doc """
+  Connects once as a repo with these `options` does, and waits as long as its `:busy_timeout` while
+  another program has the database.
+
+  A pool keeps to itself why it can't connect, and its callers hear only that there was no connection.
+  The one step of connecting that needs the database for itself is the change to WAL mode. SQLite
+  refuses that at once if anyone else is writing, whatever the `:busy_timeout`. The mode stays in the
+  file, so after this the repo finds nothing in its way.
+  """
+  @spec connect(keyword()) :: :ok | {:error, Exception.t()}
+  def connect(options) do
+    timeout = busy_timeout(options)
+    # The first is Ecto's default. The last is for the app's own connections.
+    options =
+      options
+      |> Keyword.put_new(:journal_mode, :wal)
+      |> Keyword.put(:busy_timeout, timeout)
+      |> Keyword.delete(:before_disconnect)
+
+    connect(options, System.monotonic_time(:millisecond) + timeout)
+  end
+
+  defp connect(options, deadline) do
+    case Exqlite.Connection.connect(options) do
+      {:ok, connection} ->
+        Exqlite.Connection.disconnect(:done, connection)
+
+      {:error, error} ->
+        if busy?(error) and System.monotonic_time(:millisecond) < deadline do
+          Process.sleep(100)
+          connect(options, deadline)
+        else
+          {:error, error}
+        end
+    end
+  end
+
+  @doc "How long a repo with these `options` waits for others, in milliseconds."
+  @spec busy_timeout(keyword()) :: non_neg_integer()
+  def busy_timeout(options) do
+    case Keyword.get(options, :busy_timeout) do
+      nil ->
+        @busy_timeout
+
+      milliseconds when is_integer(milliseconds) ->
+        milliseconds
+
+      _other ->
+        raise ArgumentError, "the repo's :busy_timeout must be a number of milliseconds"
     end
   end
 
@@ -196,8 +257,8 @@ defmodule Hob.Storage.Files do
            :ok <- delete(unfinished_copies(place)),
            :ok <- copy(place.database, unfinished, place),
            {:ok, _result} <- try_out.(unfinished),
-           :ok <- only_user(unfinished),
-           do: file(File.rename(unfinished, path), place)
+           :ok <- only_user(unfinished, place),
+           do: move(unfinished, path, place)
 
     delete(unfinished_copies(place))
     with :ok <- result, do: {:ok, path}
@@ -238,16 +299,26 @@ defmodule Hob.Storage.Files do
     delete(for copy <- copies -- kept, do: copy.path)
   end
 
-  @doc "The newest copy with no migration after `version` that isn't damaged, or `nil`."
+  @doc """
+  The newest copy with no migration after `version` that isn't damaged, or `nil`. One that another
+  program has locked counts: it is there, and `Hob.Storage.solve/4` says that it is busy.
+  """
   @spec copy_for(place(), integer()) :: Hob.Storage.Problem.copy() | nil
   def copy_for(place, version) do
-    copy = place |> copies() |> Enum.find(&(&1.version <= version and whole(&1.path) == :ok))
+    copy = place |> copies() |> Enum.find(&(&1.version <= version and usable?(&1.path, place)))
     copy && Map.delete(copy, :time)
   end
 
+  defp usable?(path, place) do
+    case whole(path, place) do
+      :ok -> true
+      {:error, reason} -> busy?(reason)
+    end
+  end
+
   defp copy(from, to, place) do
-    with {:ok, _} <- open(from, &query(&1, "VACUUM INTO ?", [to])),
-         :ok <- whole(to) do
+    with {:ok, _} <- open(from, place, &query(&1, "VACUUM INTO ?", [to])),
+         :ok <- whole(to, place) do
       :ok
     else
       {:error, reason} -> {:error, {why(reason, place, :update_failed), reason}}
@@ -260,9 +331,9 @@ defmodule Hob.Storage.Files do
   SQLite's check also names rows that break a rule of their table, such as NOT NULL. That is no
   damage: a copy has them because the database has.
   """
-  @spec whole(String.t()) :: :ok | {:error, term()}
-  def whole(path) do
-    with {:ok, rows} <- open(path, &query(&1, "PRAGMA quick_check")) do
+  @spec whole(String.t(), place()) :: :ok | {:error, term()}
+  def whole(path, place) do
+    with {:ok, rows} <- open(path, place, &query(&1, "PRAGMA quick_check")) do
       case Enum.filter(List.flatten(rows), &(&1 =~ "*** in database")) do
         [] -> :ok
         damage -> {:error, Enum.join(damage, "\n")}
@@ -331,15 +402,20 @@ defmodule Hob.Storage.Files do
 
     with :ok <- file(File.mkdir_p(place.backups), place),
          :ok <- if(copy, do: prepare(place, copy), else: :ok),
-         :ok <- only_user(place.database),
-         # On Windows a file that is open can't be moved. Then nothing has changed yet.
-         :ok <- file(File.rename(place.database, replaced), place) do
+         :ok <- locking_others_out(place, fn -> move_away(place, replaced) end) do
       finish(place, replaced)
     else
       error ->
         delete_new(place)
         error
     end
+  end
+
+  # What SQLite was still writing belongs to it. Left behind, it would damage the new one.
+  defp move_away(place, replaced) do
+    # On Windows a file that is open can't be moved. Then nothing has changed yet.
+    with :ok <- move(place.database, replaced, place),
+         do: move_parts(place, replaced)
   end
 
   defp replaced(place), do: Path.join(place.backups, "#{place.name}-replaced-#{now()}.db")
@@ -349,7 +425,7 @@ defmodule Hob.Storage.Files do
     unfinished = new(place) <> ".tmp"
 
     with :ok <- copy(copy, unfinished, place),
-         do: file(File.rename(unfinished, new(place)), place)
+         do: move(unfinished, new(place), place)
   end
 
   @doc """
@@ -373,21 +449,22 @@ defmodule Hob.Storage.Files do
     end
   end
 
-  # What SQLite was still writing belongs to the old database, and would damage the new one.
+  # A kill can have come before the parts of the old one were moved.
   defp put_new(place, replaced) do
     with :ok <- file(File.mkdir_p(place.backups), place),
          :ok <- move_parts(place, replaced) do
       if File.exists?(new(place)),
-        do: file(File.rename(new(place), place.database), place),
+        do: move(new(place), place.database, place),
         else: :ok
     end
   end
 
   defp move_parts(place, replaced) do
     Enum.reduce_while(parts(place), :ok, fn part, :ok ->
-      case File.rename(part, String.replace_prefix(part, place.database, replaced)) do
-        {:error, reason} when reason != :enoent -> {:halt, file({:error, reason}, place)}
-        _moved_or_not_there -> {:cont, :ok}
+      case move(part, String.replace_prefix(part, place.database, replaced), place) do
+        {:error, {_kind, :enoent}} -> {:cont, :ok}
+        {:error, _problem} = error -> {:halt, error}
+        :ok -> {:cont, :ok}
       end
     end)
   end
@@ -399,30 +476,63 @@ defmodule Hob.Storage.Files do
   defp delete_new(place),
     do: delete(for end_ <- ["", ".tmp", ".tmp-journal"], do: new(place) <> end_)
 
-  # Leaving WAL mode is something SQLite does only for the last one that has the file open. It
-  # also puts everything into the one file.
-  defp only_user(path, attempts \\ 100) do
-    case open(path, &query(&1, "PRAGMA journal_mode = DELETE")) do
-      {:error, reason} when is_binary(reason) ->
-        cond do
-          # SQLite can't open it, and so no one else has it open in earnest either.
-          not String.contains?(reason, @busy) ->
-            :ok
-
-          attempts > 1 ->
-            Process.sleep(10)
-            only_user(path, attempts - 1)
-
-          true ->
-            {:error, {:busy, "#{path} is open in another process"}}
-        end
-
-      _other ->
-        :ok
+  # SQLite puts everything into the one file then.
+  defp only_user(path, place) do
+    with {:error, reason} <- open(path, place, &leave_wal/1),
+         true <- busy?(reason) do
+      {:error, {:busy, "#{path} is open in another process"}}
+    else
+      # If SQLite can't open it, no one else has it open in earnest either.
+      _left_or_unusable -> :ok
     end
   end
 
+  # Something SQLite does only for the last one that has the file open. It says so at once.
+  defp leave_wal(db, deadline \\ System.monotonic_time(:millisecond) + @closing_time) do
+    with {:error, reason} = error <- query(db, "PRAGMA journal_mode = DELETE") do
+      if busy?(reason) and System.monotonic_time(:millisecond) < deadline do
+        Process.sleep(10)
+        leave_wal(db, deadline)
+      else
+        error
+      end
+    end
+  end
+
+  # Runs `move` while no other program can write to the database or read it. One that waits for its turn
+  # has the moved file open afterwards, and SQLite refuses to write to a file that isn't where it was.
+  #
+  # On Windows the lock has to be given up just before, since an open file can't be moved. There a
+  # program that has the file open keeps it from being moved at all.
+  defp locking_others_out(place, move) do
+    case open(place.database, place, &move_locked(&1, :os.type(), move)) do
+      {:moved, result} -> result
+      :locked -> move.()
+      {:error, reason} -> not_locked(why(reason, place, :unreadable), reason, move)
+    end
+  end
+
+  defp move_locked(db, {:win32, _name}, _move), do: with(:ok <- lock_out(db), do: :locked)
+  defp move_locked(db, _unix, move), do: with(:ok <- lock_out(db), do: {:moved, move.()})
+
+  defp lock_out(db) do
+    with {:ok, _mode} <- leave_wal(db),
+         :ok <- Sqlite3.execute(db, "BEGIN EXCLUSIVE"),
+         {:ok, mode} <- query(db, "PRAGMA journal_mode") do
+      # In WAL mode that lock lets others read and wait to write. Somebody has just changed it back.
+      if mode == [["wal"]], do: {:error, "database is locked"}, else: :ok
+    end
+  end
+
+  # Nobody can write to a file that is no database, or that is read-only.
+  defp not_locked(kind, _reason, move) when kind in [:damaged, :not_writable], do: move.()
+  defp not_locked(kind, reason, _move), do: {:error, {kind, reason}}
+
   # ── Errors ────────────────────────────────────────────────────────────────
+
+  @doc "Whether `reason`, as `why/3` takes it, says that another program has what is needed."
+  @spec busy?(term()) :: boolean()
+  def busy?(reason), do: reason |> words() |> String.contains?(@busy)
 
   @doc """
   What kind of problem `reason` is, or `otherwise` if it says nothing.
@@ -435,6 +545,8 @@ defmodule Hob.Storage.Files do
     cond do
       kind = reason |> words() |> kind() -> kind
       no_room?(place.folder) -> :disk_full
+      # For one, a path that is too long for SQLite: over 260 characters on Windows.
+      reason |> words() |> String.contains?("unable to open database") -> :unreadable
       true -> otherwise
     end
   end
@@ -456,10 +568,35 @@ defmodule Hob.Storage.Files do
 
   defp no_room?(folder) do
     path = Path.join(folder, "hob-room-#{System.unique_integer([:positive])}")
-    result = File.write(path, :binary.copy(<<0>>, @room))
+    result = File.write(path, :binary.copy(<<0>>, @room), [:raw])
     File.rm(path)
     # The last one is a limit on the size of a file.
     result in [{:error, :enospc}, {:error, :edquot}, {:error, :efbig}]
+  end
+
+  # Windows doesn't move a file that somebody has open, and calls that the same as not being allowed to.
+  defp move(from, to, place, deadline \\ System.monotonic_time(:millisecond) + @held_time) do
+    result = File.rename(from, to)
+    held? = match?({:win32, _}, :os.type()) and result in [{:error, :eacces}, {:error, :ebusy}]
+
+    cond do
+      held? and System.monotonic_time(:millisecond) < deadline ->
+        Process.sleep(50)
+        move(from, to, place, deadline)
+
+      held? and writable?(place.folder) and writable?(Path.dirname(to)) ->
+        {:error, {:busy, "#{from} is open in another program"}}
+
+      true ->
+        file(result, place)
+    end
+  end
+
+  defp writable?(folder) do
+    path = Path.join(folder, "hob-try-#{System.unique_integer([:positive])}")
+    result = File.write(path, "")
+    File.rm(path)
+    result == :ok
   end
 
   defp file(:ok, _place), do: :ok

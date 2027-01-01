@@ -6,18 +6,17 @@ defmodule Hob.DevServer.SmokeE2ETest do
   alias Hob.DevServer.{Launcher, MCP, Smoke}
 
   @moduletag :e2e
+  @moduletag :tmp_dir
   @moduletag :capture_log
   @moduletag timeout: 900_000
 
   @root Path.expand("../../../..", __DIR__)
-  @command "mix run --no-halt apps/hob/examples/getting_started/04_controlled_form.exs"
+  @command "mix run --no-halt apps/hob/examples/with_views/controlled_form.exs"
 
-  setup do
+  setup %{tmp_dir: tmp} do
     shell = Mix.shell()
     Mix.shell(Mix.Shell.Process)
-    tmp = Path.join(System.tmp_dir!(), "hob-smoke-e2e-#{System.unique_integer([:positive])}")
     on_exit(fn -> Mix.shell(shell) end)
-    on_exit(fn -> File.rm_rf(tmp) end)
     %{tmp: tmp}
   end
 

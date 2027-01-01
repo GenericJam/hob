@@ -3,6 +3,8 @@ defmodule Hob.Window.ServerTest do
 
   import ExUnit.CaptureLog
 
+  import Hob.Menu, only: [item: 3, submenu: 2]
+
   alias Hob.Element
   alias Hob.Event.Tag
   alias Hob.Menu
@@ -15,25 +17,39 @@ defmodule Hob.Window.ServerTest do
   @moduletag :capture_log
   @secret "SECRET-ASSIGN"
 
-  setup do
+  defmodule Titled do
+    use Hob.Window
+
+    @impl Hob.Window
+    def render(%{typo?: true} = assigns), do: ~HOB(<text>{@titel}</text>)
+    def render(assigns), do: ~HOB(<text>{@title}</text>)
+
+    @impl Hob.Window
+    def handle_info({:change, :typo?, value}, socket),
+      do: {:noreply, Socket.assign(socket, :typo?, value)}
+  end
+
+  # `@tag :production` for what may not be in a production log. What is said elsewhere, and that it
+  # is, is in Hob.WindowTest.
+  setup context do
     start_supervised!({Fake, subscriber: self()})
-    %{windows: start_supervised!({Windows, native: Fake, session: %{user: :alice}})}
+    production = if context[:production], do: [dev_warnings: false], else: []
+    options = [native: Fake] ++ production
+    %{windows: start_supervised!({Windows, options})}
   end
 
   describe "opening" do
-    test "without mount/3 the arguments become the assigns", %{windows: windows} do
+    test "without mount/2 the arguments become the assigns", %{windows: windows} do
       {id, _pid} = open(windows, Minimal, %{label: "ready"})
 
       assert_received {:hob_fake, :open, ^id, %{tree: {:minimal, %{label: "ready"}}}, 0}
     end
 
-    test "mount/3 runs in the window's own process, with the session", %{windows: windows} do
-      mount = fn session, socket ->
-        {:ok, Socket.assign(socket, pid: self(), session: session)}
-      end
+    test "mount/2 runs in the window's own process", %{windows: windows} do
+      mount = fn socket -> {:ok, Socket.assign(socket, pid: self())} end
 
       {id, pid} = open(windows, Scripted, %{mount: mount})
-      assert_received {:hob_fake, :open, ^id, %{tree: %{pid: ^pid, session: %{user: :alice}}}, 0}
+      assert_received {:hob_fake, :open, ^id, %{tree: %{pid: ^pid}}, 0}
     end
   end
 
@@ -43,7 +59,7 @@ defmodule Hob.Window.ServerTest do
 
       assert_received {:hob_fake, :open, ^id, %{tree: %{type: :div, children: [a, _b]}}, 0}
       assert %{type: :button, attrs: %{id: "a", "phx-click": click}} = a
-      assert Tag.decode(click) == {:pick, "a"}
+      assert Tag.decode(click) == {:click, {:pick, "a"}}
     end
 
     test "with a mistake in it counts as a render/1 that raised", %{windows: windows} do
@@ -55,18 +71,36 @@ defmodule Hob.Window.ServerTest do
           assert_receive {:hob_fake, :update, ^id, %{tree: %{children: [_only]}}, 1}
         end)
 
-      assert log =~ "render/1 or menus/1 failed"
+      assert log =~ "render/1, menus/1 or shortcuts/1 failed"
       assert assigns(windows).ids == ["a"]
     end
 
     test "that waits for an event no window gets is refused by name", %{windows: windows} do
       render = fn _assigns -> %Element{type: :div, attrs: ["phx-scroll": @secret]} end
 
-      assert {:error, {%{exception: Hob.Element.RefusedError, message: message}, _stacktrace}} =
+      assert {:error, {%Hob.Element.RefusedError{message: message}, _stacktrace}} =
                Windows.open(windows, :main, Scripted, %{render: render})
 
       assert message =~ "phx-scroll on a div"
       refute message =~ @secret
+    end
+
+    @tag :production
+    test "reads @title from the assigns, and the log names one that isn't there",
+         %{windows: windows} do
+      {id, _pid} = open(windows, Titled, %{title: @secret})
+      assert_received {:hob_fake, :open, ^id, %{tree: %{children: [@secret]}}, 0}
+
+      log =
+        capture_log(fn ->
+          Fake.push(id, {:change, :typo?, true})
+          assert_receive {:hob_fake, :update, ^id, _frame, 1}
+        end)
+
+      assert log =~ "render/1, menus/1 or shortcuts/1 failed"
+      assert log =~ "@titel"
+      assert log =~ "Did you mean @title?"
+      refute log =~ @secret
     end
 
     defp elements(%{ids: ids}) do
@@ -105,6 +139,20 @@ defmodule Hob.Window.ServerTest do
       assert_receive {:hob_fake, :update, ^id, %{tree: %{info: %{modifiers: []}}}, 1}
       Fake.click(id, :info, [:shift])
       assert_receive {:hob_fake, :update, ^id, %{tree: %{info: %{modifiers: [:shift]}}}, 2}
+    end
+
+    test "a new UI scale is answered with the tree, also one that nobody handles",
+         %{windows: windows} do
+      {id, pid} = open(windows, Minimal, %{label: "ready"})
+
+      log =
+        capture_log(fn ->
+          Fake.scale(id, 1.5)
+          assert_receive {:hob_fake, :update, ^id, %{tree: {:minimal, %{label: "ready"}}}, 1}
+        end)
+
+      refute log =~ "ui_scale"
+      assert Process.alive?(pid)
     end
 
     test "an unchanged tree is not sent again", %{windows: windows} do
@@ -205,6 +253,7 @@ defmodule Hob.Window.ServerTest do
       refute_received {:hob_fake, :update, ^id, _frame, _drained}
     end
 
+    @tag :production
     test "gives up on a native side that goes on refusing, with one line in the log", %{
       windows: windows
     } do
@@ -237,7 +286,8 @@ defmodule Hob.Window.ServerTest do
       log = capture_log(fn -> send(pid, {:run, &count/1}) && await_reopened(id) end)
       assert log =~ "{:update_failed, :unknown_window}"
       refute log =~ "did not close"
-      await(fn -> assigns(windows).count == 0 end)
+      # It has no assigns until its new process has opened it.
+      await(fn -> match?(%{count: 0}, assigns(windows)) end)
     end
 
     test "after a refused tree an edit is answered with the state, not with the old tree", %{
@@ -283,6 +333,140 @@ defmodule Hob.Window.ServerTest do
                trace_of(pid)
     end
 
+    test "an element gets the focus after the tree it is in", %{windows: windows} do
+      {id, pid} = open(windows, Scripted, %{count: 0})
+      Fake.click(id, &(&1 |> Socket.focus("field") |> count()))
+      assert_receive {:hob_fake, :focus_element, ^id, "field"}
+      assert assigns(windows).count == 1
+
+      assert [{:update, %{tree: %{count: 1}}, 1}, {:focus_element, "field"}] =
+               id |> Fake.log() |> Enum.take(-2)
+
+      # As it stands in the tree.
+      Fake.click(id, &Socket.focus(&1, <<"caf", 233>>))
+      assert_receive {:hob_fake, :focus_element, ^id, "\\x:caf\\xE9"}
+
+      log =
+        capture_log(fn ->
+          Fake.push(id, {:window, :focus_missed, "field"})
+          assert assigns(windows).count == 1
+        end)
+
+      assert log =~ ~s(asked for the focus for "field")
+      assert Windows.whereis(windows, :main) == pid
+    end
+
+    test "a dialog and an announcement are asked for after the tree", %{windows: windows} do
+      {id, _pid} = open(windows, Scripted, %{count: 0})
+      ask = &Socket.save_file(&1, {:copy, 1}, name: "a.txt")
+      Fake.click(id, &(&1 |> ask.() |> Socket.announce("Saved", :assertive) |> count()))
+      assert assigns(windows).count == 1
+
+      options = %{multiple: false, button: nil, start: nil, name: "a.txt", types: []}
+
+      assert [
+               {:update, %{tree: %{count: 1}}, 1},
+               {:asked, {:ask_for_paths, :save_file, {:copy, 1}, ^options}},
+               {:asked, {:announce, "Saved", :assertive}}
+             ] = id |> Fake.log() |> Enum.take(-3)
+    end
+
+    test "a second dialog with the kind and tag of an open one isn't shown", %{windows: windows} do
+      {id, _pid} = open(windows, Scripted, %{count: 0})
+      ask = fn tag -> &Socket.open_files(&1, tag) end
+      for tag <- [:a, :b], do: Fake.click(id, ask.(tag))
+      Fake.click(id, &Socket.save_file(&1, :a))
+      log = capture_log(fn -> Fake.click(id, ask.(:a)) && assigns(windows) end)
+      assert log =~ "asked for open_files with the tag :a while one is open"
+
+      asked = fn ->
+        for {:asked, {:ask_for_paths, kind, tag, _}} <- Fake.log(id), do: {kind, tag}
+      end
+
+      assert asked.() == [open_files: :a, open_files: :b, save_file: :a]
+
+      # It is open until its answer comes, which no clause takes here.
+      log =
+        capture_log(fn -> Fake.push(id, {:open_files, :a, :cancelled}) && assigns(windows) end)
+
+      assert log =~ "has no handle_info/2 clause for the UI event"
+      Fake.click(id, ask.(:a))
+      assigns(windows)
+      assert List.last(asked.()) == {:open_files, :a}
+      assert length(asked.()) == 4
+    end
+
+    test "a dialog asked for as the window closes is told, as nobody would hear its answer", %{
+      windows: windows
+    } do
+      closes = &{:close, Socket.open_files(&1, :late)}
+      {_id, _pid} = open(windows, Scripted, %{close: closes})
+      log = capture_log(fn -> assert Windows.close(windows, :main) == :ok end)
+      assert log =~ "asked for open_files with the tag :late as it closed"
+    end
+
+    test "a disabled field doesn't get the focus, and the log says so", %{windows: windows} do
+      field = &%Element{type: :ui_input, attrs: [id: &1, label: &1, value: "", disabled: &2]}
+
+      render = fn _assigns ->
+        %Element{type: :div, children: [field.("on", false), field.("off", true)]}
+      end
+
+      {id, _pid} = open(windows, Scripted, %{render: render})
+
+      log =
+        capture_log(fn ->
+          Fake.click(id, &(&1 |> Socket.focus("off") |> Socket.focus("on")))
+          assert_receive {:hob_fake, :focus_element, ^id, "on"}
+        end)
+
+      refute_received {:hob_fake, :focus_element, ^id, "off"}
+      assert log =~ ~s(asked for the focus for "off")
+    end
+
+    test "behind an open dialog the shortcuts and the items that are a click rest", %{
+      windows: windows
+    } do
+      render = fn assigns ->
+        content = %Element{type: :ui_dialog_content, children: ["Really?"]}
+        attrs = [id: "ask", title: "Delete", open: assigns.asking]
+        dialog = %Element{type: :ui_dialog, attrs: attrs, children: [content]}
+        %Element{type: :div, children: [%Element{type: :div, children: [dialog]}]}
+      end
+
+      items = [
+        item("Save", :save, key: "primary-s"),
+        submenu("More", [item("Print", :print, []), item("Yes", :yes, in_dialog: true)]),
+        item("Take", :take, os_action: :copy)
+      ]
+
+      shortcuts = [{"delete", :trash, priority: :window}, {"y", :yes, in_dialog: true}]
+
+      {id, _pid} =
+        open(windows, Scripted, %{
+          asking: false,
+          render: render,
+          menus: fn _assigns -> [{"File", items}] end,
+          shortcuts: fn _assigns -> shortcuts end
+        })
+
+      chosen = fn frame ->
+        tags = frame.menus |> Hob.Menu.enabled_items() |> Enum.map(& &1.tag)
+
+        {Enum.map(frame.shortcuts, & &1.tag),
+         Enum.filter(tags, &(&1 in ~w(save print yes take)a))}
+      end
+
+      for {asking, rest} <- [
+            {true, {[:yes], [:yes, :take]}},
+            {false, {[:trash, :yes], [:save, :print, :yes, :take]}}
+          ] do
+        Fake.click(id, &Socket.assign(&1, :asking, asking))
+        assert_receive {:hob_fake, :update, ^id, frame, _drained}
+        assert chosen.(frame) == rest
+      end
+    end
+
     test "a drain that fails restarts the window, which would hear nothing more", %{
       windows: windows
     } do
@@ -297,6 +481,7 @@ defmodule Hob.Window.ServerTest do
   end
 
   describe "a failure" do
+    @tag :production
     test "in handle_info/2 keeps the state, and the log keeps the secret", %{windows: windows} do
       {id, pid} = open(windows, Scripted, %{count: 5, secret: @secret})
 
@@ -323,9 +508,10 @@ defmodule Hob.Window.ServerTest do
       assert Windows.whereis(windows, :main) == pid
     end
 
-    test "in render/1 or menus/1 keeps the state and leaks nothing", %{windows: windows} do
-      for callback <- [:render, :menus] do
-        fun = fn assigns -> if assigns.bad, do: raise(assigns.secret), else: :fine end
+    @tag :production
+    test "in what describes the window keeps the state and leaks nothing", %{windows: windows} do
+      for callback <- [:render, :menus, :shortcuts] do
+        fun = fn assigns -> if assigns.bad, do: raise(assigns.secret), else: [] end
         args = %{callback => fun, bad: false, secret: @secret}
         {:ok, id, _pid} = Windows.open(windows, callback, Scripted, args)
 
@@ -335,12 +521,13 @@ defmodule Hob.Window.ServerTest do
             await_drained(windows, id)
           end)
 
-        assert log =~ "render/1 or menus/1 failed; keeping the state before it"
+        assert log =~ "render/1, menus/1 or shortcuts/1 failed; keeping the state before it"
         refute log =~ @secret
         assert %{bad: false} = Enum.find(Windows.list(windows), &(&1.id == id)).assigns
       end
     end
 
+    @tag :production
     test "in handle_async/3 keeps the state, and the task is over", %{windows: windows} do
       async = fn _name, _outcome, socket -> raise socket.assigns.secret end
       {id, _pid} = open(windows, Scripted, %{async: async, secret: @secret, count: 1})
@@ -358,6 +545,7 @@ defmodule Hob.Window.ServerTest do
       refute log =~ @secret
     end
 
+    @tag :production
     test "in handle_close/1 keeps the window open", %{windows: windows} do
       close = fn socket -> raise socket.assigns.secret end
       {_id, pid} = open(windows, Scripted, %{close: close, secret: @secret})
@@ -455,6 +643,7 @@ defmodule Hob.Window.ServerTest do
       refute_received :started
     end
 
+    @tag :production
     test "of the process prints no state, message or mailbox", %{windows: windows} do
       {id, _pid} = open(windows, Scripted, %{secret: @secret})
       Fake.fail_next(id, :drain, {:failed, @secret})
@@ -470,6 +659,7 @@ defmodule Hob.Window.ServerTest do
       refute log =~ @secret
     end
 
+    @tag :production
     test "of the native side prints none either", %{windows: windows} do
       # A FunctionClauseError's stacktrace holds the arguments.
       crash = fn -> List.delete([0 | @secret], 1) end
@@ -518,6 +708,38 @@ defmodule Hob.Window.ServerTest do
 
       assert log =~ "Process #{inspect(pid)} terminating"
       refute log =~ @secret
+    end
+  end
+
+  describe "shortcuts" do
+    test "follow the assigns, and a change of nothing else is a frame", %{windows: windows} do
+      shortcuts = &if &1.asking, do: [{"y", {:answer, true}}], else: []
+      args = %{shortcuts: shortcuts, asking: false, render: fn _assigns -> :same end}
+      {id, _pid} = open(windows, Scripted, args)
+      assert_received {:hob_fake, :open, ^id, %{shortcuts: []}, 0}
+
+      Fake.click(id, &Socket.assign(&1, :asking, true))
+
+      assert_receive {:hob_fake, :update, ^id, %{tree: :same, shortcuts: [shortcut]}, 1}
+      assert %{key: "y", tag: {:answer, true}} = shortcut
+    end
+
+    test "give way to a menu item, also one that comes later", %{windows: windows} do
+      menus = &if &1.menu, do: [{"File", [Menu.item("Save", :save, key: "f5")]}], else: []
+      args = %{menus: menus, menu: false, shortcuts: fn _assigns -> [{"f5", :refresh}] end}
+      {id, _pid} = open(windows, Scripted, args)
+      assert_received {:hob_fake, :open, ^id, %{shortcuts: [%{tag: :refresh}]}, 0}
+
+      log =
+        capture_log(fn ->
+          Fake.click(id, &Socket.assign(&1, :menu, true))
+          assert_receive {:hob_fake, :update, ^id, %{shortcuts: [], menus: [_ | _]}, 1}
+          Fake.click(id, &Socket.assign(&1, :other, 1))
+          await_drained(windows, id)
+        end)
+
+      said = "has a problem in shortcuts/1: shortcut_taken, at 0 counted from 0."
+      assert [_before, _after] = String.split(log, said)
     end
   end
 
@@ -579,9 +801,9 @@ defmodule Hob.Window.ServerTest do
     end
 
     test "whose reader fails keep the ones before" do
-      {windows, id} = reading([])
+      {windows, id} = reading(dev_warnings: false)
       log = capture_log(fn -> describe_menus(windows, id, @reader_problem) end)
-      assert log =~ "render/1 or menus/1 failed"
+      assert log =~ "render/1, menus/1 or shortcuts/1 failed"
       refute log =~ @reader_problem
     end
 
@@ -723,6 +945,7 @@ defmodule Hob.Window.ServerTest do
       assert Windows.list(windows) == []
     end
 
+    @tag :production
     test "terminate/2 gets the last state, and its failure changes nothing", %{windows: windows} do
       test = self()
       terminate = fn reason, socket -> send(test, {reason, socket.assigns}) && raise(@secret) end
@@ -744,6 +967,7 @@ defmodule Hob.Window.ServerTest do
   end
 
   describe "async tasks" do
+    @tag :production
     test "report every way they can end", %{windows: windows} do
       {id, _pid} = open(windows, Scripted, %{secret: @secret})
 
@@ -776,7 +1000,7 @@ defmodule Hob.Window.ServerTest do
                linked: {:exit, :linked_failed}
              } = assigns(windows)
 
-      assert log =~ "a start_async/3 task failed"
+      assert log =~ "a start_async/4 task failed"
       refute log =~ @secret
     end
 
@@ -814,7 +1038,7 @@ defmodule Hob.Window.ServerTest do
     test "are not started by a callback that closes the window", %{windows: windows} do
       test = self()
       start = fn socket -> Socket.start_async(socket, :work, fn -> send(test, :started) end) end
-      mount = fn _session, socket -> {:ok, socket |> start.() |> Socket.close_window()} end
+      mount = fn socket -> {:ok, socket |> start.() |> Socket.close_window()} end
       assert Windows.open(windows, :a, Scripted, %{mount: mount}) == {:error, :closed}
 
       {id, pid} = open(windows, Scripted)
@@ -891,6 +1115,7 @@ defmodule Hob.Window.ServerTest do
       refute log =~ @secret
     end
 
+    @tag :production
     test "the exit of a linked process is a message, not a crash", %{windows: windows} do
       {_id, pid} = open(windows, Scripted, %{count: 1})
 
@@ -909,6 +1134,7 @@ defmodule Hob.Window.ServerTest do
     end
 
     # The exit reason of a process whose GenServer.call ended with an exception.
+    @tag :production
     test "a linked process that ends oddly costs the window nothing", %{windows: windows} do
       {_id, pid} = open(windows, Scripted, %{count: 1})
       reason = {%RuntimeError{message: @secret}, {GenServer, :call, [@secret, 1]}}

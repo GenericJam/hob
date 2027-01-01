@@ -32,6 +32,8 @@ defmodule Hob.Inspector.Model do
     ui_tree_item: "treeitem",
     ui_data_table: "grid",
     ui_table_row: "row",
+    ui_code_viewer: "listbox",
+    ui_code_line: "option",
     ui_sidebar_item: "button",
     img: "img",
     scroll: "scrollable"
@@ -44,6 +46,7 @@ defmodule Hob.Inspector.Model do
     ui_virtual_list: :ui_virtual_list_item,
     ui_tree: :ui_tree_item,
     ui_data_table: :ui_table_row,
+    ui_code_viewer: :ui_code_line,
     ui_sidebar: :ui_sidebar_group
   }
 
@@ -61,9 +64,33 @@ defmodule Hob.Inspector.Model do
 
   @editable [:ui_input, :text_input]
 
+  # What is disabled with the element it belongs to: the rows of a list, the parts of an
+  # accordion, the items and options of a control.
+  @belongs_to %{
+    ui_virtual_list_item: :ui_virtual_list,
+    ui_table_row: :ui_data_table,
+    ui_tree_item: :ui_tree,
+    ui_code_line: :ui_code_viewer,
+    ui_accordion_item: :ui_accordion,
+    ui_dropdown_menu_item: :ui_dropdown_menu,
+    ui_radio_option: :ui_radio_group,
+    ui_tab: :ui_tabs,
+    ui_select_option: [:ui_select, :ui_combobox]
+  }
+
+  # Controls answer for themselves: one in a disabled list or accordion takes its clicks. So does
+  # anything with an event of its own.
+  @controls ~w(ui_button ui_checkbox ui_switch ui_input text_input text_surface ui_select
+               ui_combobox ui_slider ui_radio_group ui_tabs ui_accordion ui_virtual_list ui_data_table
+               ui_tree ui_code_viewer ui_popover ui_dialog ui_dropdown_menu ui_pan_zoom
+               ui_sidebar_item)a
+
+  # What is in these isn't disabled with them, though it is drawn in them.
+  @holders [:ui_accordion_item, :ui_popover_content, :ui_dialog_content]
+
   @doc false
   def build(layout, tree) do
-    nodes = index_tree(tree)
+    nodes = tree |> Hob.Theme.tree_in(Map.get(layout, :appearance, :light)) |> index_tree()
     viewport = {0.0, 0.0, layout.width / 1, layout.height / 1}
 
     {laid_out, nodes} = place_parts(layout.elements, nodes)
@@ -71,7 +98,7 @@ defmodule Hob.Inspector.Model do
     elements =
       laid_out
       |> Enum.map(&enrich(&1, nodes, viewport))
-      |> with_states(nodes)
+      |> with_states(nodes, palette(layout))
       |> Enum.sort_by(& &1.order)
 
     # Open dialogs in paint order (outermost first, topmost last), from what was laid out.
@@ -295,7 +322,7 @@ defmodule Hob.Inspector.Model do
   # them), the states that hold now (`interaction`: its own as recorded, and its groups'
   # from the group's element) and, where a state style hides it or an ancestor
   # (`visibility: :hidden`), `visible: false`: it keeps its place but isn't drawn.
-  defp with_states(elements, nodes) do
+  defp with_states(elements, nodes, palette) do
     by_index = Map.new(elements, &{&1.index, &1})
     held = Map.new(elements, &{&1.index, interaction(&1, nodes, by_index)})
 
@@ -304,21 +331,22 @@ defmodule Hob.Inspector.Model do
         Enum.any?([element.index | element.ancestors], &invisible?(&1, nodes, held))
 
       element
-      |> Map.put(:states, Hob.StateStyle.describe(states(nodes[element.index])))
+      |> Map.put(:states, Hob.StateStyle.describe(states(nodes[element.index]), palette))
+      |> Map.put(:colors, Hob.Theme.describe(style(nodes[element.index]), palette))
       |> Map.put(:interaction, held[element.index])
       |> Map.update!(:visible, &(&1 and not hidden?))
-      |> resolve_background(nodes[element.index], held[element.index])
+      |> resolve_background(nodes[element.index], held[element.index], palette)
     end)
   end
 
   # The background a state paints over the recorded (base) one, so what reads it (the
   # contrast audit) sees the element as it is drawn now.
-  defp resolve_background(element, node, holding) do
+  defp resolve_background(element, node, holding, palette) do
     node
     |> held_refinements(holding || [])
     |> Enum.reduce(element, fn {_state, refinement}, element ->
       case refinement do
-        %{background: color} -> Map.put(element, :background, rgba(color))
+        %{background: color} -> Map.put(element, :background, rgba(color, palette))
         _other -> element
       end
     end)
@@ -331,10 +359,23 @@ defmodule Hob.Inspector.Model do
     |> Enum.sort_by(fn {state, _refinement} -> state_rank(state) end)
   end
 
-  defp rgba({:rgb, rgb}), do: rgba({:rgba, rgb * 256 + 255})
-  defp rgba([unit, value]), do: rgba({unit, value})
+  # The named colours as the window has them now (`Hob.Theme`).
+  defp palette(%{palette: [_ | _] = colors}),
+    do: Map.new(colors, fn {name, rgba} -> {String.to_existing_atom(name), rgba} end)
 
-  defp rgba({:rgba, value}) do
+  defp palette(_layout) do
+    {:ok, none} = Hob.Theme.parse(nil)
+    Hob.Theme.palette(:light, none)
+  end
+
+  defp rgba({:theme, _name, _percent} = color, palette),
+    do: rgba({:rgba, Hob.Theme.drawn(color, palette)}, palette)
+
+  defp rgba({:rgb, rgb}, palette), do: rgba({:rgba, rgb * 256 + 255}, palette)
+  defp rgba([:theme, name, percent], palette), do: rgba({:theme, name, percent}, palette)
+  defp rgba([unit, value], palette), do: rgba({unit, value}, palette)
+
+  defp rgba({:rgba, value}, _palette) do
     <<r, g, b, a>> = <<value::32>>
     Enum.map([r, g, b, a], &(&1 / 255))
   end
@@ -593,14 +634,14 @@ defmodule Hob.Inspector.Model do
     node = Map.get_lazy(nodes, element.index, fn -> tree_node(nil, %{}, [], "") end)
     attrs = node.attrs
     type = node.type || tag_atom(element.tag)
-    disabled = disabled?(attrs) or Enum.any?(node.ancestors, &disabled?(nodes[&1].attrs))
+    disabled = disabled?(node, nodes)
     clip = clip(element[:clip]) || viewport
     visible_rect = element |> rect() |> intersect(clip) |> intersect(viewport)
     role = role(element, attrs, type)
     label = label(element, attrs)
 
     element
-    |> Map.delete(:scrollbar)
+    |> Map.drop([:scrollbar, :scrollbar_x])
     |> Map.merge(%{
       # Text runs and images are laid out without their id; the tree has it.
       id: element.id || attrs[:id],
@@ -638,13 +679,25 @@ defmodule Hob.Inspector.Model do
   defp pan_zoom(_none), do: nil
 
   # A scroll container's offset and how far it can scroll (`[x, y]` window points each),
-  # and its scrollbar's thumb `[x, y, width, height]` while one is drawn.
+  # and the thumbs of its scrollbars, `[x, y, width, height]`, while they are drawn.
   defp scroll(%{scroll: [x, y, max_x, max_y]} = element) do
-    %{offset: [x, y], max: [max_x, max_y], thumb: element[:scrollbar]}
+    %{
+      offset: [x, y],
+      max: [max_x, max_y],
+      thumb: element[:scrollbar],
+      thumb_x: element[:scrollbar_x]
+    }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
 
   defp scroll(_element), do: nil
+
+  # As the native side names it, for one that isn't drawn.
+  defp label(%{tag: "ui_code_line", label: nil}, %{text: text, number: number})
+       when is_integer(number),
+       do: "Line #{number}: #{text}"
+
+  defp label(%{tag: "ui_code_line", label: nil}, %{text: text}), do: text
 
   defp label(element, attrs) do
     element[:label] || attrs[:accessibility_label] || attrs[:label] || attrs[:title] ||
@@ -678,8 +731,30 @@ defmodule Hob.Inspector.Model do
 
   defp tag_atom(_tag), do: nil
 
-  defp disabled?(attrs),
+  # As a click finds it on the screen (`Hob.Window.Shown` has the same rule for `Hob.Test`). Text
+  # and boxes without an event are as disabled as what they are in.
+  defp disabled?(node, nodes) do
+    own_disabled?(node) or
+      case node.ancestors do
+        [up | _above] -> disabled_with?(node, nodes[up]) and disabled?(nodes[up], nodes)
+        [] -> false
+      end
+  end
+
+  defp own_disabled?(%{type: :ui_button, attrs: %{loading: true}}), do: true
+
+  defp own_disabled?(%{attrs: attrs}),
     do: flag(attrs[:disabled]) == true or flag(attrs[:accessibility_disabled]) == true
+
+  defp disabled_with?(%{type: type, attrs: attrs}, %{type: up}) do
+    cond do
+      up in List.wrap(@belongs_to[type]) -> true
+      type in @controls or up in @holders -> false
+      true -> not Enum.any?(attrs, &event?/1)
+    end
+  end
+
+  defp event?({name, value}), do: value != nil and match?("phx-" <> _, Atom.to_string(name))
 
   # Rendered attributes carry accessibility state as text ("true", "mixed"), component
   # attributes as booleans.
@@ -696,10 +771,14 @@ defmodule Hob.Inspector.Model do
       explicit -> explicit |> to_string() |> String.downcase() |> String.replace("_", "")
       # `alt=""`: a decorative image, left out of the accessibility tree.
       type == :img and attrs[:alt] == "" and is_nil(filled(attrs[:label])) -> nil
+      # An icon without a label is decoration too.
+      type == :ui_icon -> if(filled(attrs[:label]), do: "img")
       role = @tag_roles[type] -> role
       element.tag == "text" -> "text"
       # An element answering clicks without a role reads as the button it acts as.
       "click" in element.features -> "button"
+      # By a class, as `<scroll>` does by its tag. A control that scrolls goes by its own name.
+      "scroll" in element.features and not String.starts_with?(element.tag, "ui_") -> "scrollable"
       true -> nil
     end
   end
@@ -727,6 +806,10 @@ defmodule Hob.Inspector.Model do
 
   defp expanded(%{type: :ui_accordion_item, attrs: attrs, ancestors: [accordion | _]}, nodes),
     do: attrs[:id] in List.wrap(nodes[accordion].attrs[:expanded])
+
+  # A false attribute is left out of the rendered tree.
+  defp expanded(%{type: :ui_tree_item, attrs: %{branch: true} = attrs}, _nodes),
+    do: flag(attrs[:expanded]) || false
 
   defp expanded(node, _nodes), do: flag(node.attrs[:accessibility_expanded])
 

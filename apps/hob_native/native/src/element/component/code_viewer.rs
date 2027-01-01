@@ -31,6 +31,8 @@ impl ComponentCodeViewer {
 #[derive(Clone, Debug)]
 struct CodeLine {
     id: String,
+    /// Its tree position.
+    index: usize,
     text: String,
     number: Option<u64>,
     kind: String,
@@ -54,6 +56,7 @@ struct VisibleCode {
     tab_width: usize,
     item_height: f32,
     gutter_width: f32,
+    gutter_gap: f32,
     dark: bool,
     background: gpui::Hsla,
     foreground: gpui::Hsla,
@@ -62,6 +65,8 @@ struct VisibleCode {
     selected_foreground: gpui::Hsla,
     mono_font_family: gpui::SharedString,
     mono_font_size: gpui::Pixels,
+    /// The inspector's layer and generation the viewer is drawn in.
+    layer: (u64, u64),
 }
 
 #[cfg(feature = "components")]
@@ -75,6 +80,7 @@ struct CodeKey {
 
 #[cfg(feature = "components")]
 pub(crate) fn render(
+    element_id: usize,
     node: CodeViewerComponentNode,
     context: &mut ElementRenderContext<'_, '_>,
 ) -> gpui::AnyElement {
@@ -89,16 +95,20 @@ pub(crate) fn render(
     };
 
     let tab_width = usize::try_from(node.tab_width).unwrap_or(4).clamp(1, 16);
+    // The lines render when they come into view, numbered from where they stand.
+    let positions = crate::element::child_positions(element_id, &node.children);
     let lines = node
         .children
         .into_iter()
-        .filter_map(|child| match child {
+        .zip(positions)
+        .filter_map(|(child, index)| match child {
             ElementNode::CodeLineComponent(line) => Some(CodeLine {
                 id: line.id,
+                index,
                 text: line.text,
                 number: line.number,
                 kind: line.kind.unwrap_or_else(|| "context".to_string()),
-                disabled: line.disabled,
+                disabled: line.disabled || node.disabled,
                 style: line.style,
             }),
             _other => None,
@@ -176,7 +186,9 @@ pub(crate) fn render(
     } else {
         12.0
     };
-    let content_width = gutter_width + max_columns as f32 * 8.5 + 24.0;
+    let ui_scale = context.runtime.ui_scale();
+    let gutter_width = gutter_width * ui_scale;
+    let content_width = gutter_width + (max_columns as f32 * 8.5 + 24.0) * ui_scale;
 
     let vertical_scroll = component.collection.scroll_handle.clone();
     let horizontal_scroll = component.horizontal_scroll_handle.clone();
@@ -197,6 +209,7 @@ pub(crate) fn render(
         tab_width,
         item_height: context.points(node.item_height).max(1.0),
         gutter_width,
+        gutter_gap: context.points(12.0),
         dark: theme.is_dark(),
         background: theme.background,
         foreground: theme.foreground,
@@ -204,11 +217,32 @@ pub(crate) fn render(
         selected_background: theme.primary,
         selected_foreground: theme.primary_foreground,
         mono_font_family: theme.mono_font_family.clone(),
-        mono_font_size: theme.mono_font_size,
+        mono_font_size: gpui::px(crate::ui_scale::text_size(
+            f32::from(theme.mono_font_size) * ui_scale,
+        )),
+        layer: (
+            crate::inspect::current_layer(),
+            crate::inspect::current_generation(),
+        ),
     };
     let processor = context.cx.processor(move |root, range, window, cx| {
-        render_visible_lines(root, &visible, range, window, cx)
+        let (layer, generation) = visible.layer;
+        crate::inspect::in_layer(layer, generation, || {
+            render_visible_lines(root, &visible, range, window, cx)
+        })
     });
+    let observer = crate::element::collection_observer(
+        element_id,
+        &node.id,
+        "ui_code_viewer",
+        crate::inspect::InspectScroll::Grid {
+            rows: vertical_scroll.0.borrow().base_handle.clone(),
+            columns: horizontal_scroll.clone(),
+            scrollbar: crate::element::scroll::Scrollbar::Hidden,
+        },
+        Some(focus_handle.clone()),
+        context,
+    );
 
     let runtime = context.runtime.clone();
     let window_id = context.window_id;
@@ -216,6 +250,8 @@ pub(crate) fn render(
     let copy_event = node.click.clone();
     let key_lines = keys.clone();
     let key_scroll = vertical_scroll.clone();
+    let key_sideways = horizontal_scroll.clone();
+    let key_row = context.points(node.item_height).max(1.0);
     let selected_position = selected_index
         .and_then(|selected_index| keys.iter().position(|key| key.index == selected_index));
     let disabled = node.disabled;
@@ -247,13 +283,26 @@ pub(crate) fn render(
         ))
         .horizontal_scrollbar(&horizontal_scroll);
 
-    apply_generated_render_styles(gpui::div(), node.style)
-        .id(code_id)
+    let container =
+        apply_generated_render_styles(super::uniform_collection::base(disabled), node.style)
+            .id(code_id.clone());
+    crate::element::register_test_target(container, code_id, Some(focus_handle.clone()), context)
         .role(Role::ListBox)
+        .a11y_synthetic_children(super::uniform_collection::say_disabled(disabled))
         .aria_label(node.label.unwrap_or_else(|| "Code viewer".to_string()))
-        .track_focus(&focus_handle.tab_stop(!disabled))
+        .on_scroll(crate::element::scroll::keep_wheel(&vertical_scroll))
+        .children(observer)
+        .track_focus(&focus_handle.tab_stop(true))
         .on_key_down(move |event, window, cx| {
             if disabled {
+                super::uniform_collection::scroll_by_key(
+                    event,
+                    &key_scroll.0.borrow().base_handle,
+                    Some(&key_sideways),
+                    key_row,
+                    window,
+                    cx,
+                );
                 return;
             }
             let key = event.keystroke.key.as_str();
@@ -381,7 +430,7 @@ fn render_loaded_line(
 
     let gutter = gpui::div()
         .w(gpui::px(gutter_width))
-        .pr(gpui::px(12.0))
+        .pr(gpui::px(code.gutter_gap))
         .text_color(code.muted_foreground)
         .child(if code.show_line_numbers {
             line.number
@@ -396,17 +445,28 @@ fn render_loaded_line(
         .text_size(code.mono_font_size)
         .text_color(text_color)
         .child(expanded);
+    let observer = crate::element::item_observer(
+        line.index,
+        &line.id,
+        "ui_code_line",
+        Some(accessibility_label.clone()),
+        !line.disabled,
+        runtime,
+        window_id,
+    );
     let mut element = apply_generated_render_styles(gpui::div().bg(background), line.style)
         .h(gpui::px(code.item_height))
         .w_full()
         .id(format!("hob-code-line-{window_id}-{}-{}", code.id, line.id))
         .role(Role::ListBoxOption)
+        .a11y_synthetic_children(super::uniform_collection::say_disabled(line.disabled))
         .aria_label(accessibility_label)
         .aria_position_in_set(index.saturating_add(1))
         .aria_size_of_set(code.total_count)
         .aria_selected(selected)
         .flex()
         .items_center()
+        .children(observer)
         .children([gutter, text]);
     if selected {
         element = element.aria_active_descendant();
@@ -538,6 +598,7 @@ fn line_text_color(code: &VisibleCode, kind: &str, selected: bool) -> gpui::Hsla
 
 #[cfg(not(feature = "components"))]
 pub(crate) fn render(
+    _element_id: usize,
     node: CodeViewerComponentNode,
     context: &mut ElementRenderContext<'_, '_>,
 ) -> gpui::AnyElement {

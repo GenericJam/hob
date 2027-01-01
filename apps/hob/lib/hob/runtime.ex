@@ -80,6 +80,13 @@ defmodule Hob.Runtime do
   @spec info(GenServer.server()) :: map()
   def info(runtime), do: GenServer.call(runtime, :info, @call_timeout)
 
+  @doc """
+  What `Hob.Inspector` works with: the `session` and `display` processes and the `display_module`.
+  A `Hob.Windows` also says which `requests` its native side answers (`c:Hob.Native.tools/0`).
+  """
+  @spec tools(GenServer.server()) :: map()
+  def tools(runtime), do: GenServer.call(runtime, :tools, @call_timeout)
+
   @doc "Returns the runtime session's declarative windows."
   @spec windows(GenServer.server()) :: [Hob.WindowSpec.t()]
   def windows(runtime), do: GenServer.call(runtime, :windows, @call_timeout)
@@ -157,7 +164,8 @@ defmodule Hob.Runtime do
     do:
       GenServer.call(
         runtime,
-        {:display_call, :open_stream, [to_string(id), Keyword.put_new(opts, :owner, self())]},
+        {:display_call, :open_stream,
+         [Hob.Stream.name!(id), Keyword.put_new(opts, :owner, self())]},
         @call_timeout
       )
 
@@ -242,7 +250,8 @@ defmodule Hob.Runtime do
 
   @doc """
   The display's native UI while inspection is on: menus, file prompts and what the app
-  opened (see `c:Hob.Display.native_ui/2` and `Hob.Inspector`).
+  opened (see `c:Hob.Display.native_ui/2` and `Hob.Inspector`). `:menus` and `:menu_item` are for a window of
+  a `Hob.Windows`, and it takes only those.
   """
   @spec native_ui(
           GenServer.server(),
@@ -251,6 +260,8 @@ defmodule Hob.Runtime do
           | :take_opened
           | :take_answered
           | {:queue_answer, [String.t()] | :cancel}
+          | {:menus, pos_integer()}
+          | {:menu_item, pos_integer(), [String.t()]}
         ) ::
           {:ok, map()} | {:error, term()}
   def native_ui(runtime, request),
@@ -352,7 +363,7 @@ defmodule Hob.Runtime do
   def announce(runtime, window, text, politeness \\ :polite)
       when (is_binary(window) or (is_integer(window) and window > 0)) and is_binary(text) and
              text != "" and politeness in [:polite, :assertive],
-      do: GenServer.cast(runtime, {:announce, window, text, politeness})
+      do: GenServer.cast(runtime, {:announce, window, Hob.ShownText.new(text), politeness})
 
   @impl GenServer
   def init(opts) do
@@ -420,6 +431,9 @@ defmodule Hob.Runtime do
        synchronized?: not state.unsynchronized?
      }, state}
   end
+
+  def handle_call(:tools, _from, state),
+    do: {:reply, Map.take(state, [:session, :display, :display_module]), state}
 
   def handle_call(:windows, _from, state),
     do: {:reply, Hob.Session.windows(state.session), state}

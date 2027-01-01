@@ -128,7 +128,9 @@ mix ci
   - macOS: `mix ci`, `mix hob.test.native`, `mix hob.test.e2e`, and
     `mix hob.test.packages` when packaging changed.
   - Linux, in a container with the CI packages (Xvfb, Lavapipe, `inotify-tools`):
-    `MIX_ENV=test mix ci`, `mix hob.test.mode_switch` and `mix hob.test.e2e`. Linux CI
+    `MIX_ENV=test mix ci`, `mix hob.test.mode_switch` and `mix hob.test.e2e`. GitHub runs
+    the last for every pull request that touches code (`window-tests.yml`, about 20 minutes);
+    when it fails, the run has the log and a video of the screen, both with the time. Linux CI
     is x86_64; an aarch64 container also catches lints that differ by `c_char` signedness.
   - Windows can't be checked from macOS or Linux here: Windows CI on the push is the check.
 - Run `mix hob.test.packages` for package-boundary changes. Before publishing,
@@ -166,6 +168,9 @@ mix ci
 - Keep public consumer helpers under `Hob.Test`; repository-only fixtures and
   desktop drivers belong under `Hob.TestSupport`. Do not add `HobTest` modules.
 
+- Test a `Hob.Window` with `open_window!/3` of `Hob.Test`, without a screen, or drawn with
+  `open_window!(ui, ...)` under `native: ...` (`apps/hob/guides/testing/application-tests.md`).
+  `Hob.TestSupport.FakeNative` is for the window core itself.
 - Use the existing `Hob.Test, native: ...` harness for control events, layout,
   reconciliation, focus, keyboard behavior, and deterministic animation timing. Assert
   roles, names, states and focus with `accessible/2` / `aria_snapshot/2` (the real
@@ -189,9 +194,11 @@ mix ci
 - To check a UI change in a real window, drive it with the inspector, not by asking a
   person: run `mix hob.server` (MCP endpoint; `apps/hob_dev/README.md`) or start the
   app with `HOB_INSPECT=1` and use `mix hob.inspect` (`apps/hob/guides/testing/inspector.md`).
-- The inspector doesn't reach the windows of `Hob.Windows` yet. A test looks at one with
-  `Hob.Native.GPUI.runtime/1` and `Hob.Native.Backend` (`inspect_layout`,
-  `capture_window`), as `apps/hob_native/test/e2e/hob/native/window_process_test.exs` does.
+- The inspector takes an app of `Hob.Window`s as it takes any other: in Elixir its
+  `Hob.Windows`, by name or process. `--window` and `window` take a window's name too, as
+  `windows` lists it. A test of such a window on a real screen goes in
+  `apps/hob_native/test/e2e/hob/windows/`, with `Hob.TestSupport.Desktop.WindowCase`, and
+  runs with `mix hob.test.e2e`.
 - In an app's own repository (Hob as a dependency): give its `mix.exs` the
   `hob.inspect` alias from the inspector guide ("From a terminal"), or each
   `mix hob.inspect` after a change to a Hob path dependency first rebuilds Hob and its

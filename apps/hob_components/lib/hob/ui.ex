@@ -9,10 +9,19 @@ defmodule Hob.UI do
   types before snapshots reach a display. Editable controlled components
   require `phx-change`; invalid contracts raise `ArgumentError` with the
   component, attribute, expectation, and received value.
+
+  The docs here name events as a `Hob.View` does. In a `Hob.Window` write `on_` for `phx-` and give
+  any term: `phx-cell-change="cell"` is `on_cell_change={:cell}`, and arrives as
+  `{:cell_change, :cell, value}`. Dragging, the clipboard and files have names of their own there; the
+  guide "Events of a window" has them all.
   """
+
+  @behaviour Hob.Template.Control
 
   alias Hob.Components.Schema, as: ComponentsSchema
   alias Hob.Element
+  alias Hob.Template.Control
+  alias Hob.Template.Text
   alias Hob.UI.Collection.Validation
 
   require ComponentsSchema
@@ -78,7 +87,7 @@ defmodule Hob.UI do
           %{
             operation_id: non_neg_integer(),
             status: :selected,
-            name: String.t(),
+            name: binary(),
             size: non_neg_integer(),
             data: binary()
           }
@@ -88,6 +97,13 @@ defmodule Hob.UI do
   @doc """
   Builds a native button.
 
+  Its label may stand between the tags: `<.button id="save">Save</.button>`. Either that or `label`
+  is required, and both at once raise. With `label`, elements between the tags are drawn beside it.
+
+  `icon` is the name of an icon of `Hob.Icon`, drawn before the label: `<.button id="delete" icon="trash"
+  label="Delete" />`. With `size="icon"` the button shows the icon alone. Its label is the tooltip then, and
+  what a screen reader says.
+
   `phx-clipboard-write` writes bounded `clipboard_text` to the display-side
   clipboard on activation. `phx-clipboard-read` reads bounded display-side text
   and emits it as `Hob.Transfer.Payload`. When clipboard and click events are
@@ -95,7 +111,7 @@ defmodule Hob.UI do
 
   `phx-file-read` opens a display-side file picker, reads one bounded file, and
   emits `file_read_value/0`. `file_max_bytes` defaults to 10 MiB and may not
-  exceed 25 MiB. Clipboard operations run before file reads, and file reads run
+  exceed 25 MiB. The file's `name` is a binary, as the system has it, and needn't be UTF-8. Clipboard operations run before file reads, and file reads run
   before an ordinary click event.
 
   #{ComponentsSchema.component_options_doc(:ui_button)}
@@ -104,6 +120,9 @@ defmodule Hob.UI do
   def button(assigns) when is_map(assigns) do
     assigns =
       assigns
+      |> label_between_tags(:ui_button)
+      |> Hob.Icon.put_drawing()
+      |> only_an_icon!()
       |> normalize_attr_key(:"phx-clipboard-read")
       |> normalize_attr_key(:"phx-clipboard-write")
 
@@ -130,6 +149,27 @@ defmodule Hob.UI do
 
     component(:ui_button, assigns)
   end
+
+  # Its label is the tooltip, and what a screen reader says.
+  defp only_an_icon!(%{size: "icon"} = assigns) do
+    unless Map.has_key?(assigns, :icon),
+      do:
+        raise(
+          ArgumentError,
+          ~s(Hob.UI.button/1 with size="icon" shows its icon alone, and has no icon)
+        )
+
+    if Map.get(assigns, :children, []) != [],
+      do:
+        raise(
+          ArgumentError,
+          ~s(Hob.UI.button/1 with size="icon" shows its icon and nothing beside it)
+        )
+
+    assigns
+  end
+
+  defp only_an_icon!(assigns), do: assigns
 
   @doc """
   Builds a neutral bounded edge-fade overlay around arbitrary child content.
@@ -178,6 +218,8 @@ defmodule Hob.UI do
       |> ComponentsSchema.apply_defaults(:ui_paint)
       |> then(&ComponentsSchema.validate_component_assigns!(&1, :ui_paint))
 
+    refuse_children!(assigns, :ui_paint)
+
     commands =
       Enum.map(Map.fetch!(assigns, :commands), fn command ->
         kind = command.type |> to_string()
@@ -202,7 +244,7 @@ defmodule Hob.UI do
 
     %Element{
       type: :ui_paint,
-      attrs: assigns |> Map.put(:commands, commands) |> Map.to_list(),
+      attrs: assigns |> Map.delete(:children) |> Map.put(:commands, commands) |> Map.to_list(),
       children: []
     }
   end
@@ -235,10 +277,13 @@ defmodule Hob.UI do
   @doc """
   Builds a labeled controlled checkbox using boolean `checked` and required `phx-change`.
 
+  The label may stand between the tags, as for `button/1`.
+
   #{ComponentsSchema.component_options_doc(:ui_checkbox)}
   """
   @spec checkbox(checkbox_options()) :: Element.t()
-  def checkbox(assigns), do: component(:ui_checkbox, assigns)
+  def checkbox(assigns) when is_map(assigns),
+    do: component(:ui_checkbox, label_between_tags(assigns, :ui_checkbox))
 
   @doc """
   Builds a renderer-independent field containing one control, its visible label,
@@ -345,12 +390,14 @@ defmodule Hob.UI do
   Builds a controlled boolean switch.
 
   A non-empty `label` provides both the visible and native accessibility name;
-  `phx-change` owns changes to boolean `checked` state.
+  `phx-change` owns changes to boolean `checked` state. The label may stand between the tags, as for
+  `button/1`.
 
   #{ComponentsSchema.component_options_doc(:ui_switch)}
   """
   @spec switch(switch_options()) :: Element.t()
   def switch(assigns) when is_map(assigns) do
+    assigns = label_between_tags(assigns, :ui_switch)
     validate_non_empty_label!(:ui_switch, Map.get(assigns, :label))
     component(:ui_switch, assigns)
   end
@@ -615,6 +662,10 @@ defmodule Hob.UI do
   def rich_text(assigns) when is_map(assigns) do
     assigns = normalize_attr_key(assigns, :"phx-link")
     assigns = ComponentsSchema.apply_defaults(assigns, :ui_rich_text)
+    # The runs count in the text that is drawn.
+    text = assigns.text
+    text = if is_binary(text), do: Hob.ShownText.new(text), else: text
+    assigns = %{assigns | text: text}
     Validation.validate_rich_text!(assigns)
     component(:ui_rich_text, assigns)
   end
@@ -661,13 +712,17 @@ defmodule Hob.UI do
   end
 
   @doc """
-  Builds one fixed column definition for `data_table/1`.
+  Builds one fixed column definition for `data_table/1`. Its label may stand between the tags.
 
   #{ComponentsSchema.component_options_doc(:ui_table_column)}
   """
   @spec table_column(table_column_options()) :: Element.t()
   def table_column(assigns) when is_map(assigns) do
-    assigns = ComponentsSchema.apply_defaults(assigns, :ui_table_column)
+    assigns =
+      assigns
+      |> label_between_tags(:ui_table_column)
+      |> ComponentsSchema.apply_defaults(:ui_table_column)
+
     validate_non_empty_label!(:ui_table_column, assigns.label)
 
     unless is_number(assigns.width) and assigns.width >= 24 and assigns.width <= 2_000 do
@@ -708,8 +763,6 @@ defmodule Hob.UI do
 
     item_ids = Validation.collection_item_ids!(:ui_tree, :ui_tree_item, children)
     Validation.validate_virtual_collection!(:ui_tree, assigns, item_ids)
-    Validation.validate_event!(:ui_tree, assigns, :"phx-change")
-    Validation.validate_event!(:ui_tree, assigns, :"phx-toggle")
 
     component(:ui_tree, assigns)
   end
@@ -783,9 +836,8 @@ defmodule Hob.UI do
   def code_line(assigns) when is_map(assigns) do
     assigns = ComponentsSchema.apply_defaults(assigns, :ui_code_line)
 
-    unless is_binary(Map.get(assigns, :id)) and assigns.id != "" and
-             is_binary(assigns.text) do
-      raise ArgumentError, "ui_code_line requires non-empty string id and string text"
+    unless is_binary(assigns.text) do
+      raise ArgumentError, "ui_code_line requires string text"
     end
 
     if byte_size(assigns.text) > 100_000 do
@@ -831,9 +883,14 @@ defmodule Hob.UI do
   @spec sidebar_menu(sidebar_menu_options()) :: Element.t()
   def sidebar_menu(assigns) when is_map(assigns), do: component(:ui_sidebar_menu, assigns)
 
-  @doc "Builds a left-aligned sidebar navigation item."
+  @doc "Builds a left-aligned sidebar navigation item. Its label may stand between the tags."
   @spec sidebar_item(sidebar_item_options()) :: Element.t()
-  def sidebar_item(assigns) when is_map(assigns), do: component(:ui_sidebar_item, assigns)
+  def sidebar_item(assigns) when is_map(assigns),
+    do:
+      component(
+        :ui_sidebar_item,
+        assigns |> label_between_tags(:ui_sidebar_item) |> Hob.Icon.put_drawing()
+      )
 
   @doc "Builds a themed bottom status bar."
   @spec status_bar(status_bar_options()) :: Element.t()
@@ -846,10 +903,14 @@ defmodule Hob.UI do
     component(:ui_status_item, assigns)
   end
 
-  @doc "Builds a horizontal or vertical themed separator."
+  @doc "Builds a horizontal or vertical themed separator. Its label may stand between the tags."
   @spec separator(separator_options()) :: Element.t()
   def separator(assigns) when is_map(assigns) do
-    assigns = ComponentsSchema.apply_defaults(assigns, :ui_separator)
+    assigns =
+      assigns
+      |> label_between_tags(:ui_separator)
+      |> ComponentsSchema.apply_defaults(:ui_separator)
+
     component(:ui_separator, assigns)
   end
 
@@ -863,7 +924,7 @@ defmodule Hob.UI do
   """
   @spec tabs(tabs_options()) :: Element.t()
   def tabs(assigns) do
-    assigns = normalize_options_assigns!(:ui_tabs, assigns)
+    assigns = :ui_tabs |> normalize_options_assigns!(assigns) |> put_tab_icons(assigns.options)
     values = Enum.map(assigns.options, & &1.value)
 
     if is_nil(Map.get(assigns, :value)) or assigns.value not in values do
@@ -872,6 +933,27 @@ defmodule Hob.UI do
     end
 
     component(:ui_tabs, assigns)
+  end
+
+  # The tree has the names of the icons, and beside the options what the native side draws, in order.
+  defp put_tab_icons(assigns, given) do
+    icons =
+      for option <- given do
+        case option do
+          %{icon: icon} when icon != nil -> Hob.Icon.get!(icon)
+          _no_icon -> nil
+        end
+      end
+
+    options =
+      Enum.zip_with(assigns.options, icons, fn option, icon ->
+        if icon, do: Map.put(option, :icon, icon.name), else: option
+      end)
+
+    drawings =
+      if Enum.any?(icons), do: Enum.map(icons, &if(&1, do: &1.drawing, else: "")), else: []
+
+    Map.merge(assigns, %{options: options, drawings: drawings})
   end
 
   @doc """
@@ -1084,7 +1166,66 @@ defmodule Hob.UI do
     end)
   end
 
-  defp component(type, %{id: id} = assigns) when is_binary(id) and id != "" do
+  # `<UI.button>Save</UI.button>` is `label="Save"`, for a control that shows its label. Screen
+  # readers and the inspector get it as they get any label.
+  defp label_between_tags(assigns, type) do
+    {texts, elements} =
+      assigns |> Map.get(:children, []) |> Enum.reject(&is_nil/1) |> Enum.split_with(&text?/1)
+
+    text = Text.join(texts)
+    label? = Map.get(assigns, :label) not in [nil, ""]
+
+    problem =
+      Enum.find_value(elements, &not_an_element/1) ||
+        if(label?, do: two_labels(text), else: no_label(text, texts, elements))
+
+    cond do
+      problem -> raise ArgumentError, "#{public_component_name(type)} #{problem}"
+      text == "" -> Map.put(assigns, :children, elements)
+      true -> Map.merge(assigns, %{label: text, children: []})
+    end
+  end
+
+  defp not_an_element(%Element{}), do: nil
+
+  defp not_an_element(other),
+    do: "takes text between its tags; it has #{Hob.ValueKind.name(other)}"
+
+  defp two_labels(""), do: nil
+
+  defp two_labels(_text),
+    do: "has a label and text between its tags, and would show both; give it one of them"
+
+  defp no_label(_text, _texts, [_element | _elements]) do
+    "takes its label from plain text between its tags. It has an element there, such as a <text> " <>
+      "with a class; write label= and put a class on the control itself"
+  end
+
+  defp no_label("", [_empty | _texts], []),
+    do: "has empty text between its tags, and needs a label"
+
+  defp no_label(_text, _texts, []), do: nil
+
+  # A bare `<text>` is text. One with a class is drawn beside the label, as any element.
+  defp text?(%Element{type: :text, attrs: [], children: children}),
+    do: Enum.all?(children, &text?/1)
+
+  defp text?(child), do: Text.text?(child)
+
+  # Nothing would show them, and nobody would hear of it.
+  defp refuse_children!(assigns, type) do
+    shown? = ComponentsSchema.component!(type).children
+
+    if not shown? and Enum.any?(Map.get(assigns, :children, []), &(&1 != nil)) do
+      raise ArgumentError,
+            "#{public_component_name(type)} shows nothing that stands between its tags; use its " <>
+              "attributes, which its documentation lists"
+    end
+  end
+
+  defp component(type, %{id: id} = assigns)
+       when is_integer(id) or (is_binary(id) and id != "") do
+    refuse_children!(assigns, type)
     assigns = ComponentsSchema.validate_component_assigns!(assigns, type)
 
     %Element{
@@ -1098,12 +1239,29 @@ defmodule Hob.UI do
     id = if is_map(assigns), do: Map.get(assigns, :id), else: nil
 
     raise ArgumentError,
-          "#{public_component_name(type)} requires :id to be a non-empty string; " <>
-            "got: #{inspect(id)}"
+          "#{public_component_name(type)} requires :id to be a non-empty string or an " <>
+            "integer; it is #{Hob.ValueKind.name(id)}"
   end
 
   defp public_component_name(type) do
     name = type |> Atom.to_string() |> String.trim_leading("ui_")
     "Hob.UI.#{name}/1"
   end
+
+  @doc "An icon by its name, or from the app's own file: see `Hob.Icon`."
+  @spec icon(map()) :: Element.t()
+  defdelegate icon(assigns), to: Hob.Icon
+
+  # `field/1` is put together from elements, so the schema doesn't have it. `icon/1` isn't a control.
+  @controls __MODULE__
+            |> ComponentsSchema.controls()
+            |> Map.merge(Hob.Icon.__controls__())
+            |> Map.put(:field, %Control{
+              attributes: [:label, :help, :error, :required],
+              required: [:label],
+              inside: :required
+            })
+
+  @impl Control
+  def __controls__, do: @controls
 end

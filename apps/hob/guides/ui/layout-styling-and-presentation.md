@@ -26,14 +26,14 @@ dismissal, focus, or menu behavior. It is not a replacement for `relative`,
   id="completion-popup"
   anchor="bottom_left"
   position_mode="window"
-  position_x={assigns.anchor_x}
-  position_y={assigns.anchor_y}
+  position_x={@anchor_x}
+  position_y={@anchor_y}
   offset_y={6}
   fit="snap_with_margin"
   margin={8}
   priority={10}
 >
-  <div class="w-[320px] rounded-md bg-slate-800">...</div>
+  <div class="w-[320px] rounded-md bg-muted">...</div>
 </layer>
 ```
 
@@ -61,7 +61,7 @@ monotonic request token:
 ```heex
 <div
   id="saved-notice"
-  motion_request={assigns.saved_notice_motion}
+  motion_request={@saved_notice_motion}
   motion_duration={180}
   motion_easing="ease_out"
   motion_from_opacity={0.0}
@@ -171,11 +171,45 @@ runtime `<layer>` coordinates while keeping static presentation in classes.
 
 ## Scrolling
 
-`<scroll>` is the scrolling container: its content scrolls vertically with the
-wheel or trackpad, and a scrollbar shows while the content is taller than the
-view. The scrollbar takes a 10-point gutter on the right (UI-scaled) only then;
-dragging its thumb scrolls, and a press above or below the thumb pages.
-`scrollbar={false}` leaves it out.
+An element with `overflow-y-auto` scrolls what is in it, as in a browser. In a column it
+takes the height that is left:
+
+```elixir
+<div class="flex flex-col h-full">
+  <text>Tasks</text>
+  <div class="flex flex-col flex-1 gap-1 overflow-y-auto">
+    <div :for={task <- @tasks} id={task.id}>{task.title}</div>
+  </div>
+</div>
+```
+
+- `overflow-x-auto` scrolls sideways, and `overflow-auto` both ways. `-scroll` is the same as
+  `-auto`.
+- While the content is wider than the view there is a scrollbar at the bottom, and while it is taller one at the
+  right. Each takes 10 points of the view then. With both, neither is in the corner.
+- It works on a `div`, `button`, `span`, `list` and `item`. On a control it does nothing, and the compiler
+  says so: a `UI.virtual_list` scrolls by itself, and in a dialog the element goes inside.
+- **It keeps its position without an `id`,** also when something before it comes or goes. Two from the same place
+  of a template need an `id` each, or an element with one around them. The log asks for it. So does an element that gets
+  the class from a caller (`<.panel class="overflow-y-auto">`, with `class={@class}` in the component).
+- A row with a height gives way when there is no room, as in a browser. `shrink-0` keeps it.
+- **What an element scrolls in has to have a height.** In a `Hob.Window` the outermost element fills the window, across
+  and down, unless it has a size (`w-96`, `h-auto`) or a margin there. A grid keeps its rows together at the top. In a `Hob.View` it needs `w-full h-full`.
+- In development the log of a `Hob.Window` says once if what is in the window is larger than it and nothing
+  scrolls: by how much, and which element to give `overflow-y-auto`.
+- One in the other: the wheel moves the inner one until it is at its end.
+- **It answers the keyboard too:** the arrows, Page Up and Down, Home and End, unless what has the focus in it uses
+  them itself. If Tab stops at nothing in it, it is a stop of its own, and Space scrolls it then. The focus
+  ring is the one of `focus-visible:`, if it has a style for that. A menu item or shortcut of your app on one of
+  these keys goes before scrolling.
+- A wheel that turns up and down doesn't move what only scrolls sideways: the page around it goes on. Shift and
+  the wheel do, or a touchpad.
+
+`<scroll>` is the element to use when the app steers the scrolling or hears of it: it has
+`on_scroll`, `scroll_request`, `scroll_to`, `scroll_top` and `scrollbar`. Its content scrolls
+vertically, and with `overflow-x-auto` sideways too. A scrollbar takes its 10 points (UI-scaled) only while there is
+something to scroll; dragging its thumb scrolls, and a press beside the thumb pages.
+`scrollbar={false}` leaves the scrollbars out.
 
 `scrollbar="always"` draws it over the content instead, so the content keeps the whole
 width and nothing moves when it starts to overflow: a thumb 6 points wide, 4 from the
@@ -190,8 +224,8 @@ of the text's colour, unless the app gives a `scrollbar_thumb` of its own.
   id="pages"
   class="flex flex-col w-full h-[400px]"
   phx-scroll="pages_scrolled"
-  scroll_request={assigns.scroll_request}
-  scroll_to={assigns.scroll_to}
+  scroll_request={@scroll_request}
+  scroll_to={@scroll_to}
 >
   ...
 </scroll>
@@ -248,6 +282,10 @@ The sigil name replaces the leading `#`, and short literals expand each digit.
 They produce the same `{:rgb, value}` and `{:rgba, value}` values accepted by
 the canonical style schema.
 
+Names and sizes are those of Tailwind 4, so `rounded-sm` is 4 pixels and `shadow-sm` is what Tailwind 3
+called `shadow`. The colors are still those of 3.4.17, and the named line heights are pixels: `leading-tight`
+is 20 and `leading-normal` is 24. What is different from a browser is said below.
+
 Supported groups include:
 
 - flex display, direction, wrapping, alignment, growth, shrink, the
@@ -265,18 +303,31 @@ Supported groups include:
   form, such as `bg-[#abc]`, `text-[#abcd]`, and `border-[#101828]`; arbitrary
   colors also accept percentage alpha modifiers;
 - typography, weight, line height, alignment, whitespace, ellipsis/truncation,
-  and opacity, including safe arbitrary pixel and numeric values;
+  and opacity, including safe arbitrary pixel and numeric values. The largest text is 2,000 points, with the UI
+  scale counted in; what is larger is drawn at that size;
 - padding, margin, and gaps (`gap-*`, and `gap-x-*` / `gap-y-*` for the column
   or row gap alone) using Tailwind's numeric spacing convention where one unit
   is four pixels, including decimal values such as `gap-1.5`, or arbitrary
   pixels such as `gap-x-[10px]`;
+- margins also as `auto` (`mx-auto`, `ml-auto`), as a part, and negative (`-mt-2`);
+- `space-x-*` and `space-y-*`, which are `gap-x-*` and `gap-y-*` here. An element without a display of its own
+  becomes a flex row or column with them. No child gets a margin, so a hidden one leaves no space;
 - width, height, and minimum/maximum dimensions using spacing values, arbitrary
-  pixels, percentages, or fractions such as `w-1/2`;
-- borders, border colors, and radius, including exact arbitrary pixel radii;
+  pixels, `rem` (16 pixels), percentages, fractions such as `w-1/2`, or names such as `max-w-md`;
+  `aspect-square`, `aspect-video` and `aspect-3/2`;
+- grids: `grid` with `grid-cols-*` and `grid-rows-*`, and `col-span-*` and `row-span-*`, a number or `full`;
+- one child by itself: `self-start`, `self-end`, `self-center`, `self-baseline` and `self-stretch`;
+- borders, all around or on a side (`border`, `border-b`, `border-x-2`, `border-t-[3px]`), and `border-dashed`. An
+  element has one border color for all its sides. Without one a border has the theme's color `border` in a
+  `Hob.Window`. In a `Hob.View` it isn't drawn, so give it one: `border-b border-slate-200`;
+- radius, of all corners, those of a side, or one: `rounded-lg`, `rounded-t-lg`, `rounded-bl-[6px]`;
+- shadows from `shadow-2xs` to `shadow-2xl`. They keep their size at a larger UI scale;
+- `underline`, `line-through`, `no-underline` and `italic`. A text has one line, under it or through it;
+- `line-clamp-*`, a number of lines, after which a text ends in "…";
 - `tabular-nums`: digits of one width, so numbers line up in columns, in fonts that have
   them (the OpenType feature `tnum`); it holds for all text inside the element, rich text
   and inputs included, and `normal-nums` ends it; both leave other font features alone;
-- `shadow-none`: no shadow on a component that has one of its own (`UI.input`, a dialog);
+- `shadow-none`: no shadow, also on a component that has one of its own (`UI.input`, a dialog);
 - hidden overflow clipping and native cursor feedback. With `rounded-*`,
   `overflow-hidden` also rounds the corners of pictures and backgrounds that fill
   the element's corners and clips lines painted inside it (`UI.paint`) to its
@@ -295,11 +346,15 @@ Supported groups include:
 `<list>` and `<item>` carry no hidden flex, gap, or padding policy; declare
 layout explicitly with classes. `<span>` is likewise a neutral container.
 
-Use the semantic `<scroll>` element for scrolling. An overflow utility is not
-accepted as a substitute because GPUI scrolling requires native scroll state and
-behavior. Unsupported variants and CSS expressions, such as `disabled:*`,
-`mx-auto`, or `w-[calc(...)]`, follow `Hob.Tailwind`'s configured unknown-class
-policy instead of being silently reinterpreted. Programmatic trees explicitly
+Unsupported variants and CSS expressions, such as `disabled:*`
+or `w-[calc(...)]`, are not silently reinterpreted. A class that hob
+doesn't know and that stands in a template is a warning of the compiler, which
+says what hob has in its place, if there is something. One that is only known
+when the window is drawn is logged in development, in the same words.
+`config :hob, :unknown_classes` sets `:warn`, `:error` or `:keep` for both. It
+holds for the packages an app uses as well, so `:error` can stop at a template
+that isn't yours. An app that wants to be strict with itself compiles with
+`mix compile --warnings-as-errors`. Programmatic trees explicitly
 import helpers such as `Hob.Builder.style/3`, `Hob.Builder.px/1`, and
 `Hob.Builder.rgb/1`.
 
@@ -323,7 +378,8 @@ states and don't take these.
 
 A variant takes one class that only paints: a background (`bg-*`), a text colour
 (`text-<colour>`, which the text inside inherits), a border colour
-(`border-<colour>`), `opacity-*`, or `visible` / `invisible`. A state never moves
+(`border-<colour>`), `opacity-*`, `underline`, `line-through`, `no-underline`, or
+`visible` / `invisible`. A state never moves
 anything, so layout classes in a variant (`hover:p-2`, `focus:border-2`,
 `active:text-sm`) are unsupported classes, reported under the unknown-class
 policy with what a variant accepts. An element follows one group for
@@ -333,9 +389,9 @@ policy with what a variant accepts. An element follows one group for
 without the row changing size, as Zed's row actions do:
 
 ```elixir
-<div class="group/row flex items-center gap-2 px-2 h-[32px] hover:bg-slate-100">
-  <text class="flex-1 truncate">{assigns.name}</text>
-  <button class="invisible group-hover/row:visible hover:bg-slate-200 active:bg-slate-300"
+<div class="group/row flex items-center gap-2 px-2 h-[32px] hover:bg-muted">
+  <text class="flex-1 truncate">{@name}</text>
+  <button class="invisible group-hover/row:visible hover:bg-secondary active:bg-accent"
           phx-click="remove">Remove</button>
 </div>
 ```
@@ -370,33 +426,114 @@ now in `interaction`; `hover`, `down` / `up`, Tab and `focus` drive them and
 
 ## Themes
 
-The component theme belongs to the process-global native display environment and
-refreshes every open native window:
+### Light and dark
+
+An app of `Hob.Windows` is light or dark as the system is, and changes with it while it runs. Say
+nothing and that is what you get. Write with the colours that have a name, as in shadcn:
 
 ```elixir
-{:ok, display} = Hob.Display.Native.start_link(theme: :dark)
+<div class="flex flex-col gap-2 p-4 rounded-lg border border-border bg-card text-card-foreground">
+  <text class="font-semibold">{@title}</text>
+  <text class="text-muted-foreground">{@note}</text>
+</div>
+```
+
+`bg-`, `text-` and `border-` take them, with an opacity (`bg-primary/90`) and after `hover:` and the
+other states. `Hob.Theme` lists them. A name stays one until it is drawn, so all windows change at
+once, without a new `render/1`. The window's background and its text have `background` and
+`foreground` without a class.
+
+What has no name gets a class for each, with `dark:`:
+
+```elixir
+<div class="bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-100 hover:dark:bg-amber-900">
+  <img src={@day} class="w-6 h-6 dark:hidden" />
+  <img src={@night} class="hidden dark:block w-6 h-6" />
+</div>
+```
+
+`dark:` takes every class, sizes and `hidden` too, but not `group`. It counts when the app is drawn
+dark, whatever the system is, and changes without a new `render/1` as well. Among classes for the same
+thing the dark one wins in the dark, wherever it stands; a state such as `hover:` is drawn over both. What
+`style=` says holds in both modes.
+
+To fix it, or to let the person choose:
+
+```elixir
+{Hob.Windows, name: MyApp.Windows, native: Hob.Native.GPUI, appearance: :dark}
+
+:ok = Hob.Windows.set_appearance(MyApp.Windows, :system)
+%{chosen: :system, drawn: :dark} = Hob.Windows.appearance(MyApp.Windows)
+```
+
+A window can also know the mode itself. It hears `{:window, :appearance, :dark}` or `:light` after its first
+picture and with each change, as the app is drawn: with a fixed appearance a change of the system isn't told.
+
+```elixir
+def handle_info({:window, :appearance, mode}, socket), do: {:noreply, assign(socket, mode: mode)}
+
+def render(assigns) do
+  ~HOB"""
+  <UI.rich_text id="note" text={@note} runs={runs(@note, @mode)} />
+  """
+end
+```
+
+Which to take:
+
+- **A name** (`bg-card`) for nearly everything.
+- **`dark:`** for a class that has to be another one in the dark. Both are right in the first picture and
+  change at once, also in a window that is busy.
+- **The message** only for what no class can say: colours given as numbers, as in the runs above, what
+  a surface or a stream draws, or a word like "Night". It costs a new `render/1`, and the change shows when that
+  is done, a moment after the rest. The first picture is drawn before it, so `mount/2` gives `mode` a value.
+
+What changes by itself: everything with a named colour, the icons of `<.icon>`, the components with `UI.code_viewer` and
+`UI.data_table`, tooltips, the keyboard focus ring, marked text, the scrollbar of `<scroll>`, and the
+edges of `UI.edge_fade`. What stays:
+
+- colours you write as such: `bg-white`, `bg-slate-900`, `bg-[#0f172a]`, `{:rgb, 0x0F172A}`;
+- pictures, and what a surface or a stream draws;
+- colours given as numbers: the runs of rich text and text surfaces, and what `UI.paint` paints.
+
+So write `bg-card` or `bg-background`, or a class for each mode (`bg-white dark:bg-slate-900`), not `bg-white`
+alone: on white a text without a colour turns light in the dark, and so does the label of a checkbox or a plain
+button, whatever colour the text around it has. For an app that is to stay light there is `appearance: :light`.
+A text colour beside it (`bg-white text-slate-900`) is enough only where no control stands on it. In
+development the log names the class at fault.
+
+In a test the system is light, and `Hob.Test.system_appearance/2` turns it.
+
+An app of `Hob.View` keeps the light theme until it asks for another. `:system` follows the system:
+
+```elixir
+{:ok, display} = Hob.Display.Native.start_link(theme: :system)
 :ok = Hob.Display.Native.set_theme(display, :light)
 ```
 
+There is one theme for all windows of the app. If it has both a `Hob.Windows` and a display with a
+`:theme`, the last one to set it wins.
+
 ### Your own colours
 
-`theme_colors` replaces colours of the light and the dark theme, so tables, inputs,
-dialogs, progress bars and scrollbars match the app:
+`theme_colors` replaces colours of the light and the dark theme, for the named colours and
+so that tables, inputs, dialogs, progress bars and scrollbars match the app:
 
 ```elixir
-display_opts: [
-  theme: :light,
-  theme_colors: %{
-    light: %{primary: 0x0F766E, input: 0x99B8B4, table_selected: 0x0F766E},
-    dark: %{primary: 0x2DD4BF, input: 0x3F5F5B, table_selected: 0x134E4A}
-  }
-]
+{Hob.Windows,
+ name: MyApp.Windows,
+ native: Hob.Native.GPUI,
+ theme_colors: %{
+   light: %{primary: 0x0F766E, input: 0x99B8B4, table_selected: 0x0F766E},
+   dark: %{primary: 0x2DD4BF, input: 0x3F5F5B, table_selected: 0x134E4A}
+ }}
 ```
 
-The display keeps both sets: `set_theme/2` applies the ones of the mode it switches to,
-in windows that are already open too. A colour you don't give stays the theme's own.
-Values are `0xRRGGBB`. An unknown name, or a value outside `0..0xFFFFFF`, stops the
-display from starting with an error that names it.
+An app of `Hob.View` has the same in its `display_opts`.
+
+Both sets are kept, and the ones of the mode that is drawn are used, in windows that are
+already open too. A colour you don't give stays the theme's own. Values are `0xRRGGBB`. With an
+unknown name, or a value outside `0..0xFFFFFF`, nothing starts, and the error names it.
 
 The theme is shared by every native window in the VM, whichever display opened it: the
 last display to apply a theme sets the colours for all of them, and they stay after it
@@ -406,15 +543,17 @@ a display started with neither option keeps the ones in use.
 | Name | Colours |
 | --- | --- |
 | `background`, `foreground` | windows, dialogs, accordions and light-mode inputs, and their text; also the sidebar, status bar and selected tab |
+| `card`, `card_foreground` | `bg-card` and `text-card-foreground`; `background` and `foreground` when not given |
 | `border` | borders of dialogs, menus, tooltips, tabs, accordions, the sidebar and status bar, separators, and table lines without a `table_row_border` |
 | `input` | borders of inputs, selects, checkboxes and default buttons, and in dark mode the tint inside them |
 | `ring` | the border of a focused input and the keyboard focus ring |
-| `caret`, `selection` | an input's caret and selected text; the selection is drawn see-through (at most 30 %) |
+| `caret`, `selection` | an input's caret and selected text, also in rich text; the selection is drawn see-through (at most 30 %) |
 | `primary`, `primary_foreground` | primary buttons, checked checkboxes, switches and radios, sliders, links |
 | `secondary`, `secondary_foreground` | secondary buttons, switches that are off, the item the pointer is over in menus, selects and the sidebar, and the table header without a `table_head` |
 | `muted`, `muted_foreground` | the bar behind tabs; placeholders, descriptions and other quiet text |
+| `accent`, `accent_foreground` | the item the pointer is over in menus and selects, and `bg-accent`; `secondary` and `secondary_foreground` when only those are given |
 | `popover`, `popover_foreground` | menus, select and combobox lists, the text typed in a combobox's search field, and tooltips |
-| `danger`, `danger_foreground` | danger buttons: a tint of `danger` with `danger` text. `danger_foreground` is text on solid `danger`, which no `Hob.UI` component draws today |
+| `danger`, `danger_foreground` (or `destructive`, `destructive_foreground`) | danger buttons: a tint of `danger` with `danger` text. In a class it is `destructive`, and `text-destructive-foreground` is for text on `bg-destructive` |
 | `progress_bar` | progress bars; `primary` when not given |
 | `overlay` | the layer behind a dialog, as see-through as the theme's own without an `overlay_opacity` |
 | `scrollbar`, `scrollbar_thumb`, `scrollbar_thumb_hover` | the track of scrollbars, `<scroll>`'s too (see-through when not given), their thumb, and the thumb under the pointer (`scrollbar_thumb` when only that is given) |

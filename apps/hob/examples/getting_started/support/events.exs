@@ -1,41 +1,30 @@
-defmodule GettingStarted.Events.View do
-  use Hob.View
+defmodule GettingStarted.Events do
+  @moduledoc false
+  use Hob.Window, title: "Events", size: {420, 280}
 
-  alias Hob.UI
+  import Hob.UI
 
-  @impl Hob.View
+  @impl true
+  def mount(_args, socket), do: {:ok, assign(socket, count: 0)}
+
+  @impl true
   def render(assigns) do
     ~HOB"""
-    <div class="flex grow flex-col items-center justify-center gap-4 p-8">
-      <text class="text-sm text-slate-500">Application-owned count</text>
-      <text class="text-3xl font-semibold">{assigns.count}</text>
+    <div class="flex flex-col w-full h-full items-center justify-center gap-4">
+      <text class={["text-3xl font-semibold", @count < 0 && "text-red-600"]}>{@count}</text>
       <div class="flex gap-2">
-        <UI.button id="decrement" label="−" phx-click="decrement" />
-        <UI.button id="increment" label="+" variant="primary" phx-click="increment" />
+        <.button id="less" on_click={{:add, -1}}>Less</.button>
+        <.button id="more" variant="primary" on_click={{:add, 1}}>More</.button>
       </div>
+      <text class="text-sm text-slate-500">With Shift it goes in steps of 10</text>
     </div>
     """
   end
 
-  @impl Hob.View
-  def handle_event("increment", _event, assigns),
-    do: {:noreply, %{assigns | count: assigns.count + 1}}
+  @impl true
+  def handle_info({:click, {:add, number}, %{modifiers: [:shift]}}, socket),
+    do: {:noreply, update(socket, :count, &(&1 + 10 * number))}
 
-  def handle_event("decrement", _event, assigns),
-    do: {:noreply, %{assigns | count: assigns.count - 1}}
-end
-
-defmodule GettingStarted.Events.App do
-  use Hob.Application
-
-  @impl Hob.Application
-  def mount(_args) do
-    {:ok,
-     [
-       window "Events" do
-         size(420, 280)
-         root(GettingStarted.Events.View, count: 0)
-       end
-     ]}
-  end
+  def handle_info({:click, {:add, number}, _info}, socket),
+    do: {:noreply, update(socket, :count, &(&1 + number))}
 end

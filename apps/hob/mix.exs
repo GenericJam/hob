@@ -1,7 +1,7 @@
 defmodule Hob.MixProject do
   use Mix.Project
 
-  @version "0.1.0-rc.1"
+  @version "0.1.0-rc.2"
   @source_url "https://github.com/GenericJam/hob"
   @umbrella_root __DIR__ |> Path.dirname() |> Path.dirname()
   # False when the package is fetched as a dependency (parent directory is not `apps`).
@@ -31,7 +31,7 @@ defmodule Hob.MixProject do
   end
 
   def application do
-    [mod: {Hob.OTPApplication, []}, extra_applications: [:logger, :ssl]]
+    [mod: {Hob.OTPApplication, []}, extra_applications: [:logger, :ssl, xmerl: :optional]]
   end
 
   defp project_path(umbrella_path, package_path) do
@@ -85,12 +85,14 @@ defmodule Hob.MixProject do
         "guides/concepts/plugins.md",
         "guides/ui/components.md",
         "guides/ui/templates-and-elements.md",
+        "guides/ui/events.md",
         "guides/ui/forms-and-controls.md",
         "guides/ui/collections-and-data-views.md",
         "guides/ui/text-and-editing.md",
         "guides/ui/editable-text.md",
         "guides/ui/layout-styling-and-presentation.md",
         "guides/ui/presentation-primitives.md",
+        "guides/ui/icons.md",
         "guides/ui/resources-and-display-actions.md",
         "guides/ui/windows-and-lifecycle.md",
         "guides/ui/commands-and-shortcuts.md",
@@ -149,7 +151,16 @@ defmodule Hob.MixProject do
         "Window core": [
           Hob.Menu,
           Hob.Window,
+          Hob.Event.Tag,
+          Hob.Element.Name,
+          Hob.Element.Places,
+          Hob.Icon,
+          Hob.Element.RefusedError,
+          Hob.Template.MissingAssignError,
+          Hob.Window.CrashReport.RedactedError,
+          Hob.Window.External,
           Hob.Window.Options,
+          Hob.Window.Shortcuts,
           Hob.Windows,
           Hob.Socket,
           Hob.Native,
@@ -161,7 +172,8 @@ defmodule Hob.MixProject do
           Hob.Plugin,
           Hob.Plugin.Manifest,
           Hob.Plugin.Packaging,
-          Hob.Plugin.SelfTest
+          Hob.Plugin.SelfTest,
+          Hob.Template.Control
         ],
         Surfaces: [
           Hob.Surface,
@@ -196,6 +208,7 @@ defmodule Hob.MixProject do
         Elements: [
           Hob.Element,
           Hob.Event,
+          Hob.Picture,
           Hob.Raster,
           Hob.ResourceRef,
           Hob.Stream,
@@ -203,6 +216,7 @@ defmodule Hob.MixProject do
           Hob.Schema.Extension.Support,
           Hob.StateStyle,
           Hob.Tailwind,
+          Hob.Theme,
           Hob.Template,
           Hob.WindowSpec
         ],
@@ -213,6 +227,8 @@ defmodule Hob.MixProject do
         Testing: [
           Hob.Test,
           Hob.Test.UI,
+          Hob.Test.Window,
+          Hob.Test.Native,
           Hob.Test.Display,
           Hob.Stub,
           Hob.Stub.ReentryError,
@@ -282,7 +298,16 @@ defmodule Hob.MixProject do
       Hob.Plugin.Packaging,
       Hob.Plugin.SelfTest,
       Hob.Window,
+      Hob.Event.Tag,
+      Hob.Element.Name,
+      Hob.Element.Places,
+      Hob.Icon,
+      Hob.Element.RefusedError,
+      Hob.Template.MissingAssignError,
+      Hob.Window.CrashReport.RedactedError,
+      Hob.Window.External,
       Hob.Window.Options,
+      Hob.Window.Shortcuts,
       Hob.Windows,
       Hob.Socket,
       Hob.History,
@@ -318,17 +343,22 @@ defmodule Hob.MixProject do
       Hob.Color,
       Hob.Element,
       Hob.Event,
+      Hob.Picture,
       Hob.Raster,
       Hob.ResourceRef,
       Hob.Stream,
       Hob.StateStyle,
       Hob.Tailwind,
+      Hob.Theme,
       Hob.Template,
+      Hob.Template.Control,
       Hob.WindowSpec,
       Hob.Remote.Server,
       Hob.Remote.Client,
       Hob.Test,
       Hob.Test.UI,
+      Hob.Test.Window,
+      Hob.Test.Native,
       Hob.Test.Display,
       Hob.Stub,
       Hob.Stub.ReentryError,

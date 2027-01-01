@@ -22,8 +22,9 @@ defmodule Hob.StateStyle do
   An element follows one group for each of `group_hover` and `group_active`.
 
   Only paint that moves nothing is allowed in a state: `background`, `color` (text, which
-  the text inside inherits), `border_color`, `opacity` (0 to 1) and `visibility`
-  (`:visible` or `:hidden`; a hidden element keeps its place in the layout).
+  the text inside inherits), `text_decoration` (`:underline`, `:line_through` or `:none`),
+  `border_color`, `opacity` (0 to 1) and `visibility` (`:visible` or `:hidden`; a hidden
+  element keeps its place in the layout).
 
   The native renderer applies them through gpui's own interaction styles, on containers
   (`div`, `button`, `scroll` and the other container tags). `focus`, `focus_visible` and
@@ -33,7 +34,7 @@ defmodule Hob.StateStyle do
   """
 
   @states [:hover, :active, :focus, :focus_visible, :focus_within, :group_hover, :group_active]
-  @properties [:background, :color, :border_color, :opacity, :visibility]
+  @properties [:background, :color, :border_color, :opacity, :visibility, :text_decoration]
 
   @typedoc "A state: see the module documentation."
   @type state ::
@@ -76,20 +77,30 @@ defmodule Hob.StateStyle do
 
   @doc """
   `states` as plain data for an agent: each state's variant to its paint, colours as
-  `"#rrggbb"` (`"#rrggbbaa"` with alpha).
+  `"#rrggbb"` (`"#rrggbbaa"` with alpha), and those of `Hob.Theme` by their names, with
+  what they are in `palette`.
   """
-  @spec describe(t() | nil) :: %{String.t() => %{atom() => term()}} | nil
-  def describe(states) when is_map(states) and map_size(states) > 0 do
+  @spec describe(t() | nil, Hob.Theme.palette() | nil) ::
+          %{String.t() => %{atom() => term()}} | nil
+  def describe(states, palette \\ nil)
+
+  def describe(states, palette) when is_map(states) and map_size(states) > 0 do
     Map.new(states, fn {state, refinement} ->
-      {variant(state), Map.new(refinement, fn {key, value} -> {key, describe_value(value)} end)}
+      {variant(state),
+       Map.new(refinement, fn {key, value} -> {key, describe_value(value, palette)} end)}
     end)
   end
 
-  def describe(_none), do: nil
+  def describe(_none, _palette), do: nil
 
-  defp describe_value({:rgb, rgb}), do: "#" <> hex(rgb, 6)
-  defp describe_value({:rgba, rgba}), do: "#" <> hex(rgba, 8)
-  defp describe_value(value), do: value
+  defp describe_value({:rgb, rgb}, _palette), do: "#" <> hex(rgb, 6)
+  defp describe_value({:rgba, rgba}, _palette), do: "#" <> hex(rgba, 8)
+  defp describe_value({:theme, _color, _percent} = color, nil), do: Hob.Theme.to_class(color)
+
+  defp describe_value({:theme, _color, _percent} = color, palette),
+    do: Hob.Theme.text(color, palette)
+
+  defp describe_value(value, _palette), do: value
 
   defp hex(value, digits),
     do: value |> Integer.to_string(16) |> String.downcase() |> String.pad_leading(digits, "0")

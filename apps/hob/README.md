@@ -20,8 +20,11 @@ It runs on x86-64 Linux, Apple silicon macOS and x86-64 Windows. See
 
 ## Your first window
 
-You need Elixir 1.20 or later. Make a project with a supervision tree, `mix new counter --sup`, and
-change three files.
+> **Not on Hex yet.** What follows is for the next release. The one on Hex, 0.1.0-rc.1, doesn't have
+> these templates: to use it now, follow [its README](https://github.com/GenericJam/hob/blob/v0.1.0-rc.1/apps/hob/README.md).
+
+You need Elixir 1.20 or later. Make a project with a supervision tree, `mix new counter --sup`. Then
+it is four files.
 
 1. Add hob's packages in `mix.exs`. This is a release candidate: names can still change before 0.1.0.
 
@@ -35,55 +38,76 @@ defp deps do
 end
 ```
 
-2. Put a view and an application in `lib/counter_app.ex`:
+2. Put the window in `lib/counter/window.ex`:
 
 ```elixir
-defmodule CounterView do
-  use Hob.View
-  alias Hob.UI
+defmodule Counter.Window do
+  use Hob.Window, title: "Counter", size: {420, 280}
 
+  import Hob.UI
+
+  @impl true
+  def mount(_args, socket) do
+    {:ok, assign(socket, count: 0)}
+  end
+
+  @impl true
   def render(assigns) do
     ~HOB"""
-    <div class="flex grow flex-col items-center justify-center w-full gap-4 bg-slate-950">
-      <text class="text-3xl font-semibold text-white">Count: {assigns.count}</text>
-      <UI.button id="increment" label="Increment" variant="primary" phx-click="increment" />
+    <div class="flex flex-col w-full h-full items-center justify-center gap-4">
+      <text class={["text-3xl font-semibold", @count < 0 && "text-destructive"]}>Count: {@count}</text>
+      <div class="flex gap-2">
+        <.button id="less" on_click={:less}>Less</.button>
+        <.button id="more" variant="primary" on_click={:more}>More</.button>
+      </div>
     </div>
     """
   end
 
-  def handle_event("increment", _event, assigns) do
-    {:noreply, %{assigns | count: assigns.count + 1}}
+  @impl true
+  def handle_info({:click, :less, _info}, socket) do
+    {:noreply, update(socket, :count, &(&1 - 1))}
   end
-end
 
-defmodule CounterApp do
-  use Hob.Application
-
-  def mount(_args) do
-    {:ok,
-     [
-       window "Counter" do
-         size(420, 280)
-         root(CounterView, count: 0)
-       end
-     ]}
+  def handle_info({:click, :more, _info}, socket) do
+    {:noreply, update(socket, :count, &(&1 + 1))}
   end
 end
 ```
 
-3. Start the application in `lib/counter/application.ex`:
+3. Say who the app is, in `lib/counter/windows.ex`. It is like the `Repo` of a database:
 
 ```elixir
-children = [CounterApp]
+defmodule Counter.Windows do
+  use Hob.Windows, otp_app: :counter, name: "Counter", id: "com.example.counter"
+end
 ```
 
-`mix deps.get` and then `mix run --no-halt` opens the window. 0.1.0-rc.1 itself also needs this line in
-`config/config.exs`, or it stops with "argument error"; later versions don't:
-`config :hob_native, Hob.Native, host: :gpui_component`.
+4. Open the window when the application starts, in `lib/counter/application.ex`:
 
-`assigns` remains authoritative Elixir state. Pointer, keyboard, and accessible
-activation return through the same typed event path; Rust does not become a
-second application state system.
+```elixir
+defmodule Counter.Application do
+  use Application
+
+  @impl true
+  def start(_type, _args) do
+    children = [{Counter.Windows, open: [{:main, Counter.Window}]}]
+    Supervisor.start_link(children, strategy: :one_for_one, name: Counter.Supervisor)
+  end
+end
+```
+
+`mix deps.get` and then `mix run --no-halt` opens the window. Closing it ends the app, and the command
+with it. On macOS the app stays until you quit it, and a click on the Dock opens the window again.
+
+The window is a process. Its state is in its assigns, a click arrives as a message in `handle_info/2`,
+and the window is drawn again from what the callback returns. Every window has a process of its own, so
+one that is slow or crashes leaves the others alone.
+
+`Hob.Window` is new. It is tried on Linux (X11), its menus and file dialogs on Windows and a Mac too, and some
+things are still missing: `Hob.Native.GPUI` lists them. An app that needs those now, or a display on
+another machine, uses `Hob.Application` and `Hob.View`, which are in the same packages:
+[Your first application](guides/getting-started/first-application.md) shows both.
 
 `hob_native` downloads its library ready-made for macOS on Apple silicon, for Linux on x86-64
 with glibc, and for Windows on x86-64. Elsewhere it is built from source, which needs Rust
@@ -97,13 +121,13 @@ Run the progressive examples from the repository:
 ```bash
 RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/01_hello_window.exs
 RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/02_events.exs
-RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/03_supervised_updates.exs
-RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/04_controlled_form.exs
-RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/05_multiple_windows.exs
+RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/03_timer.exs
+RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/04_form.exs
+RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/05_windows.exs
 ```
 
-See [Your first application](guides/getting-started/first-application.md) for supervision,
-controlled components, event handling, and native prerequisites.
+For `Hob.Application` and `Hob.View` there are
+[examples](examples/with_views/README.md) too.
 
 ## Why Hob
 

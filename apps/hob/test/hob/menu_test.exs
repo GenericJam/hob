@@ -268,6 +268,27 @@ defmodule Hob.MenuTest do
       assert Enum.all?(messages, &String.starts_with?(&1, "File > Run has"))
     end
 
+    test "an icon is looked up, and a wrong name told with the nearest" do
+      icons = [icon: "trash", icon: :save, icon: Hob.Icon.get!("x"), icon: nil]
+      items = for {icon, n} <- Enum.with_index(icons), do: item("Item #{n}", {:item, n}, [icon])
+      more = submenu("More", [item("A", :a)], icon: "folder")
+
+      assert %{items: [trash, save, x, none, more | _hobs]} =
+               menu([{"File", items ++ [more]}], "File", :macos)
+
+      assert Enum.map([trash, save, x, more], & &1.icon.name) == ~w(trash save x folder)
+      assert none.icon == nil
+
+      assert {:error, [message]} = Menu.validate([{"File", [item("A", :a, icon: "trahs")]}])
+      assert message =~ ~s(there is no icon "trahs"; did you mean "trash"?)
+
+      # Bytes that are no text are told too, and the menus still come.
+      for icon <- [<<255>>, "", true, 1] do
+        assert {:error, [message]} = Menu.validate([{"File", [item("A", :a, icon: icon)]}])
+        assert message =~ "has icon: #{inspect(icon)}"
+      end
+    end
+
     test "an option that can't be used falls back" do
       save = item("Save", :save, disabled: nil, checked: "yes", icon: 1, os_action: :fly, nope: 1)
       assert {[file | _rest], problems} = Menu.normalize([{"File", [save]}], system: :linux)
@@ -383,8 +404,9 @@ defmodule Hob.MenuTest do
       kinds =
         ~w(not_a_list not_a_menu not_an_item menu_repeated menu_beside_standard no_label
            label_not_text label_not_utf8 label_unprintable bad_tag bad_options unknown_option
-           repeated_option bad_checked bad_disabled bad_icon bad_letter bad_os_action bad_key
-           bad_shortcut shortcut_of_system shortcut_one_key shortcut_types shortcut_edits_text
+           repeated_option bad_checked bad_disabled bad_in_dialog bad_repeat bad_icon bad_letter bad_os_action bad_key
+           bad_shortcut shortcut_of_system shortcut_one_key shortcut_types shortcut_altgr
+           shortcut_edits_text
            shortcut_taken letter_taken letter_is_shortcut bad_system bad_app_name bad_settings)a
 
       for kind <- kinds, do: assert(String.ends_with?(Menu.explain(kind), "."))
@@ -480,6 +502,15 @@ defmodule Hob.MenuTest do
       menus = [{"Go", [item("Top", :top, key: "alt-t"), item("Back", :back, key: "alt-left")]}]
       assert {:error, [message]} = Menu.validate(menus)
       assert message =~ "on macOS: Go > Top"
+    end
+
+    test "with AltGr and a character on Windows, where the item keeps it" do
+      menus = [{"Go", [item("Quick", :quick, key: "primary-alt-q")]}]
+      assert {:error, [message]} = Menu.validate(menus)
+      assert message =~ "on Windows: Go > Quick"
+
+      assert {normal, [{[0, 0], :shortcut_altgr}]} = Menu.normalize(menus, system: :windows)
+      assert Menu.lookup_shortcut(normal, "primary-alt-q") == {:ok, :quick}
     end
 
     test "with keys the system takes" do
@@ -866,7 +897,7 @@ defmodule Hob.MenuTest do
       refute Menu.changed?(base, menus.([]))
       assert Menu.changed?(nil, base)
 
-      for opts <- [[disabled: true], [checked: true], [key: "f2"], [icon: :disk]] do
+      for opts <- [[disabled: true], [checked: true], [key: "f2"], [icon: "save"]] do
         assert Menu.changed?(base, menus.(opts))
         assert Menu.changed?(normal(base, :linux), normal(menus.(opts), :linux))
       end
@@ -1063,7 +1094,7 @@ defmodule Hob.MenuTest do
         :menu -> [:items]
         :submenu -> [:disabled, :icon, :items]
         :system_menu -> [:type]
-        :item -> [:checked, :disabled, :icon, :key, :os_action, :tag]
+        :item -> [:checked, :disabled, :icon, :in_dialog, :key, :os_action, :repeat, :tag]
       end
 
     assert Enum.sort(Map.keys(entry) -- [:kind, :label, :mnemonic, :mnemonic_at]) == fields

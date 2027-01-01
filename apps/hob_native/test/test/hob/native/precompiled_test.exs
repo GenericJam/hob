@@ -194,9 +194,9 @@ defmodule Hob.Native.PrecompiledTest do
   end
 
   test "a path dependency on a git checkout is a source checkout; fetched dependencies aren't" do
-    # Outside this repository, whose own .git would make every directory a checkout.
+    # Not ExUnit's :tmp_dir, which is in this repository: its .git would make every directory a checkout.
     tmp = Path.join(System.tmp_dir!(), "hob-precompiled-#{System.unique_integer([:positive])}")
-    on_exit(fn -> File.rm_rf!(tmp) end)
+    on_exit(fn -> File.rm_rf(tmp) end)
 
     # The fork's repository, which an application depends on by path (../hob).
     repository = Path.join(tmp, "hob")

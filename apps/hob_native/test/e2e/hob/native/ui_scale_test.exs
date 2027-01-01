@@ -33,7 +33,7 @@ defmodule Hob.Native.UIScaleE2ETest do
     def render(assigns) do
       ~HOB"""
       <div class="flex flex-col w-full h-full p-[10px] gap-[10px] bg-slate-900 text-white">
-        <div id="box" class="w-[100px] h-[40px] rounded-[4px] border-[2px] border-white" phx-bounds-change="box-bounds" />
+        <div id="box" class="w-[100px] h-[40px] rounded-[4px] border-white" phx-bounds-change="box-bounds" />
         <button id="press" class="flex items-center px-[8px] h-[30px] text-[16px] bg-slate-700" phx-click="pressed">
           <text id="label">Press</text>
         </button>
@@ -111,6 +111,50 @@ defmodule Hob.Native.UIScaleE2ETest do
            root(SizedView)
          end
        ]}
+    end
+  end
+
+  defmodule LargeView do
+    use Hob.View
+
+    # Texts that no style gives a size. The lines are low, so that the window is inside of them.
+    @impl Hob.View
+    def render(_assigns) do
+      ~HOB"""
+      <div class="w-full h-full">
+        <div id="text" class="w-full h-full overflow-hidden leading-[0.05px]"><text>█</text></div>
+        <Hob.UI.code_viewer id="code" label="Code" class="absolute inset-0">
+          <Hob.UI.code_line id="one" text="█" />
+        </Hob.UI.code_viewer>
+      </div>
+      """
+    end
+  end
+
+  defmodule LargeApp do
+    use Hob.Application
+
+    @impl Hob.Application
+    def mount(_args) do
+      {:ok,
+       [
+         window "Hob UI Scale Large E2E #{System.unique_integer([:positive])}" do
+           size(480, 360)
+           root(LargeView)
+         end
+       ]}
+    end
+  end
+
+  # Its size times the scale was more than can be drawn, and that ended the program (#155).
+  test "a text without a size is drawn at any scale of the display", %{desktop: desktop} do
+    for scale <- [200.0, 5000.0] do
+      runtime = start_runtime!(desktop, LargeApp, display_opts: [ui_scale: scale])
+      Inspector.settle(runtime)
+      Inspector.ui_scale(runtime, 1)
+      Inspector.settle(runtime)
+      assert %{width: width} = bounds(runtime, "text")
+      assert width > 100
     end
   end
 
@@ -314,12 +358,11 @@ defmodule Hob.Native.UIScaleE2ETest do
   @tag skip: not match?({:unix, :linux}, :os.type()) && "X11's WM_NORMAL_HINTS"
   # Longer than `HeadlessProcess.start!` waits for the app to start.
   @tag timeout: 240_000
+  @tag :tmp_dir
   test "the minimum size is in the pixels of a scaled display, and follows a simulated scale",
-       %{desktop: desktop} do
+       %{desktop: desktop, tmp_dir: tmp} do
     id = System.unique_integer([:positive])
     title = "Hob Display Scale Minimum E2E #{id}"
-    tmp = Path.join(System.tmp_dir!(), "hob-display-scale-#{id}")
-    on_exit(fn -> File.rm_rf(tmp) end)
 
     wire =
       HeadlessProcess.start!(title, tmp,

@@ -5,6 +5,12 @@ use crate::{gpui, VirtualCollectionComponentNode, VirtualItemComponentNode};
 use super::render_component_fallback;
 #[cfg(feature = "components")]
 use crate::element::ElementNode;
+#[cfg(feature = "components")]
+use crate::event_queue::Reported;
+
+/// The rows on the screen as last told.
+#[cfg(feature = "components")]
+type SharedRange = std::sync::Arc<std::sync::Mutex<Reported<std::ops::Range<usize>>>>;
 
 #[cfg(feature = "components")]
 pub(crate) struct ComponentVirtualCollection {
@@ -16,7 +22,7 @@ pub(crate) struct ComponentVirtualCollection {
     last_follow_request: u64,
     follow: String,
     range_event: Option<String>,
-    last_visible_range: std::sync::Arc<std::sync::Mutex<Option<std::ops::Range<usize>>>>,
+    last_visible_range: SharedRange,
     item_states: std::collections::HashMap<String, VirtualItemState>,
 }
 
@@ -86,7 +92,7 @@ impl ComponentVirtualCollection {
             last_follow_request: 0,
             follow: "none".to_string(),
             range_event: node.range.clone(),
-            last_visible_range: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            last_visible_range: std::sync::Arc::default(),
             item_states: std::collections::HashMap::new(),
         }
     }
@@ -119,7 +125,7 @@ impl ComponentVirtualCollection {
         if self.range_event != node.range {
             self.range_event = node.range.clone();
             if let Ok(mut last_range) = self.last_visible_range.lock() {
-                *last_range = None;
+                *last_range = Reported::default();
             }
         }
 
@@ -242,16 +248,8 @@ pub(crate) fn render(
         reveal_item(&component.list_state, position, Some("top"));
     }
     let list_state = component.list_state.clone();
-    install_scroll_handler(
-        &list_state,
-        context.runtime.clone(),
-        context.window_id,
-        node.range.clone(),
-        component.last_visible_range.clone(),
-    );
     schedule_visible_range(
         &list_state,
-        node.children.len(),
         context.runtime.clone(),
         context.window_id,
         node.range.clone(),
@@ -289,6 +287,7 @@ pub(crate) fn render(
         .role(Role::List)
         .aria_label(node.label.unwrap_or_else(|| "Items".to_string()))
         .children(observer)
+        .on_scroll(crate::element::scroll::keep_list_wheel(list_state.clone()))
         .child(list(list_state, processor).size_full())
         .into_any_element()
 }
@@ -319,6 +318,7 @@ fn render_variable_item(
         item.index,
         &item.id,
         "ui_virtual_item",
+        None,
         false,
         &runtime,
         window_id,
@@ -344,6 +344,7 @@ fn render_variable_item(
             cx,
             radio_group: None,
             scroll_reveal: None,
+            extents: None,
             said: name.clone(),
             item_clicks: None,
         };
@@ -408,58 +409,26 @@ fn item_key_change(old: &[(String, u64)], new: &[(String, u64)]) -> Option<ItemK
     })
 }
 
+/// Tells the rows on the screen once this frame is laid out. A scroll draws the list again, so it
+/// comes here too.
 #[cfg(feature = "components")]
-fn install_scroll_handler(
-    state: &gpui::ListState,
-    runtime: crate::SharedRuntime,
-    window_id: u64,
-    event: Option<String>,
-    last_visible_range: std::sync::Arc<std::sync::Mutex<Option<std::ops::Range<usize>>>>,
-) {
-    state.set_scroll_handler(move |scroll, _window, _cx| {
-        let Some(event) = event.as_deref() else {
-            return;
-        };
-        emit_visible_range(
-            &runtime,
-            window_id,
-            event,
-            scroll.visible_range.clone(),
-            &last_visible_range,
-        );
-    });
-}
-
-#[cfg(feature = "components")]
-#[allow(clippy::too_many_arguments)]
 fn schedule_visible_range(
     state: &gpui::ListState,
-    item_count: usize,
     runtime: crate::SharedRuntime,
     window_id: u64,
     event: Option<String>,
-    last_visible_range: std::sync::Arc<std::sync::Mutex<Option<std::ops::Range<usize>>>>,
+    last_visible_range: SharedRange,
     window: &gpui::Window,
     cx: &mut gpui::Context<'_, crate::ElixirRoot>,
 ) {
+    let Some(event) = event else {
+        return;
+    };
     let state = state.clone();
     cx.defer_in(window, move |_root, _window, _cx| {
-        let Some(event) = event.as_deref() else {
-            return;
-        };
-        let viewport = state.viewport_bounds();
-        let start = state.logical_scroll_top().item_ix.min(item_count);
-        let mut end = start;
-        while end < item_count {
-            let Some(bounds) = state.bounds_for_item(end) else {
-                break;
-            };
-            if bounds.top() >= viewport.bottom() {
-                break;
-            }
-            end += 1;
+        if let Some(range) = state.visible_range() {
+            emit_visible_range(&runtime, window_id, &event, range, &last_visible_range);
         }
-        emit_visible_range(&runtime, window_id, event, start..end, &last_visible_range);
     });
 }
 
@@ -469,16 +438,15 @@ fn emit_visible_range(
     window_id: u64,
     event: &str,
     range: std::ops::Range<usize>,
-    last_visible_range: &std::sync::Arc<std::sync::Mutex<Option<std::ops::Range<usize>>>>,
+    last_visible_range: &SharedRange,
 ) {
     let mut last_range = match last_visible_range.lock() {
         Ok(last_range) => last_range,
         Err(_poisoned) => return,
     };
-    if last_range.as_ref() == Some(&range) {
+    if !last_range.is_news(runtime.events.listener(), event, range.clone()) {
         return;
     }
-    *last_range = Some(range.clone());
     let _ = crate::push_event(
         runtime,
         crate::NativeEvent::VirtualRange {
@@ -753,6 +721,70 @@ mod tests {
             state.logical_scroll_top().offset_in_item,
             anchor.offset_in_item
         );
+    }
+
+    /// Items of 40 points in a view of 100, or fewer than fill it.
+    #[cfg(feature = "components")]
+    #[gpui::test]
+    fn the_visible_range_is_right_from_either_end(cx: &mut gpui::TestAppContext) {
+        use gpui::{AppContext, IntoElement, Render, Styled};
+
+        struct TestView(gpui::ListState, f32);
+
+        impl Render for TestView {
+            fn render(
+                &mut self,
+                _window: &mut gpui::Window,
+                _cx: &mut gpui::Context<Self>,
+            ) -> impl IntoElement {
+                gpui::list(self.0.clone(), |_index, _window, _cx| {
+                    gpui::div().h(gpui::px(40.0)).w_full().into_any_element()
+                })
+                .size_full()
+                .py(gpui::px(self.1))
+            }
+        }
+
+        let cx = cx.add_empty_window();
+        let mut drawn = |state: &gpui::ListState, padding: f32| {
+            let view = state.clone();
+            cx.draw(
+                gpui::point(gpui::px(0.0), gpui::px(0.0)),
+                gpui::size(gpui::px(200.0), gpui::px(100.0)),
+                move |_window, cx| cx.new(|_| TestView(view, padding)).into_any_element(),
+            );
+            state.visible_range().expect("a list that was laid out")
+        };
+        let list = |count, alignment| gpui::ListState::new(count, alignment, gpui::px(60.0));
+        let (top, bottom) = (gpui::ListAlignment::Top, gpui::ListAlignment::Bottom);
+
+        assert_eq!(list(20, bottom).visible_range(), None);
+        for (alignment, all, few, padded) in
+            [(top, 0..3, 0..2, 0..3), (bottom, 17..20, 0..2, 18..20)]
+        {
+            assert_eq!(drawn(&list(20, alignment), 0.0), all);
+            assert_eq!(drawn(&list(2, alignment), 0.0), few);
+            assert_eq!(drawn(&list(0, alignment), 0.0), 0..0);
+            assert_eq!(drawn(&list(20, alignment), 10.0), padded);
+        }
+
+        let state = list(20, bottom);
+        drawn(&state, 0.0);
+        // Hanging at the end, it stays there whatever is added.
+        state.splice(0..0, 5);
+        assert_eq!(drawn(&state, 0.0), 22..25);
+        state.splice(25..25, 1);
+        assert_eq!(drawn(&state, 0.0), 23..26);
+        // Scrolled away, it stays with what is on the screen.
+        state.scroll_to(gpui::ListOffset {
+            item_ix: 4,
+            offset_in_item: gpui::px(30.0),
+        });
+        assert_eq!(drawn(&state, 0.0), 4..8);
+        state.splice(0..0, 5);
+        assert_eq!(drawn(&state, 0.0), 9..13);
+        state.splice(31..31, 1);
+        assert_eq!(drawn(&state, 0.0), 9..13);
     }
 
     #[cfg(feature = "components")]

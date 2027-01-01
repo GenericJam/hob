@@ -13,7 +13,11 @@
 //!
 //! A window outlives its process. While it waits for the next one, and until that one's first
 //! picture is on the screen, nothing the user does gets in: it was meant for a picture that the
-//! next process doesn't know. Only a request to close the window always reaches somebody.
+//! next process doesn't know. Only a request to close the window always reaches somebody, and a
+//! new UI scale the next process as soon as there is one: its first tree may have been read before.
+//!
+//! An answer, as from a dialog for files, isn't about a picture. It is for the process that asked, from
+//! the moment that has the window (`EventQueue::push_answer`).
 
 use crate::event::{superseded, NativeEvent};
 use rustler::LocalPid;
@@ -34,6 +38,10 @@ struct Queued<P> {
     /// The tree generation last drawn, and the one from which on events are heard.
     drawn: u64,
     heard_from: u64,
+    /// See `EventQueue::listener`.
+    listener: u64,
+    /// The process is new, and nothing has been drawn for it yet.
+    new_listener: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -91,6 +99,8 @@ impl<P> EventQueue<P> {
             reader,
             drawn: 0,
             heard_from: 0,
+            listener: 0,
+            new_listener: false,
         }))
     }
 
@@ -107,6 +117,36 @@ impl<P> EventQueue<P> {
     }
 }
 
+#[cfg(feature = "real-gpui")]
+fn is_ui_scale(event: &NativeEvent) -> bool {
+    matches!(event, NativeEvent::UiScale { .. })
+}
+
+#[cfg(not(feature = "real-gpui"))]
+fn is_ui_scale(_event: &NativeEvent) -> bool {
+    false
+}
+
+impl<P: Copy> Queued<P> {
+    /// Queues `event`, and says whom that has to be told.
+    fn add(&mut self, event: NativeEvent) -> Pushed<P> {
+        let first = self.events.is_empty();
+        match superseded(&self.events, &event) {
+            Some(older) => self.events[older] = event,
+            None => self.events.push(event),
+        }
+        self.queued += 1;
+        let tell = match self.reader {
+            Some(Reader::Process(process)) if first => Some((process, Told::Events)),
+            _ => None,
+        };
+        Pushed {
+            sequence: self.queued,
+            tell,
+        }
+    }
+}
+
 impl<P: Copy> EventQueue<P> {
     pub(crate) fn push(&self, event: NativeEvent) -> Result<Pushed<P>, Unheard> {
         let mut queue = self.lock();
@@ -120,23 +160,12 @@ impl<P: Copy> EventQueue<P> {
                     tell: Some((keeper, Told::CloseRequest)),
                 });
             }
-        } else if queue.drawn < queue.heard_from {
+        } else if queue.drawn < queue.heard_from
+            && !(is_ui_scale(&event) && matches!(queue.reader, Some(Reader::Process(_))))
+        {
             return Err(Unheard);
         }
-        let first = queue.events.is_empty();
-        match superseded(&queue.events, &event) {
-            Some(older) => queue.events[older] = event,
-            None => queue.events.push(event),
-        }
-        queue.queued += 1;
-        let tell = match queue.reader {
-            Some(Reader::Process(process)) if first => Some((process, Told::Events)),
-            _ => None,
-        };
-        Ok(Pushed {
-            sequence: queue.queued,
-            tell,
-        })
+        Ok(queue.add(event))
     }
 
     /// Takes every event, oldest first.
@@ -147,6 +176,21 @@ impl<P: Copy> EventQueue<P> {
         }
         queue.drained = queue.queued;
         Ok(std::mem::take(&mut queue.events))
+    }
+}
+
+#[cfg(any(test, feature = "real-gpui"))]
+impl<P: Copy + PartialEq> EventQueue<P> {
+    /// Queues the answer to something that `asker` asked for, if that still has the window. Another
+    /// process doesn't know what was asked.
+    pub(crate) fn push_answer(&self, event: NativeEvent, asker: P) -> Result<Pushed<P>, Unheard> {
+        let mut queue = self.lock();
+        match queue.reader {
+            Some(Reader::Process(process)) if process == asker && !queue.closed => {
+                Ok(queue.add(event))
+            }
+            _ => Err(Unheard),
+        }
     }
 }
 
@@ -187,13 +231,25 @@ impl<P: Copy> EventQueue<P> {
         }
         queue.reader = Some(Reader::Process(process));
         queue.heard_from = generation;
+        queue.new_listener = true;
         Ok(())
     }
 
     /// The window is being drawn from its tree of `generation`: from now on that is what the user
     /// sees and acts on.
     pub(crate) fn drawn(&self, generation: u64) {
-        self.lock().drawn = generation;
+        let mut queue = self.lock();
+        queue.drawn = generation;
+        if queue.new_listener && generation >= queue.heard_from {
+            queue.new_listener = false;
+            queue.listener += 1;
+        }
+    }
+
+    /// Another number once a new process hears of what is drawn: it knows nothing of what the one
+    /// before was told. See `Reported`.
+    pub(crate) fn listener(&self) -> u64 {
+        self.lock().listener
     }
 
     /// Ends the queue: how many events nobody will see, and the process that has to be told, if
@@ -217,6 +273,38 @@ impl<P: Copy> EventQueue<P> {
     #[cfg(test)]
     pub(crate) fn waiting(&self) -> Vec<NativeEvent> {
         self.lock().events.clone()
+    }
+}
+
+/// What was last told of something that is told only when it changes, such as where an element is,
+/// and as which event: another one is about something else to the app.
+#[cfg(feature = "real-gpui")]
+#[derive(Clone, Debug)]
+pub(crate) struct Reported<T>(Option<(u64, String, T)>);
+
+#[cfg(feature = "real-gpui")]
+impl<T> Default for Reported<T> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+#[cfg(feature = "real-gpui")]
+impl<T: PartialEq> Reported<T> {
+    /// Whether `value` is news to `listener` (`EventQueue::listener`), which is told it then as
+    /// `event`.
+    pub(crate) fn is_news(&mut self, listener: u64, event: &str, value: T) -> bool {
+        if self.knows(listener, event, &value) {
+            return false;
+        }
+        self.0 = Some((listener, event.to_string(), value));
+        true
+    }
+
+    pub(crate) fn knows(&self, listener: u64, event: &str, value: &T) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|(told, name, last)| *told == listener && name == event && last == value)
     }
 }
 
@@ -282,6 +370,88 @@ mod tests {
 
         queue.drawn(7);
         assert_eq!(tell(&queue, edit(4)), Some(("second", Told::Events)));
+    }
+
+    #[cfg(feature = "real-gpui")]
+    #[test]
+    fn a_new_scale_reaches_a_process_whose_first_picture_isnt_there_yet() {
+        let scale = |scale| NativeEvent::UiScale {
+            window_id: 1,
+            scale,
+        };
+        let queue = Queue::of_window("first");
+        queue.keep("windows").unwrap();
+        // The next process's tree will be read at this one.
+        assert!(queue.push(scale(1.5)).is_err());
+
+        queue.take_over("second", 7).unwrap();
+        let pushed = queue.push(scale(2.0)).ok().unwrap();
+        assert_eq!(pushed.tell, Some(("second", Told::Events)));
+        queue.push(scale(3.0)).ok().unwrap();
+        let events = queue.drain().unwrap();
+        assert!(matches!(
+            events[..],
+            [NativeEvent::UiScale { scale: 3.0, .. }]
+        ));
+    }
+
+    #[test]
+    fn an_answer_is_for_who_asked_from_the_moment_that_has_the_window() {
+        let tell = |queue: &Queue, asker| {
+            let pushed = queue.push_answer(edit(1), asker);
+            pushed.ok().map(|pushed| pushed.tell)
+        };
+        let heard = |process| Some(Some((process, Told::Events)));
+
+        let queue = Queue::of_window("first");
+        assert_eq!(tell(&queue, "first"), heard("first"));
+        queue.keep("windows").unwrap();
+        assert_eq!(tell(&queue, "first"), None);
+        assert_eq!(tell(&queue, "windows"), None);
+
+        // Nothing is drawn for it yet: a click isn't heard, an answer is.
+        queue.take_over("second", 7).unwrap();
+        assert_eq!(tell(&queue, "first"), None);
+        assert!(queue.push(edit(2)).is_err());
+        assert_eq!(tell(&queue, "second"), heard("second"));
+        assert_eq!(tell(&queue, "second"), Some(None));
+        assert_eq!(queue.drain().unwrap().len(), 2);
+
+        queue.close().unwrap();
+        assert_eq!(tell(&queue, "second"), None);
+    }
+
+    #[test]
+    fn a_new_process_is_a_new_listener_from_its_first_picture_on() {
+        let queue = Queue::of_window("first");
+        queue.drawn(6);
+        let first = queue.listener();
+        queue.keep("windows").unwrap();
+        // Its tree may be drawn before it has the window. What that told nobody heard.
+        queue.drawn(7);
+        assert_eq!(queue.listener(), first);
+        queue.take_over("second", 7).unwrap();
+        assert_eq!(queue.listener(), first);
+
+        queue.drawn(7);
+        let second = queue.listener();
+        assert_ne!(second, first);
+        queue.drawn(7);
+        queue.drawn(8);
+        assert_eq!(queue.listener(), second);
+    }
+
+    #[cfg(feature = "real-gpui")]
+    #[test]
+    fn a_report_is_news_once_for_each_listener_and_event() {
+        let mut reported = Reported::default();
+        assert!(reported.is_news(0, "a", "here"));
+        assert!(!reported.is_news(0, "a", "here"));
+        assert!(reported.is_news(1, "a", "here"));
+        assert!(!reported.is_news(1, "a", "here"));
+        assert!(reported.is_news(1, "a", "there"));
+        assert!(reported.is_news(1, "b", "there"));
+        assert!(!reported.is_news(1, "b", "there"));
     }
 
     proptest! {

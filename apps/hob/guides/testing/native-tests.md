@@ -28,6 +28,35 @@ end
 ExUnit execution, starts a supervised UI for each test, and supplies its opaque
 handle as `%{ui: ui}`.
 
+## A `Hob.Window` drawn by GPUI
+
+With a UI first, `open_window!/3` opens a window and draws it there. The pointer and the keys then go
+the whole way: GPUI finds what is under them, the window's own process handles the event, and its
+answer is drawn before the helper returns.
+
+```elixir
+defmodule MyApp.CounterNativeTest do
+  use Hob.Test, native: [size: {320, 160}]
+
+  test "adds, and takes the name", %{ui: ui} do
+    window = open_window!(ui, MyApp.Counter, %{count: 1})
+
+    click(ui, "add")
+    assert assigns(window).count == 2
+
+    focus(ui, "name")
+    type(ui, "Ada")
+    assert assigns(window).name == "Ada"
+    assert accessible(ui, "name").value == "Ada"
+  end
+end
+```
+
+`click(ui, "add")` is the pointer on the element with the ID `add`. `click(window, :add)` works too, and
+sends the event without a pointer. The events go to the window and not to the test's mailbox, and
+nothing has to be rendered by hand. `MyApp.Counter` is the window of
+[Application tests](application-tests.html), where the helpers that take a window are.
+
 ## Interaction vocabulary
 
 The imported command set is deliberately small:
@@ -47,7 +76,9 @@ assert %{width: width, height: height} = bounds(ui, "notifications")
 settle(ui)
 ```
 
-Stable targets come from declarative `id` attributes. `click/2` targets the
+Stable targets come from declarative `id` attributes. `click/2`, `hover/2`, `focus/2`, `bounds/2` and
+`scroll/3` also take the keywords of `find!/2`, as in `click(ui, text: "Save")`, for an element that has an
+`id`. `click/2` targets the
 center of rendered bounds or an explicit `{x, y}` logical point. `bounds/2`
 returns `%{x:, y:, width:, height:}` in logical pixels. `drag/3` simulates a
 left-button press, movement, and release between two logical points and settles

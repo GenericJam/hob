@@ -159,6 +159,236 @@ defmodule Hob.TailwindTest do
     end
   end
 
+  test "a text has one line under it or through it, or none, and may be italic" do
+    for {classes, style} <- [
+          {"underline", [text_decoration: :underline]},
+          {"line-through", [text_decoration: :line_through]},
+          {"underline line-through", [text_decoration: :line_through]},
+          {"line-through no-underline", [text_decoration: :none]},
+          {"italic", [font_style: :italic]},
+          {"italic not-italic", [font_style: :normal]},
+          {"underline hover:no-underline",
+           [text_decoration: :underline, states: %{hover: %{text_decoration: :none}}]}
+        ],
+        do: assert(Hob.Tailwind.normalize(classes) == %{style: style, unknown: []})
+
+    # It makes the text wider, and a state moves nothing.
+    assert Hob.Tailwind.normalize("hover:italic").unknown == ["hover:italic"]
+  end
+
+  test "a side of an element has a border of its own" do
+    for {class, key} <- [
+          {"border", :border_width},
+          {"border-x", :border_x_width},
+          {"border-y", :border_y_width},
+          {"border-t", :border_top_width},
+          {"border-r", :border_right_width},
+          {"border-b", :border_bottom_width},
+          {"border-l", :border_left_width}
+        ] do
+      for {suffix, px} <- [{"", 1.0}, {"-0", 0.0}, {"-2", 2.0}, {"-3", 3.0}, {"-[1.5px]", 1.5}],
+          do:
+            assert(
+              Hob.Tailwind.normalize(class <> suffix) == %{style: [{key, {:px, px}}], unknown: []}
+            )
+
+      assert key in Hob.Schema.styles()
+    end
+
+    assert Hob.Tailwind.normalize("border-t-red-500").unknown == ["border-t-red-500"]
+
+    assert Hob.Tailwind.normalize("border-dashed border-none").style == [
+             border_style: :dashed,
+             border_width: {:px, 0.0}
+           ]
+  end
+
+  test "corners are rounded as in Tailwind 4, all, two or one" do
+    for {size, px} <- [
+          {"", 4.0},
+          {"-none", 0.0},
+          {"-xs", 2.0},
+          {"-sm", 4.0},
+          {"-4xl", 32.0},
+          {"-[5px]", 5.0}
+        ],
+        {corner, key} <- [
+          {"", :border_radius},
+          {"-t", :border_radius_top},
+          {"-r", :border_radius_right},
+          {"-b", :border_radius_bottom},
+          {"-l", :border_radius_left},
+          {"-tl", :border_radius_top_left},
+          {"-tr", :border_radius_top_right},
+          {"-br", :border_radius_bottom_right},
+          {"-bl", :border_radius_bottom_left}
+        ] do
+      assert Hob.Tailwind.normalize("rounded#{corner}#{size}") == %{
+               style: [{key, {:px, px}}],
+               unknown: []
+             }
+    end
+
+    assert Hob.Tailwind.normalize("rounded-t-full").style == [border_radius_top: :full]
+
+    for class <- ~w(roundedness rounded- rounded-t- rounded-tx rounded-md-lg),
+        do: assert(Hob.Tailwind.normalize(class).unknown == [class])
+  end
+
+  test "shadows have the steps of Tailwind 4" do
+    for step <- ~w(2xs xs sm md lg xl 2xl none),
+        do:
+          assert(
+            Hob.Tailwind.normalize("shadow-#{step}") == %{
+              style: [shadow: String.to_existing_atom(step)],
+              unknown: []
+            }
+          )
+
+    assert Hob.Tailwind.normalize("shadow").style == [shadow: :sm]
+    assert Hob.Tailwind.normalize("hover:shadow-md").unknown == ["hover:shadow-md"]
+  end
+
+  test "a grid has columns, rows, and things that take several" do
+    assert Hob.Tailwind.normalize("grid grid-cols-3 grid-rows-2 col-span-2 row-span-4") == %{
+             style: [
+               display: :grid,
+               grid_columns: 3,
+               grid_rows: 2,
+               grid_column_span: 2,
+               grid_row_span: 4
+             ],
+             unknown: []
+           }
+
+    assert Hob.Tailwind.normalize("col-span-full").style == [grid_column_span_full: true]
+
+    for class <- ~w(grid-cols-0 grid-cols--1 grid-cols-1001 grid-cols-none col-span-2.5),
+        do: assert(Hob.Tailwind.normalize(class).unknown == [class])
+  end
+
+  test "knows the rest that GPUI can do" do
+    for {class, style} <- [
+          {"self-end", [align_self: :end]},
+          {"content-between", [align_content: :between]},
+          {"aspect-square", [aspect_ratio: 1.0]},
+          {"aspect-3/2", [aspect_ratio: 1.5]},
+          {"aspect-[4/3]", [aspect_ratio: 4 / 3]},
+          {"line-clamp-2", [line_clamp: 2]},
+          {"font-thin", [font_weight: :thin]},
+          {"cursor-grab", [cursor: :grab]},
+          {"cursor-col-resize", [cursor: :col_resize]}
+        ],
+        do: assert(Hob.Tailwind.normalize(class) == %{style: style, unknown: []}, class)
+
+    for class <- ~w(aspect-auto aspect-0/2 aspect-3 line-clamp-0),
+        do: assert(Hob.Tailwind.normalize(class).unknown == [class])
+  end
+
+  test "every name in a style is one that the schema knows" do
+    for class <- Hob.Tailwind.fixed(),
+        {name, value} when is_atom(value) and value not in [true, :auto, :scroll] <-
+          Hob.Tailwind.normalize(class).style,
+        spec = Enum.find(Hob.Schema.style_specs(), &(&1.name == name)),
+        {:enum_methods, methods} <- [spec.render] do
+      assert List.keymember?(methods, Atom.to_string(value), 0), class
+    end
+
+    for class <- Hob.Tailwind.fixed(),
+        {name, _value} <- Hob.Tailwind.normalize(class).style,
+        do: assert(name in Hob.Schema.styles(), class)
+  end
+
+  test "a border and a corner can't be less than nothing" do
+    for class <-
+          ~w(border-[-5px] border-t-[-5px] border-x-[-1px] border--2 rounded-[-5px] rounded-t-[-4px] rounded-tl-[-4px]),
+        do: assert(Hob.Tailwind.normalize(class) == %{style: [], unknown: [class]})
+
+    assert Hob.Tailwind.normalize("border-t-[0px] rounded-tl-[0px]").unknown == []
+  end
+
+  test "in the dark a border, a corner or a margin for the whole replaces a part of the light one" do
+    dark = fn classes ->
+      Hob.Tailwind.normalize(classes).style |> Keyword.fetch!(:dark) |> Enum.sort()
+    end
+
+    for {both, alone} <- [
+          {"border-b-4 dark:border-2", "border-2"},
+          {"border-l-4 border-t dark:border-x-2", "border-t border-x-2"},
+          {"rounded-tl-lg rounded-b-sm dark:rounded", "rounded"},
+          {"rounded-tl-lg rounded-br-sm dark:rounded-t-none", "rounded-br-sm rounded-t-none"},
+          {"overflow-y-auto dark:overflow-hidden", "overflow-hidden"},
+          {"-mt-2 ml-auto dark:m-1", "m-1"},
+          {"col-span-full dark:col-span-2", "col-span-2"},
+          {"w-4 h-4 dark:w-auto", "h-4 w-auto"},
+          {"dark:space-y-2", "space-y-2"},
+          {"space-y-2 dark:grid", "space-y-2 grid"}
+        ],
+        do: assert(dark.(both) == Enum.sort(Hob.Tailwind.normalize(alone).style), both)
+
+    assert Hob.Tailwind.normalize("w-4 dark:w-auto").unknown == []
+  end
+
+  test "a margin may be auto, a part or negative" do
+    for {class, key} <- [
+          {"m", :margin},
+          {"mx", :margin_x},
+          {"my", :margin_y},
+          {"mt", :margin_top},
+          {"mr", :margin_right},
+          {"mb", :margin_bottom},
+          {"ml", :margin_left}
+        ] do
+      assert Hob.Tailwind.normalize("#{class}-auto") == %{style: [{key, :auto}], unknown: []}
+      assert Hob.Tailwind.normalize("#{class}-2") == %{style: [{key, {:px, 8.0}}], unknown: []}
+      assert Hob.Tailwind.normalize("-#{class}-2") == %{style: [{key, {:px, -8.0}}], unknown: []}
+      assert Hob.Tailwind.normalize("#{class}-1/2").style == [{key, {:fraction, 0.5}}]
+    end
+  end
+
+  test "knows Tailwind's other names and sizes" do
+    for {class, style} <- [
+          {"text-4xl", [font_size: {:px, 36.0}]},
+          {"text-9xl", [font_size: {:px, 128.0}]},
+          {"max-w-md", [max_width: {:px, 448.0}]},
+          {"w-3xs", [width: {:px, 256.0}]},
+          {"w-px", [width: {:px, 1.0}]},
+          {"p-px", [padding: {:px, 1.0}]},
+          {"leading-6", [line_height: {:px, 24.0}]},
+          {"leading-[18px]", [line_height: {:px, 18.0}]},
+          {"w-[20rem]", [width: {:px, 320.0}]},
+          {"text-[1.5rem]", [font_size: {:px, 24.0}]},
+          {"text-nowrap", [white_space: :nowrap]},
+          {"flex-grow", [flex_grow: 1.0]},
+          {"flex-shrink-0", [flex_shrink: 0.0]},
+          {"w-4 w-auto", [width: :auto]},
+          {"size-4 size-auto p-1", [width: :auto, height: :auto, padding: {:px, 4.0}]},
+          {"max-w-md max-w-none", [max_width: :none]}
+        ],
+        do: assert(Hob.Tailwind.normalize(class) == %{style: style, unknown: []}, class)
+
+    for class <- ~w(h-md max-h-lg max-w-auto h-none p-none),
+        do: assert(Hob.Tailwind.normalize(class).unknown == [class])
+  end
+
+  test "space-x and space-y are the gap of a row and of a column" do
+    for {classes, style} <- [
+          {"space-y-4", %{gap_y: {:px, 16.0}, display: :flex, flex_direction: :column}},
+          {"space-x-2 p-1",
+           %{gap_x: {:px, 8.0}, display: :flex, flex_direction: :row, padding: {:px, 4.0}}},
+          {"flex space-x-2", %{gap_x: {:px, 8.0}, display: :flex}},
+          {"space-y-4 flex", %{gap_y: {:px, 16.0}, display: :flex}},
+          {"flex-col-reverse space-y-4",
+           %{gap_y: {:px, 16.0}, display: :flex, flex_direction: :column_reverse}},
+          {"hidden space-y-4", %{gap_y: {:px, 16.0}, display: :none}}
+        ] do
+      assert %{style: normalized, unknown: []} = Hob.Tailwind.normalize(classes)
+      assert Map.new(normalized) == style, classes
+    end
+
+    assert Hob.Tailwind.normalize("space-y-wide").unknown == ["space-y-wide"]
+  end
+
   test "normalizes native cursor behavior" do
     for {class, expected} <- [
           {"cursor-default", :default},
@@ -230,6 +460,85 @@ defmodule Hob.TailwindTest do
            ]
   end
 
+  test "a colour of the theme keeps its name, with its opacity" do
+    classes = "bg-background text-muted-foreground/70 border-input hover:bg-accent/50"
+    assert %{style: style, unknown: []} = Hob.Tailwind.normalize(classes)
+
+    assert style == [
+             background: {:theme, :background, 100},
+             color: {:theme, :muted_foreground, 70},
+             border_color: {:theme, :input, 100},
+             states: %{hover: %{background: {:theme, :accent, 50}}}
+           ]
+
+    for color <- Hob.Theme.colors(), prefix <- ~w(bg text border) do
+      name = color |> Atom.to_string() |> String.replace("_", "-")
+      assert %{style: [_one], unknown: []} = Hob.Tailwind.normalize("#{prefix}-#{name}")
+    end
+
+    wrong = ~w(bg-mutd text-muted_foreground bg-danger bg-muted/101)
+    assert %{style: [], unknown: ^wrong} = Hob.Tailwind.normalize(Enum.join(wrong, " "))
+  end
+
+  describe "dark:" do
+    defp modes(classes) do
+      assert %{style: style, unknown: []} = Hob.Tailwind.normalize(classes)
+      {dark, light} = Keyword.pop(style, :dark)
+      # What the native side relies on.
+      if dark, do: assert({:dark, _style} = List.last(style))
+      {light, dark}
+    end
+
+    test "has the whole style of a dark app beside the light one" do
+      assert modes("p-4 bg-white dark:bg-slate-900 dark:flex") ==
+               {[padding: {:px, 16.0}, background: {:rgb, 0xFFFFFF}],
+                [padding: {:px, 16.0}, background: {:rgb, 0x0F172A}, display: :flex]}
+
+      assert {[background: _white], nil} = modes("bg-white")
+      assert {[], [display: :none]} = modes("dark:hidden")
+    end
+
+    test "counts over a light class, wherever it stands" do
+      assert {_light, [width: {:px, 8.0}]} = modes("dark:w-2 w-4")
+      # And the whole over its parts, but not a part over another.
+      assert {_light, [padding: {:px, 8.0}]} = modes("px-4 pt-1 dark:p-2")
+      {_light, dark} = modes("pt-1 dark:px-2")
+      assert Enum.sort(dark) == [padding_top: {:px, 4.0}, padding_x: {:px, 8.0}]
+    end
+
+    test "takes a state before or after it, over the light one" do
+      for both <- ["dark:hover:bg-black", "hover:dark:bg-black"] do
+        {light, dark} = modes("hover:bg-white hover:opacity-50 " <> both)
+        assert light == [states: %{hover: %{background: {:rgb, 0xFFFFFF}, opacity: 0.5}}]
+        assert dark == [states: %{hover: %{background: {:rgb, 0}, opacity: 0.5}}]
+      end
+
+      {_light, dark} = modes("hover:bg-white dark:bg-black")
+      assert dark == [states: %{hover: %{background: {:rgb, 0xFFFFFF}}}, background: {:rgb, 0}]
+    end
+
+    test "takes every class but a group" do
+      for class <-
+            ~w(w-1/2 font-bold rounded-lg text-lg border shadow-none gap-x-2 truncate leading-tight
+                      visible text-muted-foreground bg-[#0f172acc]/80 min-w-0 flex-1 cursor-pointer) do
+        assert %{style: [_one | _] = style, unknown: []} = Hob.Tailwind.normalize(class)
+        assert modes("dark:" <> class) == {[], style}
+      end
+
+      for wrong <- [
+            "dark:group",
+            "dark:group/a",
+            "dark:bg-mutd",
+            "dark:hover:flex",
+            "dark:dark:flex",
+            "dark:"
+          ] do
+        assert %{style: style, unknown: [^wrong]} = Hob.Tailwind.normalize("flex " <> wrong)
+        assert Keyword.delete(style, :dark) == [display: :flex]
+      end
+    end
+  end
+
   test "normalizes bounded arbitrary RGB and RGBA colors" do
     assert %{style: style, unknown: []} =
              Hob.Tailwind.normalize("bg-[#abc] text-[#abcd] border-[#0f172a] bg-[#0f172acc]/80")
@@ -299,8 +608,8 @@ defmodule Hob.TailwindTest do
   test "preserves unsupported classes exactly" do
     assert %{
              style: [display: :flex],
-             unknown: ["hover:p-2", "w-[calc(100%-1rem)]", "mx-auto"]
-           } = Hob.Tailwind.normalize("flex hover:p-2 w-[calc(100%-1rem)] mx-auto")
+             unknown: ["hover:p-2", "w-[calc(100%-1rem)]", "card"]
+           } = Hob.Tailwind.normalize("flex hover:p-2 w-[calc(100%-1rem)] card")
   end
 
   describe "state variants" do
@@ -368,7 +677,7 @@ defmodule Hob.TailwindTest do
       Application.put_env(:hob, :unknown_classes, :error)
 
       assert_raise ArgumentError,
-                   ~r/unsupported Hob classes: hover:p-2 .*takes one class that only paints.*background, color, border_color, opacity, visibility/,
+                   ~r/hob has no class hover:p-2: .*takes one class that only paints.*background, color, border_color, opacity, visibility/,
                    fn -> Hob.Tailwind.handle_unknown!(["hover:p-2"]) end
     end
   end

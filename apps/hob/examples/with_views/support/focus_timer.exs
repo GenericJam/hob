@@ -1,0 +1,118 @@
+defmodule WithViews.FocusTimer.View do
+  use Hob.View
+
+  alias Hob.UI
+
+  @impl Hob.View
+  def render(assigns) do
+    ~HOB"""
+    <div class="flex grow flex-col items-center justify-center gap-4 p-8">
+      <text class="text-xl font-semibold">Focus session</text>
+      <text class="text-3xl">{format_time(@remaining)}</text>
+      <UI.progress
+        id="focus-progress"
+        label="Session progress"
+        value={@duration - @remaining}
+        max={@duration}
+        class="w-[320px]"
+      />
+      <text class="text-sm text-slate-500">{status_label(@status)}</text>
+      <div class="flex gap-3">
+        <UI.button id="start" label={start_label(@status)} variant="primary" phx-click="start" />
+        <UI.button id="pause" label="Pause" disabled={@status != :running} phx-click="pause" />
+        <UI.button id="reset" label="Reset" phx-click="reset" />
+      </div>
+    </div>
+    """
+  end
+
+  @impl Hob.View
+  def handle_event("start", _event, %{status: :complete} = assigns),
+    do: {:noreply, %{assigns | remaining: assigns.duration, status: :running}}
+
+  def handle_event("start", _event, assigns),
+    do: {:noreply, %{assigns | status: :running}}
+
+  def handle_event("pause", _event, assigns),
+    do: {:noreply, %{assigns | status: :paused}}
+
+  def handle_event("reset", _event, assigns),
+    do: {:noreply, %{assigns | remaining: assigns.duration, status: :ready}}
+
+  @impl Hob.View
+  def handle_info(:tick, %{status: :running, remaining: remaining} = assigns)
+      when remaining > 1,
+      do: {:noreply, %{assigns | remaining: remaining - 1}}
+
+  def handle_info(:tick, %{status: :running} = assigns),
+    do: {:noreply, %{assigns | remaining: 0, status: :complete}}
+
+  def handle_info(:tick, assigns), do: {:noreply, assigns}
+
+  defp format_time(seconds) do
+    minutes = seconds |> Kernel.div(60) |> Integer.to_string() |> String.pad_leading(2, "0")
+    seconds = seconds |> rem(60) |> Integer.to_string() |> String.pad_leading(2, "0")
+    minutes <> ":" <> seconds
+  end
+
+  defp start_label(:paused), do: "Resume"
+  defp start_label(:complete), do: "Start again"
+  defp start_label(_status), do: "Start"
+
+  defp status_label(:ready), do: "Ready when you are"
+  defp status_label(:running), do: "Focus mode"
+  defp status_label(:paused), do: "Paused"
+  defp status_label(:complete), do: "Session complete"
+end
+
+defmodule WithViews.FocusTimer.App do
+  use Hob.Application
+
+  @impl Hob.Application
+  def mount(args) do
+    duration =
+      case args |> Map.new() |> Map.get(:seconds, 5 * 60) do
+        seconds when is_integer(seconds) and seconds > 0 -> seconds
+        _invalid -> 5 * 60
+      end
+
+    {:ok,
+     [
+       window "Focus Timer" do
+         size(480, 360)
+
+         root(WithViews.FocusTimer.View,
+           duration: duration,
+           remaining: duration,
+           status: :ready
+         )
+       end
+     ]}
+  end
+end
+
+defmodule WithViews.FocusTimer.Ticker do
+  use GenServer
+
+  def start_link(opts), do: GenServer.start_link(__MODULE__, opts)
+
+  @impl GenServer
+  def init(opts) do
+    state = %{
+      runtime: Keyword.fetch!(opts, :runtime),
+      interval: Keyword.get(opts, :interval, 1_000)
+    }
+
+    schedule_tick(state.interval)
+    {:ok, state}
+  end
+
+  @impl GenServer
+  def handle_info(:tick, state) do
+    {:ok, _snapshot} = Hob.Runtime.send_view(state.runtime, 1, :tick)
+    schedule_tick(state.interval)
+    {:noreply, state}
+  end
+
+  defp schedule_tick(interval), do: Process.send_after(self(), :tick, interval)
+end

@@ -1,3 +1,5 @@
+Code.require_file("../../../hob_native/test/support/desktop/things_to_click.exs", __DIR__)
+
 defmodule Hob.DevServer.OSA11yATSPIE2ETest do
   # The controlled-form example's AT-SPI tree on Linux, read over its inspector endpoint
   # (`os_a11y`) and compared with aria_snapshot.
@@ -10,6 +12,7 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
 
   alias Hob.DevServer.{Apps, Launcher}
   alias Hob.Inspector.Client
+  alias Hob.TestSupport.ThingsToClick
 
   @moduletag :e2e
   @moduletag :capture_log
@@ -47,8 +50,14 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
   @moduletag skip: @skip_reason
 
   @root Path.expand("../../../..", __DIR__)
-  @form "mix run --no-halt apps/hob/examples/getting_started/04_controlled_form.exs"
+  @form "mix run --no-halt apps/hob/examples/with_views/controlled_form.exs"
+  @things "mix run --no-halt apps/hob_native/test/support/desktop/things_to_click_app.exs"
+  @disabled "mix run --no-halt apps/hob_native/test/support/desktop/disabled_controls.exs"
+  @hidden_focus "mix run --no-halt apps/hob_native/test/support/desktop/hidden_focus.exs"
   @dialog "mix run --no-halt apps/hob_native/test/support/desktop/dialog_app.exs"
+  @zero_byte "mix run --no-halt apps/hob_native/test/support/desktop/zero_byte_app.exs"
+
+  @controls "mix run --no-halt apps/hob_native/test/support/desktop/controls_app.exs"
 
   # The heading, the field's label and the status line are AT-SPI labels named by their
   # text (#102), and the text box gives its value through the Text interface (#108).
@@ -151,6 +160,7 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
   end
 
   defp with_atspi_bus(fun) do
+    # Not ExUnit's :tmp_dir: there are sockets in it, and a socket's path may have 107 bytes.
     tmp = Path.join(System.tmp_dir!(), "hob-atspi-e2e-#{System.unique_integer([:positive])}")
     on_exit(fn -> File.rm_rf(tmp) end)
 
@@ -310,6 +320,152 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
     result
   end
 
+  # `test_helpers_test.exs` clicks in the same windows and compares with the inspector: so what a
+  # screen reader says can be used is what hears a click. What nobody can see isn't told (#125).
+  test "a screen reader hears of the same things as the inspector, and what is disabled" do
+    with_atspi_bus(fn env ->
+      with_app(@things, "things-atspi", env, fn endpoint ->
+        windows =
+          for {args, number} <- Enum.with_index(ThingsToClick.all(), 1) do
+            request = %{"window" => Integer.to_string(number), "format" => "tree"}
+            said = things(request!(endpoint, "os_a11y", request)["nodes"])
+            seen = things(request!(endpoint, "aria_snapshot", request)["nodes"])
+            %{args: args, said: said, seen: seen}
+          end
+
+        # Told always. The inspector has it only while the pointer is over the group.
+        {shown_by_group, windows} =
+          Enum.split_with(windows, &(&1.args[:class] == "invisible group-hover:visible"))
+
+        assert [%{said: [_button, _checkbox]}] = shown_by_group
+        assert for(%{said: said, seen: seen} = row <- windows, said != seen, do: row) == []
+        assert Enum.any?(windows, &(&1.said == []))
+      end)
+    end)
+  end
+
+  # A `<div>` with a click and no role isn't told, and a row by another name. "More" is what opens
+  # the popover: a button for screen readers, and for the inspector only the text in it.
+  defp things(nodes) do
+    for {role, name, state} <- usable(nodes),
+        role in ~w(button checkbox listbox tree treeitem option listitem),
+        name not in [nil, "More"] or role != "button",
+        do: {if(role == "option", do: "listitem", else: role), name, state}
+  end
+
+  # What can be used, by role and name, and whether it is disabled.
+  defp usable(nodes) do
+    Enum.flat_map(nodes, fn node ->
+      state = if node["enabled"] == false, do: :disabled, else: :enabled
+      [{node["role"], node["name"], state} | usable(node["children"] || [])]
+    end)
+  end
+
+  # AccessKit's own adapter says it of some roles only: ours is patched (#124).
+  @holds_others ~w(group heading text columnheader cell tablist)
+
+  test "whatever is disabled says so to a screen reader" do
+    with_atspi_bus(fn env ->
+      with_app(@disabled, "disabled-atspi", env, fn endpoint ->
+        said = fn window ->
+          request = %{"window" => window, "format" => "tree"}
+
+          for {role, name, state} <- usable(request!(endpoint, "os_a11y", request)["nodes"]),
+              role not in @holds_others,
+              do: {{role, name}, state}
+        end
+
+        enabled = said.("enabled")
+        assert length(enabled) >= 24
+        assert Enum.reject(enabled, &match?({_control, :enabled}, &1)) == []
+
+        # A table's head is a row, and isn't disabled.
+        disabled = said.("disabled")
+        assert Enum.map(disabled, &elem(&1, 0)) == Enum.map(enabled, &elem(&1, 0))
+        assert [{{"row", nil}, :enabled}] = Enum.reject(disabled, &match?({_, :disabled}, &1))
+
+        assert {{"button", "Zero \uFFFD byte"}, :disabled} in disabled
+
+        menu = said.("menu")
+
+        assert {{"menuitem", "One"}, :enabled} in menu and
+                 {{"menuitem", "Two"}, :disabled} in menu
+      end)
+    end)
+  end
+
+  # Its node is gone then, and AccessKit panics on a focus that isn't in the tree, which ends the VM.
+  test "what has the focus can be hidden, itself or with the box around it" do
+    with_atspi_bus(fn env ->
+      with_app(@hidden_focus, "hidden-focus-atspi", env, fn endpoint ->
+        told = fn -> request!(endpoint, "os_a11y")["snapshot"] end
+
+        focused? = fn target ->
+          request!(endpoint, "find", %{"query" => target})
+          |> Enum.any?(&(&1["id"] == target and &1["focused"] == true))
+        end
+
+        step_is = fn step ->
+          shown = %{"target" => %{"text" => "Step #{step}"}, "visible" => true}
+          assert %{"pass" => true} = request!(endpoint, "expect", shown)
+        end
+
+        for target <- ["field", "button", "list"] do
+          request!(endpoint, "focus", %{"target" => target})
+          assert focused?.(target)
+          assert told.() =~ "Row one"
+
+          for step <- 1..8 do
+            request!(endpoint, "press", %{"key" => "primary-j"})
+            step_is.(step)
+            snapshot = told.()
+            shown? = rem(step, 2) == 0
+            assert {target, step, snapshot =~ ~s("Field")} == {target, step, shown?}
+            assert {target, step, snapshot =~ "Row one"} == {target, step, shown?}
+            # It is where it was, for the keys too.
+            if shown?, do: assert({target, step, focused?.(target)} == {target, step, true})
+          end
+
+          request!(endpoint, "press", %{"key" => "primary-k"})
+          step_is.(0)
+        end
+      end)
+    end)
+  end
+
+  # Only a plain container and a popover recorded the controls directly in them (#97).
+  test "a button is there for an agent and for a screen reader wherever it stands" do
+    with_atspi_bus(fn env ->
+      with_app(@controls, "controls-atspi", env, fn endpoint ->
+        report = request!(endpoint, "os_a11y", %{"format" => "tree"})
+        %{"nodes" => shown} = request!(endpoint, "aria_snapshot", %{"format" => "tree"})
+
+        places = ~w(list table tree collection accordion drop fade frost status)
+
+        assert for(place <- places, ("in-" <> place) not in buttons(report["nodes"]), do: place) ==
+                 []
+
+        assert for(place <- places, ("in-" <> place) not in buttons(shown), do: place) == []
+
+        for place <- places do
+          request!(endpoint, "click", %{"target" => "in-" <> place})
+          request!(endpoint, "settle")
+          assert request!(endpoint, "aria_snapshot")["snapshot"] =~ "Pressed: in-" <> place
+        end
+
+        ids = Enum.map(report["differences"], & &1["element"]["id"])
+        assert for(place <- places, ("in-" <> place) in ids, do: place) == []
+      end)
+    end)
+  end
+
+  defp buttons(nodes) do
+    Enum.flat_map(nodes, fn node ->
+      own = if node["role"] == "button", do: [node["id"]], else: []
+      own ++ buttons(node["children"] || [])
+    end)
+  end
+
   test "AT-SPI follows the form, its text and the field's value included" do
     with_atspi_bus(fn env ->
       with_app(@form, "form-atspi", env, fn endpoint ->
@@ -373,5 +529,36 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
         assert report["differences"] == []
       end)
     end)
+  end
+
+  # D-Bus carries no zero byte. One in any text ended AT-SPI for the app until it was restarted.
+  for kind <- ["view", "window"] do
+    test "a zero byte in the texts of a #{kind} leaves AT-SPI working" do
+      with_atspi_bus(fn env ->
+        env =
+          Map.merge(env, %{
+            "HOB_HEADLESS_E2E_TITLE" => "Zero byte",
+            "HOB_ZERO_BYTE_KIND" => unquote(kind)
+          })
+
+        with_app(@zero_byte, "zero-byte-#{unquote(kind)}", env, fn endpoint ->
+          assert request!(endpoint, "os_a11y")["snapshot"] =~ ~s(- textbox "Field" #field: fine)
+
+          request!(endpoint, "click", %{"target" => "toggle"})
+          snapshot = request!(endpoint, "os_a11y")["snapshot"]
+
+          assert snapshot =~ "- text: te\uFFFDxt\n"
+          assert snapshot =~ ~s(- group "te\uFFFDxt" #named\n)
+          assert snapshot =~ ~s(- textbox "Field" #field: te\uFFFDxt\n)
+          # A surface shows a document as it is. Only AT-SPI gets it without the zero byte.
+          assert snapshot =~ "- textbox: te xt\n"
+          # Nobody typed into the field.
+          assert snapshot =~ "- text: Edits: 0\n"
+
+          request!(endpoint, "click", %{"target" => "toggle"})
+          assert request!(endpoint, "os_a11y")["snapshot"] =~ "- text: fine"
+        end)
+      end)
+    end
   end
 end

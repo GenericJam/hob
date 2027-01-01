@@ -2320,6 +2320,25 @@ impl App {
         self.platform.prompt_for_paths(options)
     }
 
+    // HOB PATCH: see `Platform::path_dialog`.
+    /// Shows the system's dialog for files. `None` is a dialog that was cancelled.
+    pub fn path_dialog(
+        &self,
+        dialog: crate::PathDialog,
+    ) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
+        self.platform.path_dialog(dialog)
+    }
+
+    // HOB PATCH: see `Platform::open_external`.
+    /// Hands a link or a file to the system, for the window `parent`, and says whether it was taken.
+    pub fn open_external(
+        &self,
+        target: crate::ExternalTarget,
+        parent: Option<AnyWindowHandle>,
+    ) -> oneshot::Receiver<Result<()>> {
+        self.platform.open_external(target, parent)
+    }
+
     /// Displays a platform modal for selecting a new path where a file can be saved.
     ///
     /// The provided directory will be used to set the initial location.

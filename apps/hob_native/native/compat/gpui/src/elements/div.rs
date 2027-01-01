@@ -2009,6 +2009,8 @@ impl Element for Div {
         self.interactivity
             .override_role
             .filter(|role| *role != accesskit::Role::GenericContainer)
+            // HOB PATCH: see `left_out_of_a11y`.
+            .filter(|_| !self.interactivity.left_out_of_a11y())
     }
 
     fn write_a11y_info(&self, node: &mut accesskit::Node) {
@@ -2501,15 +2503,89 @@ impl Interactivity {
 
                             let scroll_offset =
                                 self.clamp_scroll_position(bounds, &style, window, cx);
+                            // HOB PATCH: what is in an invisible element isn't told to
+                            // assistive technology, as it isn't painted.
+                            let left_out = self.left_out_of_a11y();
+                            if left_out {
+                                window.a11y.nodes.leave_out();
+                            }
+                            // HOB PATCH: what is brought into view in here (`src/reveal.rs`).
+                            let around = window.revealed.take();
                             let result = window.with_element_opacity(style.opacity, |window| {
                                 f(&style, scroll_offset, hitbox, window, cx)
                             });
+                            self.reveal(bounds, &style, window, cx);
+                            if window.revealed.is_none() {
+                                window.revealed = around;
+                            }
+                            if left_out {
+                                window.a11y.nodes.leave_out_end();
+                            }
                             (result, element_state)
                         },
                     )
                 })
             },
         )
+    }
+
+    /// HOB PATCH: the width that the scrollbar at the right takes of the view, and the height that the
+    /// one at the bottom takes.
+    fn scrollbar_space(style: &Style, window: &Window) -> Size<Pixels> {
+        let bar = window.pixel_snap(style.scrollbar_width.to_pixels(window.rem_size()));
+        let taken = |overflow, without: bool| {
+            if overflow == Overflow::Scroll && !without {
+                bar
+            } else {
+                px(0.)
+            }
+        };
+        size(
+            taken(style.overflow.y, style.no_scrollbar_y),
+            taken(style.overflow.x, style.no_scrollbar_x),
+        )
+    }
+
+    // HOB PATCH: bringing an element into view (`src/reveal.rs`).
+    /// Moves this element's content to show the one inside that is brought into view, or says
+    /// that it is this one.
+    fn reveal(&self, bounds: Bounds<Pixels>, style: &Style, window: &mut Window, cx: &mut App) {
+        if window.revealing.is_none() {
+            return;
+        }
+        #[cfg(any(test, all(debug_assertions, feature = "test-support")))]
+        let selector = self.debug_selector.as_deref();
+        #[cfg(not(any(test, all(debug_assertions, feature = "test-support"))))]
+        let selector = None;
+        let focus = self.tracked_focus_handle.as_ref().map(|handle| handle.id);
+
+        if let Some(mut inside) = window.revealed {
+            let Some(mask) = style.overflow_mask(bounds, window.rem_size()) else {
+                return;
+            };
+            let bars = Self::scrollbar_space(style, window);
+            let view = Bounds::new(
+                mask.bounds.origin,
+                size(
+                    (mask.bounds.size.width - bars.width).max(px(0.)),
+                    (mask.bounds.size.height - bars.height).max(px(0.)),
+                ),
+            );
+            if let Some(offset) = &self.scroll_offset
+                && inside.scroll(view, style, &mut offset.borrow_mut())
+            {
+                // A refresh while the window is drawn does nothing.
+                window.defer(cx, |window, _cx| window.refresh());
+            }
+            inside.clip(view);
+            window.revealed = Some(inside);
+        } else if window.reveals(focus, selector) {
+            window.revealed = Some(crate::reveal::Revealed::new(bounds));
+        } else {
+            return;
+        }
+        // For a `List` around it.
+        window.requested_autoscroll = window.revealed.map(|revealed| revealed.bounds());
     }
 
     fn should_insert_hitbox(&self, style: &Style, window: &Window, cx: &App) -> bool {
@@ -2584,7 +2660,16 @@ impl Interactivity {
                 .padding
                 .to_pixels(bounds.size.into(), rem_size)
                 .map(|edge| window.pixel_snap(*edge));
-            let padding_size = size(padding.left + padding.right, padding.top + padding.bottom);
+            // HOB PATCH: what a scrollbar takes is out of view, as the padding is in the content.
+            let bars = Self::scrollbar_space(style, window);
+            let along = |overflow, bar| match overflow {
+                Overflow::Scroll => bar,
+                _ => px(0.),
+            };
+            let padding_size = size(
+                padding.left + padding.right + along(style.overflow.x, bars.width),
+                padding.top + padding.bottom + along(style.overflow.y, bars.height),
+            );
             // The floating point values produced by Taffy and ours often vary
             // slightly after ~5 decimal places. This can lead to cases where after
             // subtracting these, the container becomes scrollable for less than
@@ -2991,6 +3076,13 @@ impl Interactivity {
                     .and_then(|state| state.hover_state.as_ref())
                     .cloned()
             });
+            // HOB PATCH: remember what is painted now, not only what a move changed. An element
+            // that appeared under a resting pointer is painted hovered, and stayed so when the
+            // pointer left: "not hovered" was compared with "not hovered".
+            if let Some(hover_state) = &hover_state {
+                hover_state.borrow_mut().element =
+                    !window.last_input_was_touch() && hitbox.is_hovered(window);
+            }
             let current_view = window.current_view();
 
             window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
@@ -3680,6 +3772,22 @@ impl Interactivity {
         }
 
         style
+    }
+
+    /// HOB PATCH: whether nobody can see the element: it isn't displayed, or is invisible and its
+    /// group can't show it. With
+    /// `invisible group-hover:visible` it can be clicked, and who has no pointer to make it
+    /// appear needs it in the accessibility tree.
+    fn left_out_of_a11y(&self) -> bool {
+        let shows = |group: &Option<GroupStyle>| {
+            group
+                .as_ref()
+                .is_some_and(|group| group.style.visibility == Some(Visibility::Visible))
+        };
+        self.base_style.display == Some(Display::None)
+            || self.base_style.visibility == Some(Visibility::Hidden)
+                && !shows(&self.group_hover_style)
+                && !shows(&self.group_active_style)
     }
 
     pub(crate) fn write_a11y_info(&self, node: &mut accesskit::Node) {

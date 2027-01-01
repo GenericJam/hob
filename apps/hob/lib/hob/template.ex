@@ -6,9 +6,19 @@ defmodule Hob.Template do
   HEEx-compatible tokenizer/tree builder, then compiles the parsed tree into
   `%Hob.Element{}` values instead of `%Phoenix.LiveView.Rendered{}`.
 
+  In every expression `@name` is `assigns.name`, as in HEEx, and never a module attribute.
+  The template needs a variable `assigns`, which is the argument of `render/1` and of a
+  function component. A name that isn't in it raises `Hob.Template.MissingAssignError`,
+  which lists the names that are. To use a constant of the module, call a function that
+  returns it.
+
   Lowercase tags are renderer primitives. Native components use `Hob.UI` or
   `Hob.UI.Overlay`; their internal `ui_*` element tags are intentionally not a
   public template surface.
+
+  The attributes, events and slots of both are checked here. A name that a tag or a control doesn't
+  have, or a control without one it needs, is a compile error. A package with controls of its own
+  gets the same with `Hob.Template.Control`.
 
   Elements, components and slot entries take the HEEx directives `:if={expr}` (the
   node is rendered only when `expr` is truthy), `:else` (the node is rendered when the
@@ -37,6 +47,13 @@ defmodule Hob.Template do
   """
 
   alias Hob.Element
+  alias Hob.Element.Places
+  alias Hob.Schema.UnknownAttribute
+  alias Hob.Template.Classes
+  alias Hob.Template.Control
+  alias Hob.Template.Events
+  alias Hob.Template.Text
+  alias Hob.Template.UnknownTag
   alias Phoenix.LiveView.TagEngine.Parser
 
   require Logger
@@ -44,6 +61,12 @@ defmodule Hob.Template do
   @primitive_tag_lookup Hob.Schema.components()
                         |> Enum.reject(&String.starts_with?(Atom.to_string(&1.tag), "ui_"))
                         |> Map.new(&{Atom.to_string(&1.tag), &1.tag})
+
+  # Those that lay out what is in them, and can scroll it.
+  @containers ~w(div button span scroll list item)
+
+  # The caller's variable `assigns`.
+  @assigns Macro.var(:assigns, nil)
 
   @doc "Compiles a HEEx-style Hob template into an element tree."
   defmacro sigil_HOB({:<<>>, meta, [source]}, _modifiers) when is_binary(source) do
@@ -58,18 +81,99 @@ defmodule Hob.Template do
         file: caller.file || "nofile",
         line: source_line(meta, caller),
         indentation: Keyword.get(meta, :indentation, 0),
-        tag_handler: Hob.Template.Engine
+        tag_handler: Hob.Template.Engine,
+        strip_eex_comments: true
       )
 
+    nodes = prepare(nodes, :trim, :nothing)
+
     ast =
-      case Enum.reject(nodes, &blank_text?/1) do
-        [node] -> [node] |> compile_children(caller) |> hd()
+      case nodes do
+        [node] -> compile_root(node, caller)
         [] -> raise ArgumentError, "Hob templates require one root element"
         _nodes -> raise ArgumentError, "Hob templates require exactly one root element"
       end
 
     record_bindings(nodes, caller)
-    ast
+
+    if assigns?(caller), do: use_assigns(ast), else: ast
+  end
+
+  # So that a template that reads no assign causes no warning of an unused variable.
+  defp use_assigns(ast) do
+    quote do
+      _ = unquote(@assigns)
+      unquote(ast)
+    end
+  end
+
+  # Every expression of a template is parsed here.
+  defp expression!(source, meta, caller) do
+    source
+    |> Code.string_to_quoted!(
+      file: caller.file || "nofile",
+      line: meta.line,
+      column: meta.column
+    )
+    |> Macro.prewalk(&read_assign/1)
+  end
+
+  # `@name`, but not `@name value`, as in HEEx.
+  defp read_assign({:@, meta, [{name, _meta, context}]}) when is_atom(name) and is_atom(context),
+    do: quote(line: meta[:line], do: Hob.Template.__assign__(unquote(name)))
+
+  defp read_assign(ast), do: ast
+
+  @doc false
+  # `@name`. A macro, because only where it is expanded is it known whether there is a
+  # variable `assigns` and whether this is a guard, where no function can be called.
+  defmacro __assign__(name) do
+    unless assigns?(__CALLER__), do: no_assigns!(name, __CALLER__)
+
+    case __CALLER__.context do
+      nil ->
+        quote line: __CALLER__.line,
+              do: Hob.Template.__fetch__(unquote(@assigns), unquote(name))
+
+      :guard ->
+        quote(do: unquote(@assigns).unquote(name))
+
+      :match ->
+        in_a_pattern!(name, __CALLER__)
+    end
+  end
+
+  @doc false
+  @spec __fetch__(term(), atom()) :: term()
+  def __fetch__(assigns, name) do
+    case assigns do
+      %{^name => value} -> value
+      _missing -> raise Hob.Template.MissingAssignError, name: name, assigns: assigns
+    end
+  end
+
+  @spec in_a_pattern!(atom(), Macro.Env.t()) :: no_return()
+  defp in_a_pattern!(name, caller) do
+    directive_error!(
+      [],
+      caller,
+      "@#{name} can't stand in a pattern. Bind it to a variable before the template, " <>
+        "#{name} = assigns.#{name}, and write ^#{name} in the pattern"
+    )
+  end
+
+  defp assigns?(caller), do: Macro.Env.has_var?(caller, {:assigns, nil})
+
+  @spec no_assigns!(atom(), Macro.Env.t()) :: no_return()
+  defp no_assigns!(name, caller) do
+    directive_error!(
+      [],
+      caller,
+      "@#{name} in ~HOB is assigns.#{name}, and there is no variable assigns here. Name the " <>
+        "function's argument assigns, as in def render(assigns), or set it before the template: " <>
+        "assigns = %{#{name}: ...}. ~HOB can't read a module attribute with @; call a function " <>
+        "that returns it"
+    )
   end
 
   @bindings_attribute :__hob_template_bindings__
@@ -175,11 +279,98 @@ defmodule Hob.Template do
         [{:component, from, remote_component_target(name, caller)} | bindings]
 
       :local_component ->
-        [{:component, from, {caller.module, compile_time_atom(name)}} | bindings]
+        function = compile_time_atom(name)
+        module = local_component_module(function, fallback, caller)
+        [{:component, from, {module, function}} | bindings]
 
       _tag_or_slot ->
         bindings
     end
+  end
+
+  @local_components :__hob_local_components__
+
+  # `<.name>` is a call to `name/1` as anyone writes it in Elixir, so the module's own functions,
+  # private ones too, and the imported ones are found. Here only the module that has it is asked
+  # for. A function of the module itself may stand below the template, so whether there is one is
+  # known when the module ends.
+  defp local_component_module(function, line, caller) do
+    case Macro.Env.lookup_import(caller, {function, 1}) do
+      [{_kind, module} | _others] ->
+        module
+
+      [] ->
+        unless Module.has_attribute?(caller.module, @local_components) do
+          Module.register_attribute(caller.module, @local_components, accumulate: true)
+          Module.put_attribute(caller.module, :before_compile, {__MODULE__, :__components__})
+        end
+
+        Module.put_attribute(caller.module, @local_components, {function, line, caller.file})
+        caller.module
+    end
+  end
+
+  @doc false
+  # The end of a module with templates: every `<.name>` in them must have its function. Elixir
+  # would say so too, but not where to get it.
+  @spec __components__(Macro.Env.t()) :: nil
+  def __components__(env) do
+    env.module
+    |> Module.get_attribute(@local_components)
+    |> Enum.reverse()
+    |> Enum.find(fn {function, _line, _file} ->
+      not Module.defines?(env.module, {function, 1})
+    end)
+    |> case do
+      nil -> nil
+      {function, line, file} -> no_component!(function, line, file, env)
+    end
+  end
+
+  @spec no_component!(atom(), pos_integer(), String.t(), Macro.Env.t()) :: no_return()
+  defp no_component!(function, line, file, env) do
+    raise CompileError,
+      file: file,
+      line: line,
+      description:
+        "no component <.#{function}>: neither #{inspect(env.module)} nor what it imports has " <>
+          "a function #{function}/1. #{component_hint(function, env)}"
+  end
+
+  defp component_hint(function, env) do
+    aliased = for {_alias, module} <- env.aliases, do: module
+
+    has_it? = &(Code.ensure_loaded?(&1) and function_exported?(&1, function, 1))
+    nearest = Hob.Nearest.find(function, component_names(env))
+
+    cond do
+      module = Enum.find([Hob.UI, Hob.UI.Overlay], has_it?) ->
+        has_one(module)
+
+      nearest ->
+        "Did you mean <.#{nearest}>?"
+
+      module = Enum.find(aliased, has_it?) ->
+        has_one(module)
+
+      instead = UnknownTag.instead(Atom.to_string(function), Events.drawn_by(env)) ->
+        "In hob, #{instead}"
+
+      true ->
+        "Write def #{function}(assigns), or import the module that has it"
+    end
+  end
+
+  defp has_one(module), do: "#{inspect(module)} has one: write import #{inspect(module)}"
+
+  defp component_names(env) do
+    imported =
+      for {module, functions} <- env.functions,
+          module != Kernel,
+          {name, 1} <- functions,
+          do: name
+
+    for({name, 1} <- Module.definitions_in(env.module), do: name) ++ imported
   end
 
   # A heredoc's content starts on the line after the one holding the sigil.
@@ -197,10 +388,121 @@ defmodule Hob.Template do
   # become one conditional; everything else compiles on its own.
   defp compile_children(nodes, caller) do
     nodes
-    |> Enum.reject(&blank_text?/1)
     |> Enum.map(&compile_child(&1, caller))
     |> chain_else(caller)
   end
+
+  # A `<template>` at the root gives a list, and has no parent that would put its spaces right.
+  defp compile_root(node, caller) do
+    [ast] = compile_children([node], caller)
+
+    if spaces?([node]),
+      do: quote(do: Hob.Template.Text.resolve(List.flatten(unquote(ast)), :nothing)),
+      else: ast
+  end
+
+  # Children in one list, for the parent to hold. `beside` is what white space beside an element is.
+  defp flat_children(nodes, beside, caller) do
+    children = quote(do: List.flatten(unquote(compile_children(nodes, caller))))
+
+    if spaces?(nodes),
+      do: quote(do: Hob.Template.Text.resolve(unquote(children), unquote(beside))),
+      else: children
+  end
+
+  # Words run on in these two. A component may well be a row, and a label is all text.
+  defp beside_elements(:tag, name) when name in ["text", "span"], do: :space
+  defp beside_elements(_type, _name), do: :nothing
+
+  defp spaces?(nodes) do
+    Enum.any?(nodes, fn
+      :space -> true
+      {:block, :tag, "template", _attrs, children, _open, _close} -> spaces?(children)
+      _node -> false
+    end)
+  end
+
+  # Every node of the template with its white space as `Hob.Template.Text` has it. A `<template>`
+  # is no element, so spaces at its ends are between its content and what is around it.
+  defp prepare(nodes, ends, beside) do
+    nodes
+    |> drop_comments(false)
+    |> join_texts()
+    |> Enum.flat_map(&prepare_node(&1, beside))
+    |> drop_spaces(ends, beside)
+  end
+
+  # What stands in a comment is text to the parser, or EEx.
+  defp drop_comments([{:text, text, meta} | rest], comment?) do
+    {text, comment?} = Text.without_comments(text, comment?)
+    [{:text, Text.decode(text), meta} | drop_comments(rest, comment?)]
+  end
+
+  defp drop_comments([_eex | rest], true), do: drop_comments(rest, true)
+  defp drop_comments([node | rest], false), do: [node | drop_comments(rest, false)]
+  defp drop_comments([], _comment?), do: []
+
+  defp prepare_node({:text, text, meta}, _beside) do
+    for part <- Text.split(text),
+        do: if(part == Text.space(), do: :space, else: {:text, part, meta})
+  end
+
+  defp prepare_node({:block, type, name, attrs, children, open, close}, beside) do
+    children =
+      if name == "template",
+        do: prepare(children, :keep, beside),
+        else: prepare(children, :trim, beside_elements(type, name))
+
+    [{:block, type, name, decode(attrs), children, open, close}]
+  end
+
+  defp prepare_node({:self_close, type, name, attrs, meta}, _beside),
+    do: [{:self_close, type, name, decode(attrs), meta}]
+
+  defp prepare_node(node, _beside), do: [node]
+
+  defp decode(attrs) do
+    Enum.map(attrs, fn
+      {name, {:string, value, value_meta}, meta} ->
+        {name, {:string, Text.decode(value), value_meta}, meta}
+
+      attr ->
+        attr
+    end)
+  end
+
+  # Leaves out the spaces of which it is known now that they are none.
+  defp drop_spaces([:space | rest], :trim, beside), do: drop_spaces(rest, :trim, beside)
+  defp drop_spaces(nodes, ends, beside), do: drop_spaces(nodes, nil, ends, beside)
+
+  defp drop_spaces([:space, :space | rest], left, ends, beside),
+    do: drop_spaces([:space | rest], left, ends, beside)
+
+  defp drop_spaces([:space], _left, :trim, _beside), do: []
+
+  defp drop_spaces([:space, right | rest], left, ends, beside) do
+    elements = Enum.count([left, right], &element?/1)
+
+    if elements == 2 or (elements == 1 and beside == :nothing) or else?(right),
+      do: drop_spaces([right | rest], left, ends, beside),
+      else: [:space | drop_spaces([right | rest], :space, ends, beside)]
+  end
+
+  defp drop_spaces([node | rest], _left, ends, beside),
+    do: [node | drop_spaces(rest, node, ends, beside)]
+
+  defp drop_spaces([], _left, _ends, _beside), do: []
+
+  defp element?({:block, _type, name, _attrs, _children, _open, _close}), do: name != "template"
+  defp element?({:self_close, _type, _name, _attrs, _meta}), do: true
+  defp element?(_node), do: false
+
+  # An `:else` belongs to the `:if` right before it.
+  defp else?({:block, _type, _name, attrs, _children, _open, _close}),
+    do: List.keymember?(attrs, ":else", 0)
+
+  defp else?({:self_close, _type, _name, attrs, _meta}), do: List.keymember?(attrs, ":else", 0)
+  defp else?(_node), do: false
 
   defp compile_child({:block, type, name, attrs, children, open_meta, close_meta}, caller)
        when type in [:tag, :remote_component, :local_component] do
@@ -216,13 +518,24 @@ defmodule Hob.Template do
   end
 
   defp compile_child({:text, text, _meta}, _caller), do: {%{}, text}
+  defp compile_child(:space, _caller), do: {%{}, Text.space()}
 
-  defp compile_child({:body_expr, expr, meta}, _caller) do
-    {%{}, Code.string_to_quoted!(expr, line: meta.line, column: meta.column)}
-  end
+  defp compile_child({:body_expr, expr, meta}, caller),
+    do: {%{}, expression!(expr, meta, caller)}
 
-  defp compile_child({:eex, _type, expr, meta}, _caller) do
-    {%{}, Code.string_to_quoted!(expr, line: meta.line, column: meta.column)}
+  defp compile_child({:eex, expr, %{opt: ~c"="} = meta}, caller),
+    do: {%{}, expression!(expr, meta, caller)}
+
+  defp compile_child({:eex, _expr, meta}, caller), do: eex_error!(meta, caller)
+  defp compile_child({:eex_block, _expr, _blocks, meta}, caller), do: eex_error!(meta, caller)
+
+  @spec eex_error!(map(), Macro.Env.t()) :: no_return()
+  defp eex_error!(meta, caller) do
+    directive_error!(
+      meta,
+      caller,
+      "of EEx, ~HOB takes <%= expression %> only; use :if and :for on an element, or {...}"
+    )
   end
 
   # Folds `{directives, ast}` siblings: an `:if` without `:for` opens a chain, each
@@ -283,33 +596,65 @@ defmodule Hob.Template do
   end
 
   defp compile_element({:block, :tag, name, attrs, children, open_meta, _close_meta}, caller) do
+    place = place(name, attrs, open_meta, caller)
+    attrs = compile_tag_attrs(name, open_meta, attrs, caller)
+
     quote do
       %Element{
         type: unquote(tag_atom(name, caller, open_meta)),
-        attrs: unquote(compile_attrs(attrs, caller)),
-        children: List.flatten(unquote(compile_children(children, caller)))
+        place: unquote(place),
+        attrs: unquote(attrs),
+        children: unquote(flat_children(children, beside_elements(:tag, name), caller))
       }
     end
   end
 
   defp compile_element({:self_close, :tag, name, attrs, meta}, caller) do
+    place = place(name, attrs, meta, caller)
+    attrs = compile_tag_attrs(name, meta, attrs, caller)
+
     quote do
       %Element{
         type: unquote(tag_atom(name, caller, meta)),
-        attrs: unquote(compile_attrs(attrs, caller)),
+        place: unquote(place),
+        attrs: unquote(attrs),
         children: []
       }
     end
   end
 
-  defp compile_element({:block, component_type, name, attrs, children, _open, _close}, caller) do
+  defp compile_element({:block, component_type, name, attrs, children, meta, _close}, caller) do
     {slots, children} = Enum.split_with(children, &slot_node?/1)
-    children = compile_children(children, caller)
-    component_call(component_type, name, attrs, children, compile_slots(slots, caller), caller)
+    children = drop_spaces(children, :trim, :nothing)
+    {attrs, slots} = check_control!({component_type, name, meta}, attrs, slots, children, caller)
+    children = flat_children(children, :nothing, caller)
+    slots = compile_slots(slots, caller)
+    component_call({component_type, name, meta}, attrs, children, slots, caller)
   end
 
-  defp compile_element({:self_close, component_type, name, attrs, _meta}, caller) do
-    component_call(component_type, name, attrs, [], [], caller)
+  defp compile_element({:self_close, component_type, name, attrs, meta}, caller) do
+    {attrs, []} = check_control!({component_type, name, meta}, attrs, [], [], caller)
+    component_call({component_type, name, meta}, attrs, [], [], caller)
+  end
+
+  @places :__hob_places__
+
+  # What an element that scrolls, or may, is known by without an ID (`Hob.Element.Places`): the function
+  # it stands in, and its number there.
+  defp place(tag, attrs, meta, caller) do
+    if tag == "scroll" or Classes.scrolls?(attrs),
+      do: Places.new(caller, next_place(caller), meta.line)
+  end
+
+  defp next_place(%Macro.Env{module: module, function: function} = caller) do
+    if module != nil and Module.open?(module) do
+      places = Module.get_attribute(module, @places, %{})
+      number = Map.get(places, function, 0) + 1
+      Module.put_attribute(module, @places, Map.put(places, function, number))
+      number
+    else
+      caller.line
+    end
   end
 
   # Takes `:if`, `:else`, `:for` and `:key` out of a node's attributes. `:key` becomes
@@ -376,7 +721,7 @@ defmodule Hob.Template do
   defp compile_directives(directives, caller) do
     Enum.reduce(directives, %{}, fn
       {":if", {{:expr, expr, meta}, _attr_meta}}, acc ->
-        Map.put(acc, :if, Code.string_to_quoted!(expr, line: meta.line, column: meta.column))
+        Map.put(acc, :if, expression!(expr, meta, caller))
 
       {":for", {{:expr, expr, meta}, attr_meta}}, acc ->
         Map.put(acc, :for, generator!(expr, meta, attr_meta, caller))
@@ -385,15 +730,18 @@ defmodule Hob.Template do
         Map.put(acc, :else, attr_meta)
 
       {":key", {{:expr, expr, meta}, attr_meta}}, acc ->
-        key = Code.string_to_quoted!(expr, line: meta.line, column: meta.column)
-        location = "#{Path.relative_to_cwd(caller.file)}:#{meta_line(attr_meta, caller.line)}"
+        key = expression!(expr, meta, caller)
+
+        location =
+          "#{Path.relative_to_cwd(caller.file || "nofile")}:#{meta_line(attr_meta, caller.line)}"
+
         Map.put(acc, :key, {key, location})
     end)
   end
 
   # `:for` takes exactly one generator: `pattern <- enumerable`.
   defp generator!(expr, meta, attr_meta, caller) do
-    case Code.string_to_quoted!("[#{expr}]", line: meta.line, column: max(meta.column - 1, 1)) do
+    case expression!("[#{expr}]", %{meta | column: max(meta.column - 1, 1)}, caller) do
       [{:<-, _meta, [_pattern, _enumerable]} = generator] ->
         generator
 
@@ -567,33 +915,345 @@ defmodule Hob.Template do
 
   defp apply_directives(ast, _none), do: ast
 
-  defp component_call(:remote_component, name, attrs, children, slots, caller) do
-    {module, function} = remote_component_target(name, caller)
+  defp component_call({type, name, meta}, attrs, children, slots, caller) do
+    line = meta_line(meta, caller.line)
+    refuse_children!(attrs, name(type, name), caller)
+    if type == :remote_component, do: refuse_unknown_control!(name, meta, caller)
 
-    quote do
-      unquote(module).unquote(function)(
+    assigns =
+      quote do
         Hob.Template.Component.assigns(
           unquote(compile_attrs(attrs, caller)),
-          List.flatten(unquote(children)),
+          unquote(children),
           unquote(slots)
         )
+      end
+
+    case type do
+      :remote_component ->
+        {module, function} = remote_component_target(name, caller)
+        quote(line: line, do: unquote(module).unquote(function)(unquote(assigns)))
+
+      :local_component ->
+        {compile_time_atom(name), [line: line], [assigns]}
+    end
+  end
+
+  # Of a module that says which controls it has, as `Hob.UI`, another is a mistake. Elixir only warns of it,
+  # and the window finds out. `<UI.Button>` is taken for a module of its own.
+  defp refuse_unknown_control!(name, meta, caller) do
+    {module, function} = remote_component_target(name, caller)
+    {outer, control} = named_like_a_module(name, module, function)
+
+    with %{} = controls <- module != caller.module && controls_of(outer),
+         false <- component?(module, function) do
+      names = Enum.map(Map.keys(controls), &Atom.to_string/1)
+
+      hint =
+        cond do
+          control in names ->
+            "write <.#{control}>, or <#{inspect(outer)}.#{control}>"
+
+          instead = UnknownTag.instead(control, Events.drawn_by(caller)) ->
+            instead
+
+          nearest = Hob.Nearest.find(control, names) ->
+            "did you mean <#{inspect(outer)}.#{nearest}>?"
+
+          true ->
+            "it has #{names |> Enum.sort() |> Enum.join(", ")}"
+        end
+
+      directive_error!(meta, caller, "#{inspect(outer)} has no <#{name}>: #{hint}")
+    end
+  end
+
+  defp component?(module, function) do
+    Code.ensure_loaded?(module) and
+      (function_exported?(module, function, 1) or macro_exported?(module, function, 1))
+  end
+
+  defp named_like_a_module(name, module, :render) do
+    last = name |> String.split(".") |> List.last()
+
+    if function_name?(last),
+      do: {module, "render"},
+      else: {module |> Module.split() |> Enum.drop(-1) |> Module.concat(), Macro.underscore(last)}
+  end
+
+  defp named_like_a_module(_name, module, function), do: {module, Atom.to_string(function)}
+
+  # What stands between the tags is the assign `children`, so the attribute would be lost.
+  defp refuse_children!(attrs, name, caller) do
+    with {name_of_it, _value, meta} <- List.keyfind(attrs, "children", 0),
+         do:
+           directive_error!(
+             meta,
+             caller,
+             UnknownAttribute.message(name_of_it, "<#{name}>", [], [])
+           )
+  end
+
+  # A module that says which controls it has (`Hob.Template.Control`) has them checked here, as the
+  # lowercase tags are: no window has to find out. Gives the attributes
+  # and the slots, with the icons looked up.
+  defp check_control!({type, name, meta}, attrs, slots, children, caller) do
+    with {prefix, function, %{} = controls} <- controls(type, name, caller),
+         %Control{} = control <- controls[function] do
+      twice!(type, function, meta, caller)
+      called = "<#{name(type, name)}>"
+      others = for {other, its} <- controls, do: {"<#{prefix}#{other}>", its}
+      drawn_by = Events.drawn_by(caller)
+
+      control
+      |> Control.problem(called, written(attrs, slots, children, drawn_by), others)
+      |> control_error!(attrs, slots, meta, caller)
+
+      # On a component of the app, `class` may be anything.
+      Classes.check(attrs, caller)
+
+      if function != :field,
+        do: Classes.refuse_scrolling(attrs, {called, inside(control)}, caller)
+
+      icon_says_nothing!(control, called, attrs, children, caller)
+
+      slots =
+        for slot <- slots do
+          {slot_name, attrs, children} = slot_parts(slot)
+          called = "<:#{slot_name}> of #{called}"
+          control = control.slots[String.to_existing_atom(slot_name)]
+
+          control
+          |> Control.problem(called, written(attrs, [], children, drawn_by))
+          |> control_error!(attrs, [], slot_meta(slot), caller)
+
+          Classes.check(attrs, caller)
+          Classes.refuse_scrolling(attrs, {"<:#{slot_name}>", :inside}, caller)
+          put_elem(slot, 3, look_up_icons(attrs, control, called, caller))
+        end
+
+      {look_up_icons(attrs, control, called, caller), slots}
+    else
+      _no_control -> {attrs, slots}
+    end
+  end
+
+  # `<.button><.icon name="trash" /></.button>`, which HEEx would take. The button has no name then.
+  defp icon_says_nothing!(control, called, attrs, [_ | _] = children, caller) do
+    if control.label_between_tags and not List.keymember?(attrs, "label", 0) and
+         Enum.all?(children, &icon?/1) do
+      directive_error!(
+        children |> hd() |> elem(4),
+        caller,
+        "a #{called} with an icon alone needs a label, which screen readers say and the tooltip " <>
+          ~s(shows: <.button icon="trash" label="Delete" size="icon" />)
       )
     end
   end
 
-  defp component_call(:local_component, name, attrs, children, slots, caller) do
-    function = compile_time_atom(name)
-    module = caller.module
+  defp icon_says_nothing!(_control, _called, _attrs, [], _caller), do: :ok
 
-    quote do
-      unquote(module).unquote(function)(
-        Hob.Template.Component.assigns(
-          unquote(compile_attrs(attrs, caller)),
-          List.flatten(unquote(children)),
-          unquote(slots)
-        )
+  defp icon?({:self_close, type, name, _attrs, _meta})
+       when type in [:local_component, :remote_component],
+       do: name == "icon" or String.ends_with?(name, ".icon")
+
+  defp icon?(_node), do: false
+
+  defp look_up_icons(attrs, control, called, caller) do
+    one_icon!(attrs, control, called, caller)
+    Enum.map(attrs, &look_up_icon(&1, control, caller))
+  end
+
+  # Elixir refuses such a call too, but only after what is said here of the other function's attributes.
+  defp twice!(:local_component, function, meta, caller) do
+    if caller.module && Module.open?(caller.module) &&
+         Module.defines?(caller.module, {function, 1}) do
+      [{_kind, module} | _others] = Macro.Env.lookup_import(caller, {function, 1})
+
+      directive_error!(
+        meta,
+        caller,
+        "both this module and its import of #{inspect(module)} have #{function}/1. For your own write " <>
+          "import #{inspect(module)}, except: [#{function}: 1]"
       )
     end
+  end
+
+  defp twice!(:remote_component, _function, _meta, _caller), do: :ok
+
+  defp one_icon!(attrs, control, called, caller) do
+    names = names(control.icons ++ control.icon_files)
+
+    with [{one, _, _}, {other, _, meta} | _] <- Enum.filter(attrs, &(elem(&1, 0) in names)) do
+      directive_error!(meta, caller, "a #{called} has both #{one} and #{other}; give it one")
+    end
+  end
+
+  # An icon whose name stands in the template is a part of the compiled module.
+  defp look_up_icon({name, value, _meta} = attr, control, caller) do
+    cond do
+      name in names(control.icons) -> named_icon(attr, literal(value), control, caller)
+      name in names(control.icon_files) -> icon_file(attr, literal(value), caller)
+      true -> attr
+    end
+  end
+
+  defp names(attributes), do: attributes |> List.flatten() |> Enum.map(&Atom.to_string/1)
+
+  defp named_icon(attr, :error, _control, _caller), do: attr
+
+  defp named_icon(attr, {:ok, text}, _control, caller) when is_binary(text),
+    do: icon!(attr, Hob.Icon.fetch(text), caller)
+
+  defp named_icon({name, _value, meta} = attr, {:ok, other}, control, caller) do
+    if other == nil and name not in names(control.required),
+      do: attr,
+      else:
+        directive_error!(
+          meta,
+          caller,
+          "the name of an icon is a text; it is #{Hob.ValueKind.name(other)}"
+        )
+  end
+
+  defp icon_file(attr, {:ok, nil}, _caller), do: attr
+
+  defp icon_file(attr, {:ok, path}, caller) when is_binary(path),
+    do: icon!(attr, Hob.Icon.read_in(path, caller), caller)
+
+  defp icon_file({name, _value, meta}, _not_a_path, caller) do
+    directive_error!(
+      meta,
+      caller,
+      "#{name} takes a path that stands in the template, as in " <>
+        "#{name}=\"priv/icons/logo.svg\": the file is read while the app is compiled"
+    )
+  end
+
+  defp icon!({name, _value, meta}, {:ok, icon}, _caller),
+    do: {name, {:quoted, Macro.escape(icon)}, meta}
+
+  defp icon!({_name, _value, meta}, {:error, message}, caller),
+    do: directive_error!(meta, caller, message)
+
+  defp literal({:string, text, _meta}), do: {:ok, text}
+  # `<.icon name />`
+  defp literal(nil), do: {:ok, true}
+
+  defp literal({:expr, code, _meta}) do
+    case Code.string_to_quoted(code) do
+      {:ok, value} when is_binary(value) or is_atom(value) or is_number(value) -> {:ok, value}
+      _an_expression -> :error
+    end
+  end
+
+  defp literal(_no_text), do: :error
+
+  # Where something that should scroll can stand in a control.
+  defp inside(control) do
+    cond do
+      :reveal in control.attributes ->
+        :scrolls
+
+      control.slots != [] or (control.inside != :none and not control.label_between_tags) ->
+        :inside
+
+      true ->
+        nil
+    end
+  end
+
+  defp control_error!(nil, _attrs, _slots, _meta, _caller), do: :ok
+
+  defp control_error!({where, message}, attrs, slots, meta, caller) do
+    at =
+      case where do
+        {:attribute, name} ->
+          attrs |> List.keyfind(name, 0) |> elem(2)
+
+        {:slot, name} ->
+          slots |> Enum.filter(&(slot_name(&1) == name)) |> List.last() |> slot_meta()
+
+        nil ->
+          meta
+      end
+
+    directive_error!(at, caller, message)
+  end
+
+  # What the template says in any case, whatever the assigns are, is told apart from what it may say.
+  defp written(attrs, slots, children, drawn_by) do
+    # `compile_attrs/2` has the words for directives and for `{...}`.
+    attrs = for {name, _, _} = attr <- attrs, is_binary(name), not directive?(name), do: attr
+    always = for slot <- slots, always?(slot), do: slot_name(slot)
+
+    %{
+      drawn_by: drawn_by,
+      attributes: for({name, _value, _meta} <- attrs, do: name),
+      fixed: for({name, value, _meta} <- attrs, fixed?(value), do: name),
+      slots: Enum.map(slots, &slot_name/1),
+      twice: always -- Enum.uniq(always),
+      inside?: children != [],
+      text?: Enum.any?(children, &match?({:text, _text, _meta}, &1)),
+      element?: Enum.any?(children, &(lowercase?(&1) and always?(&1)))
+    }
+  end
+
+  defp directive?(":" <> _name), do: true
+  defp directive?(_name), do: false
+
+  # A literal, and neither nil nor the empty text, which count as not written.
+  defp fixed?(nil), do: true
+  defp fixed?({:string, text, _meta}), do: text != ""
+
+  defp fixed?({:expr, code, _meta}) do
+    case Code.string_to_quoted(code, emit_warnings: false) do
+      {:ok, value} -> value not in [nil, ""] and Macro.quoted_literal?(value)
+      {:error, _told_when_it_is_compiled} -> false
+    end
+  end
+
+  defp fixed?(_key), do: false
+
+  defp lowercase?({:block, :tag, name, _attrs, _children, _meta, _close_meta}),
+    do: name != "template"
+
+  defp lowercase?({:self_close, :tag, name, _attrs, _meta}), do: name != "template"
+  defp lowercase?(_node), do: false
+
+  defp always?({:block, _type, _name, attrs, _children, _meta, _close_meta}), do: always?(attrs)
+  defp always?({:self_close, _type, _name, attrs, _meta}), do: always?(attrs)
+
+  defp always?(attrs),
+    do: not Enum.any?(attrs, fn {name, _value, _meta} -> name in @directives end)
+
+  defp slot_name(slot), do: slot |> slot_parts() |> elem(0)
+
+  defp name(:local_component, name), do: "." <> name
+  defp name(:remote_component, name), do: name
+
+  # What stands before the function's name, the function, and the controls of its module, if it has any.
+  defp controls(:local_component, name, caller) do
+    function = compile_time_atom(name)
+
+    with [{_kind, module} | _others] <- Macro.Env.lookup_import(caller, {function, 1}),
+         do: {".", function, controls_of(module)}
+  end
+
+  defp controls(:remote_component, name, caller) do
+    {module, function} = remote_component_target(name, caller)
+    controls = if module != caller.module, do: controls_of(module)
+
+    # The template has to be compiled again when they change.
+    if controls, do: remote_component_target(name, %{caller | function: nil})
+    {String.replace_suffix(name, Atom.to_string(function), ""), function, controls}
+  end
+
+  defp controls_of(module) do
+    with {:module, _module} <- Code.ensure_compiled(module),
+         true <- function_exported?(module, :__controls__, 0),
+         do: module.__controls__(),
+         else: (_no_controls -> nil)
   end
 
   # A slot entry with `:if`, `:else` or `:for` contributes zero or more entries, so the
@@ -614,7 +1274,7 @@ defmodule Hob.Template do
             {unquote(compile_time_atom(name)),
              %Hob.Template.Component.Slot{
                attrs: unquote(compile_attrs(attrs, caller)),
-               children: List.flatten(unquote(compile_children(children, caller)))
+               children: unquote(flat_children(children, :nothing, caller))
              }}
           end
 
@@ -650,6 +1310,9 @@ defmodule Hob.Template do
     |> Macro.expand(caller)
   end
 
+  defp slot_meta({:block, :slot, _name, _attrs, _children, meta, _close_meta}), do: meta
+  defp slot_meta({:self_close, :slot, _name, _attrs, meta}), do: meta
+
   defp slot_node?({:self_close, :slot, _name, _attrs, _meta}), do: true
   defp slot_node?({:block, :slot, _name, _attrs, _children, _open_meta, _close_meta}), do: true
   defp slot_node?(_node), do: false
@@ -667,7 +1330,11 @@ defmodule Hob.Template do
           if String.starts_with?(name, "ui_") do
             "native component tag <#{name}> is internal; use #{component_builder(name)}"
           else
-            "unsupported Hob tag <#{name}>"
+            UnknownTag.message(
+              name,
+              ["template" | Map.keys(@primitive_tag_lookup)],
+              Events.drawn_by(caller)
+            )
           end
 
         raise CompileError,
@@ -703,8 +1370,40 @@ defmodule Hob.Template do
     end
   end
 
+  # The names are known here, so a wrong one never gets as far as a window.
+  defp compile_tag_attrs(tag, meta, attrs, caller) do
+    type = tag_atom(tag, caller, meta)
+    compiled = attrs |> compile_attrs(caller) |> normalize_class_attr()
+    Classes.check(attrs, caller)
+    unless tag in @containers, do: Classes.refuse_scrolling(attrs, {"<#{tag}>", nil}, caller)
+    drawn_by = Events.drawn_by(caller)
+
+    for {name, _value, attr_meta} <- attrs,
+        message = Hob.Schema.unknown_attribute(type, name, drawn_by),
+        do: directive_error!(attr_meta, caller, message)
+
+    compiled
+  end
+
   defp compile_attrs(attrs, caller) do
     validate_unique_attrs!(attrs, caller)
+
+    for {:root, _value, meta} <- attrs do
+      directive_error!(
+        meta,
+        caller,
+        "~HOB doesn't take {...} among the attributes; write each one, as in id={@id}"
+      )
+    end
+
+    for {":let", _value, meta} <- attrs do
+      directive_error!(
+        meta,
+        caller,
+        "hob has no :let. What stands in a slot sees the variables around it. A component that has to " <>
+          "give something back takes a function: row={fn item -> ~HOB\"...\" end}"
+      )
+    end
 
     for {":" <> _ = name, _value, meta} <- attrs do
       directive_error!(
@@ -716,9 +1415,8 @@ defmodule Hob.Template do
 
     attrs
     |> Enum.map(fn {name, value, _meta} ->
-      {attr_atom(to_string(name)), compile_attr_value(value)}
+      {attr_atom(to_string(name)), compile_attr_value(value, caller)}
     end)
-    |> normalize_class_attr()
   end
 
   defp validate_unique_attrs!(attrs, caller) do
@@ -740,11 +1438,11 @@ defmodule Hob.Template do
   defp meta_line(meta, fallback) when is_list(meta), do: Keyword.get(meta, :line, fallback)
   defp meta_line(_meta, fallback), do: fallback
 
+  # On an element, where it has the same outcome as when it is drawn. What a component is given is its own.
   defp normalize_class_attr(attrs) do
     case Keyword.fetch(attrs, :class) do
       {:ok, class} when is_binary(class) ->
         %{style: style, unknown: unknown} = Hob.Tailwind.normalize(class)
-        :ok = Hob.Tailwind.handle_unknown!(unknown)
 
         attrs
         |> Keyword.delete(:class)
@@ -759,22 +1457,21 @@ defmodule Hob.Template do
   defp put_style_attr(attrs, []), do: attrs
 
   # Maps and tuples of more than two elements are not literal quoted expressions, so the
-  # normalized style is escaped before it joins the attributes' AST.
-  defp put_style_attr(attrs, style) do
+  # normalized style is escaped before it joins the attributes' AST. What `style=` says wins.
+  defp put_style_attr(attrs, class_style) do
+    class_style = Macro.escape(class_style)
+
     case Keyword.fetch(attrs, :style) do
       :error ->
-        Keyword.put(attrs, :style, Macro.escape(style))
+        Keyword.put(attrs, :style, class_style)
 
-      {:ok, existing} when is_list(existing) ->
-        Keyword.put(attrs, :style, Keyword.merge(existing, Macro.escape(style)))
+      {:ok, style} ->
+        style =
+          if Keyword.keyword?(style),
+            do: Hob.Element.over_class(class_style, style),
+            else: quote(do: Hob.Element.merge_styles(unquote(class_style), unquote(style)))
 
-      {:ok, existing} ->
-        merged =
-          quote do
-            Keyword.merge(unquote(existing), unquote(Macro.escape(style)))
-          end
-
-        Keyword.put(attrs, :style, merged)
+        Keyword.put(attrs, :style, style)
     end
   end
 
@@ -783,13 +1480,16 @@ defmodule Hob.Template do
   defp put_unknown_class_attr(attrs, unknown),
     do: Keyword.put(attrs, :class, Enum.join(unknown, " "))
 
-  defp compile_attr_value({:string, value, _meta}), do: value
-  defp compile_attr_value({:quoted, ast}), do: ast
+  # `<UI.input multiline />`
+  defp compile_attr_value(nil, _caller), do: true
+  defp compile_attr_value({:string, value, _meta}, _caller), do: value
+  defp compile_attr_value({:quoted, ast}, _caller), do: ast
+  defp compile_attr_value({:expr, expr, meta}, caller), do: expression!(expr, meta, caller)
 
-  defp compile_attr_value({:expr, expr, meta}) do
-    Code.string_to_quoted!(expr, line: meta.line, column: meta.column)
-  end
+  # A comment leaves two texts where it stood. In a `<div>` they would be drawn apart.
+  defp join_texts([{:text, left, meta}, {:text, right, _meta} | rest]),
+    do: join_texts([{:text, left <> right, meta} | rest])
 
-  defp blank_text?({:text, text, _meta}), do: String.trim(text) == ""
-  defp blank_text?(_node), do: false
+  defp join_texts([node | rest]), do: [node | join_texts(rest)]
+  defp join_texts([]), do: []
 end

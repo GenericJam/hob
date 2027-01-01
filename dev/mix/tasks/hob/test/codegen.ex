@@ -9,14 +9,16 @@ defmodule Mix.Tasks.Hob.Test.Codegen do
     Mix.Task.run("rustq.gen")
     Mix.Task.run("compile")
     Code.require_file("test/test_helper.exs")
+    # A `mix test --only native` before this one, in the same VM, leaves its filters behind.
+    ExUnit.configure(include: [], exclude: [])
 
     "test/**/*_test.exs"
     |> Path.wildcard()
     |> Enum.each(&Code.require_file/1)
 
     case ExUnit.run() do
-      %{failures: 0} -> :ok
-      results -> Mix.raise("codegen tests failed: #{inspect(results)}")
+      %{failures: 0, total: total, excluded: excluded} when total > excluded -> :ok
+      results -> Mix.raise("codegen tests failed, or none ran: #{inspect(results)}")
     end
   end
 end

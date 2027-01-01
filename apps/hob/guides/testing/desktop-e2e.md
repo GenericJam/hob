@@ -27,7 +27,7 @@ Use the platform-aware Mix task rather than assembling environment variables by
 hand:
 
 ```sh
-mix hob.test.e2e apps/hob_native/test/e2e/hob/native/motion_test.exs
+mix hob.test.e2e apps/hob_native/test/e2e/hob/native/scroll_test.exs
 mix hob.test.e2e apps/hob_native/test/e2e/hob/native
 ```
 
@@ -56,8 +56,16 @@ E2E, ordinary ExUnit again, and deterministic native ExUnit again.
 Install the Linux desktop-test dependencies with:
 
 ```bash
-sudo apt-get install xvfb xdotool libxkbcommon-dev libxkbcommon-x11-dev
+sudo apt-get install xvfb xdotool libxkbcommon-dev libxkbcommon-x11-dev \
+  dbus-x11 mesa-vulkan-drivers at-spi2-core
 ```
+
+Without `at-spi2-core` the tests of what screen readers are told are skipped.
+
+`mix hob.test.e2e --group windows` runs one of the groups the whole suite is made of, and
+`HOB_E2E_VIDEO=DIR` records the screen of each, with the time in the picture (it needs `ffmpeg`).
+GitHub runs all groups for every pull request that touches code; when a test fails, the run has the
+log and the video.
 
 The orchestrator is preferred, but the underlying ExUnit command is:
 

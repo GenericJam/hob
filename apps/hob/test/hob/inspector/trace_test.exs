@@ -6,6 +6,7 @@ defmodule Hob.Inspector.TraceTest do
   alias Hob.Inspector.{Client, Flow, Trace}
 
   @moduletag :capture_log
+  @moduletag :tmp_dir
 
   @png <<137, 80, 78, 71, 13, 10, 26, 10, "trace-test">>
 
@@ -171,12 +172,7 @@ defmodule Hob.Inspector.TraceTest do
     # As an app generates it: random hex after a prefix.
     :persistent_term.put({FormDisplay, :draft}, "draft-426aec762192fb0d1f0f8e089eedc504")
 
-    # Expanded as the trace reports it (`c:/Users/...` rather than `C:\Users\...` on Windows).
-    dir =
-      Path.join(System.tmp_dir!(), "hob-trace-test-#{System.unique_integer([:positive])}")
-      |> Path.expand()
-
-    on_exit(fn -> File.rm_rf(dir) end)
+    dir = context.tmp_dir
 
     if context[:endpoint] do
       file = Path.join(dir, "endpoint.json")
@@ -681,9 +677,11 @@ defmodule Hob.Inspector.TraceTest do
         "Process.flag(:trap_exit, true); send(:trace_test_owner, {:evaluating, self()}); " <>
           "Process.sleep(:infinity)"
 
+      # The first step has a limit of its own: on a slow machine it can take longer than the one
+      # the stuck step is stopped at.
       stuck =
         flow!([
-          %{"cmd" => "check", "args" => %{"target" => "agree"}},
+          %{"cmd" => "check", "args" => %{"target" => "agree", "timeout" => 60_000}},
           %{"cmd" => "eval", "args" => %{"code" => code}},
           %{"cmd" => "check", "args" => %{"target" => "agree"}}
         ])
@@ -1165,6 +1163,47 @@ defmodule Hob.Inspector.TraceTest do
         content = File.read!(file)
         refute content =~ "ultra-secret-value", "#{file} leaked top-level run_flow secret"
         refute content =~ "nested-secret-value", "#{file} leaked nested secret"
+      end
+    end
+
+    test "a secret the application logs or answers with is masked, and nothing of the trace itself",
+         %{secret_runtime: runtime, secret_dir: dir} do
+      # "step" and "failure" are also words of the trace and the report.
+      for secret <- ["hunter2\"x", "step", "failure"] do
+        code = """
+        require Logger
+        Logger.error("no user " <> Hob.Inspector.assigns(runtime).password)
+        %{Hob.Inspector.assigns(runtime).password => 1}
+        """
+
+        flow = %{
+          "name" => "login",
+          "steps" => [
+            %{"cmd" => "fill", "args" => %{"target" => "password", "secret" => "password"}},
+            %{"cmd" => "eval", "args" => %{"code" => code}}
+          ],
+          "trace" => Path.join(dir, "inner"),
+          "screenshots" => false,
+          "secrets" => %{"password" => secret}
+        }
+
+        {:ok, trace} = Trace.start(runtime, path: Path.join(dir, "outer"), screenshots: false)
+        report = Trace.run(trace, "run_flow", flow)
+        Trace.stop(trace)
+
+        assert %{passed: false, failed: nil, executed: 2, health: %{findings: [finding]}} = report
+        assert finding.level == "failure"
+        assert finding.message =~ "no user [masked]"
+
+        assert {:ok, %{steps: [fill, eval]}} = Trace.read(Path.join(dir, "inner"))
+        assert fill["args"] == %{"target" => "password", "secret" => "password"}
+        assert [%{"message" => "no user [masked]"}] = eval["logs"]
+        refute inspect(eval["result"]) =~ secret
+
+        assert {:ok, %{steps: [%{"logs" => [log], "cmd" => "run_flow"}]}} =
+                 Trace.read(Path.join(dir, "outer"))
+
+        assert log["message"] == "no user [masked]"
       end
     end
 

@@ -12,7 +12,9 @@ defmodule Hob.Color do
 
   @type rgb :: {:rgb, 0x000000..0xFFFFFF}
   @type rgba :: {:rgba, 0x00000000..0xFFFFFFFF}
-  @type t :: rgb() | rgba()
+  @typedoc "A colour of `Hob.Theme` by its name, with its opacity in percent."
+  @type theme :: {:theme, Hob.Theme.color(), 0..100}
+  @type t :: rgb() | rgba() | theme()
 
   @doc "Builds an opaque RGB literal from three or six hexadecimal digits."
   defmacro sigil_RGB({:<<>>, _meta, [literal]}, modifiers)

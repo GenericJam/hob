@@ -1,6 +1,8 @@
 defmodule Hob.UI.ComponentsTest do
   use ExUnit.Case, async: true
 
+  import Hob.Template, only: [sigil_HOB: 2]
+
   alias Hob.Element
   alias Hob.Element.RefusedError
   alias Hob.Event.Tag
@@ -35,6 +37,27 @@ defmodule Hob.UI.ComponentsTest do
              })
 
     assert copy[:clipboard_text] == "value"
+  end
+
+  test "take @name from the assigns, in attributes, children and slots" do
+    assigns = %{label: "Save", changed?: false, open: true, actions: ["Copy", "Paste"]}
+
+    template = ~HOB"""
+    <div>
+      <UI.button id="save" label={@label} disabled={not @changed?} phx-click="save" />
+      <Overlay.dropdown_menu id="menu" label={@label} open={@open} phx-select="chosen">
+        <:trigger>{@label}</:trigger>
+        <:item :for={action <- @actions} value={action} disabled={not @changed?}>{action}</:item>
+      </Overlay.dropdown_menu>
+    </div>
+    """
+
+    assert %{children: [button, menu]} = Element.to_payload(template)
+    assert %{label: "Save", disabled: true} = button.attrs
+    assert menu.attrs.open
+    assert [%{children: ["Save"]}, copy, paste] = menu.children
+    assert %{attrs: %{label: "Copy", value: "Copy", disabled: true}} = copy
+    assert %{attrs: %{label: "Paste", value: "Paste", disabled: true}} = paste
   end
 
   test "builds bounded edge fades with closed edge values" do
@@ -196,10 +219,10 @@ defmodule Hob.UI.ComponentsTest do
 
   test "a control takes any term as the tag of its events" do
     input = UI.input(%{id: "name", label: "Name", value: "", on_change: {:name, <<255>>}})
-    assert Tag.decode(Tree.encode(input).attrs[:"phx-change"]) == {:name, <<255>>}
+    assert Tag.decode(Tree.encode(input).attrs[:"phx-change"]) == {:change, {:name, <<255>>}}
 
     button = UI.button(%{id: "save", label: "Save", on_click: :save})
-    assert Tag.decode(Tree.encode(button).attrs[:"phx-click"]) == :save
+    assert Tag.decode(Tree.encode(button).attrs[:"phx-click"]) == {:click, :save}
 
     item = UI.tree_item(%{id: "one", children: [%Element{type: :text, children: ["One"]}]})
 
@@ -207,11 +230,20 @@ defmodule Hob.UI.ComponentsTest do
       id: "tree",
       label: "Tree",
       on_change: :pick,
-      "phx-toggle": "toggle",
+      on_toggle: :fold,
       children: [item]
     }
 
     assert %Element{type: :ui_tree} = UI.tree(tree)
+  end
+
+  # What an element can send and a window can't hear is refused, so a new event that is missing
+  # in `Hob.Event.Tag` would be found out by the first app that asks for it.
+  test "a Hob.Window has an attribute for every event" do
+    components = Hob.Schema.components() ++ Hob.Components.Schema.components()
+    native = components |> Enum.flat_map(&Keyword.values(&1.events)) |> Enum.uniq()
+
+    assert Enum.sort(native) == Enum.sort(Keyword.values(Tag.names()))
   end
 
   test "a slot, which sends no events, takes no tag" do
@@ -244,18 +276,18 @@ defmodule Hob.UI.ComponentsTest do
     input = %{id: "name", label: "Name", value: "", on_change: :name}
 
     refused = [
-      {fn -> UI.input(Map.put(input, :on_submit, "secret")) end,
-       "on_submit on a ui_input: a Hob.Window hears of on_click and on_change only"},
+      {fn -> UI.input(Map.put(input, :on_toggle, "secret")) end,
+       "on_toggle on a ui_input: that element never sends it"},
       {fn -> UI.input(Map.put(input, :"phx-scroll", "secret")) end,
        "phx-scroll on a ui_input: that element never sends it"},
       {fn -> UI.button(%{id: "save", label: "Save", on_press: "secret"}) end,
-       "on_press on a ui_button: a Hob.Window hears of on_click and on_change only"},
+       "on_press on a ui_button: a Hob.Window has no event of that name"},
       {fn -> UI.input(Map.delete(input, :on_change)) end,
        "ui_input requires phx-change, or on_change in a Hob.Window"},
       {fn -> UI.tree(%{id: "files", label: "Files", on_change: :file}) end,
-       "ui_tree requires phx-toggle, which a Hob.Window doesn't hear of yet"},
+       "ui_tree requires phx-toggle, or on_toggle in a Hob.Window"},
       {fn -> UI.virtual_list(%{id: "rows", label: "Rows", total_count: 9}) end,
-       "ui_virtual_list requires phx-range, which a Hob.Window doesn't hear of yet"}
+       "ui_virtual_list requires phx-range, or on_range in a Hob.Window"}
     ]
 
     for {build, message} <- refused, do: assert_raise(RefusedError, message, build)
@@ -264,15 +296,28 @@ defmodule Hob.UI.ComponentsTest do
   test "a Hob.Window refuses a control that would look alive and do nothing" do
     slot = &%Slot{attrs: &1, children: ["Open"]}
     menu = %{id: "menu", label: "Menu", open: true, on_change: :open, trigger: [slot.([])]}
+    overlay = %{id: "over", open: false, content: [slot.([])]}
     input = %{id: "note", label: "Note", value: "", on_change: :note, multiline: true}
 
     refused = [
       {Overlay.dropdown_menu(Map.put(menu, :item, [slot.(value: "a")])),
-       ~r/an item of a ui_dropdown_menu: .*phx-select/},
-      {UI.drop_target(%{id: "drop"}), ~r/a ui_drop_target: .*phx-drop/},
+       ~r/an item of a ui_dropdown_menu that has no on_select/},
+      {Overlay.dropdown_menu(
+         %{menu | on_change: nil}
+         |> Map.merge(%{item: [slot.(value: "a")], on_select: :do})
+       ), ~r/the trigger of a ui_dropdown_menu that has no on_change: it would never open/},
+      {Overlay.popover(Map.merge(overlay, %{label: "More", trigger: [slot.([])]})),
+       ~r/the trigger of a ui_popover that has no on_change/},
+      {Overlay.dialog(Map.merge(overlay, %{title: "Sure?", trigger: [slot.([])]})),
+       ~r/the trigger of a ui_dialog that has no on_change/},
+      {UI.drop_target(%{id: "drop"}), ~r/a ui_drop_target that has no on_drop/},
       {UI.button(%{id: "copy", label: "Copy", clipboard_text: "secret"}),
-       ~r/^clipboard_text on a ui_button: it is copied with phx-clipboard-write/},
-      {UI.input(input), ~r/multiline on a ui_input: Enter .*submit_policy="newline"/}
+       ~r/^clipboard_text on a ui_button that has no on_copy/},
+      {UI.button(%{id: "copy", label: "Copy", on_copy: "secret"}), ~r/without clipboard_text/},
+      {UI.input(input),
+       ~r/multiline on a ui_input that has no on_submit: .*submit_policy="newline"/},
+      {UI.input(Map.merge(input, %{on_submit: :send, submit_policy: "newline"})),
+       ~r/on_submit on a ui_input with submit_policy="newline": .*never submits/}
     ]
 
     for {element, message} <- refused do
@@ -282,28 +327,36 @@ defmodule Hob.UI.ComponentsTest do
 
     for element <- [
           Overlay.dropdown_menu(Map.put(menu, :item, [slot.(value: "a", disabled: true)])),
+          Overlay.dropdown_menu(Map.merge(menu, %{item: [slot.(value: "a")], on_select: :do})),
+          # Nothing to click that would open it.
+          Overlay.dialog(Map.put(overlay, :title, "Sure?")),
+          UI.input(Map.put(input, :on_submit, :send)),
           UI.input(Map.put(input, :submit_policy, "newline")),
           UI.input(Map.put(input, :newlines, false)),
           UI.input(Map.delete(input, :multiline)),
-          UI.button(%{id: "copy", label: "Copy"})
+          UI.button(%{id: "copy", label: "Copy"}),
+          UI.button(%{id: "copy", label: "Copy", clipboard_text: "a", on_copy: :copied}),
+          UI.drop_target(%{id: "drop", on_drop: :files})
         ],
         do: assert(%{type: _type} = Tree.encode(element))
   end
 
   test "validates schema-backed component attributes before native rendering" do
-    assert_raise ArgumentError, ~r/ui_button :label must be a non-empty string; got: 42/, fn ->
-      UI.button(%{id: "save", label: 42})
-    end
+    assert_raise ArgumentError,
+                 ~r/ui_button :label must be a non-empty string; it is an integer/,
+                 fn ->
+                   UI.button(%{id: "save", label: 42})
+                 end
 
-    assert_raise ArgumentError, ~r/ui_button :variant must be one of .*got: "loud"/, fn ->
+    assert_raise ArgumentError, ~r/ui_button :variant must be one of .*it is text/, fn ->
       UI.button(%{id: "save", label: "Save", variant: "loud"})
     end
 
-    assert_raise ArgumentError, ~r/ui_checkbox :checked must be a boolean; got: "yes"/, fn ->
+    assert_raise ArgumentError, ~r/ui_checkbox :checked must be a boolean; it is text/, fn ->
       UI.checkbox(%{id: "remember", label: "Remember me", checked: "yes"})
     end
 
-    assert_raise ArgumentError, ~r/ui_input :value must be a string; got: 7/, fn ->
+    assert_raise ArgumentError, ~r/ui_input :value must be a string; it is an integer/, fn ->
       UI.input(%{id: "name", label: "Name", value: 7})
     end
 
@@ -452,7 +505,7 @@ defmodule Hob.UI.ComponentsTest do
     end
 
     assert_raise ArgumentError,
-                 ~r/ui_input :phx-change must be a non-empty string; got: ""/,
+                 ~r/ui_input :phx-change must be a non-empty string; it is empty text/,
                  fn ->
                    UI.input(%{"phx-change": "", id: "name", label: "Name", value: "Ada"})
                  end

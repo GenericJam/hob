@@ -8,6 +8,8 @@ defmodule Hob.Schema do
   alias Hob.Schema.Registry
   alias Hob.Schema.Resource
   alias Hob.Schema.Style
+  alias Hob.Schema.UnknownAttribute
+  alias Hob.Template.Events
 
   Code.ensure_compiled!(Docs)
   Code.ensure_compiled!(Extension)
@@ -120,6 +122,36 @@ defmodule Hob.Schema do
          ]}
     },
     %Style{
+      name: :align_self,
+      field: :align_self,
+      type: :atom_string,
+      render:
+        {:enum_methods,
+         [
+           {"start", :self_start},
+           {"end", :self_end},
+           {"center", :self_center},
+           {"baseline", :self_baseline},
+           {"stretch", :self_stretch}
+         ]}
+    },
+    %Style{
+      name: :align_content,
+      field: :align_content,
+      type: :atom_string,
+      render:
+        {:enum_methods,
+         [
+           {"start", :content_start},
+           {"end", :content_end},
+           {"center", :content_center},
+           {"between", :content_between},
+           {"around", :content_around},
+           {"evenly", :content_evenly},
+           {"stretch", :content_stretch}
+         ]}
+    },
+    %Style{
       name: :justify_content,
       field: :justify_content,
       type: :atom_string,
@@ -133,6 +165,42 @@ defmodule Hob.Schema do
            {"around", :justify_around},
            {"evenly", :justify_evenly}
          ]}
+    },
+    %Style{
+      name: :grid_columns,
+      field: :grid_columns,
+      type: :count,
+      render: {:option_method, :grid_cols, :count}
+    },
+    %Style{
+      name: :grid_rows,
+      field: :grid_rows,
+      type: :count,
+      render: {:option_method, :grid_rows, :count}
+    },
+    %Style{
+      name: :grid_column_span,
+      field: :grid_column_span,
+      type: :count,
+      render: {:option_method, :col_span, :count}
+    },
+    %Style{
+      name: :grid_column_span_full,
+      field: :grid_column_span_full,
+      type: {:atom_eq, true},
+      render: {:if_true, :col_span_full}
+    },
+    %Style{
+      name: :grid_row_span,
+      field: :grid_row_span,
+      type: :count,
+      render: {:option_method, :row_span, :count}
+    },
+    %Style{
+      name: :grid_row_span_full,
+      field: :grid_row_span_full,
+      type: {:atom_eq, true},
+      render: {:if_true, :row_span_full}
     },
     %Style{
       name: :flex_wrap,
@@ -160,6 +228,19 @@ defmodule Hob.Schema do
       type: :atom_string,
       render: {:enum_methods, [{"hidden", :overflow_hidden}]}
     },
+    # `:scroll` of these three is the container's (`element::render_container_primitive`).
+    %Style{
+      name: :overflow_x,
+      field: :overflow_x,
+      type: :atom_string,
+      render: {:enum_methods, [{"hidden", :overflow_x_hidden}]}
+    },
+    %Style{
+      name: :overflow_y,
+      field: :overflow_y,
+      type: :atom_string,
+      render: {:enum_methods, [{"hidden", :overflow_y_hidden}]}
+    },
     %Style{
       name: :white_space,
       field: :white_space,
@@ -179,7 +260,12 @@ defmodule Hob.Schema do
       render:
         {:enum_methods, [{"left", :text_left}, {"center", :text_center}, {"right", :text_right}]}
     },
-    %Style{name: :truncate, field: :truncate, type: {:atom_eq, true}, render: :truncate_if_true},
+    %Style{
+      name: :truncate,
+      field: :truncate,
+      type: {:atom_eq, true},
+      render: {:if_true, :truncate}
+    },
     %Style{
       name: :cursor,
       field: :cursor,
@@ -191,7 +277,25 @@ defmodule Hob.Schema do
            {"pointer", :cursor_pointer},
            {"text", :cursor_text},
            {"move", :cursor_move},
-           {"not_allowed", :cursor_not_allowed}
+           {"not_allowed", :cursor_not_allowed},
+           {"grab", :cursor_grab},
+           {"grabbing", :cursor_grabbing},
+           {"crosshair", :cursor_crosshair},
+           {"copy", :cursor_copy},
+           {"alias", :cursor_alias},
+           {"context_menu", :cursor_context_menu},
+           {"no_drop", :cursor_no_drop},
+           {"vertical_text", :cursor_vertical_text},
+           {"col_resize", :cursor_col_resize},
+           {"row_resize", :cursor_row_resize},
+           {"n_resize", :cursor_n_resize},
+           {"e_resize", :cursor_e_resize},
+           {"s_resize", :cursor_s_resize},
+           {"w_resize", :cursor_w_resize},
+           {"ew_resize", :cursor_ew_resize},
+           {"ns_resize", :cursor_ns_resize},
+           {"nesw_resize", :cursor_nesw_resize},
+           {"nwse_resize", :cursor_nwse_resize}
          ]}
     },
     %Style{
@@ -209,7 +313,7 @@ defmodule Hob.Schema do
     %Style{
       name: :font_size,
       field: :font_size,
-      type: :px,
+      type: :text_size,
       render: {:option_method, :text_size, :px}
     },
     %Style{
@@ -219,6 +323,8 @@ defmodule Hob.Schema do
       render:
         {:enum_values, :font_weight,
          [
+           {"thin", [:gpui, :FontWeight, :THIN]},
+           {"extra_light", [:gpui, :FontWeight, :EXTRA_LIGHT]},
            {"light", [:gpui, :FontWeight, :LIGHT]},
            {"normal", [:gpui, :FontWeight, :NORMAL]},
            {"medium", [:gpui, :FontWeight, :MEDIUM]},
@@ -235,10 +341,36 @@ defmodule Hob.Schema do
       render: {:enum_methods, [{"tabular_nums", :tabular_nums}, {"normal", :normal_nums}]}
     },
     %Style{
+      name: :font_style,
+      field: :font_style,
+      type: :atom_string,
+      render: {:enum_methods, [{"italic", :italic}, {"normal", :not_italic}]}
+    },
+    # One line at a time, as in CSS. The methods are ours (`hob_core::style::TextLines`): GPUI keeps two
+    # lines, and has no way to take one away again.
+    %Style{
+      name: :text_decoration,
+      field: :text_decoration,
+      type: :atom_string,
+      render:
+        {:enum_methods,
+         [
+           {"underline", :underlined},
+           {"line_through", :struck_through},
+           {"none", :without_lines}
+         ]}
+    },
+    %Style{
       name: :line_height,
       field: :line_height,
       type: :px,
       render: {:option_method, :line_height, :px}
+    },
+    %Style{
+      name: :line_clamp,
+      field: :line_clamp,
+      type: :count,
+      render: {:option_method, :clamped_lines, :count}
     },
     %Style{
       name: :opacity,
@@ -276,27 +408,47 @@ defmodule Hob.Schema do
       type: :px,
       render: {:option_method, :pl, :px}
     },
-    %Style{name: :margin, field: :margin, type: :px, render: {:option_method, :m, :px}},
-    %Style{name: :margin_x, field: :margin_x, type: :px, render: {:option_method, :mx, :px}},
-    %Style{name: :margin_y, field: :margin_y, type: :px, render: {:option_method, :my, :px}},
-    %Style{name: :margin_top, field: :margin_top, type: :px, render: {:option_method, :mt, :px}},
+    %Style{
+      name: :margin,
+      field: :margin,
+      type: :position_length,
+      render: {:option_method, :m, :position_length}
+    },
+    %Style{
+      name: :margin_x,
+      field: :margin_x,
+      type: :position_length,
+      render: {:option_method, :mx, :position_length}
+    },
+    %Style{
+      name: :margin_y,
+      field: :margin_y,
+      type: :position_length,
+      render: {:option_method, :my, :position_length}
+    },
+    %Style{
+      name: :margin_top,
+      field: :margin_top,
+      type: :position_length,
+      render: {:option_method, :mt, :position_length}
+    },
     %Style{
       name: :margin_right,
       field: :margin_right,
-      type: :px,
-      render: {:option_method, :mr, :px}
+      type: :position_length,
+      render: {:option_method, :mr, :position_length}
     },
     %Style{
       name: :margin_bottom,
       field: :margin_bottom,
-      type: :px,
-      render: {:option_method, :mb, :px}
+      type: :position_length,
+      render: {:option_method, :mb, :position_length}
     },
     %Style{
       name: :margin_left,
       field: :margin_left,
-      type: :px,
-      render: {:option_method, :ml, :px}
+      type: :position_length,
+      render: {:option_method, :ml, :position_length}
     },
     %Style{name: :width, field: :width, type: :length, render: {:option_method, :w, :length}},
     %Style{name: :height, field: :height, type: :length, render: {:option_method, :h, :length}},
@@ -325,16 +477,114 @@ defmodule Hob.Schema do
       render: {:option_method, :max_h, :length}
     },
     %Style{
+      name: :aspect_ratio,
+      field: :aspect_ratio,
+      type: :number,
+      render: {:option_method, :aspect_ratio, :f32}
+    },
+    %Style{
       name: :border_radius,
       field: :border_radius,
       type: :radius,
       render: {:option_method, :rounded, :px}
+    },
+    # Two corners of a side, then one.
+    %Style{
+      name: :border_radius_top,
+      field: :border_radius_top,
+      type: :radius,
+      render: {:option_method, :rounded_t, :px}
+    },
+    %Style{
+      name: :border_radius_right,
+      field: :border_radius_right,
+      type: :radius,
+      render: {:option_method, :rounded_r, :px}
+    },
+    %Style{
+      name: :border_radius_bottom,
+      field: :border_radius_bottom,
+      type: :radius,
+      render: {:option_method, :rounded_b, :px}
+    },
+    %Style{
+      name: :border_radius_left,
+      field: :border_radius_left,
+      type: :radius,
+      render: {:option_method, :rounded_l, :px}
+    },
+    %Style{
+      name: :border_radius_top_left,
+      field: :border_radius_top_left,
+      type: :radius,
+      render: {:option_method, :rounded_tl, :px}
+    },
+    %Style{
+      name: :border_radius_top_right,
+      field: :border_radius_top_right,
+      type: :radius,
+      render: {:option_method, :rounded_tr, :px}
+    },
+    %Style{
+      name: :border_radius_bottom_right,
+      field: :border_radius_bottom_right,
+      type: :radius,
+      render: {:option_method, :rounded_br, :px}
+    },
+    %Style{
+      name: :border_radius_bottom_left,
+      field: :border_radius_bottom_left,
+      type: :radius,
+      render: {:option_method, :rounded_bl, :px}
     },
     %Style{
       name: :border_width,
       field: :border_width,
       type: :px,
       render: {:option_method, :border, :px}
+    },
+    # A side after the whole, and after both of its kind, whatever their order in the class.
+    %Style{
+      name: :border_x_width,
+      field: :border_x_width,
+      type: :px,
+      render: {:option_method, :border_x, :px}
+    },
+    %Style{
+      name: :border_y_width,
+      field: :border_y_width,
+      type: :px,
+      render: {:option_method, :border_y, :px}
+    },
+    %Style{
+      name: :border_top_width,
+      field: :border_top_width,
+      type: :px,
+      render: {:option_method, :border_t, :px}
+    },
+    %Style{
+      name: :border_right_width,
+      field: :border_right_width,
+      type: :px,
+      render: {:option_method, :border_r, :px}
+    },
+    %Style{
+      name: :border_bottom_width,
+      field: :border_bottom_width,
+      type: :px,
+      render: {:option_method, :border_b, :px}
+    },
+    %Style{
+      name: :border_left_width,
+      field: :border_left_width,
+      type: :px,
+      render: {:option_method, :border_l, :px}
+    },
+    %Style{
+      name: :border_style,
+      field: :border_style,
+      type: :atom_string,
+      render: {:enum_methods, [{"dashed", :border_dashed}]}
     },
     %Style{
       name: :border_color,
@@ -346,7 +596,18 @@ defmodule Hob.Schema do
       name: :shadow,
       field: :shadow,
       type: :atom_string,
-      render: {:enum_methods, [{"none", :shadow_none}]}
+      render:
+        {:enum_methods,
+         [
+           {"none", :shadow_none},
+           {"2xs", :shadow_2xs},
+           {"xs", :shadow_xs},
+           {"sm", :shadow_sm},
+           {"md", :shadow_md},
+           {"lg", :shadow_lg},
+           {"xl", :shadow_xl},
+           {"2xl", :shadow_2xl}
+         ]}
     },
     %Style{
       name: :visibility,
@@ -446,7 +707,7 @@ defmodule Hob.Schema do
 
   def apply_defaults(assigns, tag) when is_map(assigns) do
     defaults(tag)
-    |> Map.merge(assigns)
+    |> Map.merge(text_ids(assigns))
   end
 
   @spec validate_component_assigns!(map(), atom() | Component.t(), [atom()]) :: map()
@@ -459,13 +720,147 @@ defmodule Hob.Schema do
 
   def validate_component_assigns!(assigns, %Component{} = component, extra_attrs)
       when is_map(assigns) and is_list(extra_attrs) do
-    assigns = normalize_event_keys!(assigns, component)
+    assigns = assigns |> text_ids() |> normalize_event_keys!(component)
     validate_known_attrs!(assigns, component, extra_attrs)
     validate_declared_attrs!(assigns, component)
     validate_component_contract!(assigns, component.tag)
     validate_events!(assigns, component)
     validate_required_events!(assigns, component)
     assigns
+  end
+
+  # `id` names any of them for tests and the inspector. The controls check their own attributes.
+  @primitive_attrs for %Component{} = component <- @components,
+                       not String.starts_with?(Atom.to_string(component.tag), "ui_"),
+                       into: %{},
+                       do:
+                         {component.tag,
+                          Map.new(
+                            [id: :string, class: :class, style: :style] ++
+                              component.attrs ++
+                              Enum.map(component.events, fn {_event, name} -> {name, :event} end)
+                          )}
+
+  @doc """
+  The id of an element as the native side, events and tests have it: text. An app may write an
+  integer, as in `id={note.id}`. Any other term is left for the check of the attribute to refuse.
+  """
+  @spec id_text(term()) :: term()
+  def id_text(id) when is_integer(id), do: Integer.to_string(id)
+  def id_text(id), do: id
+
+  # The attributes that hold the id of an element: its own, or that of another one. To their type
+  # they are text like any other.
+  @id_attributes ~w(id parent_id drag_id selected reveal expanded scroll_to selected_column sort_column)a
+
+  @doc "The attributes that hold the id of an element, its own or another one's."
+  @spec id_attributes() :: [atom()]
+  def id_attributes, do: @id_attributes
+
+  @doc "Attributes with every id in them as `id_text/1` has it."
+  @spec text_ids(attrs) :: attrs when attrs: map() | keyword()
+  def text_ids(attrs) when is_map(attrs) do
+    Enum.reduce(@id_attributes, attrs, fn name, attrs ->
+      case attrs do
+        %{^name => value} when is_integer(value) or is_list(value) ->
+          %{attrs | name => ids(value)}
+
+        _no_integer ->
+          attrs
+      end
+    end)
+  end
+
+  def text_ids(attrs) when is_list(attrs) do
+    if Enum.any?(attrs, &integer_id?/1),
+      do:
+        Enum.map(attrs, &if(integer_id?(&1), do: {elem(&1, 0), id_text(elem(&1, 1))}, else: &1)),
+      else: attrs
+  end
+
+  defp ids(ids) when is_list(ids), do: Enum.map(ids, &id_text/1)
+  defp ids(id), do: id_text(id)
+
+  defp integer_id?({name, value}), do: is_integer(value) and name in @id_attributes
+
+  @doc """
+  Raises for an attribute of a lowercase tag that hob would pass over in silence: an unknown name,
+  or a value of the wrong shape. `nil` is an attribute that isn't there.
+  """
+  @spec validate_primitive_attrs!(keyword(), atom()) :: :ok
+  def validate_primitive_attrs!(attrs, tag) do
+    case @primitive_attrs do
+      %{^tag => types} ->
+        for {name, value} when value != nil <- attrs,
+            do: validate_primitive!(types, tag, name, value)
+
+        :ok
+
+      _a_component_or_unknown ->
+        :ok
+    end
+  end
+
+  @doc "What is wrong with a value for this attribute of a component, or `nil`."
+  @spec attribute_problem(Component.t(), atom(), term()) :: String.t() | nil
+  def attribute_problem(%Component{tag: tag, attrs: attrs}, name, value) do
+    validate_attr!(tag, name, Keyword.fetch!(attrs, name), value)
+    nil
+  rescue
+    error in ArgumentError -> Exception.message(error)
+  end
+
+  # What `class` takes is checked where it is read, in `Hob.Element`.
+  defp validate_primitive!(types, tag, name, value) do
+    case types do
+      %{^name => :class} -> :ok
+      %{^name => :style} -> Hob.Element.check_style!(value, "#{tag} :style")
+      %{^name => :event} -> validate_event!(tag, name, value)
+      %{^name => type} -> validate_attr!(tag, name, type, value)
+      _unknown -> unknown_attr!(tag, name)
+    end
+  end
+
+  defp validate_event!(_tag, _name, event) when is_binary(event) and event != "", do: :ok
+
+  defp validate_event!(tag, name, event),
+    do: invalid_attr!(tag, name, "a non-empty string", event)
+
+  defp unknown_attr!(tag, name) do
+    # `Hob.Element` has words of its own for the tags of a `Hob.Window`.
+    unless Keyword.has_key?(Hob.Event.Tag.names(), name) do
+      raise ArgumentError, unknown_attribute(tag, Atom.to_string(name))
+    end
+  end
+
+  # The names as a template has them, `on_click` beside `phx-click`.
+  @known_attributes Map.new(@primitive_attrs, fn {tag, types} ->
+                      tags = for {on, name} <- Hob.Event.Tag.names(), types[name], do: on
+                      {tag, MapSet.new(Map.keys(types) ++ tags, &Atom.to_string/1)}
+                    end)
+
+  @doc """
+  What to say about an attribute that the lowercase tag `tag` doesn't have, or `nil` if it has it. A
+  template asks when it is compiled, so that no window finds out. Of an event it has the name that
+  counts where the template is `drawn_by`.
+  """
+  @spec unknown_attribute(atom(), String.t(), :window | :view | nil) :: String.t() | nil
+  def unknown_attribute(tag, name, drawn_by \\ nil) do
+    case @known_attributes do
+      %{^tag => names} ->
+        Events.other_name(name, "<#{tag}>", names, drawn_by) ||
+          if(name not in names, do: no_attribute(tag, name, names, drawn_by))
+
+      _a_component_or_unknown ->
+        nil
+    end
+  end
+
+  defp no_attribute(tag, name, known, drawn_by) do
+    others =
+      for {tag, names} <- @known_attributes, do: {"<#{tag}>", Events.names(names, drawn_by)}
+
+    UnknownAttribute.message(name, "<#{tag}>", Events.names(known, drawn_by), others)
   end
 
   defp validate_declared_attrs!(assigns, component) do
@@ -573,9 +968,11 @@ defmodule Hob.Schema do
 
   # A tag is any term: `Hob.Window.Tree` turns it into the event's string.
   defp validate_required_events!(assigns, component) do
-    tagged = for {on, name} <- Hob.Event.Tag.names(), assigns[on] != nil, do: name
+    tagged? = &(assigns[Hob.Event.Tag.attribute(&1)] != nil)
 
-    Enum.each(component.required_events -- tagged, fn name ->
+    component.required_events
+    |> Enum.reject(tagged?)
+    |> Enum.each(fn name ->
       case Map.get(assigns, name) do
         nil -> raise RefusedError.required(component.tag, name)
         value when is_binary(value) and value != "" -> :ok
@@ -623,14 +1020,14 @@ defmodule Hob.Schema do
   defp unheard(name, tag) do
     spelled_on? = String.starts_with?(Atom.to_string(name), "on_")
 
-    if spelled_on? and not Keyword.has_key?(Hob.Event.Tag.names(), name),
+    if spelled_on? and Hob.Event.Tag.native_name(name, tag) == nil,
       do: RefusedError.not_heard(name, tag),
       else: RefusedError.never_sent(name, tag)
   end
 
   defp event_attrs(component) do
     names = Keyword.values(component.events)
-    for({on, name} <- Hob.Event.Tag.names(), name in names, do: on) ++ names
+    for(name <- names, on = Hob.Event.Tag.attribute(name), do: on) ++ names
   end
 
   defp validate_attr!(tag, name, {:default, type}, value),
@@ -730,7 +1127,11 @@ defmodule Hob.Schema do
        when type in [:select_options, :radio_options] and is_list(value),
        do: :ok
 
-  defp validate_attr!(_tag, _name, :resource, value) when is_map(value), do: :ok
+  defp validate_attr!(_tag, _name, type, value)
+       when type in [:resource, :resource_or_id] and is_map(value),
+       do: :ok
+
+  defp validate_attr!(_tag, _name, :resource_or_id, value) when is_binary(value), do: :ok
 
   defp validate_attr!(_tag, _name, :text_buffer, %{__struct__: Hob.Text.Buffer, ref: ref})
        when is_reference(ref),
@@ -908,7 +1309,8 @@ defmodule Hob.Schema do
   defp expected_attr_type(type) when type in [:select_options, :radio_options],
     do: "an options list"
 
-  defp expected_attr_type(:resource), do: "a resource map"
+  defp expected_attr_type(:resource), do: "a Hob.Picture, Hob.Raster or Hob.ResourceRef"
+  defp expected_attr_type(:resource_or_id), do: "a Hob.Picture or the ID of a resource"
   defp expected_attr_type(:text_buffer), do: "a Hob.Text.Buffer"
 
   defp expected_attr_type(:text_ranges),
@@ -928,9 +1330,15 @@ defmodule Hob.Schema do
 
   defp expected_attr_type(:paint_commands), do: "at most 256 bounded paint commands"
 
+  defp invalid_attr!(tag, :id, _expected, value) do
+    raise ArgumentError,
+          "#{tag} :id must be a non-empty string or an integer; write anything else as text, " <>
+            ~S(as in id={"note-#{note.name}"}; it is ) <> Hob.ValueKind.name(value)
+  end
+
   defp invalid_attr!(tag, name, expected, value) do
     raise ArgumentError,
-          "#{tag} :#{name} must be #{expected}; got: #{inspect(value)}"
+          "#{tag} :#{name} must be #{expected}; it is #{Hob.ValueKind.name(value)}"
   end
 
   @doc "Returns all schema-owned versioned presentation contracts."

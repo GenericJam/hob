@@ -2,6 +2,7 @@ defmodule Hob.Native.FileDropE2ETest do
   use ExUnit.Case, async: false
 
   alias Hob.Inspector
+  alias Hob.TestSupport.Desktop.Linux
   alias Hob.Transfer
 
   @moduletag :e2e
@@ -38,7 +39,8 @@ defmodule Hob.Native.FileDropE2ETest do
     defp zone_class(false), do: "w-[300px] h-[100px] p-3 bg-[#1e293b]"
 
     defp status(assigns) do
-      names = Enum.map_join(assigns.dropped, ", ", &Path.basename/1)
+      names = assigns.dropped |> Enum.take(5) |> Enum.map_join(", ", &Path.basename/1)
+
       "Over: #{assigns.over}; left: #{assigns.left}; dropped: #{names}"
     end
 
@@ -71,10 +73,9 @@ defmodule Hob.Native.FileDropE2ETest do
     end
   end
 
-  test "files dropped from outside the app reach a drop target as the system delivers them" do
-    dir = Path.join(System.tmp_dir!(), "hob-file-drop-#{System.unique_integer([:positive])}")
-    on_exit(fn -> File.rm_rf(dir) end)
-    File.mkdir_p!(dir)
+  @tag :tmp_dir
+  test "files dropped from outside the app reach a drop target as the system delivers them",
+       %{tmp_dir: dir} do
     # Only the inspector drives it: no desktop driver, which would also subscribe this
     # process to the runtime's updates and so to the events each action reports.
     title = "Hob File Drop E2E #{System.unique_integer([:positive])}"
@@ -130,11 +131,33 @@ defmodule Hob.Native.FileDropE2ETest do
     assert missed.outcome =~ "which is no drop target for files"
     assert transfers(missed.events) == []
 
-    # More paths than a drop target takes: it refuses the drag.
+    # However many there are.
     many = for index <- 1..65, do: touch!(dir, "file-#{index}.txt")
-    refused = Inspector.drop_files(runtime, "attachments", many, steps: 2)
-    assert refused.outcome =~ "rejected: drop target attachments took no drop"
-    assert transfers(refused.events) == []
+    dropped = Inspector.drop_files(runtime, "attachments", many, steps: 2)
+    assert [%{value: %{payload: %{external_paths: ^many}}}] = of_type(dropped.events, :drop)
+  end
+
+  @tag skip: not match?({:unix, :linux}, :os.type()) && "goes through X11"
+  test "5,000 files of another program, one with a name that isn't UTF-8" do
+    title = "Hob File Drop E2E #{System.unique_integer([:positive])}"
+
+    runtime =
+      start_supervised!(
+        {Hob.Runtime, app: AttachmentsApp, args: %{title: title}, display: Hob.Display.Native}
+      )
+
+    [zone] = Inspector.find(runtime, test_id: "attachments")
+    paths = [<<"/photos/caf", 233, ".jpg">> | for(n <- 2..5_000, do: "/photos/#{n}.jpg")]
+    x = round(zone.x + zone.width / 2)
+    y = round(zone.y + zone.height / 2)
+    Linux.drag_files!(Linux.window_id!(title), x, y, paths, "in-pieces")
+
+    # Shown as it came: the view lives, and so does the app.
+    assert %{pass: true} =
+             Inspector.expect(runtime, "status", text: "dropped: caf\uFFFD.jpg, 2.jpg, 3.jpg")
+
+    %{windows: [%{root: %{assigns: assigns}}]} = Hob.Runtime.snapshot!(runtime)
+    assert assigns.dropped == paths
   end
 
   # Enters at the window's left edge and moves over the target, holds there, then leaves

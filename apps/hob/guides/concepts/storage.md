@@ -1,8 +1,8 @@
 # Keeping data
 
 A hob app keeps its data in one SQLite database, through Ecto. hob keeps settings and window
-positions there too. This has been tried on Linux only: the tests of updating and replacing a
-database are left out on Windows, and it hasn't been run on a Mac.
+positions there too. The tests of updating and replacing a database run on Linux, macOS and Windows. It hasn't
+been tried by hand on a Mac or on Windows.
 
 hob doesn't bring SQLite with it, so add it to the app's `deps` in `mix.exs`:
 
@@ -32,45 +32,78 @@ that one. What you set for `MyApp.Repo` in your config wins, `:database` include
 
 ## When the app starts
 
-Update the database before the repo is started, and open the app whatever comes of it:
+Put one child in your application's `start/2`, with everything that needs the data in `then:`
 
 ```elixir
-@impl true
-def start(_type, _args) do
-  {:ok, supervisor} = Supervisor.start_link([], strategy: :one_for_one, name: MyApp.Supervisor)
-  go_on(Hob.Storage.migrate(MyApp.Repo))
-  {:ok, supervisor}
-end
-
-def solve(problem, choice), do: go_on(Hob.Storage.solve(MyApp.Repo, problem, choice))
-
-defp go_on({:ok, _}) do
-  {:ok, _} = Supervisor.start_child(MyApp.Supervisor, MyApp.Repo)
-  # Open the app's windows here.
-end
-
-defp go_on({:error, problem}) do
-  Logger.error(problem.detail)
-  # Open a window here that shows the problem.
-end
+children = [
+  {Hob.Storage,
+   repo: MyApp.Repo,
+   windows: MyApp.Windows,
+   then: [
+     MyApp.Sync,
+     {MyApp.Windows, open: [{:main, MyApp.Window}]}
+   ]}
+]
 ```
 
-A `Hob.Storage.Problem` has all that window needs: `title`, `text`, and `choices`, a list like
-`[retry: "Try again"]`. Make a button of each, and have it call `solve/2` above with its atom, in a
-task, since that can take a while. Disable the buttons at the first click, and close the window when
-`solve/2` returns. `detail` is the error itself, for you: let the person copy it.
+`MyApp.Windows` is your module with `use Hob.Windows`. This updates the database, starts the repo and then the
+children in `then:`, in order. They end in the reverse order, and the last settings are saved before the repo
+ends. Don't start the repo anywhere else.
+
+If the data can't be used, none of them starts. The person gets a window that says why, in plain English, with a
+button for each thing they can do. Once one has helped, your children start. A choice goes on if that window
+crashes. If the person closes it meanwhile, it stays, says that the app closes when this is done, and then quits
+the app.
+
+An update that takes longer than a second shows a window too, "Your data is being updated", with the step it is at.
+Each migration is two steps, one on the copy and one on the database. The window goes by itself. If the person closes
+it, the update is still finished, and then the app ends. In tests there is no such window, and the start waits.
+
+In both cases the supervisor goes on before the data can be used. So whatever needs it belongs in `then:`, and not
+after `Hob.Storage` in your own list.
+
+While there is a problem your windows module runs with that window only. Colours for both belong in the config,
+as in `config :my_app, MyApp.Windows, theme_colors: ...`, not beside `open:`.
+
+For other words, or another language, give `texts:` a function that gets the `Hob.Storage.Problem` and returns it
+with its own. During an update its `kind` is `:updating`. Everything the window says is in there: `title`, `text`, the labels of `choices`, and `words` for the
+rest, which `Hob.Storage.Problem` lists.
+
+```elixir
+# texts: &MyApp.Texts.problem/1
+def problem(%{kind: :damaged} = problem) do
+  %{
+    problem
+    | title: "Deine Daten lassen sich nicht lesen",
+      text: "Die Datei ist beschädigt: #{problem.database}",
+      choices: Enum.map(problem.choices, fn {choice, _label} -> {choice, label(choice)} end),
+      words: %{working: "Einen Moment ...", failed: "Das hat nicht geklappt."}
+  }
+end
+
+# The others stay English.
+def problem(problem), do: problem
+```
+
+If the function raises, the window has hob's own words, and the log says for which `kind`.
 
 | `kind` | What happened | Choices |
 | --- | --- | --- |
 | `:update_failed` | A migration doesn't work with this person's data | try again |
 | `:newer_database` | The person went back to an older version of the app | open the copy from before the update |
 | `:damaged` | The file isn't a whole database | open the last good copy, try again |
-| `:unreadable`, `:not_writable`, `:disk_full`, `:busy` | The app can't read or write its file, there is no room, or a second copy of the app uses the database | try again |
+| `:unreadable`, `:not_writable`, `:disk_full`, `:busy` | The app can't read or write its file, there is no room, or a second copy of the app or another program uses the database | try again |
 
 In every case the database is as it was. If there is no copy to open, the choice is to start with
 no data. What is replaced goes to the folder `backups` beside the database, and hob never deletes it.
-Nothing is replaced while another copy of the app runs, or if the problem has solved itself. An older
+Nothing is replaced while another copy of the app runs or another program writes to it, or if the problem has solved itself. An older
 version can't go on with a newer database: hob can't know what the change means to it.
+
+An app that wants a window of its own for this calls `Hob.Storage.migrate/2` before it starts the repo, and
+`Hob.Storage.solve/4` with what the person chose.
+
+On Windows a file that another program has open can't be moved. hob tries for two seconds, and then the problem is
+`:busy`, with nothing changed. And SQLite opens no path there that is longer than 260 characters.
 
 ## Migrations
 
@@ -104,15 +137,16 @@ Without `config :hob, repo: ...` they last until the app stops.
 
 You can call these in a window. If another copy of the app keeps the database, they answer from
 memory after 200 ms. So `:ok` means that the value counts from now on, not always that it is in the
-database yet. `Hob.Settings.flush/0` waits for that. Call it in your application's `prep_stop/1`.
-Before the repo is started, as in the window for a problem, reading raises: ask `loaded?/0` first.
+database yet. `Hob.Settings.flush/0` waits for that, and
+`{Hob.Storage, ...}` calls it before the repo ends. Before the repo is started reading raises: ask `loaded?/0`
+first.
 After `Hob.Settings.subscribe(:theme)` a process gets `{:hob_settings, :changed, "theme"}` when the
 setting changes, and reads it again.
 
 ## Where a window was
 
-hob can't yet tell an app which displays there are, or open a window at a place. So today only the
-size is of use, for a window's `size`; the rest is ready for when it can.
+A `Hob.Window` does all of this when it is opened with `remember: :main`. An app on `Hob.Runtime`
+can't open a window at a place, so for it only the size is of use. By hand it goes like this:
 
 ```elixir
 placement = %Hob.WindowPlacement{x: 100, y: 80, width: 1024, height: 768, display: display}
@@ -120,6 +154,9 @@ placement = %Hob.WindowPlacement{x: 100, y: 80, width: 1024, height: 768, displa
 {:ok, saved} = Hob.WindowPlacement.load(:main)   # or :not_found
 Hob.WindowPlacement.restore(saved, displays)
 ```
+
+A place is kept for good. With a window for each note, `remember: {:note, id}`, call
+`Hob.WindowPlacement.forget({:note, id})` when the note is deleted, after its window has closed.
 
 A display is a map with `:id`, `:x`, `:y`, `:width`, `:height` and `:primary`. `restore/2` keeps
 the window's place on its display, unless that is gone or the title bar would be out of reach.

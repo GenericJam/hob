@@ -35,49 +35,12 @@ defmodule Hob.Codegen.Native.Decoder do
     end
   end
 
-  @spec color_value(term()) :: R.option(R.u32())
-  defrust color_value(term) do
-    case decode_as(term, {term(), term()}) do
-      {:ok, {unit, value}} -> decode_color_value(unit, value)
-      {:error, _reason} -> color_vector_value(term)
-    end
-  end
-
-  @spec decode_color_value(term(), term()) :: R.option(R.u32())
-  defrustp decode_color_value(unit, value) do
-    case decode_as(value, R.u32()) do
-      {:ok, color} ->
-        if atom_eq(unit, "rgb") do
-          if color <= 0xFFFFFF do
-            some(color * 256 + 255)
-          else
-            nil
-          end
-        else
-          if atom_eq(unit, "rgba") do
-            some(color)
-          else
-            nil
-          end
-        end
-
-      {:error, _reason} ->
-        nil
-    end
-  end
-
-  @spec color_vector_value(term()) :: R.option(R.u32())
-  defrustp color_vector_value(term) do
-    case decode_as(term, R.vec(term())) do
-      {:ok, values} ->
-        if values.len() == 2 do
-          decode_color_value(index(values, 0), index(values, 1))
-        else
-          nil
-        end
-
-      {:error, _reason} ->
-        nil
+  # How many of something: at least one.
+  @spec count_value(term()) :: R.option(R.u16())
+  defrust count_value(term) do
+    case decode_as(term, R.u16()) do
+      {:ok, value} -> if value > 0, do: some(value), else: nil
+      {:error, _reason} -> nil
     end
   end
 
@@ -282,6 +245,16 @@ defmodule Hob.Codegen.Native.Decoder do
 
       {:error, reason} ->
         {:error, reason}
+    end
+  end
+
+  # Where an element that scrolls was written. 0 is nowhere.
+  @spec place_attr(term()) :: R.nif_result(R.u32())
+  defrust place_attr(term) do
+    case component_attr(term, Atoms.__place__()) do
+      {:ok, {:some, value}} -> {:ok, decode_as!(value, R.u32())}
+      {:ok, nil} -> {:ok, 0}
+      {:error, reason} -> {:error, reason}
     end
   end
 

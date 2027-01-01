@@ -82,6 +82,29 @@ defmodule Hob.Inspector.A11yTest do
     assert Model.out_of_view(model) == MapSet.new(["below"])
   end
 
+  test "a tree's branches are open or closed, and its leaves neither" do
+    items = [
+      %{id: "lib", branch: true, expanded: true},
+      %{id: "test", branch: true},
+      %{id: "mix.exs"}
+    ]
+
+    model =
+      model(
+        tree([
+          node(:ui_tree, %{id: "files"}, for(item <- items, do: node(:ui_tree_item, item, [])))
+        ]),
+        for {item, index} <- Enum.with_index(items) do
+          element(index + 2, "ui_tree_item", {0, 30 * index, 200, 24}, index + 1, id: item.id)
+        end
+      )
+
+    items = model |> Model.aria(0) |> Enum.flat_map(&[&1 | &1[:children] || []])
+
+    assert [{"lib", true}, {"test", false}, {"mix.exs", nil}] =
+             for(%{role: "treeitem"} = item <- items, do: {item.id, item[:expanded]})
+  end
+
   describe "an accordion" do
     @accordion [
       {:ui_accordion, %{id: "settings", expanded: ["account"]},
@@ -190,6 +213,24 @@ defmodule Hob.Inspector.A11yTest do
              Model.aria(model, 1)
 
     assert %{name: "A note", description: nil} = Enum.find(model.elements, &(&1.id == "note"))
+  end
+
+  test "what scrolls by a class is scrollable, as a <scroll> is, unless it is something else" do
+    tree =
+      tree([
+        node(:div, %{id: "list"}, [node(:div, %{id: "row"}, ["Row"])]),
+        node(:div, %{id: "nav", accessibility_role: "navigation"})
+      ])
+
+    model =
+      model(tree, [
+        element(1, "div", {0, 0, 100, 50}, 1, id: "list", features: ["scroll"]),
+        element(2, "div", {0, 0, 100, 20}, 2, id: "row"),
+        element(4, "div", {0, 50, 100, 50}, 4, id: "nav", features: ["scroll"])
+      ])
+
+    assert %{role: "scrollable"} = Enum.find(model.elements, &(&1.id == "list"))
+    assert %{role: "navigation"} = Enum.find(model.elements, &(&1.id == "nav"))
   end
 
   test "OS comparison retains off-screen live regions, not hidden or unrendered content" do
@@ -353,6 +394,33 @@ defmodule Hob.Inspector.A11yTest do
 
       assert reason =~ "no capture here"
     end
+  end
+
+  test "an icon with a label is a picture that has to be seen, and one without is nothing" do
+    tree =
+      tree([
+        node(:ui_icon, %{icon: "check", label: "Done", id: "done"}),
+        node(:ui_icon, %{icon: "x", label: "Failed", id: "failed"}),
+        node(:ui_icon, %{icon: "star", id: "star"})
+      ])
+
+    icon = fn index, color ->
+      element(index, "ui_icon", {20 * index, 10, 16, 16}, index, color: color ++ [1.0])
+    end
+
+    model =
+      model(tree, [
+        element(0, "div", {0, 0, 400, 300}, 0, background: @white),
+        icon.(1, [0.5, 0.5, 0.5]),
+        icon.(2, [0.8, 0.8, 0.8]),
+        icon.(3, [0.9, 0.9, 0.9])
+      ])
+
+    assert [%{role: "img", name: "Done"}] = Model.aria(model, 1)
+    assert Model.aria(model, 3) == []
+    assert %{findings: [finding], contrast: %{style: 2}} = audit(model, rules: ["contrast"])
+    assert %{element: %{id: "failed"}, required: 3.0, message: message} = finding
+    assert message =~ "an icon needs 3.0:1"
   end
 
   test "an input's contrast is that of the text or placeholder in it; an empty one has none" do

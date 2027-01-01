@@ -16,6 +16,9 @@ defmodule Hob.TestSupport.FakeNative do
   `{:hob_fake, :focus, window_id}` when a window is asked to take the focus, and
   `{:hob_fake, :refused, window_id}` when an update is refused, and
   `{:hob_fake, :take_over, window_id, frame, drained}` when a process takes over a kept window.
+  `{:hob_fake, :question, window_id, texts}` comes when a question about a window that doesn't answer is
+  shown, with `nil` when it is taken away.
+  And `{:hob_fake, :identify, app}` when it is told who the app is.
   A frame is on the screen as soon as it is given.
 
   When the window that has the focus closes, the one that had it before gets it, or else any
@@ -38,15 +41,21 @@ defmodule Hob.TestSupport.FakeNative do
           | {:update, term(), non_neg_integer()}
           | {:refused, term(), non_neg_integer()}
           | :focus
+          | {:focus_element, String.t()}
           | {:keep, [Hob.Native.event()]}
           | {:unheard, Hob.Native.event()}
           | {:take_over, term()}
           | {:close, [Hob.Native.event()], :window | :other}
+          | {:question, Hob.Native.unanswered() | nil}
 
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(opts \\ []) do
     GenServer.start_link(__MODULE__, opts, name: __MODULE__)
   end
+
+  @doc "Sets the displays there are. None at first."
+  @spec set_displays([map()] | {:error, term()}) :: :ok
+  def set_displays(displays), do: GenServer.call(__MODULE__, {:set_displays, displays})
 
   @doc "Forgets every window, and who follows the focus."
   @spec reset() :: :ok
@@ -73,6 +82,10 @@ defmodule Hob.TestSupport.FakeNative do
   def click(window_id, tag, modifiers \\ []),
     do: push(window_id, {:click, tag, %{modifiers: modifiers}})
 
+  @doc "Has a window drawn at another UI scale."
+  @spec scale(Hob.Native.window_id(), float()) :: :ok | {:error, :unknown_window}
+  def scale(window_id, scale), do: push(window_id, {:window, :ui_scale, scale})
+
   @doc "Queues `events` while the next `drain/1` runs, after it has taken the queue."
   @spec inject_on_next_drain(Hob.Native.window_id(), [Hob.Native.event()]) ::
           :ok | {:error, :unknown_window}
@@ -82,7 +95,20 @@ defmodule Hob.TestSupport.FakeNative do
   # Raises on an event the contract doesn't have.
   defp checked({:click, _tag, %{modifiers: held}} = event) when is_list(held), do: event
   defp checked({:change, _tag, _value} = event), do: event
+
+  defp checked({kind, _tag, _answer} = event)
+       when kind in [:open_files, :open_folders, :save_file, :open_url, :open_file, :show_file],
+       do: event
+
   defp checked({:window, :close_request} = event), do: event
+  defp checked({:window, :focus_missed, id} = event) when is_binary(id), do: event
+  defp checked({:window, :appearance, mode} = event) when mode in [:light, :dark], do: event
+  defp checked({:window, :place, %Hob.WindowPlacement{}} = event), do: event
+
+  defp checked({:window, :state, %{minimized: _, maximized: _, fullscreen: _, scale: _}} = event),
+    do: event
+
+  defp checked({:window, :ui_scale, scale} = event) when is_float(scale), do: event
 
   @doc """
   Makes the next `:drain`, `:update`, `:focus`, `:keep` or `:close` of the window return
@@ -125,9 +151,11 @@ defmodule Hob.TestSupport.FakeNative do
 
   @impl Hob.Native
   def open(window_id, options, tree, notify) do
+    # Only in development, and of no use here.
+    options = Map.delete(options, :tells_overflow)
     # As the contract has them: all of them, and no others.
-    %{title: _, size: _, min_size: _, resizable: _, chrome: _} = options
-    5 = map_size(options)
+    %{title: _, size: _, min_size: _, resizable: _, chrome: _, place: _} = options
+    6 = map_size(options)
 
     with {:ok, {:exit, reason}} <-
            GenServer.call(__MODULE__, {:open, window_id, options, tree, notify}),
@@ -150,7 +178,62 @@ defmodule Hob.TestSupport.FakeNative do
   def focus(window_id), do: call(window_id, :focus)
 
   @impl Hob.Native
+  def focus_element(window_id, id), do: call(window_id, {:focus_element, id})
+
+  @impl Hob.Native
   def follow_focus(pid), do: GenServer.call(__MODULE__, {:follow_focus, pid})
+
+  @impl Hob.Native
+  def ask_for_paths(window_id, kind, tag, options),
+    do: call(window_id, {:asked, {:ask_for_paths, kind, tag, options}})
+
+  @impl Hob.Native
+  def open_external(window_id, kind, tag, target),
+    do: call(window_id, {:asked, {:open_external, kind, tag, target}})
+
+  @impl Hob.Native
+  def announce(window_id, text, politeness),
+    do: call(window_id, {:asked, {:announce, text, politeness}})
+
+  @impl Hob.Native
+  def ask_unanswered(window_id, texts), do: call(window_id, {:ask_unanswered, texts})
+
+  @doc "Answers the question about a window that doesn't answer, as the user does."
+  @spec answer_question(Hob.Native.window_id(), :wait | :close) :: :ok
+  def answer_question(window_id, answer),
+    do: GenServer.call(__MODULE__, {:answer_question, window_id, answer})
+
+  @impl Hob.Native
+  def quit_answer(answer), do: GenServer.call(__MODULE__, {:quit_answer, answer})
+
+  @impl Hob.Native
+  def set_theme(appearance, colors),
+    do: GenServer.call(__MODULE__, {:set_theme, {appearance, colors}})
+
+  # Its system is light.
+  @impl Hob.Native
+  def appearance do
+    case theme() do
+      {:dark, _colors} -> :dark
+      _light_or_system -> :light
+    end
+  end
+
+  @doc "What the last `set_theme/2` was given."
+  def theme, do: GenServer.call(__MODULE__, :theme)
+
+  @impl Hob.Native
+  def displays, do: GenServer.call(__MODULE__, :displays)
+
+  @impl Hob.Native
+  def identify(app), do: GenServer.call(__MODULE__, {:identify, app})
+
+  @doc "Makes the next `identify/1` return `error`."
+  @spec fail_identify({:error, term()}) :: :ok
+  def fail_identify(error), do: GenServer.call(__MODULE__, {:fail_identify, error})
+
+  @impl Hob.Native
+  def set_ui_scale(scale), do: GenServer.call(__MODULE__, {:set_ui_scale, scale})
 
   defp call(window_id, request) do
     case GenServer.call(__MODULE__, {:window, window_id, request}) do
@@ -167,8 +250,11 @@ defmodule Hob.TestSupport.FakeNative do
      %{
        subscriber: opts[:subscriber],
        follower: nil,
+       displays: [],
        exit_after_open: nil,
+       identified: :ok,
        focused: nil,
+       theme: nil,
        # The windows that have had the focus and are open, newest first.
        focus: [],
        windows: %{}
@@ -180,16 +266,51 @@ defmodule Hob.TestSupport.FakeNative do
     {:reply, :ok, %{state | windows: %{}, focus: [], focused: nil, follower: nil}}
   end
 
+  def handle_call({:set_theme, theme}, _from, state), do: {:reply, :ok, %{state | theme: theme}}
+  def handle_call(:theme, _from, state), do: {:reply, state.theme, state}
+
   def handle_call({:follow_focus, pid}, _from, state) do
     if state.follower not in [nil, pid] and Process.alive?(state.follower),
       do: {:reply, {:error, :already_followed}, state},
       else: {:reply, :ok, %{close_left_behind(state) | follower: pid}}
   end
 
+  # What the text size of the system is, only a test can say: it pushes the event.
+  def handle_call({:set_ui_scale, scale}, _from, state) do
+    if state.subscriber, do: send(state.subscriber, {:hob_fake, :ui_scale, scale})
+    {:reply, :ok, state}
+  end
+
+  def handle_call({:identify, app}, _from, state) do
+    notify(state, {:hob_fake, :identify, app})
+    {:reply, state.identified, %{state | identified: :ok}}
+  end
+
+  def handle_call({:fail_identify, error}, _from, state),
+    do: {:reply, :ok, %{state | identified: error}}
+
   def handle_call({:exit_after_next_open, reason}, _from, state),
     do: {:reply, :ok, %{state | exit_after_open: {:exit, reason}}}
 
+  def handle_call({:set_displays, displays}, _from, state),
+    do: {:reply, :ok, %{state | displays: displays}}
+
+  def handle_call(:displays, _from, %{displays: {:error, _reason} = error} = state),
+    do: {:reply, error, state}
+
+  def handle_call(:displays, _from, state), do: {:reply, {:ok, state.displays}, state}
+
   def handle_call(:focused, _from, state), do: {:reply, state.focused, state}
+
+  def handle_call({:answer_question, id, answer}, _from, state) do
+    send(state.follower, {:hob_question_answered, id, answer})
+    {:reply, :ok, state}
+  end
+
+  def handle_call({:quit_answer, answer}, _from, state) do
+    notify(state, {:hob_fake, :quit_answer, answer})
+    {:reply, :ok, state}
+  end
 
   def handle_call(:user_leaves, _from, state), do: {:reply, :ok, focus(state, nil)}
 
@@ -340,7 +461,17 @@ defmodule Hob.TestSupport.FakeNative do
   defp handle_request({:push, event}, %{keeper: keeper} = window, _state) when keeper != nil,
     do: {:ok, log(window, {:unheard, event})}
 
-  defp handle_request({:push, event}, window, _state), do: {:ok, enqueue(event, window)}
+  defp handle_request({:push, event}, window, state) do
+    if event == {:window, :close_request} and state.follower != nil,
+      do: send(state.follower, {:hob_close_clicked, window.id})
+
+    {:ok, enqueue(event, window)}
+  end
+
+  defp handle_request({:ask_unanswered, texts}, window, state) do
+    notify(state, {:hob_fake, :question, window.id, texts})
+    {:ok, log(window, {:question, texts})}
+  end
 
   defp handle_request({:keep, keeper}, window, _state) do
     if Process.alive?(window.notify),
@@ -364,6 +495,16 @@ defmodule Hob.TestSupport.FakeNative do
   defp handle_request(:focus, window, state) do
     notify(state, {:hob_fake, :focus, window.id})
     {:ok, log(window, :focus)}
+  end
+
+  defp handle_request({:asked, request}, window, state) do
+    notify(state, {:hob_fake, :asked, window.id, request})
+    {:ok, log(window, {:asked, request})}
+  end
+
+  defp handle_request({:focus_element, id}, window, state) do
+    notify(state, {:hob_fake, :focus_element, window.id, id})
+    {:ok, log(window, {:focus_element, id})}
   end
 
   defp handle_request(:drain, window, _state) do

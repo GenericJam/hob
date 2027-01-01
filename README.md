@@ -6,41 +6,39 @@ process, and [GPUI](https://www.gpui.rs), the Rust toolkit behind the Zed editor
 
 ## Status
 
-**hob is not ready to use.** This README describes where it is going.
+**hob can be tried, and isn't finished.** Its windows run on Linux, macOS and Windows, and the tests
+run on all three for each change. Names can still change before 0.1.0.
 
-What is in this repository today is the code hob starts from: a fork of
-[elixir-crab/gpui](https://github.com/elixir-crab/gpui) with its full history, renamed to
-`Hob.*`. It works. To see it run, or to use it now, start with
-[its documentation](apps/hob/guides/documentation.md); an app that uses the fork is moved
-with [Porting an app from the GPUI fork](docs/porting-from-gpui.md).
-
-The plan and its order are in
-[the roadmap](https://github.com/GenericJam/hob/issues/1), and the reasons behind it in
-[`decisions/`](decisions/README.md).
+**`Hob.Window` isn't on Hex yet.** The version there, 0.1.0-rc.1, has the older `Hob.Application`, `Hob.View`
+and `Hob.Runtime`, which stay as they are. To see the windows described here, take this repository, run
+`mix setup` and then `mix run apps/hob/examples/two_windows/run.exs`.
 
 | | |
 | --- | --- |
-| **Works today** | Windows, layout, text, controls, tables and trees, themes, accessibility, live video, an inspector agents can drive, recorded test flows |
-| **Works, tried on Linux only** | A database and settings (`Hob.Storage`, `Hob.Settings`) |
-| **Works, tried on Linux (X11) only** | The new window core: a process for each window (`Hob.Window`, `Hob.Windows`), with text fields, buttons and most other controls |
-| **Written in Elixir, not yet shown by anything native** | Menus described from a window's state, back and forward, plugins, and regions drawn by a Python program |
-| **Being built** | The native half of that, and the rest described below |
+| **Works** | A process for each window (`Hob.Window`), layout, text, controls, tables and trees, pictures and live video. Menus, shortcuts, the system's file dialogs, windows that open where they were and are light or dark as the system is, and Quit that asks each window. Tests without a screen (`Hob.Test`), an inspector agents can drive, recorded test flows |
+| **Works, but hasn't been tried enough** | A database that updates itself and settings (`Hob.Storage`, `Hob.Settings`): tested on all three systems, by hand on Linux only. Screen readers in the new menus and dialogs, Wayland, and two displays of different scale on Windows |
+| **Written in Elixir, not yet shown by anything native** | Back and forward, plugins, and regions drawn by a Python program |
+| **Being built** | How an app ends with its last window, a window that hangs, and the rest described below |
 
-To see windows of the new core: `mix run apps/hob/examples/two_windows/run.exs`. They have no
-menus, file dialogs or inspector yet, and hear of clicks and edits only, so apps still use `Hob.Application`, `Hob.View` and
-`Hob.Runtime`, which stay as they are.
+The docs of `Hob.Native.GPUI` say what the windows still lack. hob began as a fork of
+[elixir-crab/gpui](https://github.com/elixir-crab/gpui), with its full history; an app that uses the fork
+is moved with [Porting an app from the GPUI fork](docs/porting-from-gpui.md). Start with
+[the documentation](apps/hob/guides/documentation.md). The plan is in
+[the roadmap](https://github.com/GenericJam/hob/issues/1), and the reasons behind it in
+[`decisions/`](decisions/README.md).
 
 ## A window
 
-This is the goal, and it doesn't compile yet: `assign`, `UI`, `item` and `@note` need imports and a
-template language that aren't there. What works today, in the same shape but written out, is in
-[Windows and their processes](apps/hob/guides/concepts/processes.md).
+To make a window of your own, start with [Your first window](apps/hob/README.md#your-first-window).
 
 ```elixir
 defmodule Notes.EditorWindow do
-  use Hob.Window
+  use Hob.Window, title: "Notes", size: {600, 400}
 
-  def mount(%{note: note}, _session, socket) do
+  import Hob.Menu, only: [item: 3]
+  import Hob.UI
+
+  def mount(%{note: note}, socket) do
     {:ok, assign(socket, note: note, changed?: false)}
   end
 
@@ -48,8 +46,10 @@ defmodule Notes.EditorWindow do
     ~HOB"""
     <div class="flex flex-col gap-4 p-4">
       <text class="text-xl">{@note.title}</text>
-      <UI.input id="body" label="Note" value={@note.body} multiline on_change={:body} />
-      <UI.button id="save" label="Save" disabled={not @changed?} on_click={:save} />
+      <.input id="body" label="Note" value={@note.body} on_change={:body} />
+      <div class="flex">
+        <.button id="save" disabled={not @changed?} on_click={:save}>Save</.button>
+      </div>
     </div>
     """
   end
@@ -73,7 +73,7 @@ end
 ```
 
 The button and the menu item both send `{:click, :save, info}`, so one clause handles both.
-`info` has the keys held, such as Shift. The menu greys out when there is nothing to save,
+`info` has the keys held, such as Shift. The menu item greys out when there is nothing to save,
 because it is described from the same assigns as the rest of the window.
 
 ## What it will feel like

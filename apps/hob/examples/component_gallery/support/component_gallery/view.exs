@@ -19,7 +19,7 @@ defmodule Examples.ComponentGallery.View do
               <text class="font-semibold text-slate-900">Hob Components</text>
               <text class="text-sm text-slate-500">Elixir storybook</text>
             </div>
-            <UI.input id="gallery-search" label="Search components" value={assigns.query} placeholder="Search…" cleanable={true} phx-change="search_changed" />
+            <UI.input id="gallery-search" label="Search components" value={@query} placeholder="Search…" cleanable={true} phx-change="search_changed" />
           </div>
         </UI.sidebar_header>
         {story_navigation(visible, active.id)}
@@ -45,8 +45,8 @@ defmodule Examples.ComponentGallery.View do
             <text class="text-sm text-slate-700">{active.title}</text>
           </UI.status_item>
           <UI.status_item id="gallery-status-right" side="right">
-            <text class="text-sm text-slate-500">Elixir event {assigns.event_count}</text>
-            <text class="text-sm text-slate-600">{assigns.last_event || "ready"}</text>
+            <text class="text-sm text-slate-500">Elixir event {@event_count}</text>
+            <text class="text-sm text-slate-600">{@last_event || "ready"}</text>
           </UI.status_item>
         </UI.status_bar>
       </div>
@@ -98,9 +98,9 @@ defmodule Examples.ComponentGallery.View do
       assigns = %{group: group, entries: entries, active: active}
 
       ~HOB"""
-      <UI.sidebar_group id={"group-" <> slug(assigns.group)} label={assigns.group}>
-        <UI.sidebar_menu id={"menu-" <> slug(assigns.group)}>
-          {Enum.map(assigns.entries, &story_item(&1, assigns.active))}
+      <UI.sidebar_group id={"group-" <> slug(@group)} label={@group}>
+        <UI.sidebar_menu id={"menu-" <> slug(@group)}>
+          {Enum.map(@entries, &story_item(&1, @active))}
         </UI.sidebar_menu>
       </UI.sidebar_group>
       """
@@ -111,7 +111,7 @@ defmodule Examples.ComponentGallery.View do
     assigns = %{story: story, active: story.id == active}
 
     ~HOB"""
-    <UI.sidebar_item id={"story-" <> assigns.story.id} label={assigns.story.title} active={assigns.active} phx-click={"story-" <> assigns.story.id} />
+    <UI.sidebar_item id={"story-" <> @story.id} label={@story.title} active={@active} phx-click={"story-" <> @story.id} />
     """
   end
 

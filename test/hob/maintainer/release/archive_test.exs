@@ -3,6 +3,7 @@ defmodule Hob.Maintainer.Release.ArchiveTest do
 
   alias Hob.Maintainer.Notices
   alias Hob.Maintainer.Release.Archive
+  alias Hob.TestSupport.FakeTool
 
   test "derives exact RustlerPrecompiled names for each platform" do
     assert Archive.archive_name("0.2.0-rc.2", "x86_64-unknown-linux-gnu", "vanilla") ==
@@ -15,12 +16,12 @@ defmodule Hob.Maintainer.Release.ArchiveTest do
              "hob_nif-v0.2.0-rc.2-nif-2.15-x86_64-pc-windows-msvc--vanilla-inspect.dll.tar.gz"
   end
 
-  test "validates Linux archive architecture and GLIBC ceiling" do
-    archive = archive!("0.2.0-rc.2", "x86_64-unknown-linux-gnu", "vanilla", "native")
-    on_exit(fn -> File.rm_rf!(Path.dirname(archive)) end)
+  @tag :tmp_dir
+  test "validates Linux archive architecture and GLIBC ceiling", %{tmp_dir: tmp} do
+    archive = archive!(tmp, "0.2.0-rc.2", "x86_64-unknown-linux-gnu", "vanilla", "native")
 
-    objdump = executable!("objdump", "#!/bin/sh\necho '000 GLIBC_2.35'\n")
-    file = executable!("file", "#!/bin/sh\necho 'ELF 64-bit LSB shared object, x86-64'\n")
+    objdump = FakeTool.create!(tmp, "objdump", "000 GLIBC_2.35\n")
+    file = FakeTool.create!(tmp, "file", "ELF 64-bit LSB shared object, x86-64\n")
 
     assert :ok =
              Archive.check!(archive,
@@ -31,22 +32,18 @@ defmodule Hob.Maintainer.Release.ArchiveTest do
              )
   end
 
-  test "validates macOS system linkage" do
-    archive = archive!("0.2.0-rc.2", "aarch64-apple-darwin", "gpui-component", "native")
-    on_exit(fn -> File.rm_rf!(Path.dirname(archive)) end)
+  @tag :tmp_dir
+  test "validates macOS system linkage", %{tmp_dir: tmp} do
+    archive = archive!(tmp, "0.2.0-rc.2", "aarch64-apple-darwin", "gpui-component", "native")
 
     file =
-      executable!(
-        "file",
-        "#!/bin/sh\necho 'Mach-O 64-bit dynamically linked shared library arm64'\n"
-      )
+      FakeTool.create!(tmp, "file", "Mach-O 64-bit dynamically linked shared library arm64\n")
 
     otool =
-      executable!("otool", """
-      #!/bin/sh
-      echo "$2:"
-      echo '  /System/Library/Frameworks/AppKit.framework/Versions/C/AppKit (compatibility version 45.0.0)'
-      echo '  /usr/lib/libSystem.B.dylib (compatibility version 1.0.0)'
+      FakeTool.create!(tmp, "otool", """
+      libhob_nif.so:
+        /System/Library/Frameworks/AppKit.framework/Versions/C/AppKit (compatibility version 45.0.0)
+        /usr/lib/libSystem.B.dylib (compatibility version 1.0.0)
       """)
 
     assert :ok =
@@ -58,18 +55,16 @@ defmodule Hob.Maintainer.Release.ArchiveTest do
              )
   end
 
-  test "validates Windows PE architecture and system dependencies" do
-    archive = archive!("0.2.0-rc.2", "x86_64-pc-windows-msvc", "vanilla", "native")
-    on_exit(fn -> File.rm_rf!(Path.dirname(archive)) end)
+  @tag :tmp_dir
+  test "validates Windows PE architecture and system dependencies", %{tmp_dir: tmp} do
+    archive = archive!(tmp, "0.2.0-rc.2", "x86_64-pc-windows-msvc", "vanilla", "native")
 
     dumpbin =
-      executable!("dumpbin", """
-      #!/bin/sh
-      case "$1" in
-        /headers) echo '8664 machine (x64)' ;;
-        /dependents) printf 'kernel32.dll\\nVCRUNTIME140.dll\\nPSAPI.DLL\\napi-ms-win-crt-runtime-l1-1-0.dll\\n' ;;
-      esac
-      """)
+      FakeTool.create!(tmp, "dumpbin", %{
+        "/headers" => "8664 machine (x64)\n",
+        "/dependents" =>
+          "kernel32.dll\nVCRUNTIME140.dll\nPSAPI.DLL\napi-ms-win-crt-runtime-l1-1-0.dll\n"
+      })
 
     assert :ok =
              Archive.check!(archive,
@@ -80,10 +75,10 @@ defmodule Hob.Maintainer.Release.ArchiveTest do
              )
   end
 
-  test "refuses an archive without the third-party notices, or with others" do
+  @tag :tmp_dir
+  test "refuses an archive without the third-party notices, or with others", %{tmp_dir: tmp} do
     for notices <- [nil, "others"] do
-      archive = archive!("0.2.0", "x86_64-unknown-linux-gnu", "vanilla", "native", notices)
-      on_exit(fn -> File.rm_rf!(Path.dirname(archive)) end)
+      archive = archive!(tmp, "0.2.0", "x86_64-unknown-linux-gnu", "vanilla", "native", notices)
 
       assert_raise Mix.Error, ~r/THIRD_PARTY_NOTICES/, fn ->
         Archive.check!(archive,
@@ -95,45 +90,23 @@ defmodule Hob.Maintainer.Release.ArchiveTest do
     end
   end
 
-  defp archive!(version, target, variant, contents, notices \\ File.read!(Notices.path())) do
-    directory = temp_dir!("archive")
+  defp archive!(tmp, version, target, variant, contents, notices \\ File.read!(Notices.path())) do
+    directory = Path.join(tmp, "#{System.unique_integer([:positive])}")
+    File.mkdir!(directory)
     name = Archive.archive_name(version, target, variant)
     extension = name |> String.trim_trailing(".tar.gz") |> Path.extname()
     library = Path.join(directory, "hob_nif#{extension}")
     File.write!(library, contents)
     if notices, do: File.write!(Path.join(directory, "THIRD_PARTY_NOTICES.md"), notices)
     archive = Path.join(directory, name)
-    files = directory |> File.ls!() |> Enum.map(&String.to_charlist/1)
 
-    File.cd!(directory, fn ->
-      :ok =
-        :erl_tar.create(
-          String.to_charlist(archive),
-          files,
-          [:compressed]
-        )
-    end)
+    # Not from inside the folder: the working directory is that of all tests, and `:tmp_dir` starts there.
+    files =
+      for file <- File.ls!(directory),
+          do: {String.to_charlist(file), directory |> Path.join(file) |> String.to_charlist()}
+
+    :ok = :erl_tar.create(String.to_charlist(archive), files, [:compressed])
 
     archive
-  end
-
-  defp executable!(name, contents) do
-    directory = temp_dir!(name)
-    path = Path.join(directory, name)
-    File.write!(path, contents)
-    File.chmod!(path, 0o755)
-    on_exit(fn -> File.rm_rf!(directory) end)
-    path
-  end
-
-  defp temp_dir!(name) do
-    path =
-      Path.join(
-        System.tmp_dir!(),
-        "hob-archive-test-#{name}-#{System.unique_integer([:positive])}"
-      )
-
-    File.mkdir_p!(path)
-    path
   end
 end

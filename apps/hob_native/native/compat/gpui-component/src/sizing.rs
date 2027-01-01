@@ -1,4 +1,4 @@
-use gpui::{Edges, Pixels, Styled, px};
+use gpui::{Edges, Pixels, Rems, Styled, px, rems};
 use serde::{Deserialize, Serialize};
 
 /// A size for elements.
@@ -175,6 +175,17 @@ impl Size {
     }
 }
 
+/// HOB PATCH: `length`, written for the usual rem of 16px, in rems, so that it grows with the
+/// window's. Upstream lays these out in pixels beside text and heights in rems.
+pub(crate) fn scaled(length: Pixels) -> Rems {
+    rems(length.as_f32() / 16.)
+}
+
+/// HOB PATCH: as `scaled`, in this window's pixels.
+pub(crate) fn scaled_px(length: Pixels, window: &gpui::Window) -> Pixels {
+    scaled(length).to_pixels(window.rem_size())
+}
+
 /// The inset between an input's dropdown popup and its list rows.
 pub(crate) const DROPDOWN_LIST_PADDING: Pixels = px(4.);
 
@@ -259,22 +270,24 @@ impl<T: Styled> StyleSized<T> for T {
 
     #[inline]
     fn input_pl(self, size: Size) -> Self {
-        self.pl(size.input_px())
+        // HOB PATCH: in rems, so that it grows with the window's.
+        self.pl(scaled(size.input_px()))
     }
 
     #[inline]
     fn input_pr(self, size: Size) -> Self {
-        self.pr(size.input_px())
+        self.pr(scaled(size.input_px()))
     }
 
     #[inline]
     fn input_px(self, size: Size) -> Self {
-        self.px(size.input_px())
+        // HOB PATCH: in rems, so that it grows with the window's.
+        self.px(scaled(size.input_px()))
     }
 
     #[inline]
     fn input_py(self, size: Size) -> Self {
-        self.py(size.input_py())
+        self.py(scaled(size.input_py()))
     }
 
     #[inline]
@@ -295,7 +308,8 @@ impl<T: Styled> StyleSized<T> for T {
 
     #[inline]
     fn list_px(self, size: Size) -> Self {
-        self.px(size.list_px())
+        // HOB PATCH: in rems, so that it grows with the window's.
+        self.px(scaled(size.list_px()))
     }
 
     #[inline]
@@ -328,10 +342,11 @@ impl<T: Styled> StyleSized<T> for T {
             Size::Large => self.text_base(),
             _ => self,
         }
-        .pl(padding.left)
-        .pr(padding.right)
-        .pt(padding.top)
-        .pb(padding.bottom)
+        // HOB PATCH: in rems, so that it grows with the window's.
+        .pl(scaled(padding.left))
+        .pr(scaled(padding.right))
+        .pt(scaled(padding.top))
+        .pb(scaled(padding.bottom))
     }
 
     fn button_text_size(self, size: Size) -> Self {

@@ -13,7 +13,7 @@ defmodule Examples.ImageLab.View do
     <div class="flex w-full h-full min-h-0 flex-col bg-white">
       <div class="flex items-center justify-between px-4 py-3 border-b border-slate-200 bg-slate-50">
         <div class="flex flex-col"><text class="text-lg font-semibold text-slate-900">Image Lab</text><text class="text-sm text-slate-500">{source_label(assigns)}</text></div>
-        <div class="flex items-center gap-2"><UI.button id="image-file-picker" label="Open image" file_prompt="Choose an image" file_max_bytes={25 * 1_024 * 1_024} phx-file-read="image_file_selected" />{cancel_button(assigns)}<UI.button id="export-palette" label={export_label(assigns.status)} variant="primary" disabled={not palette_interactive?(assigns) or String.trim(assigns.export_path) == ""} phx-click="export_palette" /></div>
+        <div class="flex items-center gap-2"><UI.button id="image-file-picker" label="Open image" file_prompt="Choose an image" file_max_bytes={25 * 1_024 * 1_024} phx-file-read="image_file_selected" />{cancel_button(assigns)}<UI.button id="export-palette" label={export_label(@status)} variant="primary" disabled={not palette_interactive?(assigns) or String.trim(@export_path) == ""} phx-click="export_palette" /></div>
       </div>
       {progress(assigns)}
       <div class="flex grow min-h-0">
@@ -153,8 +153,8 @@ defmodule Examples.ImageLab.View do
   defp progress(%{status: :loading} = assigns) do
     ~HOB"""
     <div class="flex items-center justify-between px-4 py-2 border-b border-slate-200 bg-white">
-      <text class="text-sm text-slate-500">{assigns.stage}</text>
-      <UI.progress id="image-progress" label={assigns.stage} value={assigns.progress} max={100} class="w-[360px]" />
+      <text class="text-sm text-slate-500">{@stage}</text>
+      <UI.progress id="image-progress" label={@stage} value={@progress} max={100} class="w-[360px]" />
     </div>
     """
   end
@@ -171,7 +171,7 @@ defmodule Examples.ImageLab.View do
     ~HOB"""
     <div class="flex flex-col items-center gap-2 p-5">
       <text class="text-xl text-slate-900">Unable to load image</text>
-      <text class="text-red-700">{assigns.error}</text>
+      <text class="text-red-700">{@error}</text>
     </div>
     """
   end
@@ -188,8 +188,8 @@ defmodule Examples.ImageLab.View do
   defp preview(assigns) do
     ~HOB"""
     <div class="flex flex-col items-center gap-3">
-      <img raster={assigns.image} label="Loaded image preview" />
-      <text class="text-sm text-slate-600">{assigns.image_width} × {assigns.image_height} pixels</text>
+      <img raster={@image} label="Loaded image preview" />
+      <text class="text-sm text-slate-600">{@image_width} × {@image_height} pixels</text>
     </div>
     """
   end
@@ -200,7 +200,7 @@ defmodule Examples.ImageLab.View do
       <div class="flex flex-col gap-1"><text class="font-semibold text-slate-900">File</text><text class="text-sm text-slate-500">{source_label(assigns)}</text><text class="text-sm text-slate-500">{dimensions(assigns)}</text></div>
       <div class="flex flex-col gap-3 border-t border-slate-200 pt-4">
         <text class="font-semibold text-slate-900">Dominant colors</text>
-        <text class="text-sm text-slate-500">{palette_empty_text(assigns.status)}</text>
+        <text class="text-sm text-slate-500">{palette_empty_text(@status)}</text>
       </div>
     </div>
     """
@@ -213,7 +213,7 @@ defmodule Examples.ImageLab.View do
       <div class="flex flex-col gap-3 border-t border-slate-200 pt-4">
         <text class="font-semibold text-slate-900">Dominant colors</text>
         <div class="flex flex-col gap-1">
-          {Enum.map(assigns.palette, &swatch(&1, assigns))}
+          {Enum.map(@palette, &swatch(&1, assigns))}
         </div>
         {selected_color(assigns)}
       </div>
@@ -222,14 +222,14 @@ defmodule Examples.ImageLab.View do
         <UI.input
           id="export-path"
           label="CSS export path"
-          value={assigns.export_path}
+          value={@export_path}
           placeholder="palette.css"
           phx-change="export_path_changed"
         />
         <div class="flex gap-2">
-          <UI.button id="copy-palette-css" label="Copy CSS" clipboard_text={Analysis.css(assigns.palette)} disabled={not palette_interactive?(assigns)} phx-clipboard-write="palette_copied" />
+          <UI.button id="copy-palette-css" label="Copy CSS" clipboard_text={Analysis.css(@palette)} disabled={not palette_interactive?(assigns)} phx-clipboard-write="palette_copied" />
         </div>
-        <text style={[color: status_color(assigns.status)]}>{status_text(assigns)}</text>
+        <text style={[color: status_color(@status)]}>{status_text(assigns)}</text>
       </div>
     </div>
     """
@@ -244,15 +244,15 @@ defmodule Examples.ImageLab.View do
 
     ~HOB"""
     <div class="flex items-center gap-3">
-      <div style={[width: {:px, 48}, height: {:px, 40}, background: {:rgb, color_rgb(assigns.color)}]} />
+      <div style={[width: {:px, 48}, height: {:px, 40}, background: {:rgb, color_rgb(@color)}]} />
       <UI.button
-        id={"color-" <> assigns.color.hex}
-        label={assigns.color.hex}
-        variant={if(assigns.selected, do: "primary", else: "default")}
-        disabled={assigns.disabled}
-        phx-click={"select_color:" <> assigns.color.hex}
+        id={"color-" <> @color.hex}
+        label={@color.hex}
+        variant={if(@selected, do: "primary", else: "default")}
+        disabled={@disabled}
+        phx-click={"select_color:" <> @color.hex}
       />
-      <text class="text-sm text-slate-600">{assigns.color.count} samples</text>
+      <text class="text-sm text-slate-600">{@color.count} samples</text>
     </div>
     """
   end
@@ -383,10 +383,10 @@ defmodule Examples.ImageLab.Coordinator do
      %{
        runtime: runtime,
        task_supervisor: Keyword.fetch!(opts, :task_supervisor),
-       read: Keyword.get(opts, :read, &File.read/1),
+       read: Keyword.get(opts, :read, &File.read(&1, [:raw])),
        decode: Keyword.get(opts, :decode, &Hob.Image.decode/1),
        analyze: Keyword.get(opts, :analyze, &Analysis.analyze/2),
-       write: Keyword.get(opts, :write, &File.write/2),
+       write: Keyword.get(opts, :write, &File.write(&1, &2, [:raw])),
        owner: Keyword.get(opts, :owner),
        load_task: nil,
        export_task: nil
@@ -608,6 +608,7 @@ defmodule Examples.ImageLab.Coordinator do
     do: notify(state.owner, {:image_lab, :task_exit, kind, reason})
 
   defp load_error(path, :invalid_image), do: "#{path} is not a supported image"
+  defp load_error(path, :too_large), do: "#{path} is too large"
   defp load_error(path, reason), do: file_error(path, reason)
   defp file_error(path, reason), do: "#{path}: #{:file.format_error(reason)}"
   defp notify(nil, _message), do: :ok

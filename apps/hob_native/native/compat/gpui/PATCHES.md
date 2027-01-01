@@ -49,6 +49,17 @@ styles gets the hitbox its press is tested against, and a hidden element follows
 press, so `invisible group-active:visible` shows it (its listeners moved into
 `paint_active_listeners`). Tested in `src/hob_patch_tests.rs` and `state_styles_test.exs`.
 
+**Hover under a resting pointer** (`src/elements/div.rs`). An element remembers the hover it is
+painted with; upstream remembers only what a move of the pointer changed. One that appears under
+a pointer that rests is painted hovered, and upstream's stays so after the pointer left, until
+something else draws the window. Tested in `resting_pointer_test.exs` (E2E).
+
+**What is invisible isn't told** (`src/window/a11y.rs`, `src/elements/div.rs`). An element with
+`visibility: hidden` or `display: none` and all that is in it have no accessibility nodes, as in a browser. Upstream
+writes them before it looks at `visibility`. If a state of its group can show it, as with `invisible
+group-hover:visible`, it keeps them. Tested in `hob_nif`'s `invisible_nodes_test.exs` and
+`os_a11y_atspi_e2e_test.exs` (E2E).
+
 **`HitboxBehavior::Cover`** (`src/window.rs`, `src/window/native_view.rs`), with
 `Window::insert_hitbox_mark`: takes the pointer, not the wheel, from the hitboxes between two
 marks only, and lets drags through. `BlockMouse` and `BlockMouseExceptScroll` take it from the
@@ -75,6 +86,16 @@ makes the app and its windows report light or dark and runs the appearance obser
 change of the system's setting does. `App::set_window_appearance` isn't that: it sets the
 window chrome, on macOS only. Tested in `src/hob_patch_tests.rs` and `environment_test.exs`.
 
+**`ListState::visible_range`** (`src/elements/list.rs`). The items in the view as last laid out. 0.3.0 tells
+them only in a scroll event, as they were before the scroll, and gives no place for the items of a list
+that hangs at its end (`ListAlignment::Bottom`). Used by and tested in `hob_nif`'s
+`virtual_collection.rs`.
+
+**`ExternalPaths::too_large`** (`src/interactive.rs`). Stands for files whose list was longer than the
+platform takes, so that a drop target can say so. It is one path with a zero in it, which no real one has:
+the crates for macOS and Windows build the struct, so it can't have another field. Used by
+`gpui_platform_linux` and `hob_nif`'s `drop_target.rs`.
+
 **`App::end_external_paths_drag`** (`src/app.rs`). Ends a drag of files from outside whose
 window closed under it and so never hears `FileDropEvent::Exited`; the next drag kept its paths
 otherwise. Tested in `hob_nif`'s `src/window.rs`.
@@ -83,6 +104,11 @@ otherwise. Tested in `hob_nif`'s `src/window.rs`.
 0.3.0 can connect a simulated screen reader; this adds the tree it gets (`a11y_tree`), actions
 it asks for (`simulate_a11y_action`), and `simulate_a11y_activation`, which says whether the
 window has accessibility. For `Hob.Test.aria_snapshot/2`. Tested in `src/hob_patch_tests.rs`.
+
+**No zero byte to a screen reader** (`src/window/a11y.rs`, `src/window.rs`). D-Bus carries none, and
+one in any string ended `accesskit_unix`'s event loop and so accessibility for the whole app. Every
+string of every node is looked at once a frame, and only one with a zero byte is copied. Tested in
+`a11y.rs`, `text_input_test.exs` and `os_a11y_atspi_e2e_test.exs` (E2E).
 
 **Digits of one width** (`src/styled.rs`, `src/style.rs`, `src/text_system/font_features.rs`).
 `Styled::tabular_nums` and `normal_nums` turn the font feature `tnum` on or off among the other
@@ -118,12 +144,37 @@ corners before it gets there, the same on every system:
   path away from the corners costs one look at its bounds. Gradients stay where the uncut path
   had them.
 - A cached view has the clips around it in its cache key.
+- `Window::largest_rounded_clip` is for a picture drawn in tiles (`hob_nif`'s
+  `src/picture_tiles.rs`): a corner has to fit in one tile.
 - Not clipped to the arc, only to the rectangle: text, SVGs, shadows, and a quad or image
   reaching more than half a pixel past the clip's edge. Overlays are outside every clip.
 - `Window::rendered_scene`, `bench-support` upstream, is there with `test-support` too, and
   `Path::covers` is for tests.
 - Tested in the file (with a property over random paths, fills and strokes), in `hob_nif`'s
   `src/rounded_clip_tests.rs` and in `rounded_clip_test.exs` (E2E, pixels).
+- **`Platform::path_dialog`, `PathDialog`** (`src/platform.rs`, `src/app.rs`): one call for the
+  system's dialogs for files, with the window that asks, the types of file and the folder to start in,
+  which `prompt_for_paths` and `prompt_for_new_path` don't pass on. A platform without it shows its
+  own, without those.
+- **`Platform::open_external`, `ExternalTarget`** (`src/platform.rs`, `src/app.rs`): opens a link or a
+  file, or shows one, and answers whether the system took it. `open_url`, `open_with_system` and
+  `reveal_path` only log that. A platform without it does as those do, and says that it worked.
+- **`Window::painted_focus_mark`, `Window::painted_tab_stop_since`** (`src/window.rs`, `src/tab_stop.rs`): whether Tab
+  stops at anything painted between two points of a frame. What scrolls is a stop if nothing in it is
+  (`hob_nif`'s `src/element/scroll.rs`, tested by `scroll_keys_test.exs`).
+- **`Styled::scrollbars`** (`src/style.rs`, `src/styled.rs`, `src/taffy.rs`): space for the scrollbar at the bottom, at the
+  right, or both. Upstream reserves `scrollbar_width` for both or none. And `src/elements/div.rs`,
+  `clamp_scroll_position`: what a scrollbar takes counts as out of view. The last row was behind one at the
+  bottom. Tested by `sideways_scrollbar_test.exs`.
+
+**Bringing an element into view** (`src/reveal.rs`, new; `src/window.rs`, `src/elements/div.rs`).
+A `List` follows `Window::request_autoscroll`, and a scrolling `div` didn't follow anything, so Tab went
+to elements nobody saw. A key that moves the focus, or `Window::reveal_focus`, now has the next frame
+bring the focused element into view in all scrolling elements around it, `uniform_list` included, each
+by the shortest way; one that is larger than the view shows its start. Only that frame: a click, a
+redraw or the wheel is never answered with scrolling. `Window::last_revealed` says what is then seen of
+it, and `Window::reveal_debug_selector` is for tests. Tested in
+`hob_native`'s `reveal_test.exs`, natively and E2E.
 
 ## Dropped in the move from Zed `1662f5f` to 0.3.0
 

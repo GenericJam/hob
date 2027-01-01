@@ -2,6 +2,11 @@ mod dispatcher;
 mod display_connection;
 mod headless;
 mod keyboard;
+// HOB PATCH
+#[cfg(any(feature = "wayland", feature = "x11"))]
+mod open_external;
+#[cfg(any(feature = "wayland", feature = "x11"))]
+mod path_dialog;
 mod platform;
 #[cfg(any(feature = "wayland", feature = "x11"))]
 mod power;
@@ -41,6 +46,14 @@ pub fn simulate_scale_factor(scale: Option<f32>) {
     wayland::simulate_wayland_scale_factor(scale);
     #[cfg(not(any(feature = "x11", feature = "wayland")))]
     let _ = scale;
+}
+
+// HOB PATCH: whether the desktop has yet to say if it is dark (`hob_nif`'s `window.rs`).
+pub fn appearance_pending() -> bool {
+    #[cfg(any(feature = "wayland", feature = "x11"))]
+    return xdg_desktop_portal::appearance_pending();
+    #[cfg(not(any(feature = "wayland", feature = "x11")))]
+    false
 }
 
 use std::rc::Rc;

@@ -120,7 +120,8 @@ fn sidebar_item(
     let label = node
         .accessibility_label
         .unwrap_or_else(|| node.label.clone());
-    let visual = SidebarMenuItem::new(node.label)
+    let icon = crate::icon::of_control(node.drawing.as_deref());
+    let mut visual = SidebarMenuItem::new(node.label)
         // The element around it is the button.
         .role(None)
         .active(node.active)
@@ -130,6 +131,10 @@ fn sidebar_item(
                 crate::element::event::emit_click_event(&visual_runtime, window_id, event);
             }
         });
+
+    if let Some(icon) = icon {
+        visual = visual.icon(icon);
+    }
 
     AccessibleSidebarItem {
         visual,
@@ -435,8 +440,8 @@ pub(crate) fn render_sidebar_group_component(
         .flex_col()
         .child(
             gpui::div()
-                .h(gpui::px(32.0))
-                .px(gpui::px(8.0))
+                .h(gpui::px(context.points(32.0)))
+                .px(gpui::px(context.points(8.0)))
                 .flex()
                 .items_center()
                 .child(node.label),
@@ -512,7 +517,7 @@ pub(crate) fn render_status_item_component(
     apply_component_styles(gpui::div(), node.style)
         .flex()
         .items_center()
-        .gap(gpui::px(8.0))
+        .gap(gpui::px(context.points(8.0)))
         .children(render_children(node.children, context))
         .into_any_element()
 }

@@ -23,7 +23,7 @@ type TestCommandReply<T> = std::sync::mpsc::SyncSender<Result<T, String>>;
 #[cfg(feature = "native-test")]
 enum TestCommand {
     Render {
-        tree: Box<ElementNode>,
+        tree: Box<crate::decode::Tree>,
         reply: TestCommandReply<()>,
     },
     Focus {
@@ -63,6 +63,11 @@ enum TestCommand {
     Resize {
         width: f32,
         height: f32,
+        reply: TestCommandReply<()>,
+    },
+    Theme {
+        dark: bool,
+        given: crate::app_theme::Given,
         reply: TestCommandReply<()>,
     },
     Bounds {
@@ -356,6 +361,33 @@ fn target_bounds(
         .ok_or_else(|| "unknown_native_test_target".to_string())
 }
 
+/// Scrolls to an element, as a person would before they click it, and returns the middle of what is
+/// then seen of it.
+#[cfg(feature = "native-test")]
+fn bring_into_view(
+    context: &mut gpui::VisualTestContext,
+    element_id: &'static str,
+) -> Result<gpui::Point<gpui::Pixels>, String> {
+    target_bounds(context, element_id)?;
+    context.update(|window, _cx| window.reveal_debug_selector(element_id));
+    context.run_until_parked();
+    let bounds = target_bounds(context, element_id)?;
+    let seen = context
+        .update(|window, _cx| window.last_revealed())
+        .unwrap_or(bounds);
+    if seen.size.width <= gpui::px(0.) || seen.size.height <= gpui::px(0.) {
+        return Err(
+            "it isn't in view, and no scrolling brings it there: it is outside of the window, \
+             hidden by an element that doesn't scroll, or has no size"
+                .to_string(),
+        );
+    }
+    Ok(seen.center())
+}
+
+#[cfg(feature = "native-test")]
+const TEST_STACK_SIZE: usize = crate::decode::TREE_STACK_SIZE / 8 * 5;
+
 #[cfg(feature = "native-test")]
 pub(crate) fn start(
     width: f32,
@@ -370,7 +402,9 @@ pub(crate) fn start(
 
     std::thread::Builder::new()
         .name("hob-native-test".to_string())
-        .stack_size(crate::decode::TREE_STACK_SIZE)
+        // Less than an app has (`TREE_STACK_SIZE`): if a level of a tree comes to need much more
+        // stack, tree_limits_test.exs ends here, long before an app does.
+        .stack_size(TEST_STACK_SIZE)
         .spawn(move || {
             let ready_after_panic = ready.clone();
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -456,20 +490,18 @@ fn handle_non_stop_command(session: &mut TestSession, command: TestCommand) {
             let _ = reply.send(result);
         }
         TestCommand::Click { element_id, reply } => {
-            let result = target_bounds(&mut session.context, element_id).map(|bounds| {
+            let result = bring_into_view(&mut session.context, element_id).map(|point| {
                 session
                     .context
-                    .simulate_click(bounds.center(), gpui::Modifiers::default());
+                    .simulate_click(point, gpui::Modifiers::default());
             });
             let _ = reply.send(result);
         }
         TestCommand::Hover { element_id, reply } => {
-            let result = target_bounds(&mut session.context, element_id).map(|bounds| {
-                session.context.simulate_mouse_move(
-                    bounds.center(),
-                    None,
-                    gpui::Modifiers::default(),
-                );
+            let result = bring_into_view(&mut session.context, element_id).map(|point| {
+                session
+                    .context
+                    .simulate_mouse_move(point, None, gpui::Modifiers::default());
                 session.context.run_until_parked();
             });
             let _ = reply.send(result);
@@ -513,6 +545,13 @@ fn handle_non_stop_command(session: &mut TestSession, command: TestCommand) {
             );
             session.context.run_until_parked();
             let _ = reply.send(Ok(()));
+        }
+        TestCommand::Theme { dark, given, reply } => {
+            let applied = session
+                .context
+                .update(|_window, cx| crate::app_theme::apply_here(dark, &given, cx));
+            session.context.run_until_parked();
+            let _ = reply.send(applied.map(|_palette| ()));
         }
         TestCommand::Scroll {
             element_id,
@@ -632,7 +671,7 @@ fn handle_non_stop_command(session: &mut TestSession, command: TestCommand) {
 #[cfg(feature = "native-test")]
 pub(crate) fn render(
     session: &rustler::ResourceArc<NativeTestSessionResource>,
-    tree: ElementNode,
+    tree: crate::decode::Tree,
 ) -> Result<(), String> {
     execute(session, |reply| TestCommand::Render {
         tree: Box::new(tree),
@@ -710,6 +749,19 @@ pub(crate) fn input(
     text: String,
 ) -> Result<(), String> {
     execute(session, |reply| TestCommand::Input { text, reply })
+}
+#[cfg(feature = "native-test")]
+pub(crate) fn theme(
+    session: &rustler::ResourceArc<NativeTestSessionResource>,
+    dark: bool,
+    colors: Vec<(String, u32)>,
+    overlay_opacity: Option<f64>,
+) -> Result<(), String> {
+    let given = crate::app_theme::Given {
+        colors,
+        overlay_opacity,
+    };
+    execute(session, |reply| TestCommand::Theme { dark, given, reply })
 }
 #[cfg(feature = "native-test")]
 pub(crate) fn resize(

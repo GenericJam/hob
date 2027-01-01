@@ -1,0 +1,143 @@
+name: Window tests
+
+# The tests in apps/*/test/e2e: real windows on an X server without a screen (Xvfb), drawn by the
+# processor (Lavapipe), with real keys, clicks, D-Bus and AT-SPI. `build` compiles once, and the
+# other jobs run what it built.
+
+on:
+  push:
+    branches: [main]
+    paths: ["**", "!**/*.md", "!.gitignore"]
+  pull_request:
+    paths: ["**", "!**/*.md", "!.gitignore"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: window-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MIX_ENV: e2e
+  # fontconfig is found as the app starts, so the build doesn't need its headers.
+  RUST_FONTCONFIG_DLOPEN: "1"
+  OTP: "29.0.2"
+  ELIXIR: "1.20.2"
+  DRIVER: apps/hob_native/test/support/desktop/drivers/linux
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: elixir-vibe/actions/setup-elixir@v1
+        with:
+          otp-version: ${{ env.OTP }}
+          elixir-version: ${{ env.ELIXIR }}
+          cache-prefix: window-tests-${{ hashFiles('mix.exs', 'apps/*/mix.exs') }}
+          restore-plt-cache: "false"
+      - name: Restore what Rust built on main
+        id: rust
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            target
+            ${{ env.DRIVER }}/target
+          key: window-tests-rust-${{ hashFiles('**/*.rs', '**/Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'apps/*/native/**') }}
+          restore-keys: window-tests-rust-
+      # Cargo builds again what is newer than its output, and a checkout makes every file new. The
+      # same sources are as old as they were.
+      - name: The sources are the ones it was built from
+        if: steps.rust.outputs.cache-hit == 'true'
+        run: git ls-files -z | xargs -0 touch --no-create --date=2000-01-01
+      - name: Install what the library links
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          libxkbcommon-dev libxkbcommon-x11-dev
+      - run: mix deps.get
+      # It puts the library into priv/, which no cache has. Out of a cached _build Mix would take it
+      # for compiled, and there would be no library.
+      - run: rm -rf _build/e2e/lib/hob_native
+      - run: mix compile
+      - run: cargo build --manifest-path "$DRIVER/Cargo.toml"
+      - name: Pack the build
+        run: >-
+          tar --zstd -cf build.tar.zst _build/e2e deps apps/hob_native/priv/native
+          "$DRIVER/target"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: window-tests-build
+          path: build.tar.zst
+          compression-level: 0
+          retention-days: 1
+      # A branch restores main's. Each of its own would push the others out: 10 GB is all there is.
+      - name: Save what Rust built
+        if: github.ref == 'refs/heads/main' && steps.rust.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            target
+            ${{ env.DRIVER }}/target
+          key: ${{ steps.rust.outputs.cache-primary-key }}
+
+  test:
+    needs: build
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows
+            groups: --group windows
+          - name: the rest
+            groups: >-
+              --group rich_text --group text --group overlays --group remote --group tooling
+              --group controls
+    steps:
+      - uses: actions/checkout@v4
+      # The tests start their X11 driver with `cargo run`. Without the components rust-toolchain.toml
+      # names, rustup would load them in the middle of a test.
+      - uses: dtolnay/rust-toolchain@1.100.0
+        with:
+          components: clippy,rustfmt
+      - uses: elixir-vibe/actions/setup-elixir@v1
+        with:
+          otp-version: ${{ env.OTP }}
+          elixir-version: ${{ env.ELIXIR }}
+          cache-prefix: window-tests-${{ hashFiles('mix.exs', 'apps/*/mix.exs') }}
+          restore-plt-cache: "false"
+      - name: Install a desktop without a screen
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          at-spi2-core dbus-x11 ffmpeg fonts-dejavu-core inotify-tools libgl1-mesa-dri
+          libxkbcommon-x11-0 mesa-vulkan-drivers xauth xdotool xvfb
+      - uses: actions/download-artifact@v4
+        with:
+          name: window-tests-build
+      - name: Unpack the build
+        run: |
+          rm -rf _build deps
+          tar --zstd -xf build.tar.zst
+          rm build.tar.zst
+          # Older than the build, so neither Mix nor Cargo builds them again.
+          git ls-files -z | xargs -0 touch --no-create --date=2000-01-01
+      - name: Window tests
+        run: |
+          set -o pipefail
+          mkdir -p artifacts/tmp
+          # Nothing of the runner's own session.
+          unset DBUS_SESSION_BUS_ADDRESS WAYLAND_DISPLAY DISPLAY
+          export XDG_RUNTIME_DIR=$(mktemp -d) TMPDIR=$PWD/artifacts/tmp HOB_E2E_VIDEO=$PWD/artifacts
+          mix hob.test.e2e ${{ matrix.groups }} 2>&1 | awk '{ print strftime("%T"), $0; fflush() }' | tee artifacts/log.txt
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: window-tests-failed-${{ matrix.name }}
+          path: artifacts/
+          retention-days: 7

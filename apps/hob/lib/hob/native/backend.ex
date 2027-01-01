@@ -170,7 +170,8 @@ defmodule Hob.Native.Backend do
 
   @doc """
   A window's pixels as PNG, rendered offscreen by gpui (`Hob.Inspector`): `rect` is `[]`
-  for the whole window or `[x, y, width, height]` in window points.
+  for the whole window or `[x, y, width, height]` in window points. Large
+  pictures are sharp in it, though their tiles may not all be on the screen yet.
   """
   def capture_window(runtime, window_id, rect),
     do: call(:capture_window, [runtime, window_id, rect])
@@ -200,9 +201,23 @@ defmodule Hob.Native.Backend do
   def capture_support, do: call(:capture_support, [])
 
   @doc """
+  What the app should look like from now on (`Hob.Windows`): `appearance` is "system", "light" or
+  "dark", `light` and `dark` the colours and the overlay's opacity for each. Doesn't start the
+  native application.
+  """
+  def app_theme(appearance, light, dark), do: call(:app_theme, [appearance, light, dark])
+
+  @doc """
+  What it looks like now: `{"light" | "dark", [{name, 0xRRGGBBAA}]}` with the colours templates
+  name, or `nil` before the first theme.
+  """
+  def app_theme_drawn, do: call(:app_theme_drawn, [])
+
+  @doc """
   The light or dark appearance the app's windows report (`Hob.Inspector.appearance/2`):
   `mode` `""` reads it, `"light"` or `"dark"` simulates it, `"system"` follows the
-  system's again. Returns `{:ok, {"light" | "dark", simulated}}`.
+  system's again. Returns `{:ok, {"light" | "dark", simulated, drawn}}`, `drawn` being "light" or
+  "dark" as the app's theme is.
   """
   def appearance(runtime, mode), do: call(:appearance, [runtime, mode])
 
@@ -260,8 +275,28 @@ defmodule Hob.Native.Backend do
   @doc "Drops a renderer resource from a native runtime."
   def drop_resource(runtime, resource_id), do: call(:drop_resource, [runtime, resource_id])
 
+  @doc """
+  Makes a picture (`Hob.Picture`) of pixels: `format` is `"rgba"` or `"bgra"`, `stride` the bytes
+  from one row to the next (`0`: unpadded).
+  """
+  def picture_new(data, format, width, height, stride),
+    do: call(:picture_new, [data, format, width, height, stride])
+
+  @doc "Makes a picture of an image file's bytes, shrunk to fit a box."
+  def picture_decode(bytes, max_width, max_height),
+    do: call(:picture_decode, [bytes, max_width, max_height])
+
+  @doc "How many pictures there are, held by a process or shown by a window, and their bytes."
+  def picture_memory, do: call(:picture_memory, [])
+
   @doc "Opens a streamed image resource in a native runtime; returns its handle."
   def stream_open(runtime, stream_id), do: call(:stream_open, [runtime, stream_id])
+
+  @doc """
+  Opens a stream that every window of `Hob.Native.GPUI` can show by `name`; returns its handle. It
+  ends with the process `owner`.
+  """
+  def stream_open_shared(name, owner), do: call(:stream_open_shared, [name, owner])
 
   @doc """
   Pushes a frame to a streamed image resource: `format` is `"rgba"`, `"bgra"`, `"nv12"`,
@@ -281,13 +316,22 @@ defmodule Hob.Native.Backend do
 
   @doc """
   Opens a window for the calling process, which gets `{:hob_events, id}` when events wait
-  (`Hob.Native.GPUI`). `window` is what `open_window/2` takes.
+  (`Hob.Native.GPUI`). `window` is what `open_window/2` takes, and `place` where it was before,
+  `%{x:, y:, maximized:, display:}` with the display's ID, or nil.
   """
-  def window_process_open(window), do: call(:window_process_open, [window])
+  def window_process_open(window, place, menus),
+    do: call(:window_process_open, [window, place, menus])
 
-  @doc "Gives the calling process's window a new tree, without waiting until it is drawn."
-  def window_process_update(window_id, tree),
-    do: call(:window_process_update, [window_id, tree])
+  @doc "The displays there are, the primary one first. Starts the native application."
+  def window_process_displays, do: call(:window_process_displays, [])
+
+  @doc """
+  Gives the calling process's window a new tree, without waiting until it is drawn, and the
+  commands that go with it: `{tag, shortcut, window_priority?, repeat?}`, and its menus
+  (`Hob.Native.GPUI.Menus`).
+  """
+  def window_process_update(window_id, tree, commands, menus),
+    do: call(:window_process_update, [window_id, tree, commands, menus])
 
   @doc "Takes the events of the calling process's window."
   def window_process_drain(window_id), do: call(:window_process_drain, [window_id])
@@ -295,11 +339,47 @@ defmodule Hob.Native.Backend do
   @doc "Asks for the focus for a window that has a process."
   def window_process_focus(window_id), do: call(:window_process_focus, [window_id])
 
+  @doc "Gives an element the focus once its window's newest tree is drawn."
+  @spec window_process_focus_element(pos_integer(), String.t()) :: :ok | {:error, term()}
+  def window_process_focus_element(window_id, id),
+    do: call(:window_process_focus_element, [window_id, id])
+
+  @doc "Shows a dialog for files, for the calling process's window. The answer is an event."
+  def window_process_ask_for_paths(window_id, request),
+    do: call(:window_process_ask_for_paths, [window_id, request])
+
+  @doc "Has the system open something, or show it, for a window that has a process."
+  @spec window_process_open_external(Hob.Native.window_id(), map()) :: :ok | {:error, term()}
+  def window_process_open_external(window_id, request),
+    do: call(:window_process_open_external, [window_id, request])
+
+  @doc "Has screen readers say `text`, for the calling process's window."
+  def window_process_announce(window_id, text, assertive),
+    do: call(:window_process_announce, [window_id, text, assertive])
+
+  @doc """
+  Asks the user whether to close a window that doesn't answer. `texts` are `%{title:, text:, wait:,
+  close:}`, or nil to take the question away.
+  """
+  def window_process_question(window_id, texts),
+    do: call(:window_process_question, [window_id, texts])
+
+  @doc "Tells the system whether the app lets the session end, if it waits for that."
+  def window_process_quit_answer(yes), do: call(:window_process_quit_answer, [yes])
+
   @doc "Has `pid` told which window that has a process gets the focus."
   def window_process_follow_focus(pid), do: call(:window_process_follow_focus, [pid])
 
   @doc "Keeps the window of a process that has died, for the next one to open the same ID."
   def window_process_keep(window_id), do: call(:window_process_keep, [window_id])
+
+  @doc """
+  The UI scale of every window that has a process, now open or later. `action` is `"set"`, with a
+  `scale` of `0.0` to follow the system's text size, or `"read"`. Returns `{:ok, {scale, follows?}}`:
+  the scale they have now, and whether it follows the system's.
+  """
+  def window_process_ui_scale(action, scale),
+    do: call(:window_process_ui_scale, [action, scale])
 
   @doc "Closes a window that has a process. Returns how many of its events nobody saw."
   def window_process_close(window_id), do: call(:window_process_close, [window_id])
@@ -309,6 +389,9 @@ defmodule Hob.Native.Backend do
   window: `inspect_layout/2`, `capture_window/3`, `frame_token/2`.
   """
   def window_process_runtime(window_id), do: call(:window_process_runtime, [window_id])
+
+  @doc "Returns the number of the newest tree of a window that has a process of its own."
+  def window_process_generation(window_id), do: call(:window_process_generation, [window_id])
 
   @doc "How many events of windows that have a process were dropped, as they had closed."
   def window_process_dropped, do: call(:window_process_dropped, [])
@@ -329,6 +412,10 @@ defmodule Hob.Native.Backend do
   @doc "Resizes a deterministic native-test session."
   def native_test_resize(session, width, height),
     do: call(:native_test_resize, [session, width, height])
+
+  @doc "Draws a deterministic native-test session light or dark, with an app's own colours."
+  def native_test_theme(session, dark, colors, overlay_opacity),
+    do: call(:native_test_theme, [session, dark, colors, overlay_opacity])
 
   @doc "Returns target bounds from a deterministic native-test session."
   def native_test_bounds(session, target), do: call(:native_test_bounds, [session, target])

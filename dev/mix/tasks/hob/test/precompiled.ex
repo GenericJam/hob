@@ -86,8 +86,12 @@ defmodule Mix.Tasks.Hob.Test.Precompiled do
     if host != :gpui_component,
       do: write_ast!(consumer, "config/config.exs", consumer_config_ast(host))
 
-    [_deps, app, _children] = "apps/hob/README.md" |> File.read!() |> Readme.first_window()
-    write!(consumer, "lib/counter_app.ex", app)
+    [_deps, window, windows, application] =
+      "apps/hob/README.md" |> File.read!() |> Readme.first_window()
+
+    write!(consumer, "lib/counter/window.ex", window)
+    write!(consumer, "lib/counter/windows.ex", windows)
+    write!(consumer, "lib/counter/application.ex", application)
     write_ast!(consumer, "test/test_helper.exs", quote(do: ExUnit.start()))
     write_ast!(consumer, "test/precompiled_test.exs", consumer_test_ast(host))
 
@@ -145,9 +149,8 @@ defmodule Mix.Tasks.Hob.Test.Precompiled do
         end
 
         test "runs the README's first window" do
-          runtime = Hob.Test.start_runtime!(CounterApp)
-          Hob.Test.click(runtime, "increment")
-          assert %{count: 1} = Hob.Test.assigns(runtime)
+          window = Counter.Window |> Hob.Test.open_window!() |> Hob.Test.click(:more)
+          assert %{count: 1} = Hob.Test.assigns(window)
         end
 
         unquote(refusal_test_ast(host))
@@ -163,7 +166,7 @@ defmodule Mix.Tasks.Hob.Test.Precompiled do
       test "names the control the host lacks" do
         Process.flag(:trap_exit, true)
 
-        assert {:error, reason} = Supervisor.start_link([CounterApp], strategy: :one_for_one)
+        assert {:error, reason} = Counter.Application.start(:normal, [])
         message = inspect(reason, limit: :infinity, printable_limit: :infinity)
         assert message =~ "no controls (its host is #{inspect(unquote(host))})"
         assert message =~ "uses UI.button"

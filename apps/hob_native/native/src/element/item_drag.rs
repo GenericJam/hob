@@ -20,8 +20,8 @@ pub(crate) struct ItemDragHover {
 pub(crate) struct ItemDragSource {
     pub(crate) drag_id: String,
     pub(crate) label: Option<String>,
-    /// Raster resource shown in the preview above the label (e.g. a page thumbnail).
-    pub(crate) image: Option<String>,
+    /// Shown in the preview above the label (e.g. a page thumbnail).
+    pub(crate) image: ImageData,
     pub(crate) start_event: Option<String>,
     pub(crate) end_event: Option<String>,
 }
@@ -43,8 +43,14 @@ pub(crate) struct ItemDrag {
 
 /// The preview's content sits this far right of and below the pointer.
 const PREVIEW_GAP: f32 = 12.0;
-/// The preview image is scaled to fit this box (points), keeping its shape.
+/// The preview image is scaled to fit this box (template points), keeping its shape.
 const PREVIEW_IMAGE_BOX: (f32, f32) = (96.0, 124.0);
+
+fn preview_box(runtime: &SharedRuntime) -> (f32, f32) {
+    let (width, height) = PREVIEW_IMAGE_BOX;
+    let ui_scale = runtime.ui_scale();
+    (width * ui_scale, height * ui_scale)
+}
 
 /// Drag preview that follows the pointer: the source's image, if it has one, with
 /// the label under it, just below and right of the pointer. Dropping the preview
@@ -68,14 +74,16 @@ impl gpui::Render for ItemDragPreview {
         _cx: &mut gpui::Context<Self>,
     ) -> impl gpui::IntoElement {
         use gpui::{ParentElement, Styled};
+        use hob_core::theme::{Palette, ThemeColor};
 
+        let color = |name| gpui::rgba(Palette::installed().get(name));
         let label = gpui::div()
             .px_3()
             .py_1()
             .rounded_md()
             .shadow_md()
-            .bg(gpui::rgb(0x3b5bdb))
-            .text_color(gpui::rgb(0xffffff))
+            .bg(color(ThemeColor::Primary))
+            .text_color(color(ThemeColor::PrimaryForeground))
             .text_sm()
             .child(self.label.clone());
 
@@ -83,13 +91,13 @@ impl gpui::Render for ItemDragPreview {
             let size = image.size(0);
             let (iw, ih) = (size.width.0 as f32, size.height.0 as f32);
             (iw > 0.0 && ih > 0.0).then(|| {
-                let (bw, bh) = PREVIEW_IMAGE_BOX;
+                let (bw, bh) = preview_box(&self.runtime);
                 let scale = (bw / iw).min(bh / ih);
                 gpui::div()
                     .p(gpui::px(2.))
                     .rounded_md()
                     .shadow_lg()
-                    .bg(gpui::rgb(0xffffff))
+                    .bg(color(ThemeColor::Popover))
                     .opacity(0.92)
                     .child(
                         gpui::img(image)
@@ -190,7 +198,7 @@ pub(crate) fn apply_item_drag_source(
         drag_id: drag_id.clone(),
     };
 
-    element.on_drag(payload, move |drag, offset, _window, cx| {
+    element.on_drag(payload, move |drag, offset, window, cx| {
         if let Some(event) = start_event.clone() {
             push_item_event(
                 &runtime,
@@ -200,13 +208,10 @@ pub(crate) fn apply_item_drag_source(
                 vec![drag.drag_id.clone()],
             );
         }
-        let image = image.as_ref().and_then(|id| {
-            runtime
-                .resources
-                .lock()
-                .ok()
-                .and_then(|resources| resources.get(id).cloned())
-        });
+        let scale = window.scale_factor();
+        let (width, height) = preview_box(&runtime);
+        let place = (width * scale, height * scale);
+        let image = image.still(&runtime, place);
         cx.new(|_cx| ItemDragPreview {
             label: label.clone().unwrap_or_else(|| drag_id.clone()),
             image,

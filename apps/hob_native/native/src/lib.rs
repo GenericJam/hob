@@ -9,6 +9,8 @@ use futures::{channel::mpsc, StreamExt};
 #[cfg(feature = "real-gpui")]
 use gpui::Styled;
 #[cfg(feature = "real-gpui")]
+use hob_core::style::TextLines;
+#[cfg(feature = "real-gpui")]
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
@@ -73,9 +75,25 @@ mod os_accessibility;
 #[cfg(feature = "real-gpui")]
 use os_accessibility::os_accessibility_impl;
 #[cfg(feature = "real-gpui")]
+mod picture;
+#[cfg(feature = "real-gpui")]
+mod picture_tiles;
+#[cfg(feature = "real-gpui")]
+use picture::{picture_decode_impl, picture_memory_impl, picture_new_impl};
+#[cfg(feature = "real-gpui")]
 mod perf;
 #[cfg(feature = "real-gpui")]
 use perf::frame_times_impl;
+#[cfg(feature = "real-gpui")]
+mod external;
+#[cfg(feature = "real-gpui")]
+mod file_dialogs;
+#[cfg(feature = "real-gpui")]
+mod menus;
+#[cfg(feature = "real-gpui")]
+mod quitting;
+#[cfg(feature = "real-gpui")]
+use quitting::window_process_quit_answer_impl;
 #[cfg(feature = "real-gpui")]
 mod record;
 #[cfg(feature = "real-gpui")]
@@ -89,8 +107,8 @@ mod runtime;
 mod stream;
 #[cfg(feature = "real-gpui")]
 use stream::{
-    stream_await_impl, stream_close_impl, stream_open_impl, stream_push_impl, stream_stats_impl,
-    StreamResource,
+    stream_await_impl, stream_close_impl, stream_open_impl, stream_open_shared_impl,
+    stream_push_impl, stream_stats_impl, StreamResource,
 };
 #[cfg(feature = "real-gpui")]
 mod system_text_scale;
@@ -100,8 +118,12 @@ use system_text_scale::text_scale_impl;
 mod environment;
 #[cfg(feature = "real-gpui")]
 use environment::{appearance_impl, clipboard_impl};
+#[cfg(feature = "real-gpui")]
+mod app_theme;
 #[cfg(all(test, feature = "real-gpui"))]
 mod atlas_edge_tests;
+#[cfg(feature = "real-gpui")]
+mod icon;
 #[cfg(all(test, feature = "real-gpui"))]
 mod layout_cache_tests;
 #[cfg(all(test, feature = "real-gpui"))]
@@ -109,10 +131,18 @@ mod line_wrap_tests;
 #[cfg(all(test, feature = "real-gpui"))]
 mod numeric_digits_tests;
 #[cfg(all(test, feature = "real-gpui"))]
+mod picture_tiles_tests;
+#[cfg(all(test, feature = "real-gpui"))]
 mod rounded_clip_tests;
 mod text_buffer;
 #[cfg(feature = "components")]
+mod text_merge;
+#[cfg(feature = "components")]
 mod theme_colors;
+#[cfg(feature = "real-gpui")]
+use app_theme::{app_theme_drawn_impl, app_theme_impl};
+#[cfg(feature = "real-gpui")]
+mod overflow;
 #[cfg(feature = "real-gpui")]
 mod ui_scale;
 #[cfg(feature = "real-gpui")]
@@ -133,9 +163,11 @@ use event::{TextCaretGeometry, TextRangeGeometry, TextRectangle, TextViewportGeo
 #[cfg(feature = "components")]
 use event::{TransferEventValue, TransferPayload};
 #[cfg(feature = "real-gpui")]
+use icon::{decode_drawing_attr, IconDrawing};
+#[cfg(feature = "real-gpui")]
 use input::{bind_input_keys, NativeTextInput};
 #[cfg(feature = "real-gpui")]
-use resource::{decode_raster_resource, decode_resource_ref, ImageData};
+use resource::{decode_picture_attr, decode_raster_resource, ImageData, Shown};
 use runtime::{RuntimeResource, SharedRuntime};
 #[cfg(feature = "components")]
 use text_buffer::{
@@ -174,16 +206,22 @@ include!("generated/vanilla_schema.rs");
 #[cfg(feature = "real-gpui")]
 mod decode;
 #[cfg(feature = "real-gpui")]
-use decode::decode_tree;
+use decode::{decode_tree, style_entries, Tree};
 #[cfg(all(target_os = "windows", feature = "real-gpui"))]
 mod dpi;
 #[cfg(feature = "real-gpui")]
 mod element;
 mod nif;
 #[cfg(feature = "real-gpui")]
+mod unanswered;
+#[cfg(feature = "real-gpui")]
 mod window;
 #[cfg(feature = "real-gpui")]
+mod window_place;
+#[cfg(feature = "real-gpui")]
 mod window_process;
+#[cfg(all(feature = "real-gpui", target_os = "linux"))]
+mod x11;
 
 #[cfg(feature = "real-gpui")]
 use element::*;
@@ -194,9 +232,12 @@ use window::*;
 use window_codec::*;
 #[cfg(feature = "real-gpui")]
 use window_process::{
-    window_process_close_impl, window_process_drain_impl, window_process_dropped_impl,
-    window_process_focus_impl, window_process_follow_focus_impl, window_process_keep_impl,
-    window_process_open_impl, window_process_runtime_impl, window_process_update_impl,
+    window_process_announce_impl, window_process_ask_for_paths_impl, window_process_close_impl,
+    window_process_displays_impl, window_process_drain_impl, window_process_dropped_impl,
+    window_process_focus_element_impl, window_process_focus_impl, window_process_follow_focus_impl,
+    window_process_generation_impl, window_process_keep_impl, window_process_open_external_impl,
+    window_process_open_impl, window_process_question_impl, window_process_runtime_impl,
+    window_process_ui_scale_impl, window_process_update_impl,
 };
 
 fn load(env: Env, _load_info: Term) -> bool {

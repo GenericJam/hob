@@ -16,6 +16,8 @@
 //!   `XDG_CURRENT_DESKTOP` unset) `portals.conf` has to name one (`[preferred]`
 //!   `default=gnome;gtk`).
 //!
+//! The windows of `Hob.Windows` follow it by themselves (`windows_follow`), without a process.
+//!
 //! Anything else (no setting, an unreadable one) reads as 1.0.
 //!
 //! Following displays (`follow`) are sent `{:hob_system_text_scale, scale}` whenever the
@@ -26,7 +28,9 @@
 //! whole-number scale, so the factor the session had then is applied already.
 
 use rustler::{Atom, Encoder, Env, LocalPid, NifResult, OwnedEnv, Term};
-use std::sync::{LazyLock, Mutex, MutexGuard, Once, PoisonError};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Condvar, LazyLock, Mutex, MutexGuard, Once, PoisonError};
+use std::time::Duration;
 
 use crate::atoms;
 
@@ -36,7 +40,7 @@ use crate::atoms;
 pub(crate) fn text_scale_impl<'a>(env: Env<'a>, action: String, scale: f64) -> NifResult<Term<'a>> {
     let result = match action.as_str() {
         "read" => Ok(current()),
-        "follow" => Ok(follow(env.pid())),
+        "follow" => Ok(follow(env)),
         "unfollow" => {
             unfollow(&env.pid());
             Ok(current())
@@ -58,6 +62,45 @@ static FOLLOWERS: Mutex<Followers> = Mutex::new(Followers {
     last: None,
 });
 static WATCH: Once = Once::new();
+
+/// Whether the windows that have a process of their own follow the setting.
+static WINDOWS: Mutex<Following> = Mutex::new(Following::No);
+/// `WINDOWS` has its first answer.
+static ANSWERED: Condvar = Condvar::new();
+static READINGS: Readings = Readings {
+    begun: AtomicU64::new(0),
+    told: Mutex::new(0),
+};
+
+/// Numbers the readings of the setting. One can take 25 seconds, and by the time it is told the
+/// setting may have changed again, or a tool simulates one: then it is out of date.
+struct Readings {
+    begun: AtomicU64,
+    /// The newest that was told.
+    told: Mutex<u64>,
+}
+
+impl Readings {
+    /// Reads, and tells what it was unless a later reading has been told. One at a time.
+    fn read_and_tell<T: Copy>(&self, read: impl FnOnce() -> T, tell: impl FnOnce(T)) -> T {
+        let reading = self.begun.fetch_add(1, Ordering::SeqCst) + 1;
+        let value = read();
+        let mut told = lock(&self.told);
+        if reading > *told {
+            *told = reading;
+            tell(value);
+        }
+        value
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Following {
+    No,
+    /// The setting is being read for the first time.
+    Asked,
+    Yes,
+}
 
 struct Followers {
     pids: Vec<LocalPid>,
@@ -93,16 +136,60 @@ fn ui_scale(setting: f64) -> f64 {
 
 /// Starts telling `pid` about changes (once however often it asks) and returns the
 /// UI scale that follows the current setting.
-pub(crate) fn follow(pid: LocalPid) -> (f64, bool) {
+pub(crate) fn follow(env: Env) -> (f64, bool) {
     WATCH.call_once(|| platform::watch(changed_from_watcher));
-    let (setting, simulated) = current();
-    let scale = ui_scale(setting);
+    let (setting, simulated) = READINGS.read_and_tell(current, |now| tell_from(env, now));
     let mut followers = lock(&FOLLOWERS);
+    let pid = env.pid();
     if !followers.pids.contains(&pid) {
         followers.pids.push(pid);
     }
-    followers.last = Some(scale);
-    (scale, simulated)
+    // What was told last, which may be newer than what was read here.
+    (
+        followers.last.unwrap_or_else(|| ui_scale(setting)),
+        simulated,
+    )
+}
+
+/// Has the windows that have a process of their own follow the setting from now on, or not. It
+/// doesn't wait: reading the setting for the first time takes a desktop portal that doesn't
+/// answer 25 seconds.
+pub(crate) fn windows_follow(follow: bool) {
+    let mut windows = lock(&WINDOWS);
+    if !follow {
+        *windows = Following::No;
+        ANSWERED.notify_all();
+    } else if *windows == Following::No {
+        *windows = Following::Asked;
+        std::thread::spawn(|| {
+            WATCH.call_once(|| platform::watch(changed_from_watcher));
+            changed_from_watcher();
+        });
+    }
+}
+
+/// Whether they follow it.
+pub(crate) fn windows_follow_it() -> bool {
+    *lock(&WINDOWS) != Following::No
+}
+
+/// Waits until the windows have the first answer, if they follow the setting, for a window that
+/// opens: it would open at one size and jump to the other.
+pub(crate) fn await_first_answer(timeout: Duration) {
+    let _ = ANSWERED.wait_timeout_while(lock(&WINDOWS), timeout, |windows| {
+        *windows == Following::Asked
+    });
+}
+
+/// Tells the windows that follow the setting to be drawn at `scale`. `env` is a NIF's.
+fn tell_windows(scale: f64, env: Option<Env>) {
+    let mut windows = lock(&WINDOWS);
+    if *windows != Following::No {
+        let (least, most) = crate::ui_scale::OF_WINDOWS_RANGE.into_inner();
+        crate::window_process::scale_windows(scale.clamp(least, most) as f32, env);
+        *windows = Following::Yes;
+        ANSWERED.notify_all();
+    }
 }
 
 /// Stops telling `pid` about changes.
@@ -117,23 +204,28 @@ pub(crate) fn simulate(env: Env, scale: Option<f64>) -> Result<(f64, bool), &'st
         Some(scale) => Some(valid(scale).ok_or("invalid_text_scale")?),
         None => None,
     };
+    // Before the reading begins, so that every later one has it too.
     *lock(&SIMULATED) = scale;
-    let (setting, simulated) = current();
+    Ok(READINGS.read_and_tell(current, |now| tell_from(env, now)))
+}
+
+/// Tells the followers and the windows from a NIF, whose environment is `env`.
+fn tell_from(env: Env, (setting, _simulated): (f64, bool)) {
     let scale = ui_scale(setting);
     notify(scale, |pid| env.send(pid, message(env, scale)).is_ok());
-    Ok((setting, simulated))
+    tell_windows(scale, Some(env));
 }
 
 /// The system's setting changed (a platform watcher's thread, which the VM doesn't
 /// manage): tells the followers unless a simulation hides it.
 fn changed_from_watcher() {
-    // One read-and-tell at a time, so the last change reported is the one read last.
-    static READING: Mutex<()> = Mutex::new(());
-    let _reading = lock(&READING);
-    let scale = ui_scale(current().0);
-    let mut owned = OwnedEnv::new();
-    notify(scale, |pid| {
-        owned.send_and_clear(pid, |env| message(env, scale)).is_ok()
+    READINGS.read_and_tell(current, |(setting, _simulated)| {
+        let scale = ui_scale(setting);
+        let mut owned = OwnedEnv::new();
+        notify(scale, |pid| {
+            owned.send_and_clear(pid, |env| message(env, scale)).is_ok()
+        });
+        tell_windows(scale, None);
     });
 }
 
@@ -548,6 +640,25 @@ mod platform {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reading_that_comes_back_late_overwrites_no_later_one() {
+        let readings = Readings {
+            begun: AtomicU64::new(0),
+            told: Mutex::new(0),
+        };
+        let told = Mutex::new(Vec::new());
+        let tell = |value| lock(&told).push(value);
+        // While the desktop takes its time with the first, it changes to 1.5 and that is told.
+        let slow = || {
+            readings.read_and_tell(|| 1.5, tell);
+            1.0
+        };
+        readings.read_and_tell(slow, tell);
+        assert_eq!(*lock(&told), [1.5]);
+        readings.read_and_tell(|| 1.0, tell);
+        assert_eq!(*lock(&told), [1.5, 1.0]);
+    }
 
     #[test]
     fn windows_text_size_is_a_percentage_from_100_to_225() {

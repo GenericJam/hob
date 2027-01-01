@@ -57,7 +57,7 @@ defmodule Hob.TestSupport.Desktop.Linux do
   def type!(window_id, text),
     do: command!(["type", "--window", window_id, "--delay", "30", text])
 
-  # Taps keys by name (`"a"`, `"space"`, `"BackSpace"`) through XTest in the focused window, as a
+  # Taps keys by name (`"a"`, `"space"`, `"ctrl+shift+n"`, `"F5"`) through XTest in the focused window, as a
   # keyboard does: `delay` ms between them, 10 for about a hundred a second.
   def press_fast!(keys, delay), do: driver!("tap-keys", [to_string(delay) | keys])
 
@@ -141,6 +141,8 @@ defmodule Hob.TestSupport.Desktop.Linux do
     [width, height] =
       command!(["getdisplaygeometry"]) |> String.split() |> Enum.map(&String.to_integer/1)
 
+    # With `--sync` it waits for the pointer to move, forever if it is there already.
+    command!(["mousemove", to_string(width - 2), to_string(height - 2)])
     command!(["mousemove", "--sync", to_string(width - 1), to_string(height - 1)])
   end
 
@@ -214,6 +216,23 @@ defmodule Hob.TestSupport.Desktop.Linux do
   def resize!(window_id, width, height),
     do: command!(["windowsize", window_id, to_string(width), to_string(height)])
 
+  # Files dragged from another program (the driver) and dropped at a point of the window, through
+  # the X server. `how` is one of the driver's words, for a source that behaves or for one that
+  # doesn't. Returns what the window told that program: `"taken"` or `"refused"`.
+  def drag_files!(window_id, x, y, paths, how \\ "at-once") do
+    path = Path.join(System.tmp_dir!(), "hob-drag-#{System.unique_integer([:positive])}")
+    plain? = &(&1 == ?/ or URI.char_unreserved?(&1))
+    File.write!(path, Enum.map(paths, &["file://", URI.encode(&1, plain?), "\r\n"]))
+
+    try do
+      "drag-files"
+      |> driver_output!([window_id, to_string(x), to_string(y), path, how])
+      |> String.trim()
+    after
+      File.rm(path)
+    end
+  end
+
   def capabilities do
     MapSet.new([
       :window_system,
@@ -264,13 +283,17 @@ defmodule Hob.TestSupport.Desktop.Linux do
     end
   end
 
+  @doc "The driver's Cargo.toml, for a test that runs it from another VM."
+  def driver_manifest, do: @driver_manifest
+
   # A running driver command (`window-manager`) whose output lines come to the caller as
   # port messages; a line on its input stops it.
-  def driver_port!(command, arguments \\ []) do
+  def driver_port!(command, arguments \\ [], env \\ []) do
     Port.open({:spawn_executable, System.find_executable("cargo")}, [
       :binary,
       :exit_status,
       line: 1_024,
+      env: env,
       args: ["run", "--quiet", "--manifest-path", @driver_manifest, "--", command | arguments]
     ])
   end

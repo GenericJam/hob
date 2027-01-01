@@ -14,6 +14,8 @@ defmodule Hob.Codegen.Native.Style do
   defrustmod(GPUI, as: :gpui)
   defrustmod(StyleAttrs, as: :StyleAttrs)
   defrustmod(StateStyles, as: :StateStyles)
+  defrustmod(StyleColor, as: :StyleColor)
+  defrustmod(Word, as: :Word)
 
   Definitions.define_style_data()
 
@@ -24,7 +26,7 @@ defmodule Hob.Codegen.Native.Style do
 
     case attrs.map_get(Atoms.style()) do
       {:ok, style} ->
-        entries = decode_as!(style, R.vec({atom(), term()}))
+        entries = unwrap!(style_entries(style))
         decoded = default_style()
 
         valid =

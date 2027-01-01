@@ -1,6 +1,7 @@
 #![cfg(feature = "components")]
 
 use crate::element::component_registry::ComponentRegistry;
+use crate::event_queue::Reported;
 use crate::{gpui, NativeTextInput};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -149,7 +150,7 @@ pub(crate) struct ComponentUniformCollection {
     pub(crate) focus_handle: gpui::FocusHandle,
     pub(crate) clicks: ItemClicks,
     pub(crate) last_reveal: Option<(String, usize)>,
-    pub(crate) last_requested_range: Option<Range<usize>>,
+    pub(crate) requested: Reported<Range<usize>>,
     pub(crate) pending_requested_range: Option<Range<usize>>,
     pub(crate) range_emit_scheduled: bool,
     pub(crate) input_entities: HashMap<String, gpui::Entity<NativeTextInput>>,
@@ -166,7 +167,7 @@ impl ComponentUniformCollection {
             focus_handle: cx.focus_handle(),
             clicks: ItemClicks::default(),
             last_reveal: None,
-            last_requested_range: None,
+            requested: Reported::default(),
             pending_requested_range: None,
             range_emit_scheduled: false,
             input_entities: HashMap::new(),
@@ -254,7 +255,7 @@ impl ComponentUniformCollection {
 
     pub(crate) fn reset_range_without_event(&mut self, range_event: Option<&str>) {
         if range_event.is_none() {
-            self.last_requested_range = None;
+            self.requested = Reported::default();
         }
     }
 }
@@ -326,6 +327,46 @@ pub(crate) fn linear_key_target<T>(
         }
         _other => None,
     }
+}
+
+/// The keys of a disabled collection, which choose nothing in it: they scroll it by `row`
+/// points, by what is in view, or to an end, and by `row` `sideways` if it has a handle for it.
+pub(crate) fn scroll_by_key(
+    event: &gpui::KeyDownEvent,
+    handle: &gpui::ScrollHandle,
+    sideways: Option<&gpui::ScrollHandle>,
+    row: f32,
+    window: &mut gpui::Window,
+    cx: &mut gpui::App,
+) {
+    if event.keystroke.modifiers.modified() {
+        return;
+    }
+    let row = gpui::px(row);
+    let mut offset = handle.offset();
+    match event.keystroke.key.as_str() {
+        "up" => offset.y += row,
+        "down" => offset.y -= row,
+        "pageup" => offset.y += handle.bounds().size.height,
+        "pagedown" => offset.y -= handle.bounds().size.height,
+        "home" => offset.y = gpui::px(0.0),
+        "end" => offset.y = -handle.max_offset().y,
+        key @ ("left" | "right") => {
+            let Some(sideways) = sideways else { return };
+            let mut offset = sideways.offset();
+            let step = if key == "left" { row } else { -row };
+            offset.x = (offset.x + step).clamp(-sideways.max_offset().x, gpui::px(0.0));
+            sideways.set_offset(offset);
+            window.refresh();
+            cx.stop_propagation();
+            return;
+        }
+        _other => return,
+    }
+    offset.y = offset.y.clamp(-handle.max_offset().y, gpui::px(0.0));
+    handle.set_offset(offset);
+    window.refresh();
+    cx.stop_propagation();
 }
 
 /// Whether a key press answers the element of `focus` (a collection's `phx-activate`, a
@@ -468,10 +509,13 @@ pub(crate) fn schedule_range(
         let Some(requested_range) = component.pending_requested_range.take() else {
             return;
         };
-        if component.last_requested_range.as_ref() == Some(&requested_range) {
+        let listener = runtime.events.listener();
+        if !component
+            .requested
+            .is_news(listener, &event, requested_range.clone())
+        {
             return;
         }
-        component.last_requested_range = Some(requested_range.clone());
         emit_range(
             &runtime,
             window_id,
@@ -480,6 +524,29 @@ pub(crate) fn schedule_range(
             requested_range.end,
         );
     });
+}
+
+/// What a collection is drawn on. A disabled one is faint, as a disabled control is, unless
+/// the app's own style says otherwise.
+pub(crate) fn base(disabled: bool) -> gpui::Div {
+    use gpui::Styled;
+
+    if disabled {
+        // `DISABLED_OPACITY` of gpui-component, which is private.
+        gpui::div().opacity(0.5)
+    } else {
+        gpui::div()
+    }
+}
+
+/// Tells screen readers that a collection or an item in it is disabled. GPUI has no builder
+/// for it: it goes onto the AccessKit node.
+pub(crate) fn say_disabled(disabled: bool) -> impl FnOnce(&mut gpui::A11ySubtreeBuilder) {
+    move |builder| {
+        if disabled {
+            builder.parent_node().set_disabled();
+        }
+    }
 }
 
 pub(crate) fn emit_change(
@@ -696,6 +763,8 @@ mod a11y_click_tests {
                 ..StyleAttrs::default()
             },
             id: "more".to_string(),
+            icon: None,
+            drawing: None,
             label: "More".to_string(),
             accessibility_label: None,
             clipboard_text: None,

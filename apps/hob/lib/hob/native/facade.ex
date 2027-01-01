@@ -104,6 +104,14 @@ defmodule Hob.Native.Facade do
         ])
       end
 
+      def app_theme(_appearance, _light, _dark) do
+        apply(Hob.Native.Backend.module(), :app_theme, [_appearance, _light, _dark])
+      end
+
+      def app_theme_drawn() do
+        apply(Hob.Native.Backend.module(), :app_theme_drawn, [])
+      end
+
       def set_fonts(_runtime, _paths, _family) do
         apply(Hob.Native.Backend.module(), :set_fonts, [_runtime, _paths, _family])
       end
@@ -201,12 +209,21 @@ defmodule Hob.Native.Facade do
         apply(Hob.Native.Backend.module(), :os_accessibility, [_runtime, _window_id])
       end
 
-      def window_process_open(_window) do
-        apply(Hob.Native.Backend.module(), :window_process_open, [_window])
+      def window_process_open(_window, _place, _menus) do
+        apply(Hob.Native.Backend.module(), :window_process_open, [_window, _place, _menus])
       end
 
-      def window_process_update(_window_id, _tree) do
-        apply(Hob.Native.Backend.module(), :window_process_update, [_window_id, _tree])
+      def window_process_displays() do
+        apply(Hob.Native.Backend.module(), :window_process_displays, [])
+      end
+
+      def window_process_update(_window_id, _tree, _commands, _menus) do
+        apply(Hob.Native.Backend.module(), :window_process_update, [
+          _window_id,
+          _tree,
+          _commands,
+          _menus
+        ])
       end
 
       def window_process_drain(_window_id) do
@@ -217,6 +234,34 @@ defmodule Hob.Native.Facade do
         apply(Hob.Native.Backend.module(), :window_process_focus, [_window_id])
       end
 
+      def window_process_focus_element(_window_id, _id) do
+        apply(Hob.Native.Backend.module(), :window_process_focus_element, [_window_id, _id])
+      end
+
+      def window_process_quit_answer(_yes) do
+        apply(Hob.Native.Backend.module(), :window_process_quit_answer, [_yes])
+      end
+
+      def window_process_ask_for_paths(_window_id, _request) do
+        apply(Hob.Native.Backend.module(), :window_process_ask_for_paths, [_window_id, _request])
+      end
+
+      def window_process_open_external(_window_id, _request) do
+        apply(Hob.Native.Backend.module(), :window_process_open_external, [_window_id, _request])
+      end
+
+      def window_process_announce(_window_id, _text, _assertive) do
+        apply(Hob.Native.Backend.module(), :window_process_announce, [
+          _window_id,
+          _text,
+          _assertive
+        ])
+      end
+
+      def window_process_question(_window_id, _texts) do
+        apply(Hob.Native.Backend.module(), :window_process_question, [_window_id, _texts])
+      end
+
       def window_process_follow_focus(_process) do
         apply(Hob.Native.Backend.module(), :window_process_follow_focus, [_process])
       end
@@ -225,12 +270,20 @@ defmodule Hob.Native.Facade do
         apply(Hob.Native.Backend.module(), :window_process_keep, [_window_id])
       end
 
+      def window_process_ui_scale(_action, _scale) do
+        apply(Hob.Native.Backend.module(), :window_process_ui_scale, [_action, _scale])
+      end
+
       def window_process_close(_window_id) do
         apply(Hob.Native.Backend.module(), :window_process_close, [_window_id])
       end
 
       def window_process_runtime(_window_id) do
         apply(Hob.Native.Backend.module(), :window_process_runtime, [_window_id])
+      end
+
+      def window_process_generation(_window_id) do
+        apply(Hob.Native.Backend.module(), :window_process_generation, [_window_id])
       end
 
       def window_process_dropped() do
@@ -245,8 +298,30 @@ defmodule Hob.Native.Facade do
         apply(Hob.Native.Backend.module(), :drop_resource, [_runtime, _resource_id])
       end
 
+      def picture_new(_data, _format, _width, _height, _stride) do
+        apply(Hob.Native.Backend.module(), :picture_new, [
+          _data,
+          _format,
+          _width,
+          _height,
+          _stride
+        ])
+      end
+
+      def picture_decode(_bytes, _max_width, _max_height) do
+        apply(Hob.Native.Backend.module(), :picture_decode, [_bytes, _max_width, _max_height])
+      end
+
+      def picture_memory() do
+        apply(Hob.Native.Backend.module(), :picture_memory, [])
+      end
+
       def stream_open(_runtime, _stream_id) do
         apply(Hob.Native.Backend.module(), :stream_open, [_runtime, _stream_id])
+      end
+
+      def stream_open_shared(_name, _owner) do
+        apply(Hob.Native.Backend.module(), :stream_open_shared, [_name, _owner])
       end
 
       def stream_push(_stream, _data, _format, _width, _height, _stride) do
@@ -295,6 +370,15 @@ defmodule Hob.Native.Facade do
 
       def native_test_resize(_session, _width, _height) do
         apply(Hob.Native.Backend.module(), :native_test_resize, [_session, _width, _height])
+      end
+
+      def native_test_theme(_session, _dark, _colors, _overlay_opacity) do
+        apply(Hob.Native.Backend.module(), :native_test_theme, [
+          _session,
+          _dark,
+          _colors,
+          _overlay_opacity
+        ])
       end
 
       def native_test_bounds(_session, _target) do

@@ -617,9 +617,9 @@ defmodule Hob.TemplateTest do
     assert %Hob.Element{
              attrs: [
                style: [
-                 background: {:rgb, 0xFFFFFF},
                  display: :flex,
-                 gap: {:px, 8.0}
+                 gap: {:px, 8.0},
+                 background: {:rgb, 0xFFFFFF}
                ]
              ]
            } =
@@ -630,9 +630,7 @@ defmodule Hob.TemplateTest do
 
   test "preserves unknown classes after style normalization" do
     assert %Hob.Element{attrs: attrs} =
-             ~HOB"""
-             <div class="flex unknown-class" />
-             """
+             compiled(~S|<div class="flex unknown-class" />|)
 
     assert attrs[:style] == [display: :flex]
     assert attrs[:class] == "unknown-class"
@@ -751,7 +749,7 @@ defmodule Hob.TemplateTest do
                %Hob.Element{
                  type: :ui_button,
                  attrs: button_attrs,
-                 children: ["Save"]
+                 children: []
                },
                %Hob.Element{type: :ui_checkbox, attrs: checkbox_attrs},
                %Hob.Element{type: :ui_input, attrs: input_attrs},
@@ -772,7 +770,7 @@ defmodule Hob.TemplateTest do
            } =
              ~HOB"""
              <div>
-               <Hob.UI.button id="save" label="Save" variant="primary" phx-click="save">Save</Hob.UI.button>
+               <Hob.UI.button id="save" variant="primary" phx-click="save">Save</Hob.UI.button>
                <Hob.UI.checkbox
                  id="remember"
                  label="Remember me"
@@ -849,6 +847,7 @@ defmodule Hob.TemplateTest do
              """
 
     assert button_attrs[:id] == "save"
+    assert button_attrs[:label] == "Save"
     assert button_attrs[:variant] == "primary"
     assert button_attrs[:"phx-click"] == "save"
     assert checkbox_attrs[:id] == "remember"
@@ -1096,14 +1095,16 @@ defmodule Hob.TemplateTest do
       ]
 
       for {source, message} <- errors do
-        assert_raise CompileError, message, fn -> Hob.Template.compile(source, __ENV__) end
+        assert_raise CompileError, message, fn ->
+          Hob.Template.compile(source, %{__ENV__ | module: nil})
+        end
       end
     end
 
     test "errors in a heredoc template point at the line holding the mistake" do
       mistakes = [
         {~S|<text :for={items}>x</text>|, ~r/:for expects a generator/},
-        {~S|<bogus />|, ~r/unsupported Hob tag <bogus>/},
+        {~S|<bogus />|, ~r/hob has no <bogus>/},
         {~S|<text :for={a <- [1]} :key={a} :key={a}>x</text>|, ~r/duplicate Hob attribute/}
       ]
 
@@ -1174,16 +1175,16 @@ defmodule Hob.TemplateTest do
       <div class="flex flex-wrap">
         <template :for={{crumb, index} <- Enum.with_index(crumbs)}>
           <text :if={index > 0}>/</text>
-          <button id={"crumb-" <> crumb.id} label={crumb.name} />
+          <button id={"crumb-" <> crumb.id} title={crumb.name} />
         </template>
       </div>
       """
 
       assert directive == ~HOB"""
              <div class="flex flex-wrap">
-               <button id="crumb-home" label="Home" />
+               <button id="crumb-home" title="Home" />
                <text>/</text>
-               <button id="crumb-docs" label="Docs" />
+               <button id="crumb-docs" title="Docs" />
              </div>
              """
 
@@ -1212,17 +1213,17 @@ defmodule Hob.TemplateTest do
 
       keyed = ~HOB"""
       <div>
-        <div :for={item <- items} phx-click="open" :key={item.id} label={item.name} />
+        <div :for={item <- items} phx-click="open" :key={item.id} title={item.name} />
       </div>
       """
 
       written =
         for item <- items,
-            do: ~HOB'<div phx-click="open" id={to_string(item.id)} label={item.name} />'
+            do: ~HOB'<div phx-click="open" id={to_string(item.id)} title={item.name} />'
 
       assert keyed == ~HOB"<div>{written}</div>"
 
-      assert [%{attrs: [{:"phx-click", "open"}, {:id, "7"}, {:label, "Seven"}]} | _] =
+      assert [%{attrs: [{:"phx-click", "open"}, {:id, "7"}, {:title, "Seven"}]} | _] =
                keyed.children
     end
 
@@ -1324,7 +1325,7 @@ defmodule Hob.TemplateTest do
 
     assert [%Hob.Element{attrs: bare}, %Hob.Element{attrs: merged}] = element.children
     assert bare[:style] == [box_shadow: shadow, states: states]
-    assert merged[:style] == [opacity: 1.0, box_shadow: shadow, states: states]
+    assert merged[:style] == [box_shadow: shadow, states: states, opacity: 1.0]
   end
 
   test "state variant classes compile into the states style, statically and at runtime" do
@@ -1357,6 +1358,16 @@ defmodule Hob.TemplateTest do
 
     assert %{attrs: %{style: [states: %{hover: %{background: {:rgb, 0xF1F5F9}}}]}} =
              Hob.Element.to_payload(dynamic)
+  end
+
+  # As the sigil does, but the compiler warns while the test runs, and it is no warning of the suite.
+  defp compiled(template) do
+    {element, _binding} =
+      template
+      |> Hob.Template.compile(%{__ENV__ | module: nil})
+      |> Code.eval_quoted([assigns: %{}], __ENV__)
+
+    element
   end
 
   defp compile_heredoc_probe(mistake) do
