@@ -15,6 +15,7 @@ defmodule Hob.Windows.TextSurfaceE2ETest do
   alias Hob.Text.Selection
   alias Hob.Text.Transaction
   alias Hob.Text.Viewport
+  alias Hob.TestSupport.Desktop.Linux
   alias Hob.Windows
 
   @tag x11()
@@ -183,6 +184,73 @@ defmodule Hob.Windows.TextSurfaceE2ETest do
     assert {:ok, %{text: "##oneabcd"}} = Buffer.snapshot(buffer)
   end
 
+  # Between an edit of the app's and its drawing many a letter is typed.
+  for {name, letters, pause, edits, every} <- [
+        {"at an ordinary pace", 60, 60, 20, 200},
+        {"fast, with an edit every few milliseconds", 120, 10, 60, 15}
+      ] do
+    @tag x11()
+    test "every letter and every edit of the app's is there, #{name}", %{windows: windows} do
+      {:ok, buffer} = Buffer.new("one")
+      live = live(windows, %{buffer: buffer, count: 0}, &note/1)
+      click(live, "page", {150, 12})
+      drawn(windows, live.id)
+
+      edits =
+        Task.async(fn ->
+          for n <- 1..unquote(edits),
+              do: put_at_start(buffer, "#", n) && Process.sleep(unquote(every))
+        end)
+
+      letters = Enum.map(1..unquote(letters), &<<?a + rem(&1, 26)>>)
+      Linux.press_fast!(letters, unquote(pause))
+      Task.await(edits, 60_000)
+      whole = String.duplicate("#", unquote(edits)) <> "one" <> Enum.join(letters)
+      assert eventually(fn -> match?({:ok, %{text: ^whole}}, Buffer.snapshot(buffer)) end)
+    end
+  end
+
+  # The place of the caret is told when it is drawn somewhere else.
+  @tag x11()
+  test "an edit of the app's own is drawn though no assign changed", %{windows: windows} do
+    {:ok, buffer} = Buffer.new("one")
+
+    view = fn assigns ->
+      ~HOB"""
+      <div id="page" class="w-full h-full bg-white text-black">
+        <text_surface id="note" class="w-full h-[100px]" buffer={@buffer} on_caret={:caret} />
+      </div>
+      """
+    end
+
+    live = live(windows, %{buffer: buffer}, view)
+    click(live, "page", {150, 12})
+    assert_receive {:told, {:caret, :caret, %{caret: %{utf16_offset: 3}}}}, 30_000
+    drawn(windows, live.id)
+    put_at_start(buffer, "##")
+    assert_receive {:told, {:caret, :caret, %{caret: %{utf16_offset: 5}}}}, 5_000
+  end
+
+  @tag x11()
+  test "an app that answers every letter with an edit loses none, and shows no more", %{
+    windows: windows
+  } do
+    {:ok, buffer} = Buffer.new("one")
+
+    answer = fn
+      {:transaction, :edit, %{revision: n}}, _assigns -> put_at_start(buffer, "#", n) && %{}
+      _other, _assigns -> %{}
+    end
+
+    live = live(windows, %{buffer: buffer, count: 0}, &note/1, answer)
+    click(live, "page", {150, 12})
+    drawn(windows, live.id)
+    letters = Enum.map(1..90, &<<?a + rem(&1, 26)>>)
+    Linux.press_fast!(letters, 20)
+    whole = String.duplicate("#", 90) <> "one" <> Enum.join(letters)
+    assert eventually(fn -> match?({:ok, %{text: ^whole}}, Buffer.snapshot(buffer)) end)
+  end
+
   @tag x11()
   test "a selection that is being dragged ends with its document", %{windows: windows} do
     {:ok, first} = Buffer.new("one two three")
@@ -222,7 +290,8 @@ defmodule Hob.Windows.TextSurfaceE2ETest do
   end
 
   # The app says where the caret is afterwards, so it goes along.
-  defp put_at_start(buffer, text) do
+  # Again if a letter came in between.
+  defp put_at_start(buffer, text, id \\ 0) do
     {:ok, %{selections: [%{head: %{utf16_offset: offset}}]} = snapshot} = Buffer.snapshot(buffer)
     edits = [Edit.insert(Position.new(0, 0), text)]
 
@@ -230,8 +299,10 @@ defmodule Hob.Windows.TextSurfaceE2ETest do
       Selection.caret("primary", Position.new(0, offset + String.length(text)), primary: true)
     ]
 
-    change = Transaction.new(snapshot, id: "app", edits: edits, selections: caret)
-    {:ok, _result} = Buffer.transact(buffer, change)
+    change = Transaction.new(snapshot, id: "app-#{id}", edits: edits, selections: caret)
+
+    with {:error, {:stale_revision, _now}} <- Buffer.transact(buffer, change),
+         do: put_at_start(buffer, text, id)
   end
 
   @tag x11()

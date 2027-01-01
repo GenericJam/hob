@@ -122,6 +122,8 @@ mod numeric_digits_tests;
 mod rounded_clip_tests;
 mod text_buffer;
 #[cfg(feature = "components")]
+mod text_merge;
+#[cfg(feature = "components")]
 mod theme_colors;
 #[cfg(feature = "real-gpui")]
 mod ui_scale;

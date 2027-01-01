@@ -61,7 +61,11 @@ impl SelectionSync {
             return;
         };
         // The app has edited it, and that isn't drawn yet: this is a place in the text before.
-        if snapshot.revision != self.event_revision.load(std::sync::atomic::Ordering::Acquire) {
+        if snapshot.revision
+            != self
+                .event_revision
+                .load(std::sync::atomic::Ordering::Acquire)
+        {
             return;
         }
         if snapshot.selections == [selection.clone()] {
@@ -101,6 +105,9 @@ impl SelectionSync {
 type SharedTextBuffer = std::rc::Rc<std::cell::RefCell<rustler::ResourceArc<TextBufferResource>>>;
 
 #[cfg(feature = "components")]
+type SharedRope = std::rc::Rc<std::cell::RefCell<gpui_component::input::Rope>>;
+
+#[cfg(feature = "components")]
 type ViewportKey = (usize, usize, i32, i32, i32);
 
 #[cfg(feature = "components")]
@@ -111,6 +118,11 @@ pub(crate) struct ComponentTextSurface {
     pub(crate) state: gpui::Entity<gpui_component::input::TextareaState>,
     /// The document that is shown. What is typed goes into it.
     buffer: SharedTextBuffer,
+    /// Its text at `event_revision`, which an edit that is typed is made in.
+    typed_in: SharedRope,
+    /// Draws what the app does to the document.
+    redraw: futures::channel::mpsc::Sender<()>,
+    _redraws: gpui::Task<()>,
     pub(crate) revision: u64,
     pub(crate) event_revision: std::sync::Arc<std::sync::atomic::AtomicU64>,
     pub(crate) transaction_event: std::sync::Arc<std::sync::Mutex<Option<String>>>,
@@ -162,6 +174,10 @@ impl ComponentTextSurface {
         if !another && buffer.revision().ok() == Some(self.revision) {
             return;
         }
+        // What is being composed is merged when it is committed.
+        if !another && self.state.read(cx).is_composing() {
+            return;
+        }
         let Ok(snapshot) = buffer.snapshot() else {
             return;
         };
@@ -186,6 +202,7 @@ impl ComponentTextSurface {
 
         if another {
             self.buffer.replace(buffer.clone());
+            buffer.tell(&self.redraw);
         }
         self.state.update(cx, |state, cx| {
             // The same text again, as from a process that took the window over after a crash:
@@ -203,6 +220,7 @@ impl ComponentTextSurface {
                 }
                 None => state.set_selected_range(snapshot_range, cx),
             }
+            self.typed_in.replace(state.text().clone());
         });
     }
 }
@@ -263,6 +281,20 @@ pub(crate) fn render(
         let event_selection = selection_event.clone();
         let buffer = SharedTextBuffer::new(std::cell::RefCell::new(node.buffer.clone()));
         let event_buffer = buffer.clone();
+        let typed_in = SharedRope::new(std::cell::RefCell::new(
+            state.read(context.cx).text().clone(),
+        ));
+        let event_typed_in = typed_in.clone();
+        let (redraw, mut redraws) = futures::channel::mpsc::channel(0);
+        node.buffer.tell(&redraw);
+        let redraw_task = context.cx.spawn(async move |root, cx| {
+            use futures::StreamExt;
+            while redraws.next().await.is_some() {
+                if root.update(cx, |_root, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        });
         let revision = snapshot.revision;
         let event_revision =
             std::sync::Arc::new(std::sync::atomic::AtomicU64::new(snapshot.revision));
@@ -274,24 +306,57 @@ pub(crate) fn render(
         let subscription = context.cx.subscribe_in(
             &state,
             context.window,
-            move |_root, state, event: &InputEvent, _window, cx| match event {
+            move |_root, entity, event: &InputEvent, window, cx| match event {
                 InputEvent::Change => {
-                    let state = state.read(cx);
+                    let state = entity.read(cx);
                     let text = state.value().to_string();
-                    let selection = match byte_range_to_selection(&text, state.selected_range()) {
+                    let before = event_typed_in.replace(state.text().clone());
+                    let mut selection = match byte_range_to_selection(&text, state.selected_range())
+                    {
                         Ok(selection) => selection,
                         Err(_error) => return,
                     };
                     let current_revision =
                         subscription_revision.load(std::sync::atomic::Ordering::Acquire);
                     let transaction_id = next_native_transaction_id(&event_surface_id);
-                    let Ok((transaction, revision)) = event_buffer.borrow().replace_from_surface(
+                    let buffer = event_buffer.borrow();
+                    let typed = buffer.replace_from_surface(
                         current_revision,
-                        transaction_id,
-                        text,
+                        transaction_id.clone(),
+                        text.clone(),
                         selection.clone(),
-                    ) else {
-                        return;
+                    );
+                    let (transaction, revision) = match typed {
+                        Ok(edit) => edit,
+                        // The app has edited it, and that isn't drawn yet.
+                        Err(crate::TextBufferError::StaleRevision(_newest)) => {
+                            let Ok(merged) = buffer.merge_from_surface(
+                                current_revision,
+                                transaction_id,
+                                &before.to_string(),
+                                &text,
+                            ) else {
+                                return;
+                            };
+                            entity.update(cx, |state, cx| {
+                                let offset = state.scroll_offset();
+                                state.set_value(merged.newest, window, cx);
+                                // As an edit of its own: an undo takes back what was typed, and
+                                // leaves what the app did.
+                                state.begin_undo_group();
+                                for (range, text) in merged.edits.into_iter().rev() {
+                                    state.set_selected_range(range, cx);
+                                    state.replace(text, window, cx);
+                                }
+                                state.set_selected_range(merged.caret..merged.caret, cx);
+                                state.end_undo_group();
+                                state.set_scroll_offset(offset, cx);
+                                event_typed_in.replace(state.text().clone());
+                            });
+                            selection = merged.selection;
+                            (merged.transaction, merged.revision)
+                        }
+                        Err(_error) => return,
                     };
                     subscription_revision.store(revision, std::sync::atomic::Ordering::Release);
                     if let Some(event) = event_transaction
@@ -349,6 +414,9 @@ pub(crate) fn render(
             ComponentTextSurface {
                 state,
                 buffer,
+                typed_in,
+                redraw,
+                _redraws: redraw_task,
                 revision,
                 event_revision,
                 transaction_event,
