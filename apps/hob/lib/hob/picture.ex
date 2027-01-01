@@ -36,7 +36,7 @@ defmodule Hob.Picture do
     * **A large one is a little soft at first.** The graphics card gets it in tiles, a few each
       frame, and only those that are seen. So no window waits for it, but for the first frames after
       it appears, or is moved or zoomed, parts of it are drawn from a smaller size.
-      `Hob.Inspector.screenshot/3` waits until the window is sharp.
+      A picture of the window by `Hob.Inspector.screenshot/3` is always sharp.
     * **It can't leave the VM.** Sent to another node, or written to a file and read again, it is
       drawn as a grey box, and the log says so. Send the file's bytes.
     * **A process that dropped a picture** lets go of it at its next garbage collection. A window sees
