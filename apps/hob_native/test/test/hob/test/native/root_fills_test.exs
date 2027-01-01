@@ -40,7 +40,7 @@ defmodule Hob.Test.Native.RootFillsTest do
   end
 
   test "Tab to a button below scrolls it into view", %{ui: ui} do
-    window = open_window!(ui, Tasks, %{count: 50, buttons: true})
+    open_window!(ui, Tasks, %{count: 50, buttons: true})
     %{y: top, height: height} = bounds(ui, "list")
     for _ <- 1..30, do: press(ui, "tab")
     settle(ui)
@@ -48,6 +48,5 @@ defmodule Hob.Test.Native.RootFillsTest do
     %{y: y, height: button} = bounds(ui, "open-29")
     assert y >= top and y + button <= top + height
     assert bounds(ui, "row-1").y < top
-    assert window
   end
 end
