@@ -17,17 +17,20 @@ defmodule Hob.Window.External do
   # These run or show what is in the link itself, or open files past `open_file/3`.
   @never ~w(data file javascript vbscript)
 
-  # What a double click runs, whatever the system: Java may be installed anywhere.
+  # What a double click runs or installs, and what opens something else that is written in it. Java can be
+  # on any system.
   @programs %{
-    any: ~w(jar),
-    linux: ~w(appimage desktop),
-    macos: ~w(app applescript command dylib mpkg osascript pkg prefpane scpt scptd terminal tool
-              workflow),
-    windows:
-      ~w(appinstaller appref-ms appx appxbundle bat chm cmd com cpl diagcab exe gadget hta inf
-                ins iso img isp jse lnk mde msc msi msix msixbundle msp mst pif ps1 ps1xml ps2 ps2xml
-                psc1 psc2 psd1 psm1 reg rgs scf scr sct settingcontent-ms shb shs url vb vbe vbs vhd
-                vhdx website ws wsc wsf wsh xbap)
+    any: ~w(jar jnlp),
+    linux: ~w(appimage deb desktop flatpakref flatpakrepo rpm run snap),
+    macos: ~w(action app applescript bundle command dmg dylib fileloc inetloc kext
+              mobileconfig mpkg osascript pkg plugin prefpane saver scpt scptd shortcut
+              terminal tool url webloc wflow workflow),
+    windows: ~w(appinstaller application appref-ms appx appxbundle bat chm cmd com cpl
+              desktopthemepackfile diagcab exe gadget hta img inf ins iso isp jse
+              library-ms lnk mde msc msi msix msixbundle msp mst pif ps1 ps1xml ps2 ps2xml
+              psc1 psc2 psd1 psm1 rdp reg rgs scf scr sct search-ms searchconnector-ms
+              settingcontent-ms shb shs theme themepack url vb vbe vbs vhd vhdx website ws
+              wsc wsf wsh xbap xll)
   }
 
   # ELF, a script, and the five beginnings of a Mac's programs.
@@ -74,6 +77,7 @@ defmodule Hob.Window.External do
       cond do
         scheme in @never or scheme not in schemes -> {:error, :scheme_not_allowed}
         scheme in ["http", "https"] and uri.host in [nil, ""] -> {:error, :invalid_url}
+        scheme == "mailto" and attaches?(url) -> {:error, :invalid_url}
         true -> {:ok, url}
       end
     else
@@ -89,10 +93,35 @@ defmodule Hob.Window.External do
   def check(:show_file, path, _options),
     do: with({:ok, _info} <- info(path), do: {:ok, path})
 
+  # Some mail programs put the file that such a header names into the mail. Decoded as a whole, because
+  # a program may decode the link before it takes it apart.
+  defp attaches?(url) do
+    case :uri_string.percent_decode(url) do
+      decoded when is_binary(decoded) -> decoded =~ ~r/[?&;]\s*attach(ment)?\s*=/i
+      _not_decodable -> true
+    end
+  end
+
+  @doc "Whether a file with this name is a program on `system`, going by its ending."
+  @spec program_name?(String.t(), :linux | :macos | :windows) :: boolean()
+  def program_name?(name, system) do
+    ending =
+      name
+      |> plain(system)
+      |> String.split(".")
+      |> tl_or_empty()
+      |> List.last("")
+      |> String.downcase(:ascii)
+
+    ending in @programs.any or ending in @programs[system] or ending in pathext(system)
+  end
+
   @doc "What an author does about a refusal, for the log."
   @spec advice(term()) :: String.t()
   def advice(:invalid_url),
-    do: "it isn't a whole link; characters other than ASCII have to be encoded"
+    do:
+      "it isn't a whole link, or a mailto that attaches a file; characters other than ASCII " <>
+        "have to be encoded"
 
   def advice(:scheme_not_allowed),
     do: "only https, http and mailto are opened; name others, as in schemes: [\"tel\"]"
@@ -145,7 +174,7 @@ defmodule Hob.Window.External do
 
   defp file(path, {:ok, info}, programs?) do
     # The ending before the folder, which an app on a Mac is.
-    case {elem(info, 2), ending?(path)} do
+    case {elem(info, 2), path |> Path.basename() |> program_name?(system())} do
       {_kind, true} when not programs? -> {:error, :program}
       {:directory, false} -> {:error, :folder}
       {:directory, true} -> {:ok, path}
@@ -156,16 +185,6 @@ defmodule Hob.Window.External do
 
   defp regular(path, mode, programs?),
     do: if(not programs? and runs?(path, mode), do: {:error, :program}, else: {:ok, path})
-
-  defp ending?(path) do
-    system = system()
-    name = path |> Path.basename() |> plain(system)
-
-    ending =
-      name |> String.split(".") |> tl_or_empty() |> List.last("") |> String.downcase(:ascii)
-
-    ending in @programs.any or ending in @programs[system] or ending in pathext(system)
-  end
 
   defp tl_or_empty([_name | endings]), do: endings
 

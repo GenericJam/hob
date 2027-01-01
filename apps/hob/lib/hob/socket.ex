@@ -286,6 +286,9 @@ defmodule Hob.Socket do
   what stands for them, as a shortcut. hob goes by the ending of the file the path leads to, and but on
   Windows by how it begins. This keeps a mistake from starting a program. It is no protection against a file
   from somebody who means harm.
+
+  Don't open a path out of a text or a file from outside. On Windows one to a shared folder of another
+  computer signs in there with the user's name and a hash of the password, already when hob looks at it.
   """
   @spec open_file(t(), Path.t(), tag: term(), programs: boolean()) :: t()
   def open_file(%__MODULE__{} = socket, path, opts \\ []),

@@ -36,6 +36,32 @@ defmodule Hob.Window.ExternalTest do
           do: assert(url(link) == {:error, :scheme_not_allowed})
     end
 
+    test "to a mail that would put a file into it is refused, however the header is written" do
+      for query <- [
+            "?attach=/home/me/.ssh/id_rsa",
+            "?subject=Hi&attachment=/etc/passwd",
+            "?ATTACH=/a",
+            "?%61ttach=/a",
+            "?subject=Hi&%41ttachmen%74=/a",
+            "?subject=Hi%26attach%3D/a",
+            "?subject=Hi;attach=/a",
+            "%3Fattach=/a",
+            "?%20attach%20=/a"
+          ],
+          do:
+            assert(
+              {query, url("mailto:a@example.com" <> query)} == {query, {:error, :invalid_url}}
+            )
+
+      for query <- ["?subject=attach", "?body=See%20the%20attachment%3A%20a"] do
+        link = "mailto:a@example.com" <> query
+        assert url(link) == {:ok, link}
+      end
+
+      # Only a mail has headers.
+      assert url("https://example.com/?attach=1") == {:ok, "https://example.com/?attach=1"}
+    end
+
     test "that isn't a whole one, or has in it what a program could take for something else" do
       for link <- [
             "",
@@ -57,6 +83,31 @@ defmodule Hob.Window.ExternalTest do
         assert {link, reason} in [{link, :invalid_url}, {link, :scheme_not_allowed}]
       end
     end
+  end
+
+  test "each system has its endings of programs, and of what opens something else" do
+    endings = %{
+      linux: ~w(desktop AppImage deb rpm flatpakref flatpakrepo snap run),
+      macos:
+        ~w(app command COMMAND terminal pkg workflow inetloc fileloc webloc url mobileconfig dmg saver
+                action shortcut kext bundle plugin wflow),
+      windows:
+        ~w(exe EXE bat cmd com lnk url ps1 msi scr hta reg library-ms searchconnector-ms search-ms
+                  application rdp xll theme themepack desktopthemepackfile)
+    }
+
+    for {system, endings} <- endings, ending <- ["jar", "jnlp" | endings] do
+      assert {system, ending, External.program_name?("invoice.pdf." <> ending, system)} ==
+               {system, ending, true}
+    end
+
+    for system <- [:linux, :macos, :windows],
+        name <- ["a.pdf", "exe", "url", "a b.txt", "a.exe.txt", "a.", ""],
+        do: assert({system, name, External.program_name?(name, system)} == {system, name, false})
+
+    # Windows leaves these out.
+    for name <- ["a.exe.", "a.exe . .", "a.exe:b.txt", "a.exe::$DATA"],
+        do: assert({name, External.program_name?(name, :windows)} == {name, true})
   end
 
   describe "a file" do
@@ -81,9 +132,16 @@ defmodule Hob.Window.ExternalTest do
     } do
       endings =
         case :os.type() do
-          {:win32, _} -> ~w(exe EXE bat cmd com lnk url ps1 msi scr hta reg jar)
-          {:unix, :darwin} -> ~w(command COMMAND terminal pkg workflow jar)
-          _linux -> ~w(desktop Desktop AppImage jar)
+          {:win32, _} ->
+            ~w(exe EXE bat cmd com lnk url ps1 msi scr hta reg jar jnlp library-ms searchconnector-ms
+               search-ms application rdp xll theme themepack desktopthemepackfile)
+
+          {:unix, :darwin} ->
+            ~w(command COMMAND terminal pkg workflow jar jnlp inetloc fileloc webloc url mobileconfig dmg
+               saver action shortcut kext bundle plugin wflow)
+
+          _linux ->
+            ~w(desktop Desktop AppImage jar jnlp deb rpm flatpakref flatpakrepo snap run)
         end
 
       for ending <- endings do
