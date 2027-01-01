@@ -93,7 +93,7 @@ defmodule Hob.UI.UnknownTagTest do
 
   test "where it isn't known who draws it, both names of an event are there" do
     message =
-      assert_raise(CompileError, fn -> Hob.Template.compile("<a />", __ENV__) end).description
+      assert_raise(CompileError, fn -> Hob.Template.compile("<a />", %{__ENV__ | module: nil}) end).description
 
     assert message =~ ~s(a <div> with on_click={...}, or phx-click="..." in a Hob.View)
   end

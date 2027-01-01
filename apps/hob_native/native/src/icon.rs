@@ -75,8 +75,13 @@ pub(crate) fn decode_drawing_attr(element: Term, name: Atom) -> NifResult<IconDr
 /// What a control of gpui-component shows as its icon, for the drawing in its attributes.
 #[cfg(feature = "components")]
 pub(crate) fn of_control(drawing: Option<&str>) -> Option<gpui_component::Icon> {
-    let drawing = IconDrawing::new(drawing?.as_bytes())?;
-    Some(gpui_component::Icon::empty().data(drawing.0.square().as_bytes()))
+    Some(gpui_component::Icon::empty().data(svg_of(drawing)?.as_bytes()))
+}
+
+/// The drawing as an SVG in a square.
+#[cfg(any(feature = "components", target_os = "macos"))]
+pub(crate) fn svg_of(drawing: Option<&str>) -> Option<String> {
+    Some(IconDrawing::new(drawing?.as_bytes())?.0.square())
 }
 
 /// The start of an SVG with this view box. What a shape doesn't say is as Lucide has it.
@@ -131,7 +136,7 @@ impl Drawing {
 
     /// The same in the middle of a square, which is the place a control has for its icon. GPUI makes a
     /// picture as wide as its place, and a high one would stand out of it.
-    #[cfg(any(feature = "components", test))]
+    #[cfg(any(feature = "components", target_os = "macos", test))]
     fn square(&self) -> String {
         let [x, y, width, height] = self.view;
         let side = width.max(height);

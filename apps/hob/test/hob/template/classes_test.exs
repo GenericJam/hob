@@ -135,7 +135,7 @@ defmodule Hob.Template.ClassesTest do
   end
 
   defp compile(template) do
-    env = %{__ENV__ | file: "probe.ex", versioned_vars: %{{:assigns, nil} => 1}}
+    env = %{__ENV__ | module: nil, file: "probe.ex", versioned_vars: %{{:assigns, nil} => 1}}
     Hob.Template.compile(template, env, line: 10)
   end
 
