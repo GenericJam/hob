@@ -1095,7 +1095,9 @@ defmodule Hob.TemplateTest do
       ]
 
       for {source, message} <- errors do
-        assert_raise CompileError, message, fn -> Hob.Template.compile(source, __ENV__) end
+        assert_raise CompileError, message, fn ->
+          Hob.Template.compile(source, %{__ENV__ | module: nil})
+        end
       end
     end
 
@@ -1361,7 +1363,9 @@ defmodule Hob.TemplateTest do
   # As the sigil does, but the compiler warns while the test runs, and it is no warning of the suite.
   defp compiled(template) do
     {element, _binding} =
-      template |> Hob.Template.compile(__ENV__) |> Code.eval_quoted([assigns: %{}], __ENV__)
+      template
+      |> Hob.Template.compile(%{__ENV__ | module: nil})
+      |> Code.eval_quoted([assigns: %{}], __ENV__)
 
     element
   end
