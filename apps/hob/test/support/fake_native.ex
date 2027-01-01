@@ -16,6 +16,7 @@ defmodule Hob.TestSupport.FakeNative do
   `{:hob_fake, :focus, window_id}` when a window is asked to take the focus, and
   `{:hob_fake, :refused, window_id}` when an update is refused, and
   `{:hob_fake, :take_over, window_id, frame, drained}` when a process takes over a kept window.
+  And `{:hob_fake, :identify, app}` when it is told who the app is.
   A frame is on the screen as soon as it is given.
 
   When the window that has the focus closes, the one that had it before gets it, or else any
@@ -210,6 +211,13 @@ defmodule Hob.TestSupport.FakeNative do
   def displays, do: GenServer.call(__MODULE__, :displays)
 
   @impl Hob.Native
+  def identify(app), do: GenServer.call(__MODULE__, {:identify, app})
+
+  @doc "Makes the next `identify/1` return `error`."
+  @spec fail_identify({:error, term()}) :: :ok
+  def fail_identify(error), do: GenServer.call(__MODULE__, {:fail_identify, error})
+
+  @impl Hob.Native
   def set_ui_scale(scale), do: GenServer.call(__MODULE__, {:set_ui_scale, scale})
 
   defp call(window_id, request) do
@@ -229,6 +237,7 @@ defmodule Hob.TestSupport.FakeNative do
        follower: nil,
        displays: [],
        exit_after_open: nil,
+       identified: :ok,
        focused: nil,
        theme: nil,
        # The windows that have had the focus and are open, newest first.
@@ -256,6 +265,14 @@ defmodule Hob.TestSupport.FakeNative do
     if state.subscriber, do: send(state.subscriber, {:hob_fake, :ui_scale, scale})
     {:reply, :ok, state}
   end
+
+  def handle_call({:identify, app}, _from, state) do
+    notify(state, {:hob_fake, :identify, app})
+    {:reply, state.identified, %{state | identified: :ok}}
+  end
+
+  def handle_call({:fail_identify, error}, _from, state),
+    do: {:reply, :ok, %{state | identified: error}}
 
   def handle_call({:exit_after_next_open, reason}, _from, state),
     do: {:reply, :ok, %{state | exit_after_open: {:exit, reason}}}

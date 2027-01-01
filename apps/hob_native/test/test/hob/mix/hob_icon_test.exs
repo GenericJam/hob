@@ -274,7 +274,7 @@ defmodule Hob.Native.IconTaskTest do
 
   test "--platforms without an identity or --name changes nothing",
        %{tmp_dir: tmp, project: project} do
-    assert_raise Mix.Error, ~r/has no Hob.Application with an identity\/0. Pass --name ID/, fn ->
+    assert_raise Mix.Error, ~r/has none: no id: after use Hob.Windows.* Or pass --name ID/, fn ->
       icon(project, ["--source", master(tmp), "--platforms"])
     end
 
