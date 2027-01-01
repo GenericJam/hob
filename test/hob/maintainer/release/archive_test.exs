@@ -97,16 +97,12 @@ defmodule Hob.Maintainer.Release.ArchiveTest do
     File.write!(library, contents)
     if notices, do: File.write!(Path.join(directory, "THIRD_PARTY_NOTICES.md"), notices)
     archive = Path.join(directory, name)
-    files = directory |> File.ls!() |> Enum.map(&String.to_charlist/1)
+    # Not from inside the folder: the working directory is that of all tests, and of what they start.
+    files =
+      for file <- File.ls!(directory),
+          do: {String.to_charlist(file), directory |> Path.join(file) |> String.to_charlist()}
 
-    File.cd!(directory, fn ->
-      :ok =
-        :erl_tar.create(
-          String.to_charlist(archive),
-          files,
-          [:compressed]
-        )
-    end)
+    :ok = :erl_tar.create(String.to_charlist(archive), files, [:compressed])
 
     archive
   end
