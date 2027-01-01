@@ -77,7 +77,7 @@ defmodule Hob.Windows.PlaceE2ETest do
     now = last_told(pid, :appearance)
     other = if now == :dark, do: :light, else: :dark
     runtime = await_drawn(id)
-    on_exit(fn -> Backend.appearance(runtime, "system") end)
+    follow_system_at_exit()
 
     for mode <- [other, now] do
       {:ok, _appearance} = Backend.appearance(runtime, "#{mode}")

@@ -172,7 +172,8 @@ defmodule Hob.Windows.ThemeE2ETest do
           nil,
           %{dark: %{background: 0x101820, foreground: 0xABCDEF, border: 0x123123}},
           %{dark: %{secondary: 0x334455, secondary_foreground: 0xFEDCBA, primary: 0x2DD4BF}},
-          %{dark: %{destructive: 0xFF0000, accent: 0x445566, muted: 0x223344, popover: 1}}
+          %{dark: %{destructive: 0xFF0000, accent: 0x445566, accent_foreground: 2, popover: 1}},
+          %{light: %{card_foreground: 0x112233, muted: 0x223344}}
         ],
         mode <- [:light, :dark] do
       {:ok, colors} = Hob.Theme.parse(given)
@@ -224,8 +225,8 @@ defmodule Hob.Windows.ThemeE2ETest do
   # An open window, once the system is as the test wants it.
   defp page(windows, name, system) do
     {:ok, id, pid} = open(windows, name, Page, %{})
-    runtime = await_drawn(id)
-    on_exit(fn -> Backend.appearance(runtime, "system") end)
+    await_drawn(id)
+    follow_system_at_exit()
     if system, do: system(id, system)
     assert_receive {:told, ^pid, {:window, :place, _place}}, 5_000
     forget(pid)
