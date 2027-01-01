@@ -15,16 +15,17 @@ defmodule Hob.Tree do
   something isn't there would pass whatever is there.
 
   `text:` is what the element says on the screen: its label, the text in it, the labels of tabs and of the
-  options that are drawn. It is a part of that, or a regex. Not what was typed into a field, nor its
-  placeholder: those are `value:` and `placeholder:`.
+  options that are drawn, a line of code, a rich text. It is a part of that, or a regex. Not what was typed
+  into a field, nor its placeholder: those are `value:` and `placeholder:`. Nor the text of a `tooltip`, which
+  is there only under the pointer.
 
   A text is also in all the elements around it; the innermost is found, or with other keywords the innermost
   that fits them too. What is closed or hidden, such as the content of a dialog that isn't open, says
   nothing. By its `id:` it is found. What shows while the pointer is over it, as with
   `invisible group-hover:visible`, counts.
 
-  Where one element is meant, as in `find!/2` and `Hob.Test.click/3`, one that says exactly the text is
-  meant before those that say more.
+  Where one element is meant, as in `find!/2` and `Hob.Test.click/3`, one that says exactly the text, or
+  whose label or content does, is meant before those that say more.
   """
 
   alias Hob.Element

@@ -286,6 +286,144 @@ defmodule Hob.Test.NamesTest do
     def handle_info(event, socket), do: {:noreply, Socket.assign(socket, :heard, event)}
   end
 
+  defmodule Alike do
+    @moduledoc false
+    use Hob.Window
+
+    alias Hob.UI
+
+    @impl Hob.Window
+    def mount(args, _session, socket),
+      do: {:ok, Socket.assign(socket, Map.merge(%{clicked: nil, button: true}, args))}
+
+    @impl Hob.Window
+    def render(assigns) do
+      ~HOB"""
+      <div>
+        <UI.input id="search" label="Search" value="" on_change={:search} />
+        <button :if={@button} id="go" on_click={:go}>Search</button>
+        <UI.input id="task" label="Task" value="" on_change={:task} />
+        <button id="add" on_click={:add}>Add Task</button>
+        <div id="row" on_click={:row}><UI.checkbox id="milk" label="Milk" checked={false} on_change={:milk} /></div>
+        <button id="milk-all" on_click={:milk_all}>Milk for all</button>
+        <div on_click={:row}><UI.checkbox id="tea" label="Tea" checked={false} on_change={:tea} /></div>
+        <button id="tea-button" on_click={:tea}>Tea</button>
+        <button id="open" title="Open the file" on_click={:open}>Open</button>
+        <button id="open-as" on_click={:open_as}>Open as</button>
+        <button id="close" on_click={:close}>Close</button>
+        <button id="shut" title="Close the file" on_click={:shut}>Close</button>
+        <UI.accordion id="parts" expanded={["part"]} on_change={:parts}>
+          <UI.accordion_item id="part" title="Part"><text>More</text></UI.accordion_item>
+          <UI.accordion_item id="second" title="Part two"><text>Two</text></UI.accordion_item>
+        </UI.accordion>
+      </div>
+      """
+    end
+
+    @impl Hob.Window
+    def handle_info({:click, tag, %{modifiers: modifiers}}, socket),
+      do: {:noreply, Socket.assign(socket, :clicked, {tag, modifiers})}
+
+    def handle_info(_event, socket), do: {:noreply, socket}
+  end
+
+  defmodule Drawn do
+    @moduledoc false
+    use Hob.Window
+
+    alias Hob.UI
+
+    @impl Hob.Window
+    def render(assigns) do
+      ~HOB"""
+      <div>
+        <UI.code_viewer id="code" label="Code" item_height={20}>
+          <UI.code_line id="line" text="def foo" />
+        </UI.code_viewer>
+        <UI.rich_text id="rich" label="Help" text="See the guide" runs={@runs} />
+        <UI.Overlay.tooltip id="tip">
+          <:trigger><text>Why</text></:trigger>
+          <:content>Because</:content>
+        </UI.Overlay.tooltip>
+        <UI.split id="split" sizes={[100, 200]} on_change={:sizes}><text>A</text><text>B</text></UI.split>
+        <div id="box" accessibility_role="checkbox" accessibility_label="Box" accessibility_checked={true} on_click={:box} />
+      </div>
+      """
+    end
+  end
+
+  defp runs do
+    [from, to] = for column <- [4, 13], do: Hob.Text.Position.new(0, column)
+    [Hob.Text.RichRun.new(Hob.Text.Range.new(from, to), font_weight: :bold)]
+  end
+
+  test "text: is also a line of code and a rich text, and no tooltip" do
+    window = open_window!(Drawn, %{runs: runs()})
+    assert has_element?(window, text: "def foo")
+    assert find!(window, type: :ui_code_line, text: "def foo").attrs.id == "line"
+    assert text(window, id: "line") == "def foo"
+    assert find!(window, text: "the guide").attrs.id == "rich"
+    assert text(window) =~ "Help See the guide Why"
+    refute has_element?(window, text: "Because")
+  end
+
+  test "an attribute is compared as the template has it, though the tree has it otherwise" do
+    window = open_window!(Drawn, %{runs: runs()})
+    assert has_element?(window, sizes: [100, 200])
+    refute has_element?(window, sizes: [200, 100])
+
+    for checked <- [true, "true"],
+        do: assert(has_element?(window, accessibility_checked: checked))
+
+    for checked <- [false, :mixed],
+        do: refute(has_element?(window, accessibility_checked: checked))
+
+    assert message(fn -> find(window, accessibility_checked: "yes") end) =~
+             "true, false, or :mixed"
+
+    view = %Hob.Element{type: :div, attrs: [accessibility_checked: true]}
+    assert has_element?(view, accessibility_checked: true)
+  end
+
+  test "what an element in the tree has never raises" do
+    for source <- [
+          open_window!(Drawn, %{runs: runs()}),
+          open_window!(Controls),
+          open_window!(Tasks)
+        ],
+        %{type: type, attrs: attrs} <- Hob.Tree.walk(tree(source)),
+        {name, value} <- attrs,
+        name not in [:options, :text] do
+      assert has_element?(source, [{:type, type}, {name, value}]) or
+               find(source, [{:type, type}, {name, value}])
+    end
+  end
+
+  describe "click/3 by a text that a control has too" do
+    test "is for the element with on_click" do
+      window = open_window!(Alike)
+      assert window |> click(text: "Search") |> clicked() == {:go, []}
+      assert window |> click(text: "Task") |> clicked() == {:add, []}
+      assert window |> change([text: "Search"], "x") |> clicked() == {:add, []}
+    end
+
+    test "names change/3 if nothing else has it" do
+      window = open_window!(Alike, %{button: false})
+      assert message(fn -> click(window, text: "Search") end) =~ "change(window, :search, …)"
+    end
+
+    test "is for the control if that is in something clickable" do
+      window = open_window!(Alike)
+      # "Milk for all" only contains it.
+      assert message(fn -> click(window, text: "Milk") end) =~ "change(window, :milk, true)"
+      said = message(fn -> click(window, text: "Tea") end)
+      assert said =~ ~s|have text: "Tea" and take a click; say which:|
+      assert said =~ ~s|id: "tea", type: :ui_checkbox|
+      assert said =~ ~s|id: "tea-button"|
+      assert clicked(window) == nil
+    end
+  end
+
   describe "a name that no element can have" do
     test "raises everywhere, and doesn't pass as nothing found" do
       window = open_window!(Controls)
@@ -391,12 +529,22 @@ defmodule Hob.Test.NamesTest do
              ]
     end
 
-    test "is asked for with a regex, as the message says" do
+    test "also if its label or what is in it says that, beside a tooltip" do
+      window = open_window!(Alike)
+      assert find!(window, text: "Open").attrs.id == "open"
+      assert clicked(click(window, text: "Open")) == {:open, []}
+      assert find!(window, text: "Part").attrs.id == "part"
+    end
+
+    test "and a regex is only advised where it finds something" do
+      window = open_window!(Alike)
+      # One of them has a tooltip, and the other says nothing else.
+      said = message(fn -> click(window, text: "Close") end)
+      assert said =~ "For what says nothing else write text: ~r/^Close$/"
+      assert window |> click(text: ~r/^Close$/) |> clicked() == {:close, []}
+
+      refute message(fn -> find!(window, text: "lose") end) =~ "~r/"
       window = open_window!(Controls, %{both: false})
-
-      assert message(fn -> find!(window, text: "ave") end) =~
-               "They have more words than that. Only these are text: ~r/^ave$/"
-
       refute has_element?(window, text: ~r/^Save$/)
     end
   end

@@ -76,9 +76,12 @@ defmodule Hob.Window.Shown do
   @with_options [:ui_tabs, :ui_radio_group]
   @with_choice [:ui_select, :ui_combobox]
 
+  # These draw their `text`. That of a tooltip is only there under the pointer.
+  @with_text [:ui_code_line, :ui_rich_text]
+
   @doc """
-  The words that are drawn, in order: texts, titles and labels, also those of tabs and options. Not what
-  was typed into a field, nor its placeholder.
+  The words that are drawn, in order: texts, titles and labels, also those of tabs and options, of lines of
+  code and of rich texts. Not what was typed into a field, nor its placeholder, nor a tooltip.
   """
   @spec text(term()) :: String.t()
   def text(tree), do: tree |> words(@top, :drawn) |> joined()
@@ -90,6 +93,23 @@ defmodule Hob.Window.Shown do
   @doc "The same, and what the pointer makes visible, as with `invisible group-hover:visible`."
   @spec reached(entry()) :: String.t()
   def reached(%{element: element, up: up}), do: element |> words(up, :reached) |> joined()
+
+  @doc """
+  What `reached/1` is made of: the label, each option, and what is in the element. The `title` of a box
+  isn't among them, which is its tooltip.
+  """
+  @spec parts(entry()) :: [String.t()]
+  def parts(%{element: element, up: up}) do
+    at = at(element, up)
+    boxed? = not String.starts_with?(Atom.to_string(element.type), "ui_")
+
+    own =
+      for {name, text} <- own(element, at, :reached),
+          not (boxed? and name == :title),
+          do: words(text)
+
+    [joined(Enum.map(element.children, &words(&1, at, :reached))) | own]
+  end
 
   @doc "The words an element has, whether they are on the screen or not."
   @spec held(entry()) :: String.t()
@@ -126,20 +146,10 @@ defmodule Hob.Window.Shown do
 
   defp joined(words), do: words |> IO.iodata_to_binary() |> words()
 
-  defp words(%{type: type, attrs: attrs, children: children} = element, up, which) do
+  defp words(%{type: _type, children: children} = element, up, which) do
     at = at(element, up)
 
-    named? =
-      shows?(at, which) and not (which != :held and type == :ui_dialog and closed?(element))
-
-    own =
-      if named? do
-        names = for name <- [:title, :label], text = attrs[name], is_binary(text), do: [text, " "]
-        [names, for(%{label: label} <- options(element), do: [label, " "])]
-      else
-        []
-      end
-
+    own = for {_name, text} <- own(element, at, which), do: [text, " "]
     [" ", own, Enum.map(children, &words(&1, at, which)), " "]
   end
 
@@ -148,6 +158,17 @@ defmodule Hob.Window.Shown do
   end
 
   defp words(_other, _up, _which), do: ""
+
+  # What it says itself, beside what is in it.
+  defp own(%{type: type, attrs: attrs} = element, at, which) do
+    if shows?(at, which) and not (which != :held and type == :ui_dialog and closed?(element)) do
+      names = if type in @with_text, do: [:title, :label, :text], else: [:title, :label]
+      given = for name <- names, text = attrs[name], is_binary(text), do: {name, text}
+      given ++ for(%{label: label} <- options(element), do: {:option, label})
+    else
+      []
+    end
+  end
 
   defp shows?(at, :drawn), do: at.drawn?
   defp shows?(at, :reached), do: at.shut == nil

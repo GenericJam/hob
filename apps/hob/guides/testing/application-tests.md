@@ -129,10 +129,11 @@ What to know:
   a `<UI.button>`. A name or a value that no element can have raises: `refute has_element?(window, txt: "Saved")`
   would pass whatever is there.
 - **`text:` is what an element says on the screen**: its label, the text in it, the labels of tabs and of the
-  chosen option. It is a part of that, or a regex. Not what was typed into a field: that is `value:`.
+  chosen option, a line of code. It is a part of that, or a regex. Not what was typed into a field: that is
+  `value:`. Nor the text of a tooltip.
   `click/3`, `change/3` and `submit/3` mean only elements with that event, so `click(window, text: "Buy milk")`
-  clicks the row with that text if the row has the `on_click`. On a checkbox or a tab a click changes it, and
-  the helper names `change/3`.
+  clicks the row with that text if the row has the `on_click`. If only a field or a tab has
+  the text, or a checkbox in such a row, the helper raises and names `change/3`.
 - **If several fit, the helper raises and lists them,** and if none does, those that come near. An element that says
   exactly the text is meant before those that say more. So `text: "Save"` is the button "Save" and not
   "Save as", but if "Save" is gone, it is "Save as": `text: ~r/^Save$/` is never that. Two keywords narrow it, as

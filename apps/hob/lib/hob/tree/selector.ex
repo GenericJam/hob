@@ -41,11 +41,9 @@ defmodule Hob.Tree.Selector do
     end
   end
 
-  # A tab is one of the texts of its bar.
-  defp says_exactly?(entry, wanted) do
-    Shown.reached(entry) == wanted or
-      Enum.any?(Shown.options(entry.element), &(Shown.words(&1.label) == wanted))
-  end
+  # A tab is one of the texts of its bar, and a button may have a tooltip beside its text.
+  defp says_exactly?(entry, wanted),
+    do: Shown.reached(entry) == wanted or wanted in Shown.parts(entry)
 
   @doc """
   Raises unless it is keywords that an element in reach of `entries` can have, and says how it is written
@@ -120,14 +118,16 @@ defmodule Hob.Tree.Selector do
     "; say which:" <> lines(entries) <> whole(entries, selector[:text])
   end
 
+  # If some of them say nothing else, a regex is how to mean those.
   defp whole(entries, text) when is_binary(text) do
     wanted = Shown.words(text)
+    only = Enum.count(entries, &(Shown.reached(&1) == wanted))
 
-    if Enum.any?(entries, &says_exactly?(&1, wanted)) do
-      ""
-    else
+    if only > 0 and only < length(entries) do
       exactly = wanted |> Regex.escape() |> String.replace("\\ ", " ")
-      "\nThey have more words than that. Only these are text: ~r/^#{exactly}$/"
+      "\nFor what says nothing else write text: ~r/^#{exactly}$/"
+    else
+      ""
     end
   end
 

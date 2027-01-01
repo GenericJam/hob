@@ -240,7 +240,8 @@
   a tree, as `nil`. They found nothing, so a test that something isn't there passed. (#83)
 - In `click/3`, `change/3`, `dispatch/2` and the others for a `Hob.Window` a list of keywords names an element. An app
   with the tag `[sort: :name]` writes `click(window, on_click: [sort: :name])`. (#83)
-- `text/1` has the labels of tabs, of a radio group's options and of the chosen option of a select or combobox. (#83)
+- `text/1` has the labels of tabs, of a radio group's options and of the chosen option of a select or combobox, and
+  the text of a `code_line` and a `rich_text`. (#83)
 - `use Hob.Test` imports new names: `open_window!`, `window!`, `close_window`, `text`, `has_element?`, `await_window`,
   `await_async`, `press_shortcut`, `focused`, `quit_app`, `answer_dialog` and
   `announced`. A test module with a function `text/1` of its own no longer compiles. Leave the

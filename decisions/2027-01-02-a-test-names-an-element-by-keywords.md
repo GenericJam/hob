@@ -30,7 +30,8 @@ whatever was there, so `refute find(window, …)` always passed.
   opens the dialog would pass without the click. `find!` with `id:` still finds it. What the pointer makes visible
   counts, by `id:` and by `text:`: a person gets at it.
 - **A click by the text of a checkbox, a tab or a dialog's trigger raises and names `change/3`.** The row around it would
-  have got the click, which in a window the control takes.
+  have got the click, which in a window the control takes. But a button "Search" beside a field "Search" is clicked:
+  a field counts only if nothing else with those words has an `on_click`, or if it is in something clickable.
 - **In a drawn UI a click by a text goes to the nearest element with an `id` around it,** up to the one with the click.
   Further out is another element. `bounds` and `focus` don't look around: where the row is isn't where its text is.
 - **A list of keywords is always a name,** also for an app with the tag `[sort: :name]`. That one clicks

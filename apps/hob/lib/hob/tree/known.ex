@@ -35,7 +35,7 @@ defmodule Hob.Tree.Known do
   def value(%{type: type, attrs: attrs}, name) do
     case attrs[name] do
       nil -> components() |> Enum.find(&(&1.tag == type)) |> default(name)
-      value -> value
+      value -> plain(name, value)
     end
   end
 
@@ -121,14 +121,17 @@ defmodule Hob.Tree.Known do
         event!(name, value, type, entries)
 
       true ->
-        value = [{name, value}] |> Schema.text_ids() |> Keyword.fetch!(name) |> ids()
+        value = %{name => plain(name, value)} |> Schema.text_ids() |> Map.fetch!(name)
         check_value!(name, value, type, entries)
         value
     end
   end
 
-  defp ids(value) when is_list(value), do: Enum.map(value, &Schema.id_text/1)
-  defp ids(value), do: value
+  # An encoded tree has this one as text, and a template takes it as it is here.
+  defp plain(:accessibility_checked, text) when text in ["true", "false", "mixed"],
+    do: String.to_existing_atom(text)
+
+  defp plain(_name, value), do: value
 
   # A window has `on_click`, and a view `phx-click`. Each finds nothing in the tree of the other.
   defp event!(name, value, type, entries) do
@@ -155,7 +158,9 @@ defmodule Hob.Tree.Known do
     of_type = has_attribute!(name, type, entries)
 
     # One that only this tree has is an app's own control, and `nil` is an attribute that isn't there.
+    # Some values are encoded, and what an element here has is right as it is.
     if of_type != [] and value != nil and
+         not Enum.any?(entries, &(&1.element.attrs[name] == value)) and
          not Enum.any?(of_type, &(problem(&1, name, value) == nil)),
        do: raise(ArgumentError, of_type |> hd() |> problem(name, value))
   end

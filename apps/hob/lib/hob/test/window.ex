@@ -272,7 +272,7 @@ defmodule Hob.Test.Window do
   defp sender!(info, kind, target, value, window) do
     on = on!(kind)
 
-    all = Shown.entries(Written.tree(info.tree))
+    all = info.tree |> Written.tree() |> Hob.Tree.entries()
     senders = senders(info, all, on)
 
     {what, entries} =
@@ -354,7 +354,7 @@ defmodule Hob.Test.Window do
     meant? = &(event?(&1, on) or (on == :on_click and selector[:text] != nil and changes?(&1)))
     found = Selector.choose(all, selector, meant?, &clickable_words(&1, on))
 
-    case found |> in_reach() |> Selector.exact(selector) do
+    case found |> in_reach() |> clicked(all, on) |> Selector.exact(selector) do
       [] ->
         raise ArgumentError, unnamed(all, on, selector, window)
 
@@ -364,9 +364,25 @@ defmodule Hob.Test.Window do
       several ->
         raise ArgumentError,
               "#{length(several)} elements in window #{inspect(window.name)} have " <>
-                "#{Selector.written(selector)} and #{on}" <> Selector.which(several, selector)
+                "#{Selector.written(selector)} and " <>
+                if(Enum.all?(several, &event?(&1, on)), do: "#{on}", else: "take a click") <>
+                Selector.which(several, selector)
     end
   end
+
+  # A field or a tab with the words of a button isn't meant, unless it is in something clickable: then a click
+  # on those words is for the control and not for what is around it.
+  defp clicked(found, all, on) do
+    {clickable, controls} = Enum.split_with(found, &event?(&1, on))
+
+    case clickable ++ Enum.filter(controls, &inside?(&1, all, on)) do
+      [] -> controls
+      meant -> meant
+    end
+  end
+
+  defp inside?(entry, all, on),
+    do: all |> Hob.Tree.to(entry) |> Enum.drop(-1) |> Enum.any?(&event?(&1, on))
 
   # Of a dialog without an event of its own only the trigger is meant, and not what is in it.
   defp clickable_words(%{element: %{type: type}} = entry, on) do
