@@ -99,6 +99,8 @@ defmodule Hob.Window do
   These say something about the window itself, and need no clause:
 
     * `{:window, :focus}` - it got the focus.
+    * `{:window, :ui_scale, scale}` - windows are drawn at another UI scale
+      (`Hob.Windows.set_ui_scale/2`).
     * `{:window, :appearance, :light}` or `:dark` - how the app is drawn (`Hob.Windows`, "Light and dark").
     * `{:window, :state, state}` - a map with `:minimized`, `:maximized`, `:fullscreen` and `:scale`.
     * `{:window, :place, placement}` - where it is, as a `Hob.WindowPlacement`. An app that only

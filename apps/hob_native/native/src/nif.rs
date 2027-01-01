@@ -252,10 +252,24 @@ fn encode_text_buffer_error<'a>(env: Env<'a>, error: TextBufferError) -> NifResu
     Ok((atoms::error(), reason).encode(env))
 }
 
+/// `{:error, "invalid_image"}`, or `{:error, {"too_large", {width, height, bytes, limit}}}`.
+pub(crate) fn image_error(env: Env, error: hob_core::image_decode::DecodeError) -> Term {
+    use hob_core::image_decode::DecodeError;
+
+    match error {
+        DecodeError::Invalid => (atoms::error(), "invalid_image").encode(env),
+        DecodeError::TooLarge(size) => (atoms::error(), ("too_large", measures(size))).encode(env),
+    }
+}
+
+pub(crate) fn measures(size: hob_core::image_decode::TooLarge) -> (u32, u32, u64, u64) {
+    (size.width, size.height, size.bytes, size.limit)
+}
+
 pub(crate) fn decode_image_impl<'a>(env: Env<'a>, bytes: Binary<'a>) -> NifResult<Term<'a>> {
     let (width, height, data) = match hob_core::image_decode::decode(bytes.as_slice()) {
         Ok(decoded) => decoded,
-        Err(_error) => return Ok((atoms::error(), "invalid_image").encode(env)),
+        Err(error) => return Ok(image_error(env, error)),
     };
     let mut binary = rustler::OwnedBinary::new(data.len())
         .ok_or_else(|| rustler::Error::Term(Box::new("image_allocation_failed")))?;
@@ -270,10 +284,12 @@ pub(crate) fn decode_image_thumbnail_impl<'a>(
     max_width: u32,
     max_height: u32,
 ) -> NifResult<Term<'a>> {
+    use hob_core::image_decode::{decode_thumbnail, pixel_bytes};
+
     let (width, height, data) =
-        match hob_core::image_decode::decode_thumbnail(bytes.as_slice(), max_width, max_height) {
+        match decode_thumbnail(bytes.as_slice(), max_width, max_height, pixel_bytes) {
             Ok(decoded) => decoded,
-            Err(_error) => return Ok((atoms::error(), "invalid_image").encode(env)),
+            Err(error) => return Ok(image_error(env, error)),
         };
     let mut binary = rustler::OwnedBinary::new(data.len())
         .ok_or_else(|| rustler::Error::Term(Box::new("image_allocation_failed")))?;

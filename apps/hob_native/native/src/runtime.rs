@@ -24,6 +24,10 @@ static NEXT_RUNTIME_ID: AtomicU64 = AtomicU64::new(1);
 #[cfg(feature = "real-gpui")]
 static HOB_COMMANDS: OnceLock<mpsc::UnboundedSender<WindowCommand>> = OnceLock::new();
 
+/// How many names a window keeps in mind as missing. It tells its process of no more.
+#[cfg(feature = "real-gpui")]
+const MOST_MISSING: usize = 100;
+
 pub(crate) struct RuntimeState {
     pub(crate) events: EventQueue,
     /// The window's ID, if this is the runtime of one window that has a process of its own
@@ -34,6 +38,10 @@ pub(crate) struct RuntimeState {
     component_host: OnceLock<hob_components::host::ComponentHost>,
     #[cfg(feature = "real-gpui")]
     pub(crate) resources: Mutex<HashMap<String, Arc<crate::gpui::RenderImage>>>,
+    /// The pictures a window with a process of its own had nothing to show for, by name: each is
+    /// told once to each of its processes, the last of which is here (`EventQueue::listener`).
+    #[cfg(feature = "real-gpui")]
+    missing: Mutex<HashMap<String, u64>>,
     /// Open streamed image resources (`Hob.Stream`), by resource id.
     #[cfg(feature = "real-gpui")]
     pub(crate) streams: Mutex<HashMap<String, Arc<crate::stream::Stream>>>,
@@ -98,6 +106,8 @@ impl RuntimeState {
             #[cfg(feature = "real-gpui")]
             resources: Mutex::new(HashMap::new()),
             #[cfg(feature = "real-gpui")]
+            missing: Mutex::default(),
+            #[cfg(feature = "real-gpui")]
             streams: Mutex::new(HashMap::new()),
             #[cfg(feature = "real-gpui")]
             input_values: Mutex::new(HashMap::new()),
@@ -155,6 +165,31 @@ impl RuntimeState {
     pub(crate) fn set_ui_scale(&self, scale: f32) {
         self.ui_scale.store(scale.to_bits(), Ordering::Relaxed);
     }
+
+    /// Whether to tell that there is no picture `name`: each time for `Hob.Runtime`, which keeps
+    /// the last events, and once for each process of a window that has one.
+    #[cfg(feature = "real-gpui")]
+    pub(crate) fn is_first_miss(&self, name: &str) -> bool {
+        let listener = self.events.listener();
+        self.own_window.is_none()
+            || self.missing.lock().is_ok_and(|mut missing| {
+                if missing.len() >= MOST_MISSING && !missing.contains_key(name) {
+                    missing.retain(|_name, told| *told == listener);
+                    if missing.len() >= MOST_MISSING {
+                        return false;
+                    }
+                }
+                missing.insert(name.to_string(), listener) != Some(listener)
+            })
+    }
+
+    /// There is a picture `name`. If it goes, that is told again.
+    #[cfg(feature = "real-gpui")]
+    pub(crate) fn found(&self, name: &str) {
+        if let Ok(mut missing) = self.missing.lock() {
+            missing.remove(name);
+        }
+    }
 }
 
 pub struct RuntimeResource {
@@ -182,6 +217,7 @@ impl RuntimeResource {
         Self::with_state(RuntimeState {
             events: EventQueue::of_window(process),
             own_window: Some(id),
+            ui_scale: AtomicU32::new(crate::ui_scale::of_windows().to_bits()),
             ..RuntimeState::new()
         })
     }
@@ -221,6 +257,12 @@ impl Drop for RuntimeResource {
     }
 }
 
+/// Where GPUI's commands go, if it has been started.
+#[cfg(feature = "real-gpui")]
+pub(crate) fn running_gpui() -> Option<&'static mpsc::UnboundedSender<WindowCommand>> {
+    HOB_COMMANDS.get()
+}
+
 #[cfg(feature = "real-gpui")]
 pub(crate) fn gpui_command_sender() -> Result<mpsc::UnboundedSender<WindowCommand>, &'static str> {
     if let Some(sender) = HOB_COMMANDS.get() {
@@ -244,15 +286,6 @@ pub(crate) fn gpui_command_sender() -> Result<mpsc::UnboundedSender<WindowComman
             .cloned()
             .ok_or("hob_runtime_start_failed"),
     }
-}
-
-/// The commands of GPUI if it has been started. This doesn't start it.
-#[cfg(feature = "real-gpui")]
-pub(crate) fn running_gpui() -> Option<mpsc::UnboundedSender<WindowCommand>> {
-    HOB_COMMANDS
-        .get()
-        .filter(|sender| !sender.is_closed())
-        .cloned()
 }
 
 /// How long a halting VM waits for GPUI to stop before it exits anyway.

@@ -73,6 +73,10 @@ mod os_accessibility;
 #[cfg(feature = "real-gpui")]
 use os_accessibility::os_accessibility_impl;
 #[cfg(feature = "real-gpui")]
+mod picture;
+#[cfg(feature = "real-gpui")]
+use picture::{picture_decode_impl, picture_memory_impl, picture_new_impl};
+#[cfg(feature = "real-gpui")]
 mod perf;
 #[cfg(feature = "real-gpui")]
 use perf::frame_times_impl;
@@ -95,8 +99,8 @@ mod runtime;
 mod stream;
 #[cfg(feature = "real-gpui")]
 use stream::{
-    stream_await_impl, stream_close_impl, stream_open_impl, stream_push_impl, stream_stats_impl,
-    StreamResource,
+    stream_await_impl, stream_close_impl, stream_open_impl, stream_open_shared_impl,
+    stream_push_impl, stream_stats_impl, StreamResource,
 };
 #[cfg(feature = "real-gpui")]
 mod system_text_scale;
@@ -145,7 +149,7 @@ use event::{TransferEventValue, TransferPayload};
 #[cfg(feature = "real-gpui")]
 use input::{bind_input_keys, NativeTextInput};
 #[cfg(feature = "real-gpui")]
-use resource::{decode_raster_resource, decode_resource_ref, ImageData};
+use resource::{decode_picture_attr, decode_raster_resource, ImageData, Shown};
 use runtime::{RuntimeResource, SharedRuntime};
 #[cfg(feature = "components")]
 use text_buffer::{
@@ -211,7 +215,8 @@ use window_process::{
     window_process_close_impl, window_process_displays_impl, window_process_drain_impl,
     window_process_dropped_impl, window_process_focus_element_impl, window_process_focus_impl,
     window_process_follow_focus_impl, window_process_generation_impl, window_process_keep_impl,
-    window_process_open_impl, window_process_runtime_impl, window_process_update_impl,
+    window_process_open_impl, window_process_runtime_impl, window_process_ui_scale_impl,
+    window_process_update_impl,
 };
 
 fn load(env: Env, _load_info: Term) -> bool {

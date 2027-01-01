@@ -27,6 +27,7 @@ use rust_i18n::t;
 use super::state::{TextInputState, sync_focused_input_registry};
 use super::{GutterStyle, InputContentType, InputState, sync_native_content_type};
 use crate::ThemeStyled as _;
+use crate::sizing::{scaled, scaled_px};
 use crate::styled::DISABLED_OPACITY;
 
 /// Set when the platform draws the touch selection UI of a focused input.
@@ -746,7 +747,8 @@ impl RenderOnce for Input {
                         })
                         .xsmall()
                         .rounded(ButtonRounded::Small)
-                        .size(px(14.))
+                        // HOB PATCH: in rems, so that it grows with the window's.
+                        .size(scaled(px(14.)))
                         .selected(is_folded)
                         // Icon only: without a name a screen reader says
                         // "button" for every foldable block in the gutter.
@@ -763,20 +765,23 @@ impl RenderOnce for Input {
         let presentation = state.presentation(cx);
         state.set_editor_paddings(
             if presentation.is_multi_line() {
+                // HOB PATCH: these grow with the window's rem, as the text does.
+                let input_px = scaled_px(self.size.input_px(), window);
+                let input_py = scaled_px(self.size.input_py(), window);
                 let gutter_padding = if presentation.is_code_editor() {
-                    self.size.input_px().min(px(6.))
+                    input_px.min(scaled_px(px(6.), window))
                 } else {
-                    self.size.input_px()
+                    input_px
                 };
                 let (left, right) = if presentation.gutter_side().is_left() {
-                    (gutter_padding, self.size.input_px())
+                    (gutter_padding, input_px)
                 } else {
-                    (self.size.input_px(), gutter_padding)
+                    (input_px, gutter_padding)
                 };
                 Edges {
-                    top: self.size.input_py(),
+                    top: input_py,
                     right,
-                    bottom: self.size.input_py(),
+                    bottom: input_py,
                     left,
                 }
             } else {
@@ -866,11 +871,12 @@ impl RenderOnce for Input {
             && (state.has_selection_focus(window, cx)
                 || frame_focus_handle.contains_focused(window, cx));
 
-        let gap_x = match self.size {
+        // HOB PATCH: in rems, so that it grows with the window's.
+        let gap_x = scaled(match self.size {
             Size::Small => px(4.),
             Size::Large => px(8.),
             _ => px(6.),
-        };
+        });
 
         let bg = if presentation.is_code_editor() {
             cx.theme().editor_background()
@@ -1027,7 +1033,8 @@ impl RenderOnce for Input {
                 this.child(state.clone().into_any_element())
             })
             .when(has_suffix, |this| {
-                this.pe(self.size.input_px(), cx).child(
+                // HOB PATCH: in rems, so that it grows with the window's.
+                this.pe(scaled(self.size.input_px()), cx).child(
                     h_flex()
                         .flex_row_dir(cx)
                         .id("suffix")
@@ -1069,7 +1076,7 @@ impl RenderOnce for Input {
                         .children(overlays.floating),
                 )
             })
-            .when_some(list_popup, |this, popup| popup.attach(this, cx))
+            .when_some(list_popup, |this, popup| popup.attach(this, window, cx))
             .when_some(paste_handler, |this, handler| {
                 let state = state.clone();
                 this.capture_action(move |_: &gpui_base::input::Paste, window, cx| {

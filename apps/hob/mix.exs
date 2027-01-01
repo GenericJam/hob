@@ -162,7 +162,8 @@ defmodule Hob.MixProject do
           Hob.Plugin,
           Hob.Plugin.Manifest,
           Hob.Plugin.Packaging,
-          Hob.Plugin.SelfTest
+          Hob.Plugin.SelfTest,
+          Hob.Template.Control
         ],
         Surfaces: [
           Hob.Surface,
@@ -197,6 +198,7 @@ defmodule Hob.MixProject do
         Elements: [
           Hob.Element,
           Hob.Event,
+          Hob.Picture,
           Hob.Raster,
           Hob.ResourceRef,
           Hob.Stream,
@@ -322,6 +324,7 @@ defmodule Hob.MixProject do
       Hob.Color,
       Hob.Element,
       Hob.Event,
+      Hob.Picture,
       Hob.Raster,
       Hob.ResourceRef,
       Hob.Stream,
@@ -329,6 +332,7 @@ defmodule Hob.MixProject do
       Hob.Tailwind,
       Hob.Theme,
       Hob.Template,
+      Hob.Template.Control,
       Hob.WindowSpec,
       Hob.Remote.Server,
       Hob.Remote.Client,

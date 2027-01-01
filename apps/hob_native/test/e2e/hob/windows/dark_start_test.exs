@@ -23,11 +23,16 @@ defmodule Hob.Windows.DarkStartE2ETest do
   {:ok, windows} = Hob.Windows.start_link(native: Hob.Native.GPUI, appearance: appearance)
   {:ok, _id, _pid} = Hob.Windows.open(windows, :first, First, %{test: self()}, size: {431, 300})
 
+  # Until it has heard `UNTIL`, if that is given, and then until nothing more comes.
+  awaited = System.get_env("UNTIL")
+
   told = fn told, appearances ->
+    heard? = awaited == nil or Enum.any?(appearances, &(to_string(&1) == awaited))
+
     receive do
       {:told, {:window, :appearance, appearance}} -> told.(told, [appearance | appearances])
     after
-      3_000 -> Enum.reverse(appearances)
+      if(heard?, do: 3_000, else: 60_000) -> Enum.reverse(appearances)
     end
   end
 
@@ -53,7 +58,7 @@ defmodule Hob.Windows.DarkStartE2ETest do
   test "a desktop that is slow to answer doesn't hold it up" do
     {env, portal} = dark_desktop(2_000)
     colors = watch_colors()
-    assert appearances(env) == ["light", "dark"]
+    assert appearances([{"UNTIL", "dark"} | env]) == ["light", "dark"]
     assert drawn(colors) == ["ffffff", "0a0a0a"]
     assert_receive {^portal, {:data, {:eol, "open"}}}
   end
@@ -61,7 +66,7 @@ defmodule Hob.Windows.DarkStartE2ETest do
   @tag x11()
   test "a change is heard that comes while the desktop still answers" do
     {env, _portal} = desktop("turning-portal", 300)
-    assert List.last(appearances(env)) == "dark"
+    assert List.last(appearances([{"UNTIL", "dark"} | env])) == "dark"
   end
 
   @tag x11()

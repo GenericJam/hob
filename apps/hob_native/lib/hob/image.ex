@@ -8,21 +8,22 @@ defmodule Hob.Image do
   messages.
 
   Decoding rejects encoded inputs larger than 100 MiB, dimensions above 16,384
-  pixels, and decoders requiring more than 256 MiB of allocation. These limits
-  keep malformed or adversarial images from exhausting the native runtime.
+  pixels, and images whose pixels take more than 256 MiB, before memory is taken for
+  them. The error is `:too_large`. These limits keep malformed or adversarial images from exhausting the native runtime.
   """
 
   alias Hob.Raster
 
-  @type decode_error :: :invalid_image
-  @type load_error :: decode_error() | File.posix()
+  @type decode_error :: :invalid_image | :too_large
+  @type load_error :: decode_error() | :native_backend_unavailable | File.posix()
 
   @doc "Decodes PNG, JPEG, WebP, GIF, TIFF, BMP, or ICO image bytes."
-  @spec decode(binary()) :: {:ok, Raster.t()} | {:error, decode_error()}
+  @spec decode(binary()) ::
+          {:ok, Raster.t()} | {:error, decode_error() | :native_backend_unavailable}
   def decode(bytes) when is_binary(bytes) do
     case Hob.Native.Backend.decode_image(bytes) do
       {:ok, width, height, rgba} -> {:ok, Raster.new(width, height, rgba)}
-      {:error, "invalid_image"} -> {:error, :invalid_image}
+      {:error, reason} -> {:error, error(reason)}
     end
   end
 
@@ -39,10 +40,13 @@ defmodule Hob.Image do
              is_integer(max_height) and max_height > 0 do
     case Hob.Native.Backend.decode_image_thumbnail(bytes, max_width, max_height) do
       {:ok, width, height, rgba} -> {:ok, Raster.new(width, height, rgba)}
-      {:error, "invalid_image"} -> {:error, :invalid_image}
-      {:error, :native_backend_unavailable} = error -> error
+      {:error, reason} -> {:error, error(reason)}
     end
   end
+
+  defp error("invalid_image"), do: :invalid_image
+  defp error({"too_large", _measures}), do: :too_large
+  defp error(:native_backend_unavailable = reason), do: reason
 
   @doc "Reads and decodes an image file. Call from a supervised task when used by UI code."
   @spec load(Path.t()) :: {:ok, Raster.t()} | {:error, load_error()}

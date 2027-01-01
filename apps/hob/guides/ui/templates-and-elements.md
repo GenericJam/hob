@@ -12,23 +12,56 @@ the previous frame.
 
 ## Aliases and templates
 
-Component aliases are resolved from the calling module:
+A template stands in the `render/1` of a window:
 
 ```elixir
-alias Hob.UI
+defmodule MyApp.FilesWindow do
+  use Hob.Window, title: "Files", size: {420, 320}
 
-~HOB"""
-<div class="flex flex-col gap-4 p-4">
-  <UI.button id="save" label="Save" variant="primary" phx-click="save" />
-  <UI.checkbox
-    id="remember"
-    label="Remember me"
-    checked={@remember}
-    phx-change="remember_changed"
-  />
-</div>
-"""
+  import Hob.UI
+
+  @files [".git", "README.md", "lib", "mix.exs"]
+
+  @impl true
+  def mount(_args, _session, socket) do
+    {:ok, assign(socket, hidden: false, open: nil)}
+  end
+
+  @impl true
+  def render(assigns) do
+    ~HOB"""
+    <div class="flex flex-col gap-4 p-4">
+      <.checkbox id="hidden" checked={@hidden} on_change={:hidden}>Hidden files</.checkbox>
+      <div class="flex gap-2">
+        <.button
+          :for={file <- files(@hidden)}
+          id={file}
+          variant={if(file == @open, do: "primary", else: "secondary")}
+          on_click={{:open, file}}
+        >
+          {file}
+        </.button>
+      </div>
+      <text>{length(files(@hidden))} files</text>
+      <text :if={@open} class={["text-sm", @hidden && "text-muted-foreground"]}>{@open} is open</text>
+    </div>
+    """
+  end
+
+  @impl true
+  def handle_info({:change, :hidden, hidden}, socket), do: {:noreply, assign(socket, hidden: hidden)}
+  def handle_info({:click, {:open, file}, _info}, socket), do: {:noreply, assign(socket, open: file)}
+
+  defp files(true), do: @files
+  defp files(false), do: Enum.reject(@files, &String.starts_with?(&1, "."))
+end
 ```
+
+To open it: `Hob.Windows.open(windows, :files, MyApp.FilesWindow)`, as in
+[Your first application](first-application.html#a-window).
+
+`import Hob.UI` lets you write `<.button>`. The examples below write `<UI.button>`, after `alias Hob.UI`: an
+alias is that of the module the template stands in.
 
 ## Assigns
 
@@ -39,7 +72,7 @@ def note(assigns) do
   ~HOB"""
   <div class={@class}>
     <text :for={line <- @lines}>{line}</text>
-    <UI.button id="save" label="Save" disabled={not @changed?} phx-click="save" />
+    <UI.button id="save" label="Save" disabled={not @changed?} on_click={:save} />
   </div>
   """
 end
@@ -64,17 +97,18 @@ nested. That goes for every element, control and slot that takes a class:
 
 ```elixir
 ~HOB"""
-<div class={["p-4 rounded-md", @selected && "bg-blue-100", @problem && "border"]}>
+<div class={["p-4 rounded-md", @selected && "bg-accent", @problem && "border"]}>
   <text :if={@problem}>{@problem}</text>
 </div>
 """
 ```
 
 - Any other value raises. `style=` wins over what a class says, as in HTML.
-- An attribute that a lowercase tag doesn't have (`<div colour="red">`) is a compile error, which names
-  the nearest one or the tags that have it. There is no `data-*`, `aria-*` or `phx-value-*`: a test
+- An attribute that a lowercase tag or a control of `Hob.UI` doesn't have (`<div colour="red">`) is a compile
+  error, which names the nearest one or the tags that have it. So are an event or a slot that a control
+  doesn't have, and a missing `id`, `label` or other name it can't be without. There is no `data-*` or `aria-*`: a test
   finds an element by its `id`, accessibility has `accessibility_label` and others, and a value goes
-  into the event (`on_click={{:open, @id}}`, or `phx-click={"open:#{@id}"}` in a `Hob.View`).
+  into the event (`on_click={{:open, @id}}`).
 - A value of the wrong shape raises when the element is drawn. An attribute that is `nil` counts as
   not written.
 - An `id` is text or an integer: `id={@note.id}` is the text `"5"`, and events and tests have that text.
@@ -108,9 +142,9 @@ Between the tags go elements, text, numbers and atoms. Turn anything else into t
   <text :if={@problem}>{@problem}</text>
   <UI.button
     :for={file <- @files}
-    :key={file.path}
+    :key={file.id}
     label={file.name}
-    phx-click="open_file"
+    on_click={{:open, file.path}}
   />
   <.empty_state :if={@files == []} />
 </div>
@@ -166,7 +200,7 @@ and its children take its place in the parent:
 <div class="flex flex-wrap items-center gap-x-1">
   <template :for={{crumb, index} <- Enum.with_index(@crumbs)}>
     <text :if={index > 0}>/</text>
-    <UI.button id={"crumb-" <> crumb.id} label={crumb.name} phx-click="open_crumb" />
+    <UI.button id={"crumb-#{crumb.id}"} label={crumb.name} on_click={{:open, crumb.id}} />
   </template>
 </div>
 ```
@@ -200,38 +234,33 @@ readers too. That goes for the button, checkbox, switch, sidebar item, table col
 Give one of the two; both raise. The other controls show nothing that stands between their tags,
 and raise if something does.
 
-Component events use `phx-*` attributes because the template and callback
-vocabulary intentionally follows Phoenix conventions familiar to Elixir users;
-there is no Phoenix process or browser event behind them. The attribute value is
-a stable application event name delivered to the `Hob.View` `handle_event/3`
-callback.
+An event has the name `on_click={tag}` and comes to `handle_info/2` as
+`{:click, tag, info}`; [Events of a window](events.html) has them all.
 
-As with `phx-click` in LiveView, a click reaches only the innermost element with
-`phx-click` under the pointer: a button inside a clickable row clicks the button, not
+As in LiveView, a click reaches only the innermost element with `on_click` under the pointer: a button inside a clickable row clicks the button, not
 the row as well. `Hob.Inspector.at/3` reports that element as the point's `click`
 handler.
 
-A pointer click made while modifier keys are held carries them in the event
-value, so selection surfaces can implement Shift-click and Command/Control-click
-without tracking keyboard state:
+A click brings the keys that were held, so a selection can go by Shift-click and Command/Control-click
+without tracking the keyboard:
 
 ```elixir
-def handle_event("page_clicked", %{value: %{modifiers: modifiers}}, assigns),
-  do: {:noreply, extend_or_toggle(assigns, modifiers)}
+def handle_info({:click, {:page, id}, %{modifiers: []}}, socket),
+  do: {:noreply, select_only(socket, id)}
 
-def handle_event("page_clicked", _event, assigns),
-  do: {:noreply, select_only(assigns)}
+def handle_info({:click, {:page, id}, %{modifiers: modifiers}}, socket),
+  do: {:noreply, extend_or_toggle(socket, id, modifiers)}
 ```
 
 Modifiers are listed in the order `:primary`, `:ctrl`, `:alt`, `:shift`.
 `:primary` is Command on macOS and Control elsewhere; `:ctrl` is reported only
-on macOS. Unmodified clicks, keyboard activation, and accessibility actions
-carry no value. `Hob.Test.click(runtime, "page_clicked", modifiers: [:shift])`
-dispatches the same shape in tests.
+on macOS. A click without any, the keyboard and a screen reader bring `%{modifiers: []}`.
+`Hob.Test.click(window, {:page, 5}, modifiers: [:shift])` does the same in tests.
 
-Every native component requires a stable, non-empty string `id`. Component
-builders reject unknown options and validate schema-backed attributes and event
-names before a snapshot reaches any display, including `Hob.Test.Display`.
+Every native component requires a stable, non-empty `id`. The names in a template are
+checked when it is compiled, and the values when it is drawn, before a snapshot reaches any
+display, including `Hob.Test.Display`. A control called as a function, as in
+`UI.table_row(%{id: row.id})`, is checked when it is drawn.
 Invalid values raise an `ArgumentError` that names the component, attribute,
 expected type or enum, and received value—for example,
 `ui_button :disabled must be a boolean; got: "yes"`.
@@ -243,3 +272,16 @@ named option type—for example `t:Hob.UI.slider_options/0` or
 Dialyzer, and library consumers. Both projections come from the shared internal
 component schema, so native decoding, validation, types, and documentation
 cannot drift into separate option registries.
+
+## In a `Hob.View`
+
+Templates are the same there. Only events differ: `phx-click="save"` in place of `on_click={:save}`, and the
+text comes to `handle_event("save", event, assigns)`. The names are those Phoenix users know, but there is no
+Phoenix process or browser behind them.
+
+- There is no `phx-value-*`. The value goes into the name: `phx-click={"open:#{@id}"}`.
+- `event.value` of a click is `%{modifiers: modifiers}` if keys were held, and isn't there otherwise. So a
+  clause for a click with keys comes before the one for any click.
+- A test names the event: `Hob.Test.click(runtime, "open:5", modifiers: [:shift])`.
+
+The other guides about controls have a table of the names at their end.

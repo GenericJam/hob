@@ -19,8 +19,12 @@ there are, or opened a window at a place.
 - **`remember: :main` is all an app has to write.** The window's process saves the place a second
   after a change and when the window ends, and restores it on the displays there are then. `place:`
   is for an app that keeps places itself.
-- **A place is the corner of the window's frame and the size of its contents,** in points before the
-  UI scale. The corner of the contents would make a window sink by its title bar each time it opens.
+- **A place is the corner of the window's frame and the size of its contents,** in points of
+  the screen. The corner of the contents would make a window sink by its title bar each time it opens.
+- **The UI scale has no part in a place,** not in the size either. A window saved at one scale and opened
+  at another is as large as the user left it. `size` and `min_size` of the options are a template's
+  lengths and are scaled; if the minimum has become larger than the place it wins, and the display wins
+  over both.
 - **While a window is maximized, minimized or fullscreen its place is the one it returns to.** On X11
   the window manager moves a window before GPUI knows why, so hob asks the X server. A window that
   opens maximized is told the place it was given, not the one it had for a moment.

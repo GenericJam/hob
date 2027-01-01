@@ -647,8 +647,8 @@ impl Inspector {
 }
 
 /// What a control component (button, input, checkbox, select, combobox, switch) or a text
-/// surface records: its id, kind and label. Components draw their own elements, so their
-/// parent records their bounds (`children_recorder`). None for other nodes.
+/// surface records: its id, kind and label. Components draw their own elements, so they
+/// are recorded from around them (`recorded`). None for other nodes.
 #[cfg(feature = "components")]
 pub(crate) fn component_meta(
     node: &ElementNode,
@@ -732,29 +732,105 @@ pub(crate) fn component_meta(
     None
 }
 
-/// Records the bounds of a container's component children, given as (position among the
-/// container's children, meta) pairs. A scroll container passes its handle: gpui gives
-/// such a container's listener no bounds, and the handle's are laid out, not scrolled.
+/// Records the options of a radio group, given as (position among the group's children, meta)
+/// pairs.
+#[cfg(feature = "components")]
 pub(crate) fn children_recorder(
     metas: Vec<(usize, InspectMeta)>,
-    scroll: Option<gpui::ScrollHandle>,
     runtime: SharedRuntime,
     window_id: u64,
 ) -> impl Fn(Vec<gpui::Bounds<gpui::Pixels>>, &mut gpui::Window, &mut gpui::App) + 'static {
     let key = (window_id, current_layer());
     move |bounds, window, _cx| {
         for (position, meta) in &metas {
-            let child = match &scroll {
-                Some(handle) => handle.bounds_for_item(*position).map(|child| gpui::Bounds {
-                    origin: child.origin + handle.offset(),
-                    size: child.size,
-                }),
-                None => bounds.get(*position).copied(),
-            };
-            if let Some(child) = child {
-                observe(&runtime, key, meta, child, window, Vec::new());
+            if let Some(child) = bounds.get(*position) {
+                observe(&runtime, key, meta, *child, window, Vec::new());
             }
         }
+    }
+}
+
+/// `control`, a control component, recorded as `meta` wherever it stands: whatever holds it
+/// needs to know nothing of it.
+pub(crate) fn recorded(
+    control: gpui::AnyElement,
+    meta: InspectMeta,
+    runtime: SharedRuntime,
+    window_id: u64,
+) -> gpui::AnyElement {
+    use gpui::IntoElement;
+
+    Recorded {
+        control,
+        meta,
+        runtime,
+        key: (window_id, current_layer()),
+    }
+    .into_any_element()
+}
+
+/// See `recorded`. It takes the control's own place in the layout.
+struct Recorded {
+    control: gpui::AnyElement,
+    meta: InspectMeta,
+    runtime: SharedRuntime,
+    key: LayerKey,
+}
+
+impl gpui::Element for Recorded {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<gpui::ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&gpui::GlobalElementId>,
+        _inspector_id: Option<&gpui::InspectorElementId>,
+        window: &mut gpui::Window,
+        cx: &mut gpui::App,
+    ) -> (gpui::LayoutId, ()) {
+        (self.control.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&gpui::GlobalElementId>,
+        _inspector_id: Option<&gpui::InspectorElementId>,
+        bounds: gpui::Bounds<gpui::Pixels>,
+        _request_layout: &mut (),
+        window: &mut gpui::Window,
+        cx: &mut gpui::App,
+    ) {
+        // Under what it draws, as a container is recorded.
+        observe(
+            &self.runtime,
+            self.key,
+            &self.meta,
+            bounds,
+            window,
+            Vec::new(),
+        );
+        self.control.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&gpui::GlobalElementId>,
+        _inspector_id: Option<&gpui::InspectorElementId>,
+        _bounds: gpui::Bounds<gpui::Pixels>,
+        _request_layout: &mut (),
+        _prepaint: &mut (),
+        window: &mut gpui::Window,
+        cx: &mut gpui::App,
+    ) {
+        self.control.paint(window, cx);
     }
 }
 

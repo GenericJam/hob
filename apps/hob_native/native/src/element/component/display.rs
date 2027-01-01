@@ -30,7 +30,7 @@ pub(crate) fn render_progress(
         .left_0()
         .h_full()
         .bg(progress_color)
-        .rounded(gpui::px(4.0));
+        .rounded(gpui::px(context.points(4.0)));
     let inner = if node.indeterminate {
         inner
             .with_animation(
@@ -57,7 +57,7 @@ pub(crate) fn render_progress(
         .aria_label(label.clone())
         .flex()
         .flex_col()
-        .gap(gpui::px(6.0));
+        .gap(gpui::px(context.points(6.0)));
     if !node.indeterminate {
         element = element
             .aria_numeric_value(value)
@@ -71,8 +71,8 @@ pub(crate) fn render_progress(
             div()
                 .relative()
                 .w_full()
-                .h(gpui::px(8.0))
-                .rounded(gpui::px(4.0))
+                .h(gpui::px(context.points(8.0)))
+                .rounded(gpui::px(context.points(4.0)))
                 .bg(progress_color.opacity(0.2))
                 .child(inner),
         )

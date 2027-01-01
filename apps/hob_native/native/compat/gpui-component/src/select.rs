@@ -301,7 +301,8 @@ where
                         .justify_center()
                         .py_6()
                         .text_color(cx.theme().muted_foreground.opacity(0.6))
-                        .child(Icon::new(IconName::Inbox).size(px(28.)))
+                        // HOB PATCH: in rems, so that it grows with the window's.
+                        .child(Icon::new(IconName::Inbox).size(crate::sizing::scaled(px(28.))))
                         .into_any_element()
                 }
             },
@@ -776,11 +777,13 @@ where
                                             .when_some(self.state.scroll_bounce, |list, on| {
                                                 list.scroll_bounce(on)
                                             })
-                                            .paddings(Edges::all(DROPDOWN_LIST_PADDING)),
+                                            // HOB PATCH: in rems, so that it grows with the window's.
+                                            .paddings(Edges::all(crate::sizing::scaled(DROPDOWN_LIST_PADDING))),
                                     )
                                     .on_mouse_down_out(cx.listener(|this, _, window, cx| {
                                         this.escape(&Cancel, window, cx);
                                     })),
+                                window,
                                 cx,
                             ))
                             .with_priority(gpui_base::layer_priority(gpui_base::POPUP_PRIORITY))
