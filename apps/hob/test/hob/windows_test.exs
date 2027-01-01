@@ -1893,8 +1893,9 @@ defmodule Hob.WindowsTest do
     end
 
     test "is given longer by its supervisor than it gives its windows" do
-      assert %{shutdown: 10_000} = Windows.child_spec(native: Fake)
-      assert %{shutdown: 65_000} = Windows.child_spec(native: Fake, close_timeout: 60_000)
+      # Once for the windows, and once for the tasks that outlive them.
+      assert %{shutdown: 15_000} = Windows.child_spec(native: Fake)
+      assert %{shutdown: 125_000} = Windows.child_spec(native: Fake, close_timeout: 60_000)
       longest = Windows.child_spec(native: Fake, close_timeout: 0xFFFFFFFF)
       assert longest.shutdown == 0xFFFFFFFF
       assert %{shutdown: :infinity} = Windows.child_spec(native: Fake, close_timeout: :infinity)
@@ -2147,6 +2148,7 @@ defmodule Hob.WindowsTest do
     :hob_window_crashed,
     :hob_close_request,
     :hob_focus,
+    :hob_tasks_ended,
     :EXIT
   ]
   @from_itself [:close_timeout, :kill, :ack]

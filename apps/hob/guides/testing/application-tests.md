@@ -103,7 +103,8 @@ is missing. `Hob.Test.Native` stands there, so nothing native is built or loaded
 | `dispatch(window, {:change, tag, value})` | Any event an element sends, in the shape `handle_info/2` gets |
 | `send_view(window, message)` | An ordinary message, as from a timer or `Phoenix.PubSub` |
 | `assigns(window)`, `text(window)`, `tree(window)` | The state, the words, and the elements, for `find/2`, `find!/2` and `all/2` |
-| `await_async(window)` | Waits until the tasks of `start_async/3` have ended |
+| `await_async(window)` | Waits until the tasks of `start_async/4` have ended, also those that outlive a closed window |
+| `ended_tasks(window)` | The names of the tasks that were cut off as the window closed. One that writes needs `on_close: :finish` |
 | `await_window(window, &(&1.count > 2))` | Waits for something another process causes |
 | `close_window(window)` | The close button: `:closed`, or `:open` if `handle_close/1` refused |
 | `focused(window)` | The element `focus/2` gave the focus |

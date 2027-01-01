@@ -36,7 +36,8 @@ defmodule Hob.Windows do
   It closes only when it is given up on. If the user closes it before the new process is ready it
   closes at once: there is no state to ask about.
 
-  It hears of what opens, closes and focuses windows, and of nothing else. Clicks, edits, async
+  It hears of what opens, closes and focuses windows, of tasks that were cut off with one, and of
+  nothing else. Clicks, edits, async
   results and renders stay between the window's process and `Hob.Native`.
 
   It never waits for a window either, so one that is stuck, or slow in `mount/3`, holds up no
@@ -54,8 +55,9 @@ defmodule Hob.Windows do
   closes before all have agreed. The first that stays ends it: it gets the focus, and every window
   is as before. A window that is opened meanwhile is asked too, also one that the last window opens in
   its `handle_close/1`. Once all have agreed they are closed, and from then on no window opens:
-  `open/5` returns `{:error, :closed}`. When their processes have ended, `terminate/2` included, the
-  app stops (`:on_quit`).
+  `open/5` returns `{:error, :closed}`. When their processes have ended, `terminate/2` included, and the
+  tasks that `Hob.Socket.start_async/4` runs with `on_close: :finish` are done, the app stops
+  (`:on_quit`). All those tasks together have the `:close_timeout`, or 5 seconds if that is `:infinity`.
 
   A window that crashes as it is asked stays closed, and so doesn't stand in the way. One that gives no
   answer within the `:close_timeout`, or 5 seconds if that is `:infinity`, ends the quit. If it still hasn't answered when the user asks to
@@ -86,6 +88,7 @@ defmodule Hob.Windows do
 
   alias Hob.Socket
   alias Hob.Window.CrashReport
+  alias Hob.Window.Finishing
   alias Hob.Window.Options
   alias Hob.Window.Server
   alias Hob.Windows.App
@@ -114,7 +117,9 @@ defmodule Hob.Windows do
     :read_menus,
     :appearance,
     :theme_colors,
-    :dev_warnings
+    :dev_warnings,
+    # Not for apps (`child_spec/1`).
+    :app
   ]
 
   # The longest `Process.send_after/3` takes.
@@ -131,7 +136,12 @@ defmodule Hob.Windows do
     :appearance,
     :theme_colors,
     :dev_warnings,
-    # `nil`, or how far a quit is: `{:asking, asked}` or `{:closing, ids}`.
+    # Whose windows these are, for the tasks that outlive them (`Hob.Window.Finishing`).
+    app: nil,
+    # Of which tasks the log has said that they were cut off.
+    ended_tasks: MapSet.new(),
+    # `nil`, or how far a quit is: `{:asking, asked}`, `{:closing, ids}`, or `{:finishing, tasks}` while
+    # tasks still run that outlive their windows.
     quit: nil,
     quit_patience: nil,
     # When the system wants to be done with the app, in monotonic time, if it is what quits it.
@@ -354,9 +364,12 @@ defmodule Hob.Windows do
     shutdown =
       case close_timeout!(opts) do
         :infinity -> :infinity
-        timeout -> min(timeout + 5_000, @max_timeout_ms)
+        # For the windows, and again for the tasks that outlive them.
+        timeout -> min(2 * timeout + 5_000, @max_timeout_ms)
       end
 
+    # A restart uses the same specification, so the next one knows the tasks of this one.
+    opts = Keyword.put_new_lazy(opts, :app, &make_ref/0)
     %{id: __MODULE__, start: {__MODULE__, :start_link, [opts]}, shutdown: shutdown}
   end
 
@@ -515,6 +528,11 @@ defmodule Hob.Windows do
       "the UI scale must be a number from 0.25 to 8, or :system; 1.5 is 150 %, and 150 would mean " <>
         "150 times as large"
 
+  @doc false
+  # The queues of tasks that a window with this name started and that outlive it (`Hob.Test`).
+  @spec unfinished(GenServer.server(), Socket.window_name()) :: [pid()]
+  def unfinished(server, name), do: GenServer.call(server, {:unfinished, name})
+
   @doc "Returns the process of an open window by name or ID, or `nil`."
   @spec whereis(GenServer.server(), target()) :: pid() | nil
   def whereis(server, target), do: GenServer.call(server, {:whereis, target})
@@ -580,6 +598,7 @@ defmodule Hob.Windows do
     * `{:frame, number, tree}` when the native side has taken a tree, if it numbers them
       (`c:Hob.Native.tool/3`).
     * `{:unhandled, event}` for a UI event no clause of `handle_info/2` matched.
+    * `{:tasks_ended, names}` when the window closes and tasks of it were cut off.
 
   And `{:hob_quit_ended, :open}` when a quit was called off, or `{:hob_quit_ended, :quit}` when every
   window is closed and the function in `:on_quit` has run.
@@ -681,6 +700,7 @@ defmodule Hob.Windows do
       restart_window_ms: Keyword.get(opts, :restart_window_ms, @default_restart_window_ms),
       close_timeout: Keyword.get(opts, :close_timeout, @default_close_timeout_ms),
       on_quit: Keyword.get_lazy(opts, :on_quit, &default_on_quit/0),
+      app: Keyword.get_lazy(opts, :app, &make_ref/0),
       read_menus: Keyword.get(opts, :read_menus, menu_reader(opts)),
       appearance: Keyword.get(opts, :appearance, :system),
       theme_colors: theme_colors!(opts),
@@ -729,7 +749,7 @@ defmodule Hob.Windows do
   # process stops the native side next, and then the VM. A window's terminate/2 has to be
   # done by then.
   @impl GenServer
-  def terminate(_reason, state) do
+  def terminate(reason, state) do
     monitors =
       Map.new(state.windows, fn {_id, entry} ->
         monitor = Process.monitor(entry.pid)
@@ -740,6 +760,11 @@ defmodule Hob.Windows do
     timer = start_timer(:stop_windows_timeout, state.close_timeout)
     await_windows(monitors, state.native)
     cancel_timer(timer)
+
+    # What the tasks need, such as a repo, stops after this. If this is a crash, the next Hob.Windows
+    # finds them.
+    if CrashReport.stopped?(reason),
+      do: state.app |> Finishing.running() |> Finishing.await(answer_time(state))
   catch
     kind, reason -> CrashReport.reraise(kind, reason, __STACKTRACE__)
   end
@@ -800,6 +825,9 @@ defmodule Hob.Windows do
   defp answer_call(:appearance, _from, state) do
     {:reply, %{chosen: state.appearance, drawn: state.native.appearance()}, state}
   end
+
+  defp answer_call({:unfinished, window}, _from, state),
+    do: {:reply, Finishing.running(state.app, window), state}
 
   defp answer_call({:whereis, target}, _from, state) do
     entry = find(state, target)
@@ -926,6 +954,7 @@ defmodule Hob.Windows do
       nil -> ask_next(state, [])
       {:asking, asked} -> put_in(state.quit, {:asking, start_ask_timer(asked, state)})
       {:closing, _ids} -> state
+      {:finishing, finishing} -> put_in(state.quit, {:finishing, hurry(finishing, state)})
     end
   end
 
@@ -966,6 +995,16 @@ defmodule Hob.Windows do
     %{state | quit_patience: nil}
   end
 
+  # They end now, which is heard as `:DOWN`.
+  defp handle_message({:finish_timeout, ref}, %{quit: {:finishing, %{ref: ref} = tasks}} = state) do
+    for {_monitor, queue} <- tasks.queues, do: Finishing.stop(queue)
+    state
+  end
+
+  defp handle_message({:hob_tasks_ended, window, names}, state) do
+    Enum.reduce(names, state, &warn_of_ended(&1, window, &2))
+  end
+
   defp handle_message({:close_timeout, id, pid, ref}, state) do
     with_entry(state, id, pid, &close_timeout(state, &1, ref))
   end
@@ -979,6 +1018,14 @@ defmodule Hob.Windows do
     end
   end
 
+  defp handle_message(
+         {:DOWN, monitor, :process, _pid, _reason},
+         %{quit: {:finishing, %{queues: queues} = tasks}} = state
+       )
+       when is_map_key(queues, monitor) do
+    wait_for_tasks(state, %{tasks | queues: Map.delete(queues, monitor)})
+  end
+
   defp handle_message({:DOWN, monitor, :process, pid, reason}, %{inspector: pid} = state),
     do: handle_message({:DOWN, monitor, :process, pid, reason}, %{state | inspector: nil})
 
@@ -986,6 +1033,22 @@ defmodule Hob.Windows do
     do: observed_by(List.delete(state.observers, pid), state)
 
   defp handle_message(_message, state), do: state
+
+  # For some tasks it is right, so it is said once for each name.
+  defp warn_of_ended(name, window, state) do
+    ended = {window, name}
+
+    if state.dev_warnings and ended not in state.ended_tasks do
+      Logger.warning(
+        "[hob] window #{inspect(window)} closed while its task #{inspect(name)} was running, so that was " <>
+          "ended. If it writes something, give start_async/4 on_close: :finish"
+      )
+
+      %{state | ended_tasks: MapSet.put(state.ended_tasks, ended)}
+    else
+      state
+    end
+  end
 
   defp observed_by(observers, state) do
     for {_id, entry} <- state.windows, do: Server.observed_by(entry.pid, observers)
@@ -1006,7 +1069,8 @@ defmodule Hob.Windows do
   end
 
   # Nobody would ask it, and the app stops as soon as the others are gone.
-  defp open_window(%{quit: {:closing, _ids}} = state, {id, spec, opener, _closes}) do
+  defp open_window(%{quit: {step, _left}} = state, {id, spec, opener, _closes})
+       when step in [:closing, :finishing] do
     if opener == :request and CrashReport.reasons_shown?() do
       Logger.warning(
         "[hob] window #{describe(%{id: id, spec: spec})} did not open: the app is quitting"
@@ -1060,6 +1124,7 @@ defmodule Hob.Windows do
         session: state.session,
         native: state.native,
         coordinator: self(),
+        app: state.app,
         read_menus: state.read_menus,
         dev_warnings: state.dev_warnings,
         follows_system?: state.appearance == :system,
@@ -1316,6 +1381,34 @@ defmodule Hob.Windows do
   end
 
   defp stop_if_closed(%{quit: {:closing, []}} = state) do
+    cancel_timer(state.quit_patience)
+    queues = Map.new(Finishing.running(state.app), &{Process.monitor(&1), &1})
+    tasks = %{queues: queues, ref: nil, timer: nil}
+    wait_for_tasks(%{state | quit_patience: nil}, hurry(tasks, state))
+  end
+
+  defp stop_if_closed(state), do: state
+
+  defp wait_for_tasks(state, %{queues: queues} = tasks) when queues == %{} do
+    cancel_timer(tasks.timer)
+    stop_app(%{state | quit: {:finishing, tasks}})
+  end
+
+  defp wait_for_tasks(state, tasks), do: %{state | quit: {:finishing, tasks}}
+
+  # From now on they have as long as a window has, or what the system leaves.
+  defp hurry(tasks, state) do
+    timeout =
+      if state.system_waits_until,
+        do: min(answer_time(state), time_left(state)),
+        else: answer_time(state)
+
+    cancel_timer(tasks.timer)
+    ref = make_ref()
+    %{tasks | ref: ref, timer: start_timer({:finish_timeout, ref}, timeout)}
+  end
+
+  defp stop_app(state) do
     # The answer to the system can end the VM at once. If the app stops by itself its end is the answer,
     # and what else the app has to save is saved.
     %{system_waits_until: until, native: native, observers: observers} = state
@@ -1325,15 +1418,12 @@ defmodule Hob.Windows do
       if until, do: native.quit_answer(:yes)
     end
 
-    cancel_timer(state.quit_patience)
     how = if state.on_quit == :stop and mix_env() == :test, do: :log, else: state.on_quit
     on_quit(how, answer)
     # While the app stops no window opens any more.
     quit = if how == :stop, do: state.quit
-    %{state | quit: quit, quit_patience: nil, system_waits_until: nil}
+    %{state | quit: quit, system_waits_until: nil}
   end
-
-  defp stop_if_closed(state), do: state
 
   defp tell_quit(observers, outcome),
     do: for(pid <- observers, do: send(pid, {:hob_quit_ended, outcome}))
