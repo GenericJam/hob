@@ -1190,61 +1190,102 @@ impl ElixirRoot {
             if action.is_some_and(|action| action.as_any().is::<crate::menus::ChosenInMenu>()) {
                 return;
             }
-            if let Some(item) = crate::menus::by_key(&window_state.menus(), &event.keystroke) {
-                let field_did_it =
-                    root.editable_input_focused(window, cx) && field_keeps(event, window, cx);
-                if !field_did_it && !event.is_held {
+            let editing = root.editable_input_focused(window, cx);
+            match asked_for(&window_state, event, editing, window, cx) {
+                Some(AskedFor::Item(item)) if !event.is_held => {
                     let owner = root.menu_owner(cx);
                     crate::menus::choose_by_key(&item, owner, window, cx);
                 }
-                return;
-            }
-
-            let commands = window_state.commands();
-            let Some(command) = commands
-                .iter()
-                .find(|command| command.matches(&event.keystroke))
-            else {
-                return;
-            };
-
-            // Plain keys belong to whatever control handled them first: a focused
-            // editor types them and a focused menu or list binds them to actions.
-            // Enter and Space activate a focused button (it handles them on key down,
-            // which leaves no action behind). Escape leaves a text field's task, so it
-            // isn't the editor's to keep. Nor is a function key: it types nothing.
-            let key = event.keystroke.key.as_str();
-            let reserved = if command.plain_key && key == "escape" {
-                event.action.is_some()
-            } else if command.plain_key {
-                event.action.is_some()
-                    // A letter in an open menu chooses an item, or nothing.
-                    || in_context(event, "PopupMenu")
-                    || in_context(event, "AppMenuBar")
-                    || (!function_key(&event.keystroke)
-                        && (root.editable_input_focused(window, cx)
-                            || in_context(event, crate::element::TEXT_SURFACE_CONTEXT)))
-                    // Enter answers an open dialog, or nothing, never the page behind it.
-                    || (key == "enter" && dialog_open(window, cx))
-                    || (matches!(key, "enter" | "space")
-                        // Where the key went: opening a select moves the focus.
-                        && in_context(event, crate::element::ACTIVATABLE_CONTEXT))
-            } else {
-                root.editable_input_focused(window, cx) && field_keeps(event, window, cx)
-            };
-
-            if !reserved && (!event.is_held || command.repeat) {
-                let _ = push_event(
-                    &runtime,
-                    NativeEvent::Command {
-                        window_id,
-                        event: command.id.clone(),
-                        repeat: event.is_held,
-                    },
-                );
+                Some(AskedFor::Command(command)) if !event.is_held || command.repeat => {
+                    let _ = push_event(
+                        &runtime,
+                        NativeEvent::Command {
+                            window_id,
+                            event: command.id.clone(),
+                            repeat: event.is_held,
+                        },
+                    );
+                }
+                _ => {}
             }
         }));
     }
+
+    /// Whether the app has asked for a key that is on its way to what has the focus (`asked_for`).
+    pub(crate) fn asks_for(
+        &self,
+        event: &gpui::KeyDownEvent,
+        window: &mut gpui::Window,
+        cx: &mut gpui::App,
+    ) -> bool {
+        let event = gpui::KeystrokeEvent {
+            keystroke: event.keystroke.clone(),
+            input_preference: if event.prefer_character_input {
+                gpui::InputPreference::CharacterInput
+            } else {
+                gpui::InputPreference::KeyBindings
+            },
+            // An action that took the key would have kept it from who asks.
+            action: None,
+            context_stack: window.context_stack(),
+            is_held: event.is_held,
+        };
+        let editing = self.editable_input_focused(window, cx);
+        asked_for(&self.window_state, &event, editing, window, cx).is_some()
+    }
+}
+
+/// What an app has asked for with a key: a menu item that hob or the system carries out, or a command.
+#[cfg(feature = "real-gpui")]
+enum AskedFor {
+    Item(crate::menus::Item),
+    Command(CommandBinding),
+}
+
+/// What of the app's the key is for, if the control with the focus doesn't keep it. `editing`: that is a
+/// text field.
+#[cfg(feature = "real-gpui")]
+fn asked_for(
+    window_state: &WindowState,
+    event: &gpui::KeystrokeEvent,
+    editing: bool,
+    window: &mut gpui::Window,
+    cx: &mut gpui::App,
+) -> Option<AskedFor> {
+    if let Some(item) = crate::menus::by_key(&window_state.menus(), &event.keystroke) {
+        let field_did_it = editing && field_keeps(event, window, cx);
+        return (!field_did_it).then_some(AskedFor::Item(item));
+    }
+
+    let commands = window_state.commands();
+    let command = commands
+        .iter()
+        .find(|command| command.matches(&event.keystroke))?;
+
+    // Plain keys belong to whatever control handled them first: a focused
+    // editor types them and a focused menu or list binds them to actions.
+    // Enter and Space activate a focused button (it handles them on key down,
+    // which leaves no action behind). Escape leaves a text field's task, so it
+    // isn't the editor's to keep. Nor is a function key: it types nothing.
+    let key = event.keystroke.key.as_str();
+    let reserved = if command.plain_key && key == "escape" {
+        event.action.is_some()
+    } else if command.plain_key {
+        event.action.is_some()
+            // A letter in an open menu chooses an item, or nothing.
+            || in_context(event, "PopupMenu")
+            || in_context(event, "AppMenuBar")
+            || (!function_key(&event.keystroke)
+                && (editing || in_context(event, crate::element::TEXT_SURFACE_CONTEXT)))
+            // Enter answers an open dialog, or nothing, never the page behind it.
+            || (key == "enter" && dialog_open(window, cx))
+            || (matches!(key, "enter" | "space")
+                // Where the key went: opening a select moves the focus.
+                && in_context(event, crate::element::ACTIVATABLE_CONTEXT))
+    } else {
+        editing && field_keeps(event, window, cx)
+    };
+    (!reserved).then(|| AskedFor::Command(command.clone()))
 }
 
 /// F1 and the others. They neither type nor edit, so a text field has no use for them.

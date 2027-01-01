@@ -2061,7 +2061,12 @@ pub(crate) fn render_container_primitive(
     }
 
     if let Some((stop, _focus)) = keyboard_stop {
-        element = stop.apply(element, scroll_stops && !focus_contract, runtime.ui_scale());
+        element = stop.apply(
+            element,
+            scroll_stops && !focus_contract,
+            runtime.ui_scale(),
+            context.cx.weak_entity(),
+        );
     }
 
     // Last, over the children: the pointer watcher and the tooltip it shows.

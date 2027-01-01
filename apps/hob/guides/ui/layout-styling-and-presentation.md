@@ -194,7 +194,8 @@ takes the height that is left:
 - One in the other: the wheel moves the inner one until it is at its end.
 - **It answers the keyboard too:** the arrows, Page Up and Down, Home and End, unless what has the focus in it uses
   them itself. If Tab stops at nothing in it, it is a stop of its own, and Space scrolls it then. The focus
-  ring is the one of `focus-visible:`, if it has a style for that.
+  ring is the one of `focus-visible:`, if it has a style for that. A menu item or shortcut of your app on one of
+  these keys goes before scrolling.
 - A wheel that turns up and down doesn't move what only scrolls sideways: the page around it goes on. Shift and
   the wheel do, or a touchpad.
 
