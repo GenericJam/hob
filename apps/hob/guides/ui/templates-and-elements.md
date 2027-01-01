@@ -43,7 +43,7 @@ defmodule MyApp.FilesWindow do
         </.button>
       </div>
       <text>{length(files(@hidden))} files</text>
-      <text :if={@open} class={["text-sm", @hidden && "text-slate-500"]}>{@open} is open</text>
+      <text :if={@open} class={["text-sm", @hidden && "text-muted-foreground"]}>{@open} is open</text>
     </div>
     """
   end
@@ -97,7 +97,7 @@ nested. That goes for every element, control and slot that takes a class:
 
 ```elixir
 ~HOB"""
-<div class={["p-4 rounded-md", @selected && "bg-blue-100", @problem && "border"]}>
+<div class={["p-4 rounded-md", @selected && "bg-accent", @problem && "border"]}>
   <text :if={@problem}>{@problem}</text>
 </div>
 """

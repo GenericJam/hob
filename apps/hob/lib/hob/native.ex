@@ -120,7 +120,9 @@ defmodule Hob.Native do
     * `{:window, :ui_scale, scale}` - the window is drawn at another UI scale from now on.
     * `{:window, :close_request}` - the user asked to close the window: its close button, the menu
       item Close or its shortcut, or the system's own way. The window stays until `c:close/1`.
-    * `{:window, :appearance, appearance}` - the system is `:light` or `:dark`.
+    * `{:window, :appearance, appearance}` - the app is drawn `:light` or `:dark`. With
+      `appearance: :system` of `Hob.Windows` that is as the system is set. What the app fixes stays, and
+      a change of the system isn't told then.
     * `{:window, :state, state}` - whether it is minimized, maximized or fullscreen, and the scale of
       its display, which has nothing to do with the UI scale.
     * `{:window, :place, placement}` - where it is and how large (`Hob.WindowPlacement`): the
@@ -414,6 +416,18 @@ defmodule Hob.Native do
   what draws and wait for it.
   """
   @callback displays() :: {:ok, [Hob.WindowPlacement.display()]} | error()
+
+  @doc """
+  What the app looks like from now on: as the system, or `:light` or `:dark`, with the app's own colours
+  for each. Every open window changes at once, without a new frame from its process, and is told
+  (`{:window, :appearance, appearance}`). A window that opens later has it in its first picture.
+
+  `Hob.Windows` calls it as it starts. It doesn't start what draws.
+  """
+  @callback set_theme(:system | :light | :dark, Hob.Theme.t()) :: :ok | error()
+
+  @doc "Whether the app is drawn light or dark now. `nil` while no window has been open."
+  @callback appearance() :: :light | :dark | nil
 
   @doc """
   Keeps the window of a process that has died, for the next one to take over with `c:open/4`.

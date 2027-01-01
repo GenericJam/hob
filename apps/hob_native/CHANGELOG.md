@@ -4,6 +4,11 @@
 
 ### Added
 
+- `Hob.Native.GPUI` draws an app light or dark as the system is, from its first picture, and looks up the
+  named colours of `Hob.Theme` as it draws. The title bar the system draws goes with it, on Windows also
+  against the system's mode and at once. (GenericJam/hob#109)
+- `Hob.Display.Native` takes `theme: :system`, also in `set_theme/2`, and `theme_colors` has `card`, `accent`
+  and, as another name for `danger`, `destructive`. (GenericJam/hob#109)
 - `Hob.Native.GPUI` shows the windows of `Hob.Windows`. Each has a native event queue of its own,
   and its process is told when events wait: hob polls nothing. Two idle windows need about a seventh
   of the processor time they need under `Hob.Runtime`. Its docs list what is still missing there.
@@ -24,6 +29,13 @@
 
 ### Fixed
 
+- On Linux a change between light and dark isn't lost that comes while the desktop still answers the app's first
+  questions. (GenericJam/hob#109)
+- The ring around what has the focus has a contrast of 3 to 1 or more in both modes. Around a checkbox, a
+  button or a slider it had under 2 to 1, and the keyboard's blue one 2.5 to 1 on white. Both are darker in the
+  light theme, the first isn't half clear any more, and the keyboard's is another blue in the dark.
+  Marked rich text has the theme's `selection`, and what hangs at the pointer while you drag an item its
+  `primary`. An app of `Hob.View` looks a little different too. (GenericJam/hob#109)
 - A `Hob.Window` with a control on a host without controls names the control and the setting.
   `Hob.Windows.open/5` returned `{:error, :invalid_tree}`. (#83)
 - On Linux (X11) all files of a drop arrive. Of a long list only the first 4 KB did, some 60 files, the

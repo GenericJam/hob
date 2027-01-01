@@ -56,7 +56,7 @@
         "primary.foreground": "neutral-50",
         "primary.hover.background": "neutral-800",
         "progress.bar.background": "#171717",
-        "ring": "neutral-400",
+        "ring": "neutral-500",
         "scrollbar.background": "#fafafa00",
         "scrollbar.thumb.background": "#a3a3a3e6",
         "scrollbar.thumb.hover.background": "#a3a3a3",
