@@ -34,10 +34,10 @@ defmodule Hob.UI.TemplateTest do
     end
 
     test "is refused beside a label, and beside elements" do
-      assigns = %{}
+      assigns = %{label: "Save"}
 
       assert_raise ArgumentError, ~r/Hob.UI.button\/1 has a label and text between/, fn ->
-        ~HOB(<UI.button id="a" label="Save">Save</UI.button>)
+        ~HOB(<UI.button id="a" label={@label}>Save</UI.button>)
       end
 
       assert_raise ArgumentError,
@@ -105,15 +105,16 @@ defmodule Hob.UI.TemplateTest do
           do: assert(control.attrs.label == "Ada Lovelace")
     end
 
+    # Text that stands in the template is a compile error.
     test "is refused by a control that would not show it" do
-      assigns = %{}
+      assigns = %{text: "Ada"}
 
       assert_raise ArgumentError, ~r/Hob.UI.input\/1 shows nothing that stands between/, fn ->
-        ~HOB(<UI.input id="a" label="Name" phx-change="c">Ada</UI.input>)
+        ~HOB(<UI.input id="a" label="Name" phx-change="c">{@text}</UI.input>)
       end
 
       assert_raise ArgumentError, ~r/Hob.UI.paint\/1 shows nothing that stands between/, fn ->
-        ~HOB(<UI.paint id="p" commands={[]}>hello</UI.paint>)
+        ~HOB(<UI.paint id="p" commands={[]}>{@text}</UI.paint>)
       end
 
       assert_raise ArgumentError, ~r/Hob.UI.switch\/1 shows nothing that stands between/, fn ->

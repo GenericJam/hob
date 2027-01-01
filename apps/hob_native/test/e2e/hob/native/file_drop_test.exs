@@ -73,10 +73,9 @@ defmodule Hob.Native.FileDropE2ETest do
     end
   end
 
-  test "files dropped from outside the app reach a drop target as the system delivers them" do
-    dir = Path.join(System.tmp_dir!(), "hob-file-drop-#{System.unique_integer([:positive])}")
-    on_exit(fn -> File.rm_rf(dir) end)
-    File.mkdir_p!(dir)
+  @tag :tmp_dir
+  test "files dropped from outside the app reach a drop target as the system delivers them",
+       %{tmp_dir: dir} do
     # Only the inspector drives it: no desktop driver, which would also subscribe this
     # process to the runtime's updates and so to the events each action reports.
     title = "Hob File Drop E2E #{System.unique_integer([:positive])}"

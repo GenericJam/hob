@@ -3,9 +3,8 @@
 
 Code.require_file("support/events.exs", __DIR__)
 
-children = [GettingStarted.Events.App]
-{:ok, supervisor} = Supervisor.start_link(children, strategy: :one_for_one)
-[{_, runtime, _, _}] = Supervisor.which_children(supervisor)
+{:ok, windows} = Hob.Windows.start_link(native: Hob.Native.GPUI, app_name: "Events")
+{:ok, _id, _pid} = Hob.Windows.open(windows, :main, GettingStarted.Events)
 
-IO.puts("Events is running. Press Ctrl+C twice to exit.")
-Hob.Dev.Reload.wait(runtime, files: [Path.join(__DIR__, "support/events.exs")])
+IO.puts("Events is open. Press Ctrl+C twice to end it.")
+Process.sleep(:infinity)

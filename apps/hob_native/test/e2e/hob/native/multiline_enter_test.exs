@@ -14,15 +14,21 @@ defmodule Hob.Native.MultilineEnterE2ETest do
   # without a window manager the window used to be inactive, and GPUI reports focus
   # changes only in the active window, so the blur was missing there.
   @tag skip: not match?({:unix, :linux}, :os.type()) && "Xvfb without a window manager"
-  test "Enter in a multi-line input reports the same events headless and shown" do
-    assert events(headless: true) == [{"submit", "memo_saved"}, {"blur", "memo_left"}]
-    assert events(headless: false) == [{"submit", "memo_saved"}, {"blur", "memo_left"}]
+  @tag :tmp_dir
+  test "Enter in a multi-line input reports the same events headless and shown", %{tmp_dir: tmp} do
+    assert events(Path.join(tmp, "headless"), headless: true) == [
+             {"submit", "memo_saved"},
+             {"blur", "memo_left"}
+           ]
+
+    assert events(Path.join(tmp, "shown"), headless: false) == [
+             {"submit", "memo_saved"},
+             {"blur", "memo_left"}
+           ]
   end
 
-  defp events(headless: headless?) do
+  defp events(tmp, headless: headless?) do
     id = System.unique_integer([:positive])
-    tmp = Path.join(System.tmp_dir!(), "hob-multiline-enter-#{id}")
-    ExUnit.Callbacks.on_exit(fn -> File.rm_rf(tmp) end)
 
     env = if headless?, do: [], else: [{"HOB_HEADLESS", nil}]
     wire = HeadlessProcess.start!("Hob Multiline Enter E2E #{id}", tmp, env: env)

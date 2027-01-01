@@ -104,11 +104,10 @@ defmodule Hob.DevServer.ServerTest do
     assert page =~ "Launch"
   end
 
+  @tag :tmp_dir
   test "traces recorded through the tools are listed on the dashboard and served",
-       %{info: info} do
-    dir = Path.join(System.tmp_dir!(), "hob-dev-trace-#{System.unique_integer([:positive])}")
+       %{info: info, tmp_dir: dir} do
     File.mkdir_p!(Path.join(dir, "shots"))
-    on_exit(fn -> File.rm_rf(dir) end)
     png = <<137, 80, 78, 71, 13, 10, 26, 10, "shot">>
     File.write!(Path.join(dir, "shots/0001-after.png"), png)
 

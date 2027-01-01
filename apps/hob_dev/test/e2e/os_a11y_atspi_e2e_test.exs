@@ -50,7 +50,7 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
   @moduletag skip: @skip_reason
 
   @root Path.expand("../../../..", __DIR__)
-  @form "mix run --no-halt apps/hob/examples/getting_started/04_controlled_form.exs"
+  @form "mix run --no-halt apps/hob/examples/with_views/controlled_form.exs"
   @things "mix run --no-halt apps/hob_native/test/support/desktop/things_to_click_app.exs"
   @dialog "mix run --no-halt apps/hob_native/test/support/desktop/dialog_app.exs"
 
@@ -157,6 +157,7 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
   end
 
   defp with_atspi_bus(fun) do
+    # Not ExUnit's :tmp_dir: there are sockets in it, and a socket's path may have 107 bytes.
     tmp = Path.join(System.tmp_dir!(), "hob-atspi-e2e-#{System.unique_integer([:positive])}")
     on_exit(fn -> File.rm_rf(tmp) end)
 

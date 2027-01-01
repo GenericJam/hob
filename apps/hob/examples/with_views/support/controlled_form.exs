@@ -1,4 +1,4 @@
-defmodule GettingStarted.ControlledForm.View do
+defmodule WithViews.ControlledForm.View do
   use Hob.View
 
   alias Hob.UI
@@ -41,7 +41,7 @@ defmodule GettingStarted.ControlledForm.View do
   end
 end
 
-defmodule GettingStarted.ControlledForm.App do
+defmodule WithViews.ControlledForm.App do
   use Hob.Application
 
   @impl Hob.Application
@@ -51,7 +51,7 @@ defmodule GettingStarted.ControlledForm.App do
        window "Controlled Form" do
          size(560, 420)
 
-         root(GettingStarted.ControlledForm.View,
+         root(WithViews.ControlledForm.View,
            name: "Ada Lovelace",
            notifications: true,
            error: nil,
