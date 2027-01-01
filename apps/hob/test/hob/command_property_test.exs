@@ -2,7 +2,7 @@ defmodule Hob.CommandPropertyTest do
   use ExUnit.Case, async: true
   use ExUnitProperties
 
-  alias Hob.{Command, Event, WindowSpec}
+  alias Hob.{Command, Event, ShownText, WindowSpec}
   alias Hob.TestSupport.Generators
 
   @modifiers ~w(primary ctrl alt shift)
@@ -44,8 +44,8 @@ defmodule Hob.CommandPropertyTest do
       end
 
       with {:ok, window} <- refusable(window) do
-        assert String.valid?(window.title)
-        assert window.title == title or not String.valid?(title)
+        assert ShownText.plain?(window.title)
+        assert window.title == title or not ShownText.plain?(title)
         assert {:ok, _event} = Event.normalize(%{type: :command, window_id: 1, event: id})
       end
     end
@@ -56,7 +56,11 @@ defmodule Hob.CommandPropertyTest do
   end
 
   test "a command's ID must be UTF-8, and a title is shown as well as it can be" do
-    assert_raise ArgumentError, ~r/command id/, fn -> Command.new(<<255>>, "s") end
+    for id <- [<<255>>, <<0>>] do
+      assert_raise ArgumentError, ~r/command id/, fn -> Command.new(id, "s") end
+    end
+
+    assert WindowSpec.new(<<"a", 0, "b">>).title == "a\uFFFDb"
     assert WindowSpec.new(<<"caf", 233, ".jpg">>).title == "caf\uFFFD.jpg"
   end
 
