@@ -40,26 +40,31 @@ defmodule Hob.Examples.HobCheckTest do
 
   test "the section, the box and the menu keep what was chosen", %{tmp_dir: tmp} do
     runtime = start_check!([{"controls", "Controls", "Try."}], Path.join(tmp, "results.txt"))
-    send_to = fn id, attr, value -> change(runtime, attrs(runtime, id)[attr], value) end
 
-    send_to.("framework", :"phx-change", "Ash")
-    send_to.("sections", :"phx-change", ["details"])
+    change(runtime, attrs(runtime, "framework")[:"phx-change"], "Ash")
+    change(runtime, attrs(runtime, "sections")[:"phx-change"], ["details"])
     assert %{framework: "Ash", expanded: ["details"]} = assigns(runtime)
     assert %{value: "Ash"} = attrs(runtime, "framework")
 
     press_button(runtime, "open-menu")
     assert %{menu: true, pinned: true} = assigns(runtime)
 
-    send_to.("menu", :"phx-select", "pinned")
+    choose(runtime, "menu", "pinned")
     assert %{menu: false, pinned: false} = assigns(runtime)
 
     press_button(runtime, "open-menu")
-    send_to.("menu", :"phx-select", "archive")
+    choose(runtime, "menu", "archive")
     assert %{menu: false, pinned: false} = assigns(runtime)
 
     press_button(runtime, "open-menu")
-    send_to.("menu", :"phx-change", false)
+    change(runtime, attrs(runtime, "menu")[:"phx-change"], false)
     assert %{menu: false} = assigns(runtime)
+  end
+
+  # As a menu sends the item that was chosen.
+  defp choose(runtime, id, value) do
+    event = attrs(runtime, id)[:"phx-select"]
+    dispatch(runtime, %{type: :select, window_id: 1, event: event, value: value})
   end
 
   defp attrs(runtime, id), do: (runtime |> tree() |> find!(id: id)).attrs
