@@ -79,6 +79,8 @@ defmodule Hob.Window.Server do
     observers: [],
     # The callback that runs was given what a person typed into a masked field.
     masked?: false,
+    # Whose windows these are, for the tasks that outlive this one (`Hob.Window.Finishing`).
+    app: nil,
     tasks: %{}
   ]
 
@@ -316,11 +318,21 @@ defmodule Hob.Window.Server do
     kind, crash -> CrashReport.reraise(kind, crash, __STACKTRACE__)
   after
     # Before the app cleans up, or a task could still write what terminate/2 is saving.
+    tell_of_ended(Async.ending(state.tasks), reason, state)
     Async.stop_all(state.tasks)
     if state.frame, do: run_terminate(CrashReport.returned(reason), state)
     Place.save(state.place)
     if state.open?, do: close_if_alone(state)
     CrashReport.scrub_process()
+  end
+
+  defp tell_of_ended([], _reason, _state), do: :ok
+
+  defp tell_of_ended(names, reason, state) do
+    if CrashReport.stopped?(reason) do
+      tell(state, {:tasks_ended, names})
+      send(state.coordinator, {:hob_tasks_ended, state.name, names})
+    end
   end
 
   @impl GenServer
@@ -848,18 +860,24 @@ defmodule Hob.Window.Server do
     end
   end
 
-  # They would be stopped before they had done anything, and nothing is left to have the focus.
+  # They would be stopped before they had done anything, and nothing is left to have the focus. A task
+  # that finishes is started: deleting something and closing is one step.
   defp without_tasks(requests) do
-    Enum.reject(
-      requests,
-      &(elem(&1, 0) in [:start_async, :cancel_async, :focus, :ask_for_paths, :announce])
-    )
+    Enum.reject(requests, fn
+      {:start_async, _name, _fun, on_close} -> on_close == :stop
+      request -> elem(request, 0) in [:cancel_async, :focus, :ask_for_paths, :announce]
+    end)
   end
 
   defp perform(requests, state), do: Enum.reduce(requests, state, &perform_one/2)
 
-  defp perform_one({:start_async, name, fun}, state) do
+  defp perform_one({:start_async, name, fun, :stop}, state) do
     %{state | tasks: Async.start(state.tasks, name, fun)}
+  end
+
+  defp perform_one({:start_async, name, fun, :finish}, state) do
+    key = {state.app, state.name || {:id, state.window_id}, name}
+    %{state | tasks: Async.start_finishing(state.tasks, key, fun)}
   end
 
   defp perform_one({:cancel_async, name, reason}, state) do

@@ -27,7 +27,7 @@ defmodule Hob.Picture do
   What may surprise you:
 
     * **Making one takes a while,** 400 ms for a photo of 25 megapixels, and the calling process
-      waits. In a window use `Hob.Socket.start_async/3`, as above, and it answers meanwhile. The
+      waits. In a window use `Hob.Socket.start_async/4`, as above, and it answers meanwhile. The
       thread that draws never waits for it.
     * **Make it no larger than it is ever shown,** with `:fit`. A picture takes 5 bytes a pixel,
       however small its file is: that photo is 130 MB. The most is 256 MiB, about 50 megapixels, and
