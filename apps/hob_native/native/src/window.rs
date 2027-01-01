@@ -350,7 +350,7 @@ mod command_tests {
 
 #[cfg(feature = "real-gpui")]
 pub(crate) struct WindowState {
-    tree: Mutex<ElementNode>,
+    tree: Mutex<Tree>,
     /// The sequence of the last event the view had handled when it rendered `tree`.
     acknowledged_events: std::sync::atomic::AtomicU64,
     /// The window's tree generation `tree` is (a dialog's content: of the window's tree it
@@ -390,9 +390,9 @@ pub(crate) struct WindowState {
 
 #[cfg(feature = "real-gpui")]
 impl WindowState {
-    pub(crate) fn new(tree: ElementNode, commands: Vec<CommandBinding>) -> Self {
+    pub(crate) fn new(tree: impl Into<Tree>, commands: Vec<CommandBinding>) -> Self {
         Self {
-            tree: Mutex::new(tree),
+            tree: Mutex::new(tree.into()),
             acknowledged_events: std::sync::atomic::AtomicU64::new(0),
             tree_generation: std::sync::atomic::AtomicU64::new(1),
             tree_base: std::sync::atomic::AtomicUsize::new(0),
@@ -440,7 +440,11 @@ impl WindowState {
     /// Takes the view's latest tree, rendered after it handled the events up to
     /// `acknowledged_events`, as the window's next generation: returns it (None when the
     /// tree's lock is poisoned).
-    pub(crate) fn replace_tree(&self, tree: ElementNode, acknowledged_events: u64) -> Option<u64> {
+    pub(crate) fn replace_tree(
+        &self,
+        tree: impl Into<Tree>,
+        acknowledged_events: u64,
+    ) -> Option<u64> {
         let owner = self.owner.load(std::sync::atomic::Ordering::Acquire);
         self.replace_frame(owner, tree, None, acknowledged_events)
     }
@@ -450,7 +454,7 @@ impl WindowState {
     pub(crate) fn replace_frame(
         &self,
         owner: u64,
-        tree: ElementNode,
+        tree: impl Into<Tree>,
         described: Option<(Vec<CommandBinding>, Vec<crate::menus::Menu>)>,
         acknowledged_events: u64,
     ) -> Option<u64> {
@@ -461,7 +465,7 @@ impl WindowState {
             return None;
         }
         let generation = self.requested_generation.fetch_add(1, Ordering::AcqRel) + 1;
-        *current = tree;
+        *current = tree.into();
         if let Some((commands, menus)) = described {
             *self
                 .commands
@@ -531,7 +535,7 @@ impl WindowState {
         let Ok(mut current) = self.tree.lock() else {
             return false;
         };
-        *current = tree;
+        *current = tree.into();
         self.acknowledged_events
             .store(acknowledged_events, Ordering::Release);
         self.tree_generation.store(generation, Ordering::Release);
@@ -539,14 +543,14 @@ impl WindowState {
         true
     }
 
-    /// The latest tree, the sequence of the last event its view had handled, its
-    /// generation and its absolute root position in the window's tree.
-    pub(crate) fn tree(&self) -> (ElementNode, u64, u64, usize) {
+    /// The latest tree, as it is for an app that is `dark` or not, the sequence of the last event
+    /// its view had handled, its generation and its absolute root position in the window's tree.
+    pub(crate) fn tree(&self, dark: bool) -> (ElementNode, u64, u64, usize) {
         use std::sync::atomic::Ordering;
 
         match self.tree.lock() {
             Ok(tree) => (
-                tree.clone(),
+                tree.of(dark).clone(),
                 self.acknowledged_events(),
                 self.tree_generation(),
                 self.tree_base.load(Ordering::Acquire),
@@ -1296,7 +1300,8 @@ impl gpui::Render for ElixirRoot {
         self.observe_window_state(_window, cx);
         scale_rem_size(self.runtime.ui_scale(), _window, cx);
 
-        let (tree, acknowledged_events, generation, tree_base) = self.window_state.tree();
+        let (tree, acknowledged_events, generation, tree_base) =
+            self.window_state.tree(crate::app_theme::is_dark(cx));
         // A dialog's root paints inside the main root's frame.
         if !self.is_dialog() {
             if self.runtime.own_window.is_some() {
@@ -1768,7 +1773,7 @@ pub(crate) enum WindowCommand {
     Update {
         runtime_id: u64,
         window_id: u64,
-        tree: Box<ElementNode>,
+        tree: Box<Tree>,
         acknowledged_events: u64,
         /// Answered with the tree's generation.
         reply: WindowGenerationReply,
@@ -3089,7 +3094,7 @@ fn send_reply(reply: WindowCommandReply, result: Result<(), String>) {
 fn update_gpui_window(
     windows: &mut HashMap<WindowKey, ManagedWindow>,
     key: WindowKey,
-    tree: ElementNode,
+    tree: Tree,
     acknowledged_events: u64,
     cx: &mut gpui::App,
 ) -> Result<u64, String> {

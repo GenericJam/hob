@@ -20,8 +20,9 @@ defmodule Hob.Window.FixedColors do
   @doc "The classes of the backgrounds in an encoded tree that are at fault, each with its sentence."
   @spec problems(term()) :: %{(class :: String.t()) => String.t()}
   def problems(tree) do
-    for color <- tree |> backgrounds(nil, MapSet.new()),
-        mode = unreadable_in(color),
+    for mode <- [:dark, :light],
+        color <- tree |> Theme.tree_in(mode) |> backgrounds(nil, MapSet.new()),
+        contrast(rgb(color), text(mode)) < @least_contrast,
         into: %{} do
       class = class(color)
       {class, sentence(class, mode)}
@@ -61,12 +62,9 @@ defmodule Hob.Window.FixedColors do
   defp fixed(nil, behind), do: behind
   defp fixed(_named, _behind), do: nil
 
-  defp unreadable_in(background) do
-    Enum.find([:light, :dark], fn mode ->
-      {:ok, none} = Theme.parse(nil)
-      <<text::24, _alpha>> = <<Theme.palette(mode, none).foreground::32>>
-      contrast(rgb(background), text) < @least_contrast
-    end)
+  defp text(mode) do
+    {:ok, none} = Theme.parse(nil)
+    rgb({:rgba, Theme.palette(mode, none).foreground})
   end
 
   defp rgb({:rgb, rgb}), do: rgb
@@ -106,6 +104,6 @@ defmodule Hob.Window.FixedColors do
 
     "#{class} stays as it is, but a text on it has no colour, so it turns #{text} with a #{mode} " <>
       "system and can't be read. Write bg-background, or give the text a colour too " <>
-      "(#{class} #{beside}), or keep the app as it is with appearance: :light or :dark of Hob.Windows"
+      "(#{class} #{beside}), or another background to the dark (bg-white dark:bg-slate-900), or keep the app as it is with appearance: :light or :dark of Hob.Windows"
   end
 end

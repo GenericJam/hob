@@ -63,7 +63,7 @@ defmodule Hob.Inspector.Model do
 
   @doc false
   def build(layout, tree) do
-    nodes = index_tree(tree)
+    nodes = tree |> Hob.Theme.tree_in(Map.get(layout, :appearance, :light)) |> index_tree()
     viewport = {0.0, 0.0, layout.width / 1, layout.height / 1}
 
     {laid_out, nodes} = place_parts(layout.elements, nodes)

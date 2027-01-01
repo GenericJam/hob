@@ -1952,7 +1952,7 @@ pub(crate) fn decode_style<'a>(term: Term<'a>) -> NifResult<StyleAttrs> {
     let attrs = decode_element_attrs(term)?;
     match attrs.map_get(atoms::style()) {
         Ok(style) => {
-            let entries = style.decode::<Vec<(Atom, Term<'a>)>>()?;
+            let entries = style_entries(style)?;
             let mut decoded = default_style();
             let valid = {
                 let mut __rustq_reduce = true;

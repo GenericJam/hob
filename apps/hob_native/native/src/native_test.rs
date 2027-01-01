@@ -23,7 +23,7 @@ type TestCommandReply<T> = std::sync::mpsc::SyncSender<Result<T, String>>;
 #[cfg(feature = "native-test")]
 enum TestCommand {
     Render {
-        tree: Box<ElementNode>,
+        tree: Box<crate::decode::Tree>,
         reply: TestCommandReply<()>,
     },
     Focus {
@@ -644,7 +644,7 @@ fn handle_non_stop_command(session: &mut TestSession, command: TestCommand) {
 #[cfg(feature = "native-test")]
 pub(crate) fn render(
     session: &rustler::ResourceArc<NativeTestSessionResource>,
-    tree: ElementNode,
+    tree: crate::decode::Tree,
 ) -> Result<(), String> {
     execute(session, |reply| TestCommand::Render {
         tree: Box::new(tree),

@@ -479,14 +479,18 @@ defmodule Hob.Test.Window do
   defp event({:masked, {kind, tag, _typed}}), do: {kind, tag, "[masked]"}
   defp event(event), do: event
 
-  defp drawn(%{ui: nil}, info, _rounds), do: info
+  # The helpers read the tree as it is drawn now: with `dark:hidden` nobody clicks there in the dark.
+  defp drawn(%{ui: nil}, info, _rounds), do: as_drawn(info)
 
   defp drawn(window, info, rounds) do
     case NativeSession.draw(window.ui, info.frames, info.tree, info.theme) do
-      [] -> info
+      [] -> as_drawn(info)
       events -> perform!(window, {:events, events}, rounds - 1)
     end
   end
+
+  defp as_drawn(%{theme: {appearance, _colors}} = info),
+    do: %{info | tree: Hob.Theme.tree_in(info.tree, appearance)}
 
   # As if the test had called the window's code itself: with the exception it raised, and where.
   defp raise_first!([], _name), do: :ok

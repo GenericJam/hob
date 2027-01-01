@@ -20,6 +20,10 @@ defmodule Hob.Windows.ThemeE2ETest do
         <div id="fixed" class="w-20 h-10 bg-[#336699]" />
         <div id="lit" class="w-20 h-10 bg-muted hover:bg-destructive" />
         <div id="framed" class="w-20 h-10 border-4 border-ring" />
+        <div
+          id="both"
+          class="w-20 h-6 bg-[#aa0000] hover:bg-[#bb0000] dark:bg-[#0000aa] dark:hover:bg-[#0000bb]"
+        />
         <Hob.UI.progress id="component" label="Done" value={100} max={100} />
       </div>
       """
@@ -60,7 +64,8 @@ defmodule Hob.Windows.ThemeE2ETest do
     half: 0x8B8B8B,
     card: 0xFFFFFF,
     fixed: 0x336699,
-    lit: 0xF5F5F5
+    lit: 0xF5F5F5,
+    both: 0xAA0000
   }
   @dark %{
     page: 0x0A0A0A,
@@ -68,7 +73,8 @@ defmodule Hob.Windows.ThemeE2ETest do
     half: 0x828282,
     card: 0x0A0A0A,
     fixed: 0x336699,
-    lit: 0x262626
+    lit: 0x262626,
+    both: 0x0000AA
   }
 
   test "every window turns dark with the system, without a word from its process", %{
@@ -103,6 +109,11 @@ defmodule Hob.Windows.ThemeE2ETest do
     assert_shows(id, %{lit: 0xDC2626})
     system(id, :dark)
     assert_shows(id, %{:lit => 0xF87171, border => 0x737373, bar => 0xF5F5F5})
+
+    point_at(id, "both")
+    assert_shows(id, %{both: 0x0000BB})
+    system(id, :light)
+    assert_shows(id, %{both: 0xBB0000})
   end
 
   test "code and a scroll bar change too", %{windows: windows} do
@@ -192,6 +203,7 @@ defmodule Hob.Windows.ThemeE2ETest do
     assert_shows(id, @dark)
 
     assert %{colors: %{background: "primary/50 #fafafa80"}} = inspected(windows, "half")
+    assert %{"hover" => %{background: "#0000bb"}} = inspected(windows, "both").states
     lit = inspected(windows, "lit")
     assert %{"hover" => %{background: "destructive #f87171"}} = lit.states
   end

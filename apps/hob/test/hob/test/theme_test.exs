@@ -47,6 +47,40 @@ defmodule Hob.Test.ThemeTest do
     assert assigns(late).told == [:dark]
   end
 
+  defmodule Both do
+    @moduledoc false
+    use Hob.Window
+
+    @impl Hob.Window
+    def render(assigns) do
+      assigns = Map.put_new(assigns, :wide, "w-10 dark:w-20")
+
+      ~HOB"""
+      <div id="both" class="bg-white dark:bg-card" style={[opacity: 0.5]}>
+        <text class="dark:hidden">Day</text>
+        <text class="hidden dark:block">Night</text>
+        <div id="wide" class={@wide} style={%{height: 3}} />
+      </div>
+      """
+    end
+  end
+
+  test "the tree is the one of the mode, with what style= says in both" do
+    window = open_window!(Both)
+    assert text(window) == "Day"
+    both = find!(tree(window), id: "both")
+    assert both.attrs.style == [background: [:rgb, 0xFFFFFF], opacity: 0.5]
+    refute Map.has_key?(both.attrs, :colors)
+
+    system_appearance(window, :dark)
+    assert text(window) == "Night"
+    tree = tree(window)
+    both = find!(tree, id: "both")
+    assert both.attrs.style == [background: [:theme, :card, 100], opacity: 0.5]
+    assert both.attrs.colors == %{background: "card #0a0a0a"}
+    assert find!(tree, id: "wide").attrs.style == [width: [:px, 80.0], height: 3]
+  end
+
   test "a fixed app stays as it is, and its windows hear nothing of the system" do
     window = open_window!(Card)
     :ok = Windows.set_appearance(window.windows, :light)

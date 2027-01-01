@@ -387,6 +387,20 @@ other states. `Hob.Theme` lists them. A name stays one until it is drawn, so all
 once, without a new `render/1`. The window's background and its text have `background` and
 `foreground` without a class.
 
+What has no name gets a class for each, with `dark:`:
+
+```elixir
+<div class="bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-100 hover:dark:bg-amber-900">
+  <img src={@day} class="w-6 h-6 dark:hidden" />
+  <img src={@night} class="hidden dark:block w-6 h-6" />
+</div>
+```
+
+`dark:` takes every class, sizes and `hidden` too, but not `group`. It counts when the app is drawn
+dark, whatever the system is, and changes without a new `render/1` as well. Among classes for the same
+thing the dark one wins in the dark, wherever it stands; a state such as `hover:` is drawn over both. What
+`style=` says holds in both modes.
+
 To fix it, or to let the person choose:
 
 ```elixir
@@ -396,7 +410,7 @@ To fix it, or to let the person choose:
 %{chosen: :system, drawn: :dark} = Hob.Windows.appearance(MyApp.Windows)
 ```
 
-A window hears how it is drawn as `{:window, :appearance, :dark}`, for what has no name. With a fixed
+A window hears how it is drawn as `{:window, :appearance, :dark}`, for what no class can say. With a fixed
 appearance a change of the system is no news, and isn't told.
 
 What changes by itself: everything with a named colour, the components with `UI.code_viewer` and
@@ -408,7 +422,7 @@ edges of `UI.edge_fade`. What stays:
 - colours given as numbers: the runs of rich text and text surfaces, and what `UI.paint` paints.
 
 So give `bg-white` a text colour too (`bg-white text-slate-900`), or write `bg-background`: a text
-without a colour turns light in the dark. In development the log names the class where that happens.
+without a colour turns light in the dark. `bg-white dark:bg-slate-900` works too. In development the log names the class where that happens.
 
 In a test the system is light, and `Hob.Test.system_appearance/2` turns it.
 
