@@ -387,43 +387,43 @@ pub fn apply(element: gpui::Div, style: Style) -> gpui::Div {
     };
     match style.margin {
         Some(value) => {
-            element = element.m(gpui::px(value));
+            element = element.m(value);
         }
         _ => {}
     };
     match style.margin_x {
         Some(value) => {
-            element = element.mx(gpui::px(value));
+            element = element.mx(value);
         }
         _ => {}
     };
     match style.margin_y {
         Some(value) => {
-            element = element.my(gpui::px(value));
+            element = element.my(value);
         }
         _ => {}
     };
     match style.margin_top {
         Some(value) => {
-            element = element.mt(gpui::px(value));
+            element = element.mt(value);
         }
         _ => {}
     };
     match style.margin_right {
         Some(value) => {
-            element = element.mr(gpui::px(value));
+            element = element.mr(value);
         }
         _ => {}
     };
     match style.margin_bottom {
         Some(value) => {
-            element = element.mb(gpui::px(value));
+            element = element.mb(value);
         }
         _ => {}
     };
     match style.margin_left {
         Some(value) => {
-            element = element.ml(gpui::px(value));
+            element = element.ml(value);
         }
         _ => {}
     };

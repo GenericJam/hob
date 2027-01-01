@@ -172,6 +172,13 @@ defmodule Hob.Tailwind do
     "border-r" => {:border_right_width, {:px, 1.0}},
     "border-b" => {:border_bottom_width, {:px, 1.0}},
     "border-l" => {:border_left_width, {:px, 1.0}},
+    "m-auto" => {:margin, :auto},
+    "mx-auto" => {:margin_x, :auto},
+    "my-auto" => {:margin_y, :auto},
+    "mt-auto" => {:margin_top, :auto},
+    "mr-auto" => {:margin_right, :auto},
+    "mb-auto" => {:margin_bottom, :auto},
+    "ml-auto" => {:margin_left, :auto},
     "inset-auto" => {:inset, :auto},
     "inset-x-auto" => {:inset_x, :auto},
     "inset-y-auto" => {:inset_y, :auto},
@@ -443,6 +450,27 @@ defmodule Hob.Tailwind do
   defp valued_class("-inset-" <> value, acc),
     do: negative_length(acc, :inset, value, "-" <> class_name(:inset, value))
 
+  defp valued_class("-m-" <> value, acc),
+    do: negative_length(acc, :margin, value, "-" <> class_name(:margin, value))
+
+  defp valued_class("-mx-" <> value, acc),
+    do: negative_length(acc, :margin_x, value, "-" <> class_name(:margin_x, value))
+
+  defp valued_class("-my-" <> value, acc),
+    do: negative_length(acc, :margin_y, value, "-" <> class_name(:margin_y, value))
+
+  defp valued_class("-mt-" <> value, acc),
+    do: negative_length(acc, :margin_top, value, "-" <> class_name(:margin_top, value))
+
+  defp valued_class("-mr-" <> value, acc),
+    do: negative_length(acc, :margin_right, value, "-" <> class_name(:margin_right, value))
+
+  defp valued_class("-mb-" <> value, acc),
+    do: negative_length(acc, :margin_bottom, value, "-" <> class_name(:margin_bottom, value))
+
+  defp valued_class("-ml-" <> value, acc),
+    do: negative_length(acc, :margin_left, value, "-" <> class_name(:margin_left, value))
+
   defp valued_class("-top-" <> value, acc),
     do: negative_length(acc, :top, value, "-" <> class_name(:top, value))
 
@@ -474,13 +502,13 @@ defmodule Hob.Tailwind do
   defp valued_class("pr-" <> value, acc), do: spacing(acc, :padding_right, value)
   defp valued_class("pb-" <> value, acc), do: spacing(acc, :padding_bottom, value)
   defp valued_class("pl-" <> value, acc), do: spacing(acc, :padding_left, value)
-  defp valued_class("m-" <> value, acc), do: spacing(acc, :margin, value)
-  defp valued_class("mx-" <> value, acc), do: spacing(acc, :margin_x, value)
-  defp valued_class("my-" <> value, acc), do: spacing(acc, :margin_y, value)
-  defp valued_class("mt-" <> value, acc), do: spacing(acc, :margin_top, value)
-  defp valued_class("mr-" <> value, acc), do: spacing(acc, :margin_right, value)
-  defp valued_class("mb-" <> value, acc), do: spacing(acc, :margin_bottom, value)
-  defp valued_class("ml-" <> value, acc), do: spacing(acc, :margin_left, value)
+  defp valued_class("m-" <> value, acc), do: position_length(acc, :margin, value)
+  defp valued_class("mx-" <> value, acc), do: position_length(acc, :margin_x, value)
+  defp valued_class("my-" <> value, acc), do: position_length(acc, :margin_y, value)
+  defp valued_class("mt-" <> value, acc), do: position_length(acc, :margin_top, value)
+  defp valued_class("mr-" <> value, acc), do: position_length(acc, :margin_right, value)
+  defp valued_class("mb-" <> value, acc), do: position_length(acc, :margin_bottom, value)
+  defp valued_class("ml-" <> value, acc), do: position_length(acc, :margin_left, value)
   defp valued_class("w-" <> value, acc), do: length_value(acc, :width, value)
   defp valued_class("h-" <> value, acc), do: length_value(acc, :height, value)
   defp valued_class("min-w-" <> value, acc), do: length_value(acc, :min_width, value)

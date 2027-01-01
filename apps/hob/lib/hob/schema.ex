@@ -311,27 +311,27 @@ defmodule Hob.Schema do
       type: :px,
       render: {:option_method, :pl, :px}
     },
-    %Style{name: :margin, field: :margin, type: :px, render: {:option_method, :m, :px}},
-    %Style{name: :margin_x, field: :margin_x, type: :px, render: {:option_method, :mx, :px}},
-    %Style{name: :margin_y, field: :margin_y, type: :px, render: {:option_method, :my, :px}},
-    %Style{name: :margin_top, field: :margin_top, type: :px, render: {:option_method, :mt, :px}},
+    %Style{name: :margin, field: :margin, type: :position_length, render: {:option_method, :m, :position_length}},
+    %Style{name: :margin_x, field: :margin_x, type: :position_length, render: {:option_method, :mx, :position_length}},
+    %Style{name: :margin_y, field: :margin_y, type: :position_length, render: {:option_method, :my, :position_length}},
+    %Style{name: :margin_top, field: :margin_top, type: :position_length, render: {:option_method, :mt, :position_length}},
     %Style{
       name: :margin_right,
       field: :margin_right,
-      type: :px,
-      render: {:option_method, :mr, :px}
+      type: :position_length,
+      render: {:option_method, :mr, :position_length}
     },
     %Style{
       name: :margin_bottom,
       field: :margin_bottom,
-      type: :px,
-      render: {:option_method, :mb, :px}
+      type: :position_length,
+      render: {:option_method, :mb, :position_length}
     },
     %Style{
       name: :margin_left,
       field: :margin_left,
-      type: :px,
-      render: {:option_method, :ml, :px}
+      type: :position_length,
+      render: {:option_method, :ml, :position_length}
     },
     %Style{name: :width, field: :width, type: :length, render: {:option_method, :w, :length}},
     %Style{name: :height, field: :height, type: :length, render: {:option_method, :h, :length}},

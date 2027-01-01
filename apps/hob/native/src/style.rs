@@ -114,7 +114,7 @@ pub fn apply_layout(mut element: gpui::Div, style: &Style) -> gpui::Div {
         element = element.p(gpui::px(value));
     }
     if let Some(value) = style.margin {
-        element = element.m(gpui::px(value));
+        element = element.m(length(value));
     }
     if let Some(value) = style.border_width {
         element = element.border(gpui::px(value));

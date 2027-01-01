@@ -18,10 +18,6 @@ defmodule Hob.Tailwind.UnknownClass do
     {~w(fixed sticky), "what stays in its place goes beside what scrolls, or into a <layer>"},
     {~w(overflow-visible), ~s(leave it out: only class="overflow-hidden" cuts off)},
     {~w(divide), "put a <.separator /> of Hob.UI between"},
-    {~w(mx-auto m-auto), ~s(the parent centers it, with class="flex flex-col items-center")},
-    {~w(my-auto), ~s(the parent centers it, with class="flex items-center")},
-    {~w(ml-auto mr-auto), ~s(put <div class="flex-1" /> beside it in a class="flex")},
-    {~w(mt-auto mb-auto), ~s(put <div class="flex-1" /> beside it in a class="flex flex-col")},
     {~w(self justify-self), ~s(give it a parent of its own, as with class="flex justify-end")},
     {~w(place-items place-content), ~s(write class="flex items-center justify-center")},
     {~w(uppercase), "write String.upcase(...)"},
@@ -38,15 +34,14 @@ defmodule Hob.Tailwind.UnknownClass do
     {~w(border-solid), "leave it out: a border is solid"},
     {~w(ring), ~s(there is class="border border-blue-500")},
     {~w(shadow), ~s(only controls have shadows; class="shadow-none" takes one away)},
-    {~w(-m -mx -my -mt -mr -mb -ml), "a margin can't be negative"},
     {~w(transition duration ease delay animate),
      "an element comes in with motion_request={...} and motion_from_opacity={...}"},
     {~w(backdrop-blur blur), "a <.frost> of Hob.UI blurs what is behind it"}
   ]
 
   @lengths ~w(w h size min-w max-w min-h max-h basis)
-  @spacings ~w(p px py pt pr pb pl m mx my mt mr mb ml gap gap-x gap-y space-x space-y)
-  @places ~w(inset inset-x inset-y top right bottom left)
+  @spacings ~w(p px py pt pr pb pl gap gap-x gap-y space-x space-y)
+  @places ~w(m mx my mt mr mb ml inset inset-x inset-y top right bottom left)
   @corners %{"xl" => 12, "2xl" => 16, "3xl" => 24}
 
   @doc "The message, a sentence or two."

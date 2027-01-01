@@ -203,6 +203,23 @@ defmodule Hob.TailwindTest do
            ]
   end
 
+  test "a margin may be auto, a part or negative" do
+    for {class, key} <- [
+          {"m", :margin},
+          {"mx", :margin_x},
+          {"my", :margin_y},
+          {"mt", :margin_top},
+          {"mr", :margin_right},
+          {"mb", :margin_bottom},
+          {"ml", :margin_left}
+        ] do
+      assert Hob.Tailwind.normalize("#{class}-auto") == %{style: [{key, :auto}], unknown: []}
+      assert Hob.Tailwind.normalize("#{class}-2") == %{style: [{key, {:px, 8.0}}], unknown: []}
+      assert Hob.Tailwind.normalize("-#{class}-2") == %{style: [{key, {:px, -8.0}}], unknown: []}
+      assert Hob.Tailwind.normalize("#{class}-1/2").style == [{key, {:fraction, 0.5}}]
+    end
+  end
+
   test "knows Tailwind's other names and sizes" do
     for {class, style} <- [
           {"text-4xl", [font_size: {:px, 36.0}]},
@@ -406,8 +423,8 @@ defmodule Hob.TailwindTest do
   test "preserves unsupported classes exactly" do
     assert %{
              style: [display: :flex],
-             unknown: ["hover:p-2", "w-[calc(100%-1rem)]", "mx-auto"]
-           } = Hob.Tailwind.normalize("flex hover:p-2 w-[calc(100%-1rem)] mx-auto")
+             unknown: ["hover:p-2", "w-[calc(100%-1rem)]", "card"]
+           } = Hob.Tailwind.normalize("flex hover:p-2 w-[calc(100%-1rem)] card")
   end
 
   describe "state variants" do

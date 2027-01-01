@@ -1066,13 +1066,13 @@ pub(crate) struct StyleAttrs {
     pub(crate) padding_right: Option<f32>,
     pub(crate) padding_bottom: Option<f32>,
     pub(crate) padding_left: Option<f32>,
-    pub(crate) margin: Option<f32>,
-    pub(crate) margin_x: Option<f32>,
-    pub(crate) margin_y: Option<f32>,
-    pub(crate) margin_top: Option<f32>,
-    pub(crate) margin_right: Option<f32>,
-    pub(crate) margin_bottom: Option<f32>,
-    pub(crate) margin_left: Option<f32>,
+    pub(crate) margin: Option<gpui::Length>,
+    pub(crate) margin_x: Option<gpui::Length>,
+    pub(crate) margin_y: Option<gpui::Length>,
+    pub(crate) margin_top: Option<gpui::Length>,
+    pub(crate) margin_right: Option<gpui::Length>,
+    pub(crate) margin_bottom: Option<gpui::Length>,
+    pub(crate) margin_left: Option<gpui::Length>,
     pub(crate) width: Option<gpui::DefiniteLength>,
     pub(crate) height: Option<gpui::DefiniteLength>,
     pub(crate) min_width: Option<gpui::DefiniteLength>,
@@ -1386,43 +1386,43 @@ pub(crate) fn apply_generated_style_attr<'a>(
             valid
         }
         value if value == atoms::margin() => {
-            let value = px_value(term);
+            let value = position_length_value(term);
             let valid = value.is_some();
             attrs.margin = value;
             valid
         }
         value if value == atoms::margin_x() => {
-            let value = px_value(term);
+            let value = position_length_value(term);
             let valid = value.is_some();
             attrs.margin_x = value;
             valid
         }
         value if value == atoms::margin_y() => {
-            let value = px_value(term);
+            let value = position_length_value(term);
             let valid = value.is_some();
             attrs.margin_y = value;
             valid
         }
         value if value == atoms::margin_top() => {
-            let value = px_value(term);
+            let value = position_length_value(term);
             let valid = value.is_some();
             attrs.margin_top = value;
             valid
         }
         value if value == atoms::margin_right() => {
-            let value = px_value(term);
+            let value = position_length_value(term);
             let valid = value.is_some();
             attrs.margin_right = value;
             valid
         }
         value if value == atoms::margin_bottom() => {
-            let value = px_value(term);
+            let value = position_length_value(term);
             let valid = value.is_some();
             attrs.margin_bottom = value;
             valid
         }
         value if value == atoms::margin_left() => {
-            let value = px_value(term);
+            let value = position_length_value(term);
             let valid = value.is_some();
             attrs.margin_left = value;
             valid
@@ -1940,43 +1940,43 @@ pub(crate) fn apply_generated_render_styles(
     };
     match style.margin {
         Some(value) => {
-            element = element.m(gpui::px(value));
+            element = element.m(value);
         }
         _ => {}
     };
     match style.margin_x {
         Some(value) => {
-            element = element.mx(gpui::px(value));
+            element = element.mx(value);
         }
         _ => {}
     };
     match style.margin_y {
         Some(value) => {
-            element = element.my(gpui::px(value));
+            element = element.my(value);
         }
         _ => {}
     };
     match style.margin_top {
         Some(value) => {
-            element = element.mt(gpui::px(value));
+            element = element.mt(value);
         }
         _ => {}
     };
     match style.margin_right {
         Some(value) => {
-            element = element.mr(gpui::px(value));
+            element = element.mr(value);
         }
         _ => {}
     };
     match style.margin_bottom {
         Some(value) => {
-            element = element.mb(gpui::px(value));
+            element = element.mb(value);
         }
         _ => {}
     };
     match style.margin_left {
         Some(value) => {
-            element = element.ml(gpui::px(value));
+            element = element.ml(value);
         }
         _ => {}
     };
