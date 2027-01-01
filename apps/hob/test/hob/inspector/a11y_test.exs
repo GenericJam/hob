@@ -139,6 +139,30 @@ defmodule Hob.Inspector.A11yTest do
              Model.aria(model, 0)
   end
 
+  test "a checked item of an open menu is checked" do
+    item = fn row, role, label ->
+      row
+      |> element("popup_menu_item", {0, 30 * row, 100, 24}, row + 2,
+        label: label,
+        role: role,
+        features: ["click"]
+      )
+      |> Map.put(:owner, 900)
+    end
+
+    model =
+      model(tree([]), [
+        element(900, "popup_menu", {0, 0, 100, 60}, 1, role: "menu"),
+        item.(0, "menuitemcheckbox", "Pinned"),
+        item.(1, "menuitem", "Archive")
+      ])
+
+    assert [%{role: "menu", children: [pinned, archive]}] = Model.aria(model, 0)
+    assert %{role: "menuitemcheckbox", name: "Pinned", checked: true} = pinned
+    assert %{role: "menuitem", name: "Archive"} = archive
+    refute archive[:checked]
+  end
+
   describe "an accordion" do
     @accordion [
       {:ui_accordion, %{id: "settings", expanded: ["account"]},

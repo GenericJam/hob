@@ -10,3 +10,5 @@ published crate shows nothing else but this file and the licence.
 - **Whether something is open** (`src/node.rs`, `src/event.rs`): VoiceOver wasn't told whether an accordion
   section, a menu or a popover is open. Upstream doesn't tell it either (AccessKit/accesskit#904). Written so
   that it could be sent there as it is. Tested by `os_a11y_gallery_test.exs`.
+- **The mark of a checked menu item** (`src/node.rs`): `AXMenuItemMarkChar` is "✓", as in AppKit's own menus and in
+  browsers. VoiceOver says the mark and made nothing of the value 1. AccessKit/accesskit#928 proposes the same.

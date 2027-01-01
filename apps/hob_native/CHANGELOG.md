@@ -34,6 +34,8 @@
 
 ### Fixed
 
+- On macOS a checked item of a menu that hob draws has the mark by which VoiceOver says that it is checked, as the items of
+  the system's menus have. The inspector said of it that it wasn't checked. (#33)
 - A `UI.combobox` tells screen readers its name and what is chosen, as a `UI.select` does. The focus was on a
   combobox without either, in a group with the name. The inspector can give it the focus. (#33)
 - The name that a button, a link or a row takes from the text in it leaves out what is `invisible`, as what is

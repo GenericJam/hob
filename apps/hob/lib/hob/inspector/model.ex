@@ -585,7 +585,9 @@ defmodule Hob.Inspector.Model do
 
         %{tag: "popup_menu_item", owner: owner} = item, {nodes, index}
         when is_map_key(menus, owner) ->
-          attrs = %{disabled: "click" not in item.features}
+          # Only a checked item is recorded as a `menuitemcheckbox`.
+          checked = if item[:role] == "menuitemcheckbox", do: %{checked: true}, else: %{}
+          attrs = Map.put(checked, :disabled, "click" not in item.features)
           node = tree_node(:popup_menu_item, attrs, [menus[owner] | root], item.label)
           {%{item | index: index, owner: nil}, {Map.put(nodes, index, node), index + 1}}
 
