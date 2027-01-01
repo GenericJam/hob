@@ -339,6 +339,7 @@ impl ElementNode {
             Self::PaintComponent(node) => &node.style,
             Self::Image(node) => &node.style,
             Self::Text(node) => &node.style,
+            Self::Icon(node) => &node.style,
             #[cfg(feature = "components")]
             Self::DropTargetComponent(node) => &node.style,
             #[cfg(feature = "components")]

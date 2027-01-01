@@ -62,6 +62,7 @@ defmodule Hob.Windows.OverflowE2ETest do
       <Hob.UI.button id="badge" label="A badge" class="absolute left-[380px] top-[290px]" on_click={:a} />
       <text class="absolute left-[390px] top-[290px]">A long text over the edge</text>
       <div class="absolute left-[390px] top-[290px] w-[90px] h-[90px]" />
+      <Hob.UI.icon name="check" class="absolute left-[390px] top-[290px] size-16" />
     </div>
     """
 
