@@ -447,8 +447,8 @@ What has no name gets a class for each, with `dark:`:
 
 ```elixir
 <div class="bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-100 hover:dark:bg-amber-900">
-  <img src={@day} class="w-6 h-6 dark:hidden" />
-  <img src={@night} class="hidden dark:block w-6 h-6" />
+  <img raster={@day} class="w-6 h-6 dark:hidden" />
+  <img raster={@night} class="hidden dark:block w-6 h-6" />
 </div>
 ```
 

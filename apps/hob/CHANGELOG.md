@@ -4,6 +4,7 @@
 
 ### Added
 
+- `usage-rules.md`: one page of rules for coding agents, in the package (`deps/hob/usage-rules.md`). (#83)
 - `open_url/3`, `open_file/3` and `show_file/3` in a `Hob.Window` open a link or a file in the program the
   system has for it, and show a file in the file manager. With `tag: :export` the answer comes as
   `{:open_file, :export, :ok | {:error, reason}}`. Only `https`, `http` and `mailto` are opened unless the
