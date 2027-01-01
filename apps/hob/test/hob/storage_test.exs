@@ -15,7 +15,8 @@ defmodule Hob.StorageTest do
   alias Hob.TestSupport.OwnSettings
   alias Hob.TestSupport.TestRepo
 
-  # With `:unix` are those that need `sh`, `kill` or files that can't be written to (#162).
+  # With `:unix` are those that need what Windows hasn't: a folder nobody may write to, a file nobody may
+  # read, a limit on a file's size, and a program that goes on with a file that was moved (#162).
   @moduletag :tmp_dir
   @moduletag :capture_log
 
@@ -567,7 +568,6 @@ defmodule Hob.StorageTest do
     end
 
     @tag skip: @root? and "root can write anywhere"
-    @tag :unix
     test "with a lock file that can't be written to stops there, and names it", context do
       lock = context.database <> ".migrate.lock"
       migration(context.migrations, 2, "create table(:tags)")
@@ -813,7 +813,6 @@ defmodule Hob.StorageTest do
       assert replaced(context.database) == []
     end
 
-    @tag :unix
     test "waits until no other copy of the app uses the database, also before its repo is started",
          context do
       {:error, problem} = migrate(context.migrations)
@@ -840,7 +839,6 @@ defmodule Hob.StorageTest do
     end
 
     @tag skip: @root? and "root can write anywhere"
-    @tag :unix
     test "isn't done with a lock file that can't be written to", context do
       {:error, problem} = migrate(context.migrations)
       app = OtherCopy.start(:migrate_and_wait, [context.newer])
@@ -899,8 +897,8 @@ defmodule Hob.StorageTest do
         assert busy.text =~ "Close the other one and try again"
         assert replaced(context.database) == []
         refute File.exists?(context.database <> ".new")
-        assert {"CREATE TABLE notes" <> _, [[1], [2]]} = contents(context.database)["notes"]
-        assert Map.keys(contents(context.database)) == Map.keys(before)
+        {definition, [[1]]} = before["notes"]
+        assert contents(context.database) == %{before | "notes" => {definition, [[1], [2]]}}
 
         # As a virus scanner, which lets go after a moment.
         closing =
@@ -1186,7 +1184,6 @@ defmodule Hob.StorageTest do
           {"what SQLite keeps beside it", "-wal", false},
           {"the new one", ".new", false}
         ] do
-      @tag :unix
       test "or nothing at all is there, a kill right before #{moved} is moved leaves the old one or the new",
            context do
         sql!(context.database, "PRAGMA journal_mode = DELETE")
@@ -1298,7 +1295,6 @@ defmodule Hob.StorageTest do
 
   describe "with a second copy of the app" do
     for {title, first?} <- ["the first start ever": true, "an update": false] do
-      @tag :unix
       test "one migrates, the other waits, and both work: #{title}", context do
         unless unquote(first?), do: sql!(context.database, "CREATE TABLE old (x)")
 
@@ -1328,7 +1324,6 @@ defmodule Hob.StorageTest do
       end
     end
 
-    @tag :unix
     test "the copy is whole although the other one is writing", context do
       sql!(context.database, "PRAGMA journal_mode = WAL")
       sql!(context.database, "CREATE TABLE pairs (id INTEGER PRIMARY KEY, half)")
@@ -1354,7 +1349,6 @@ defmodule Hob.StorageTest do
     # In WAL mode what the killed one wrote is in `app.db-wal`. In the other it is in the database
     # already, and `app.db-journal` has what was there before.
     for {mode, left} <- [wal: "-wal", delete: "-journal"] do
-      @tag :unix
       test "one that is killed in the middle of an update changes nothing and blocks no one: #{mode}",
            context do
         Application.put_env(:hob, TestRepo, journal_mode: unquote(mode))
