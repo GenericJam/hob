@@ -203,6 +203,49 @@ defmodule Hob.TailwindTest do
            ]
   end
 
+  test "knows Tailwind's other names and sizes" do
+    for {class, style} <- [
+          {"text-4xl", [font_size: {:px, 36.0}]},
+          {"text-9xl", [font_size: {:px, 128.0}]},
+          {"max-w-md", [max_width: {:px, 448.0}]},
+          {"w-3xs", [width: {:px, 256.0}]},
+          {"w-px", [width: {:px, 1.0}]},
+          {"p-px", [padding: {:px, 1.0}]},
+          {"leading-6", [line_height: {:px, 24.0}]},
+          {"leading-[18px]", [line_height: {:px, 18.0}]},
+          {"w-[20rem]", [width: {:px, 320.0}]},
+          {"text-[1.5rem]", [font_size: {:px, 24.0}]},
+          {"text-nowrap", [white_space: :nowrap]},
+          {"flex-grow", [flex_grow: 1.0]},
+          {"flex-shrink-0", [flex_shrink: 0.0]},
+          {"w-4 w-auto", []},
+          {"size-4 size-auto p-1", [padding: {:px, 4.0}]},
+          {"max-w-md max-w-none", []}
+        ],
+        do: assert(Hob.Tailwind.normalize(class) == %{style: style, unknown: []}, class)
+
+    for class <- ~w(h-md max-h-lg max-w-auto h-none p-none),
+        do: assert(Hob.Tailwind.normalize(class).unknown == [class])
+  end
+
+  test "space-x and space-y are the gap of a row and of a column" do
+    for {classes, style} <- [
+          {"space-y-4", %{gap_y: {:px, 16.0}, display: :flex, flex_direction: :column}},
+          {"space-x-2 p-1",
+           %{gap_x: {:px, 8.0}, display: :flex, flex_direction: :row, padding: {:px, 4.0}}},
+          {"flex space-x-2", %{gap_x: {:px, 8.0}, display: :flex}},
+          {"space-y-4 flex", %{gap_y: {:px, 16.0}, display: :flex}},
+          {"flex-col-reverse space-y-4",
+           %{gap_y: {:px, 16.0}, display: :flex, flex_direction: :column_reverse}},
+          {"hidden space-y-4", %{gap_y: {:px, 16.0}, display: :none}}
+        ] do
+      assert %{style: normalized, unknown: []} = Hob.Tailwind.normalize(classes)
+      assert Map.new(normalized) == style, classes
+    end
+
+    assert Hob.Tailwind.normalize("space-y-wide").unknown == ["space-y-wide"]
+  end
+
   test "normalizes native cursor behavior" do
     for {class, expected} <- [
           {"cursor-default", :default},

@@ -38,7 +38,30 @@ defmodule Hob.Tailwind do
     "lg" => 18.0,
     "xl" => 20.0,
     "2xl" => 24.0,
-    "3xl" => 30.0
+    "3xl" => 30.0,
+    "4xl" => 36.0,
+    "5xl" => 48.0,
+    "6xl" => 60.0,
+    "7xl" => 72.0,
+    "8xl" => 96.0,
+    "9xl" => 128.0
+  }
+
+  # Widths with a name, for `w-`, `max-w-` and the others.
+  @widths %{
+    "3xs" => 256.0,
+    "2xs" => 288.0,
+    "xs" => 320.0,
+    "sm" => 384.0,
+    "md" => 448.0,
+    "lg" => 512.0,
+    "xl" => 576.0,
+    "2xl" => 672.0,
+    "3xl" => 768.0,
+    "4xl" => 896.0,
+    "5xl" => 1024.0,
+    "6xl" => 1152.0,
+    "7xl" => 1280.0
   }
 
   @line_heights %{
@@ -87,6 +110,10 @@ defmodule Hob.Tailwind do
     "grow-0" => {:flex_grow, 0.0},
     "shrink" => {:flex_shrink, 1.0},
     "shrink-0" => {:flex_shrink, 0.0},
+    "flex-grow" => {:flex_grow, 1.0},
+    "flex-grow-0" => {:flex_grow, 0.0},
+    "flex-shrink" => {:flex_shrink, 1.0},
+    "flex-shrink-0" => {:flex_shrink, 0.0},
     "items-center" => {:align_items, :center},
     "items-start" => {:align_items, :start},
     "items-end" => {:align_items, :end},
@@ -109,6 +136,8 @@ defmodule Hob.Tailwind do
     "overflow-scroll" => {:overflow, :scroll},
     "whitespace-normal" => {:white_space, :normal},
     "whitespace-nowrap" => {:white_space, :nowrap},
+    "text-wrap" => {:white_space, :normal},
+    "text-nowrap" => {:white_space, :nowrap},
     "text-ellipsis" => {:text_overflow, :ellipsis},
     "text-left" => {:text_align, :left},
     "text-center" => {:text_align, :center},
@@ -290,8 +319,17 @@ defmodule Hob.Tailwind do
     classes
     |> String.split(~r/\s+/, trim: true)
     |> Enum.reduce(%{style: [], unknown: []}, &normalize_token/2)
-    |> Map.update!(:style, &Enum.reverse/1)
+    |> Map.update!(:style, &(&1 |> spaced() |> Enum.reverse()))
     |> Map.update!(:unknown, &Enum.reverse/1)
+  end
+
+  # `space-y-4` is a gap, and so needs a column. Where a template gives the element no display, it is one.
+  defp spaced(style) do
+    case {Keyword.pop(style, :space), style[:display]} do
+      {{nil, style}, _display} -> style
+      {{_space, style}, display} when display != nil -> style
+      {{direction, style}, nil} -> Keyword.merge([flex_direction: direction, display: :flex], style)
+    end
   end
 
   defp normalize_token(class, acc) do
@@ -427,6 +465,8 @@ defmodule Hob.Tailwind do
   defp valued_class("gap-x-" <> value, acc), do: spacing(acc, :gap_x, value)
   defp valued_class("gap-y-" <> value, acc), do: spacing(acc, :gap_y, value)
   defp valued_class("gap-" <> value, acc), do: spacing(acc, :gap, value)
+  defp valued_class("space-x-" <> value, acc), do: space(acc, :gap_x, :row, "space-x-", value)
+  defp valued_class("space-y-" <> value, acc), do: space(acc, :gap_y, :column, "space-y-", value)
   defp valued_class("p-" <> value, acc), do: spacing(acc, :padding, value)
   defp valued_class("px-" <> value, acc), do: spacing(acc, :padding_x, value)
   defp valued_class("py-" <> value, acc), do: spacing(acc, :padding_y, value)
@@ -447,6 +487,8 @@ defmodule Hob.Tailwind do
   defp valued_class("max-w-" <> value, acc), do: length_value(acc, :max_width, value)
   defp valued_class("min-h-" <> value, acc), do: length_value(acc, :min_height, value)
   defp valued_class("max-h-" <> value, acc), do: length_value(acc, :max_height, value)
+
+  defp valued_class("size-auto", acc), do: acc |> without(:width) |> without(:height)
 
   defp valued_class("size-" <> value, acc) do
     case parse_length(value) do
@@ -490,9 +532,10 @@ defmodule Hob.Tailwind do
     end
   end
 
+  # A number is steps of 4 pixels here too.
   defp line_height(value, acc) do
-    case {Map.fetch(@line_heights, value), parse_arbitrary_px(value)} do
-      {{:ok, px}, _arbitrary} -> put_style(acc, :line_height, {:px, px})
+    case {Map.fetch(@line_heights, value), parse_spacing(value)} do
+      {{:ok, px}, _number} -> put_style(acc, :line_height, {:px, px})
       {:error, {:ok, px}} -> put_style(acc, :line_height, {:px, px})
       {:error, :error} -> unknown(acc, "leading-#{value}")
     end
@@ -595,6 +638,13 @@ defmodule Hob.Tailwind do
     end
   end
 
+  defp space(acc, key, direction, prefix, value) do
+    case parse_spacing(value) do
+      {:ok, px} -> acc |> put_style(key, {:px, px}) |> put_style(:space, direction)
+      :error -> unknown(acc, prefix <> value)
+    end
+  end
+
   defp position_length(acc, key, "-" <> value),
     do: negative_length(acc, key, value, class_name(key, "-" <> value))
 
@@ -619,6 +669,15 @@ defmodule Hob.Tailwind do
   defp parse_position_length("[" <> _rest = value), do: parse_arbitrary_length(value)
 
   defp parse_position_length(value), do: parse_length(value)
+
+  # As large as what is in it, which is what an element is without the class.
+  defp length_value(acc, key, "auto") when key in [:width, :height, :min_width, :min_height],
+    do: without(acc, key)
+
+  defp length_value(acc, key, "none") when key in [:max_width, :max_height], do: without(acc, key)
+
+  defp length_value(acc, key, name) when is_map_key(@widths, name) and key not in [:height, :min_height, :max_height],
+    do: put_style(acc, key, {:px, @widths[name]})
 
   defp length_value(acc, key, value) do
     case parse_length(value) do
@@ -693,6 +752,8 @@ defmodule Hob.Tailwind do
     end
   end
 
+  defp parse_spacing("px"), do: {:ok, 1.0}
+
   defp parse_spacing(value) do
     case Float.parse(value) do
       {number, ""} when number >= 0.0 and number <= @max_spacing -> {:ok, number * @spacing_unit}
@@ -742,6 +803,7 @@ defmodule Hob.Tailwind do
       value ->
         cond do
           String.ends_with?(value, "px") -> parse_unit(value, "px", :px)
+          String.ends_with?(value, "rem") -> parse_rem(value)
           String.ends_with?(value, "%") -> parse_unit(value, "%", :percent)
           true -> :error
         end
@@ -749,6 +811,16 @@ defmodule Hob.Tailwind do
   end
 
   defp parse_arbitrary(_value), do: :error
+
+  # 16 pixels, as in a browser with its usual text size. A larger text scales them as all others.
+  defp parse_rem(value) do
+    with {:ok, {:px, number}} <- parse_unit(value, "rem", :px),
+         pixels when abs(pixels) <= @max_length <- number * 16 do
+      {:ok, {:px, pixels}}
+    else
+      _too_large -> :error
+    end
+  end
 
   defp parse_unit(value, suffix, unit) do
     value = String.trim_trailing(value, suffix)
@@ -776,6 +848,8 @@ defmodule Hob.Tailwind do
 
   defp put_style(acc, key, value),
     do: update_in(acc.style, &[{key, value} | Keyword.delete(&1, key)])
+
+  defp without(acc, key), do: update_in(acc.style, &Keyword.delete(&1, key))
 
   defp unknown(acc, class), do: update_in(acc.unknown, &[class | &1])
 end

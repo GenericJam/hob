@@ -17,8 +17,6 @@ defmodule Hob.Tailwind.UnknownClass do
     {~w(z), "what has to lie on top goes into a <layer>, with priority={...}"},
     {~w(fixed sticky), "what stays in its place goes beside what scrolls, or into a <layer>"},
     {~w(overflow-visible), ~s(leave it out: only class="overflow-hidden" cuts off)},
-    {~w(space-x space-y),
-     ~s(the parent sets the space between its children, with class="flex gap-2")},
     {~w(divide), "put a <.separator /> of Hob.UI between"},
     {~w(mx-auto m-auto), ~s(the parent centers it, with class="flex flex-col items-center")},
     {~w(my-auto), ~s(the parent centers it, with class="flex items-center")},
@@ -26,21 +24,15 @@ defmodule Hob.Tailwind.UnknownClass do
     {~w(mt-auto mb-auto), ~s(put <div class="flex-1" /> beside it in a class="flex flex-col")},
     {~w(self justify-self), ~s(give it a parent of its own, as with class="flex justify-end")},
     {~w(place-items place-content), ~s(write class="flex items-center justify-center")},
-    {~w(text-wrap), ~s(write class="whitespace-normal")},
-    {~w(text-nowrap), ~s(write class="whitespace-nowrap")},
     {~w(uppercase), "write String.upcase(...)"},
     {~w(lowercase), "write String.downcase(...)"},
     {~w(capitalize), "write String.capitalize(...)"},
     {~w(line-clamp), ~s(class="truncate" cuts a text to one line)},
     {~w(inline inline-block inline-flex),
      ~s(words run on in a <text>, and other things stand side by side in a class="flex")},
-    {~w(flex-grow-0), ~s(write class="grow-0")},
-    {~w(flex-grow), ~s(write class="grow")},
-    {~w(flex-shrink-0), ~s(write class="shrink-0")},
-    {~w(flex-shrink), ~s(write class="shrink")},
     {~w(w-screen), ~s(write class="w-full" on each element from the outermost)},
     {~w(h-screen min-h-screen), ~s(write class="h-full" on each element from the outermost)},
-    {~w(w-auto h-auto w-fit h-fit), "leave it out: an element is as large as what is in it"},
+    {~w(w-fit h-fit size-fit), ~s(leave it out, and keep the parent from stretching it: class="items-start")},
     {~w(border-t border-b border-l border-r border-x border-y),
      ~s(a side takes a width, as in class="border-t-2", and all sides have one colour: class="border-gray-300")},
     {~w(border-solid), "leave it out: a border is solid"},
@@ -53,23 +45,8 @@ defmodule Hob.Tailwind.UnknownClass do
   ]
 
   @lengths ~w(w h size min-w max-w min-h max-h basis)
-  @spacings ~w(p px py pt pr pb pl m mx my mt mr mb ml gap gap-x gap-y)
+  @spacings ~w(p px py pt pr pb pl m mx my mt mr mb ml gap gap-x gap-y space-x space-y)
   @places ~w(inset inset-x inset-y top right bottom left)
-  # In pixels; these stand for no number of hob's.
-  @widths %{
-    "xs" => 320,
-    "sm" => 384,
-    "md" => 448,
-    "lg" => 512,
-    "xl" => 576,
-    "2xl" => 672,
-    "3xl" => 768,
-    "4xl" => 896,
-    "5xl" => 1024,
-    "6xl" => 1152,
-    "7xl" => 1280
-  }
-  @texts %{"4xl" => 36, "5xl" => 48, "6xl" => 60, "7xl" => 72, "8xl" => 96, "9xl" => 128}
   @corners %{"xl" => 12, "2xl" => 16, "3xl" => 24}
 
   @doc "The message, a sentence or two."
@@ -127,10 +104,9 @@ defmodule Hob.Tailwind.UnknownClass do
   defp value(class) do
     case split(class) do
       {"rounded", value} -> corners(value)
-      {"text", value} when is_map_key(@texts, value) -> pixels("text", @texts[value])
       {name, value} when name in ["text", "bg", "border"] -> color(name, value)
       {"opacity", _value} -> "it takes a percentage, as in #{example("opacity-50")}"
-      {"leading", value} -> line_height(value)
+      {"leading", _value} -> ~s(it takes none to loose, steps of 4 pixels, as in class="leading-5", or pixels)
       {name, value} -> size(name, value)
     end
   end
@@ -158,19 +134,8 @@ defmodule Hob.Tailwind.UnknownClass do
     )
   end
 
-  # A number is steps of 4 pixels in Tailwind.
-  defp line_height(value) do
-    case Integer.parse(value) do
-      {steps, ""} when steps > 0 -> pixels("leading", steps * 4)
-      _no_number -> ~s(it takes none to loose, or pixels, as in class="leading-[18px]")
-    end
-  end
-
   defp corners(value) when is_map_key(@corners, value), do: pixels("rounded", @corners[value])
   defp corners(_value), do: ~s(it takes none, sm, md, lg, full or pixels: class="rounded-[10px]")
-
-  defp length(name, "px"), do: pixels(name, 1)
-  defp length(name, value) when is_map_key(@widths, value), do: pixels(name, @widths[value])
 
   defp length(name, _value),
     do: "#{number(name)}, a part, as in #{example("#{name}-1/2")}, or #{example("#{name}-full")}"
