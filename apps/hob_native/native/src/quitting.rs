@@ -23,15 +23,25 @@ static UNHEARD: Mutex<Option<Quit>> = Mutex::new(None);
 /// Tells `Hob.Windows`, or keeps it for the next one. Returns whether it was told. From the thread
 /// that draws.
 pub(crate) fn tell(quit: Quit) -> bool {
-    let heard = window_process::follower().is_some_and(|process| {
-        OwnedEnv::new()
-            .send_and_clear(&process, |env| message(quit, env))
-            .is_ok()
-    });
-    if !heard {
+    loop {
+        let process = window_process::follower();
+        let heard = process.is_some_and(|process| {
+            OwnedEnv::new()
+                .send_and_clear(&process, |env| message(quit, env))
+                .is_ok()
+        });
+        if heard {
+            return true;
+        }
         *lock() = Some(quit);
+        if window_process::follower() == process {
+            return false;
+        }
+        // The next one came meanwhile. It has taken this (`tell_unheard`), or looked too early.
+        if lock().take().is_none() {
+            return true;
+        }
     }
-    heard
 }
 
 /// `process` is the new `Hob.Windows`. From its own call, whose environment is `env`.
@@ -110,8 +120,8 @@ pub(crate) mod system {
     enum State {
         Nothing,
         Waiting,
-        /// The reply is on its way to the main thread.
-        Answered,
+        /// The reply, yes or no, is on its way to the main thread.
+        Answered(bool),
     }
 
     static WAIT: Mutex<Wait> = Mutex::new(Wait {
@@ -130,12 +140,12 @@ pub(crate) mod system {
             Some(self.number)
         }
 
-        /// Whether a reply is to be sent: each wait gets one. `number` is the one meant, if not any.
-        fn answer(&mut self, number: Option<usize>) -> bool {
+        /// Whether `yes` is to be sent: each wait gets one reply. `number` is the one meant, if not any.
+        fn answer(&mut self, number: Option<usize>, yes: bool) -> bool {
             let meant = number.is_none_or(|number| number == self.number);
             let waiting = meant && self.state == State::Waiting;
             if waiting {
-                self.state = State::Answered;
+                self.state = State::Answered(yes);
             }
             waiting
         }
@@ -211,7 +221,7 @@ pub(crate) mod system {
     }
 
     pub(super) fn answer(yes: bool) {
-        if wait().answer(None) {
+        if wait().answer(None, yes) {
             on_main_thread(yes);
         }
     }
@@ -220,10 +230,10 @@ pub(crate) mod system {
     /// `on_quit: :stop`. Returns whether it did. The process ends then, and the loop doesn't return.
     pub(crate) fn halted() -> bool {
         let mut wait = wait();
-        if wait.answer(None) {
+        if wait.answer(None, true) {
             on_main_thread(true);
         }
-        wait.state == State::Answered
+        wait.state == State::Answered(true)
     }
 
     // libdispatch, in every process on macOS. AppKit waits in a loop of its own, which serves the
@@ -254,7 +264,7 @@ pub(crate) mod system {
 
     fn on_main_thread_after(time: Duration, number: usize) {
         extern "C" fn work(number: *mut c_void) {
-            if wait().answer(Some(number.addr())) {
+            if wait().answer(Some(number.addr()), true) {
                 send_reply(true);
             }
         }
@@ -291,18 +301,19 @@ pub(crate) mod system {
                 number: 0,
                 state: State::Nothing,
             };
-            assert!(!wait.answer(None));
+            assert!(!wait.answer(None, true));
             let first = wait.begin();
             assert!(first.is_some());
             assert_eq!(wait.begin(), None);
-            assert!(wait.answer(None));
-            assert!(!wait.answer(first));
-            // The reply isn't sent yet.
+            assert!(wait.answer(None, false));
+            // The reply isn't sent yet, and stays what it is.
+            assert!(!wait.answer(first, true));
+            assert_eq!(wait.state, State::Answered(false));
             assert_eq!(wait.begin(), None);
             wait.state = State::Nothing;
             let second = wait.begin();
-            assert!(!wait.answer(first));
-            assert!(wait.answer(second));
+            assert!(!wait.answer(first, true));
+            assert!(wait.answer(second, true));
         }
     }
 }
