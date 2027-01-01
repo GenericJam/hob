@@ -604,14 +604,14 @@ defmodule Hob.Template do
   defp compile_element({:block, component_type, name, attrs, children, meta, _close}, caller) do
     {slots, children} = Enum.split_with(children, &slot_node?/1)
     children = drop_spaces(children, :trim, :nothing)
-    check_control!({component_type, name, meta}, attrs, slots, children != [], caller)
+    check_control!({component_type, name, meta}, attrs, slots, children, caller)
     children = flat_children(children, :nothing, caller)
     slots = compile_slots(slots, caller)
     component_call({component_type, name, meta}, attrs, children, slots, caller)
   end
 
   defp compile_element({:self_close, component_type, name, attrs, meta}, caller) do
-    check_control!({component_type, name, meta}, attrs, [], false, caller)
+    check_control!({component_type, name, meta}, attrs, [], [], caller)
     component_call({component_type, name, meta}, attrs, [], [], caller)
   end
 
@@ -897,21 +897,21 @@ defmodule Hob.Template do
 
   # A module that says which controls it has (`Hob.Template.Control`) has them checked here, as the
   # lowercase tags are: no window has to find out.
-  defp check_control!({type, name, meta}, attrs, slots, inside?, caller) do
+  defp check_control!({type, name, meta}, attrs, slots, children, caller) do
     with {prefix, function, %{} = controls} <- controls(type, name, caller),
          %Control{} = control <- controls[function] do
       called = "<#{name(type, name)}>"
       others = for {other, its} <- controls, do: {"<#{prefix}#{other}>", its}
-      slot_names = for slot <- slots, do: slot |> slot_parts() |> elem(0)
-      problem = Control.problem(control, called, {attr_names(attrs), slot_names, inside?}, others)
-      control_error!(problem, attrs, slots, meta, caller)
+
+      control
+      |> Control.problem(called, written(attrs, slots, children), others)
+      |> control_error!(attrs, slots, meta, caller)
 
       for slot <- slots do
         {slot_name, attrs, children} = slot_parts(slot)
-        {_directives, names} = attrs |> attr_names() |> Enum.split_with(&(&1 in @directives))
 
         control.slots[String.to_existing_atom(slot_name)]
-        |> Control.problem("<:#{slot_name}> of #{called}", {names, [], children != []})
+        |> Control.problem("<:#{slot_name}> of #{called}", written(attrs, [], children))
         |> control_error!(attrs, [], slot_meta(slot), caller)
       end
     end
@@ -924,15 +924,65 @@ defmodule Hob.Template do
   defp control_error!({where, message}, attrs, slots, meta, caller) do
     at =
       case where do
-        {:attribute, name} -> attrs |> List.keyfind(name, 0) |> elem(2)
-        {:slot, name} -> slots |> Enum.find(&(elem(slot_parts(&1), 0) == name)) |> slot_meta()
-        nil -> meta
+        {:attribute, name} ->
+          attrs |> List.keyfind(name, 0) |> elem(2)
+
+        {:slot, name} ->
+          slots |> Enum.filter(&(slot_name(&1) == name)) |> List.last() |> slot_meta()
+
+        nil ->
+          meta
       end
 
     directive_error!(at, caller, message)
   end
 
-  defp attr_names(attrs), do: for({name, _value, _meta} <- attrs, name != :root, do: name)
+  # What the template says in any case, whatever the assigns are, is told apart from what it may say.
+  defp written(attrs, slots, children) do
+    # `compile_attrs/2` has the words for directives and for `{...}`.
+    attrs = for {name, _, _} = attr <- attrs, is_binary(name), not directive?(name), do: attr
+    always = for slot <- slots, always?(slot), do: slot_name(slot)
+
+    %{
+      attributes: for({name, _value, _meta} <- attrs, do: name),
+      fixed: for({name, value, _meta} <- attrs, fixed?(value), do: name),
+      slots: Enum.map(slots, &slot_name/1),
+      twice: always -- Enum.uniq(always),
+      inside?: children != [],
+      text?: Enum.any?(children, &match?({:text, _text, _meta}, &1)),
+      element?: Enum.any?(children, &(lowercase?(&1) and always?(&1)))
+    }
+  end
+
+  defp directive?(":" <> _name), do: true
+  defp directive?(_name), do: false
+
+  # A literal, and neither nil nor the empty text, which count as not written.
+  defp fixed?(nil), do: true
+  defp fixed?({:string, text, _meta}), do: text != ""
+
+  defp fixed?({:expr, code, _meta}) do
+    case Code.string_to_quoted(code) do
+      {:ok, value} -> value not in [nil, ""] and Macro.quoted_literal?(value)
+      {:error, _told_when_it_is_compiled} -> false
+    end
+  end
+
+  defp fixed?(_key), do: false
+
+  defp lowercase?({:block, :tag, name, _attrs, _children, _meta, _close_meta}),
+    do: name != "template"
+
+  defp lowercase?({:self_close, :tag, name, _attrs, _meta}), do: name != "template"
+  defp lowercase?(_node), do: false
+
+  defp always?({:block, _type, _name, attrs, _children, _meta, _close_meta}), do: always?(attrs)
+  defp always?({:self_close, _type, _name, attrs, _meta}), do: always?(attrs)
+
+  defp always?(attrs),
+    do: not Enum.any?(attrs, fn {name, _value, _meta} -> name in @directives end)
+
+  defp slot_name(slot), do: slot |> slot_parts() |> elem(0)
 
   defp name(:local_component, name), do: "." <> name
   defp name(:remote_component, name), do: name
@@ -1091,6 +1141,15 @@ defmodule Hob.Template do
         meta,
         caller,
         "~HOB doesn't take {...} among the attributes; write each one, as in id={@id}"
+      )
+    end
+
+    for {":let", _value, meta} <- attrs do
+      directive_error!(
+        meta,
+        caller,
+        "hob has no :let. What stands in a slot sees the variables around it. A component that has to " <>
+          "give something back takes a function: row={fn item -> ~HOB\"...\" end}"
       )
     end
 

@@ -58,6 +58,9 @@ defmodule Hob.Components.Schema do
   # These show their label, so it may stand between their tags.
   @label_between_tags ~w(ui_button ui_checkbox ui_switch ui_sidebar_item ui_table_column ui_separator)a
 
+  # Drawing them raises if nothing stands between their tags.
+  @inside ~w(ui_split ui_pan_zoom ui_data_table)a
+
   @doc """
   The components of the schema that `module`, which is being compiled, has a function for, as
   `c:Hob.Template.Control.__controls__/0` gives them.
@@ -74,9 +77,12 @@ defmodule Hob.Components.Schema do
         for {slot, _needed} <- component.public_slots,
             do: {slot, components["#{component.tag}_#{slot}"]}
 
-      {function, Control.from_component(component, slots, component.tag in @label_between_tags)}
+      {function, Control.from_component(component, slots, known(component.tag))}
     end
   end
+
+  defp known(tag) when tag in @inside, do: [inside: :required]
+  defp known(tag), do: [label_between_tags: tag in @label_between_tags]
 
   @doc "Defines public component option types from conventional declarations."
   defmacro define_component_option_types(definitions) do

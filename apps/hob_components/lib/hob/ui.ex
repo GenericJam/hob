@@ -1201,7 +1201,8 @@ defmodule Hob.UI do
             |> ComponentsSchema.controls()
             |> Map.put(:field, %Control{
               attributes: [:label, :help, :error, :required],
-              required: [:label]
+              required: [:label],
+              inside: :required
             })
 
   @impl Control

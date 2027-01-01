@@ -28,8 +28,7 @@ defmodule Hob.Maintainer.ControlCalls do
        ) do
     with :UI <- List.last(names),
          %Control{} = control <- Hob.UI.__controls__()[function],
-         written = for({name, _value} <- pairs, name != :children, do: to_string(name)),
-         {_name, message} <- Control.problem(control, "UI.#{function}/1", {written, [], false}) do
+         {_name, message} <- Control.problem(control, "UI.#{function}/1", written(pairs)) do
       {call, [message | found]}
     else
       _right -> {call, found}
@@ -37,4 +36,16 @@ defmodule Hob.Maintainer.ControlCalls do
   end
 
   defp look(node, found), do: {node, found}
+
+  defp written(pairs) do
+    %{
+      attributes: for({name, _value} <- pairs, name != :children, do: to_string(name)),
+      fixed: [],
+      slots: [],
+      twice: [],
+      inside?: List.keymember?(pairs, :children, 0),
+      text?: false,
+      element?: false
+    }
+  end
 end

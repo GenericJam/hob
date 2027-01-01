@@ -14,11 +14,18 @@ depend on.
 
 - **A module says what its controls take**, in `__controls__/0` (`Hob.Template.Control`). `Hob.Template` asks the
   module a tag calls, if it has the function. So a `hob_*` package can do what `Hob.UI` does.
-- **Names only.** Unknown attributes, events and slots, and missing ones. A value may be known only when the
-  window is drawn, and stays a matter of that.
+- **Only what the template alone shows.** Unknown and missing attributes, events and slots, a slot given twice,
+  content that a control wouldn't show or can't be without, and two names for one thing if both values stand in
+  the template. `label={@label}` beside text is left alone, because `@label` may be nil. Any other value is a
+  matter of drawing.
 - **The names come from the schema**, as the check on drawing and the documentation do. `field/1` alone is written
   by hand, because it isn't in the schema.
-- **No false alarm.** A test compiles every control with every name of the schema and compares the answer with what
+- **A name that did nothing is refused, on purpose.** Drawing lost it without a word: `children=`, a tooltip's
+  `text=`, `label=` of a menu's item, and most names on a slot. An `id` on a slot is accepted, because a test
+  can find the element by it.
+- **An event is listed once.** `:on_change` in a package's list stands for `phx-change` too, so no author can
+  forget the apps with a `Hob.View`.
+- **No other false alarm.** A test compiles every control with every name of the schema and compares the answer with what
   drawing says. It found three places where the schema and the drawing disagreed (`rich_text`, `tree`, `paint`); the
   schema now says what drawing does.
 - **The wording is that of the lowercase tags**, from the same code (`Hob.Schema.UnknownAttribute`).
@@ -27,7 +34,8 @@ depend on.
 
 - A template that only raised when drawn doesn't compile now.
 - A template that calls a control by its module depends on that module at compile time, and is compiled again when
-  the module changes. One that imports it did already.
+  the module changes, or anything it calls. One that imports it did already. For `Hob.UI` that is seldom. In an
+  app, or a package under development, each change to what its own controls use compiles all their templates again.
 - A control called as a function, `UI.table_row(%{...})`, is still checked when it is drawn.
 - What depends on other attributes, such as `on_sort` for a table with a sortable column, is too.
 - It costs about 20 ms for a template with 1,500 controls, which takes 6 seconds to compile.

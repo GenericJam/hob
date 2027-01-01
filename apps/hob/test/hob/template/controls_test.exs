@@ -9,17 +9,18 @@ defmodule Hob.Template.ControlsTest.Dials do
     %{
       gauge: %Control{
         attributes: [:id, :label, :value, :max, :on_change],
-        required: [:id, :label, [:on_change, :"phx-change"]],
+        required: [:id, :label, :on_change],
         label_between_tags: true
       },
       lamp: %Control{attributes: [:id, :colour], required: [:id]},
       panel: %Control{
         attributes: [:id],
         slots: [
-          head: %Control{},
+          head: %Control{once: true},
           row: %Control{attributes: [:value], required: [:value]}
         ],
-        required_slots: [:row]
+        required_slots: [:row],
+        inside: :none
       }
     }
   end
@@ -46,6 +47,15 @@ defmodule Hob.Template.ControlsTest do
           ~S|<.panel><:row value={1}>A</:row><:head class="p-4">B</:head></.panel>|,
           ~S|<.panel><:row :for={a <- [1]} :if={a} value={a} /></.panel>|,
           ~S|<.panel row={@row} head={@head} />|,
+          ~S|<.gauge id="a" label="A" phx-change="a" />|,
+          ~S|<.gauge id="a" label={@label} on_change={:a}>A</.gauge>|,
+          ~S|<.gauge id="a" label={nil} on_change={:a}>A</.gauge>|,
+          ~S|<.gauge id="a" label="A" on_change={@on} phx-change={@phx} />|,
+          ~S|<.gauge id="a" label="A" on_change={:a}>{@more}</.gauge>|,
+          ~S|<.panel>{@rest}<:row value={1} /><:row value={2} /></.panel>|,
+          ~S|<.panel><text :if={@b}>b</text><:row value={1} /></.panel>|,
+          ~S|<.panel><.helper /><:row value={1} /></.panel>|,
+          ~S|<.panel><:head :if={@a} /><:head :else /><:row value={1} /></.panel>|,
           ~S|<.helper anything={1} on_file_read={2} />|
         ],
         do: assert(compile(template) == nil)
@@ -78,6 +88,36 @@ defmodule Hob.Template.ControlsTest do
     assert compile(~S|<.gauge id="a" on_change={:a}> </.gauge>|) == "a <.gauge> needs label"
     assert compile(~S|<.panel id="a" />|) == "a <.panel> needs <:row>"
     assert compile(~S|<.panel><:row /></.panel>|) == "a <:row> of <.panel> needs value"
+  end
+
+  test "what the template alone shows to be wrong is said, and nothing else" do
+    for {template, message} <- [
+          {~S|<.gauge id="a" label="A" on_change={:a} phx-change="a" />|,
+           "a <.gauge> has both on_change and phx-change; give it one"},
+          {~S|<.gauge id="a" label="A" on_change={:a}>A {@b}</.gauge>|,
+           "a <.gauge> has label= and text between its tags; give it one"},
+          {~S|<.panel>text<:row value={1} /></.panel>|,
+           "a <.panel> shows nothing beside its slots. It has <:head>, <:row>"},
+          {~S|<.panel><text>a</text><:row value={1} /></.panel>|,
+           "shows nothing beside its slots"},
+          {~S|<.panel><:head /><:row value={1} /><:head /></.panel>|,
+           "a <.panel> takes one <:head>"}
+        ],
+        do: assert(compile(template) =~ message)
+  end
+
+  test "directives and children have words of their own" do
+    for template <- [
+          ~S|<.gauge id="a" label="A" on_change={:a} :iff={@b} />|,
+          ~S|<.panel><:row value={1} :iff={@b} /></.panel>|
+        ],
+        do: assert(compile(template) =~ "unknown Hob template directive :iff; supported: :if,")
+
+    assert compile(~S|<.panel><:row :let={x} value={1}>{x}</:row></.panel>|) =~
+             "hob has no :let. What stands in a slot sees the variables around it"
+
+    assert compile(~S|<.lamp id="a" children={@children} />|) ==
+             "a <.lamp> has no attribute children. Put {@children} between the tags"
   end
 
   test "the error stands at the attribute" do

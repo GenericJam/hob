@@ -25,6 +25,11 @@ defmodule Hob.Schema.UnknownAttribute do
       ~s(Hob.Window, phx-click={"open:\#{@#{assign}}"} in a Hob.View)
   end
 
+  # What a component gets between its tags is in `@children`, so it is often written here.
+  def message("children", called, _known, _others) do
+    "a #{called} has no attribute children. Put {@children} between the tags"
+  end
+
   def message(name, called, known, others) do
     elsewhere = with_name(others, name)
 

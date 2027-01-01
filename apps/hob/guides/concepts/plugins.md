@@ -100,7 +100,8 @@ defmodule HobDials do
 end
 ```
 
-`Hob.Template.Control` has the rest: slots, one of several names, and a label between the tags.
+An event is listed under one name: `:on_change` stands for `phx-change` too. `Hob.Template.Control` has the
+rest: slots, one of several names, and what stands between the tags.
 
 ### Packaging
 
