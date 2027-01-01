@@ -815,14 +815,20 @@ impl ElixirRoot {
                 return;
             }
             let scale = f64::from(runtime.ui_scale());
-            let points = |excess: crate::overflow::Excess| f64::from(excess.points) / scale;
+            let told_of = |excess: crate::overflow::Excess| {
+                (
+                    f64::from(excess.points) / scale,
+                    f64::from(excess.before) / scale,
+                    excess.index as u64,
+                )
+            };
             told.set(true);
             let _ = push_event(
                 &runtime,
                 NativeEvent::ContentOverflow {
                     window_id,
-                    across: across.map(|excess| (points(excess), excess.index as u64)),
-                    down: down.map(|excess| (points(excess), excess.index as u64)),
+                    across: across.map(told_of),
+                    down: down.map(told_of),
                 },
             );
         });

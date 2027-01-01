@@ -77,8 +77,14 @@ defmodule Hob.Codegen.Native.Event.Contract do
         {:ContentOverflow, "real-gpui",
          window ++
            [
-             across: quote(do: RustQ.Type.option({RustQ.Type.f64(), RustQ.Type.u64()})),
-             down: quote(do: RustQ.Type.option({RustQ.Type.f64(), RustQ.Type.u64()}))
+             across:
+               quote(
+                 do: RustQ.Type.option({RustQ.Type.f64(), RustQ.Type.f64(), RustQ.Type.u64()})
+               ),
+             down:
+               quote(
+                 do: RustQ.Type.option({RustQ.Type.f64(), RustQ.Type.f64(), RustQ.Type.u64()})
+               )
            ], :encode_content_overflow_event, [:env, :window_id, :across, :down]},
         {:UiScale, "real-gpui", window ++ [scale: quote(do: RustQ.Type.f64())],
          :encode_ui_scale_event, [:env, :window_id, :scale]},

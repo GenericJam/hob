@@ -53,6 +53,66 @@ defmodule Hob.Windows.OverflowE2ETest do
     assert log =~ ~s(class="flex flex-col min-h-0")
   end
 
+  test "nor what stands by itself over the edge, of any kind", %{windows: windows} do
+    assigns = %{}
+
+    tree = ~HOB"""
+    <div class="relative p-2">
+      <div id="foot">Foot</div>
+      <Hob.UI.button id="badge" label="A badge" class="absolute left-[380px] top-[290px]" on_click={:a} />
+      <text class="absolute left-[390px] top-[290px]">A long text over the edge</text>
+      <div class="absolute left-[390px] top-[290px] w-[90px] h-[90px]" />
+    </div>
+    """
+
+    refute told(windows, tree) =~ "nothing scrolls"
+  end
+
+  test "what is cut off or scrolls one way is still told of the other", %{windows: windows} do
+    for class <- ~w(overflow-x-hidden overflow-x-auto) do
+      assigns = %{class: class}
+
+      tree = ~HOB"""
+      <div class="flex flex-col">
+        <div id="foot" class={["shrink-0", @class]}><div class="w-[900px] h-[900px]" /></div>
+      </div>
+      """
+
+      log = told(windows, tree)
+
+      assert log =~
+               ~s(600 points higher than the window, and nothing scrolls. Give <div id="foot">)
+
+      refute log =~ "wider"
+    end
+  end
+
+  def pushed(assigns) do
+    ~HOB"""
+    <div class="flex flex-col justify-center">
+      <div :if={@scrolls} class="overflow-y-auto">{rows(assigns)}</div>
+      <template :if={!@scrolls}>{rows(assigns)}</template>
+    </div>
+    """
+  end
+
+  defp rows(assigns), do: ~HOB(<div id="foot" class="h-[900px] shrink-0" />)
+
+  test "what is pushed out at the top is told, and the advice brings all of it back", %{
+    windows: windows
+  } do
+    log = told(windows, pushed(%{scrolls: false}))
+    assert_received {:foot, %{y: -300.0}}
+
+    assert log =~
+             "600 points higher than the window, and nothing scrolls. 300 of them are above it"
+
+    assert log =~ ~s(into a <div class="overflow-y-auto">, or leave out justify-center)
+
+    refute told(windows, pushed(%{scrolls: true})) =~ "nothing scrolls"
+    assert_received {:foot, %{y: +0.0}}
+  end
+
   test "a window without a size is as large as ever, and not as what is in it", %{
     windows: windows
   } do

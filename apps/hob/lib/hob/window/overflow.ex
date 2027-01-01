@@ -8,55 +8,112 @@ defmodule Hob.Window.Overflow do
   """
 
   @ways [
-    down: %{larger: "higher", class: "overflow-y-auto", scrolls: :overflow_y, limit: "min-h-0"},
-    across: %{larger: "wider", class: "overflow-x-auto", scrolls: :overflow_x, limit: "min-w-0"}
+    down: %{
+      larger: "higher",
+      class: "overflow-y-auto",
+      scrolls: :overflow_y,
+      limit: "min-h-0",
+      before: "above"
+    },
+    across: %{
+      larger: "wider",
+      class: "overflow-x-auto",
+      scrolls: :overflow_x,
+      limit: "min-w-0",
+      before: "left of"
+    }
   ]
 
   @doc "A sentence for each way in which the content of the encoded tree is too large."
   @spec sentences(term(), Hob.Native.excess()) :: [String.t()]
   def sentences(tree, excess) do
-    for {way, words} <- @ways, {points, index} <- List.wrap(excess[way]) do
+    for {way, words} <- @ways, {points, before, index} <- List.wrap(excess[way]) do
       "its content is #{ceil(points)} points #{words.larger} than the window, and nothing scrolls. " <>
-        advice(find(tree, index), way, words)
+        advice(find(tree, index), way, words, ceil(before))
     end
   end
 
   # The tree may be another one by now.
-  defp advice(nil, _way, words), do: ~s(Give the element that is too large class="#{words.class}")
+  defp advice(nil, _way, words, _before),
+    do: ~s(Give the element that is too large class="#{words.class}")
 
-  defp advice([element | around], way, words) do
+  # Nothing scrolls to what is above an element or left of it, so the class alone wouldn't do.
+  defp advice([element | around], way, words, before) when before > 0 do
+    pushed =
+      case pushed(element, way) do
+        nil -> ""
+        class -> ", or leave out #{class}"
+      end
+
+    "#{before} of them are #{words.before} it, where no scrolling gets to. Put what is in " <>
+      ~s(#{name(element, around)} into a <div class="#{words.class}">#{pushed})
+  end
+
+  defp advice([element | around], way, words, _before) do
     case Enum.find(element.children, &scrolls?(&1, words.scrolls)) do
       nil ->
         ~s(Give #{name(element, around)} class="#{words.class}") <> limited(way, around)
 
       scrolling ->
         "#{name(scrolling, [element | around])} would scroll, but nothing limits its size. Give " <>
-          ~s(#{name(element, around)} class="#{column(way)} #{words.limit}")
+          limit(way, words, scrolling, [element | around])
     end
   end
 
-  # In a column an element that scrolls gets the height that is left. Elsewhere it is as high as what
-  # is in it.
+  # What pushes the content over the start, as a class.
+  defp pushed(element, way) do
+    style = style(element)
+    along? = if way == :down, do: column?(element), else: row?(element)
+
+    case if(along?,
+           do: {"justify", style[:justify_content]},
+           else: {"items", style[:align_items]}
+         ) do
+      {name, place} when place in [:center, :end] -> "#{name}-#{place}"
+      _not_pushed -> nil
+    end
+  end
+
+  # An element that scrolls gets the height that is left in a column, and that of the row in a row.
+  # Elsewhere it is as high as what is in it.
   defp limited(:down, [parent | _around]) do
-    if column?(parent),
+    if column?(parent) or row?(parent),
       do: "",
       else: ~s(, and the element around it class="flex flex-col min-h-0")
   end
 
   defp limited(_way, _around), do: ""
 
+  defp limit(way, words, scrolling, [element | around] = path) do
+    cond do
+      # In a row it is the other children that say how high it is, if they aren't stretched.
+      way == :down and row?(element) and style(element)[:align_items] not in [nil, :stretch] ->
+        ~s(#{name(scrolling, path)} class="h-full")
+
+      column?(element) or row?(element) ->
+        ~s(#{name(element, around)} class="#{words.limit}")
+
+      true ->
+        ~s(#{name(element, around)} class="#{column(way)} #{words.limit}")
+    end
+  end
+
   defp column(:down), do: "flex flex-col"
   defp column(:across), do: "flex"
 
-  defp column?(%{attrs: attrs}) do
-    style = attrs[:style] || []
+  defp column?(element) do
+    style = style(element)
     style[:display] == :flex and style[:flex_direction] in [:column, :column_reverse]
   end
 
+  defp row?(element), do: style(element)[:display] == :flex and not column?(element)
+
+  defp style(%{attrs: attrs}), do: attrs[:style] || []
+
   defp scrolls?(%{type: :scroll}, :overflow_y), do: true
 
-  defp scrolls?(%{attrs: attrs}, way) do
-    style = attrs[:style] || []
+  defp scrolls?(%{attrs: _attrs} = element, way) do
+    style = style(element)
     style[way] == :scroll or (style[:overflow] == :scroll and style[way] == nil)
   end
 

@@ -123,7 +123,8 @@
   `Hob.View`. (#83)
 - **What an app may notice:** the outermost element of a `Hob.Window` fills the window, as with `w-full h-full`. So
   `flex-1` and `overflow-y-auto` in it work, and its background reaches the edges. A size of its own stays:
-  `h-auto` is as it was. (#83)
+  `h-auto` is as it was. In a row (`flex`) its children become as high as the window too, and `items-center` is
+  the middle of the window; `items-start` or `h-auto` keep a tool bar at the top. (#83)
 - In development the log says once if the content of a `Hob.Window` is larger than the window and nothing scrolls:
   by how much, and which element to give `overflow-y-auto`. Before, the rest was out of reach without a word. (#83)
 - **What an app may notice:** `rounded-sm` is 4 pixels, as in Tailwind 4, and was 2. What was `rounded-sm` is

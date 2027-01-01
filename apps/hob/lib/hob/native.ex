@@ -399,12 +399,13 @@ defmodule Hob.Native do
           | {:window, :focus_missed, id :: String.t()}
 
   @typedoc """
-  By how many points the content is larger than the window across and down, each with the number of the
-  element to scroll: its place in the tree, counted from 0 as the tree is written.
+  By how many points the content is larger than the window across and down. Then how many of them are left of
+  it or above it, where no scrolling gets to, and the number of the element to scroll: its place in the
+  tree, counted from 0 as the tree is written.
   """
   @type excess :: %{
-          across: {float(), non_neg_integer()} | nil,
-          down: {float(), non_neg_integer()} | nil
+          across: {float(), float(), non_neg_integer()} | nil,
+          down: {float(), float(), non_neg_integer()} | nil
         }
 
   @typedoc "`minimized` is `nil` where the system doesn't tell, and `scale` that of the display."

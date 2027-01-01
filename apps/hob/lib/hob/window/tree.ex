@@ -106,7 +106,16 @@ defmodule Hob.Window.Tree do
 
     if style[:position] == :absolute or style[:aspect_ratio] != nil,
       do: style,
-      else: for({side, own} <- @fills, not sized?(style, own), do: {side, :full}) ++ style
+      else: filled(for({side, own} <- @fills, not sized?(style, own), do: {side, :full}), style)
+  end
+
+  # The lines of a grid, or of what wraps, would spread over the height nobody asked for.
+  defp filled(sides, style) do
+    lines? = style[:display] == :grid or style[:flex_wrap] in [:wrap, :wrap_reverse]
+
+    if sides[:height] && lines? && !style[:align_content],
+      do: sides ++ [align_content: :start] ++ style,
+      else: sides ++ style
   end
 
   defp sized?(style, own), do: Enum.any?(own, &Keyword.has_key?(style, &1))

@@ -117,11 +117,10 @@ pub(crate) fn apart(render: impl FnOnce() -> gpui::AnyElement) -> gpui::AnyEleme
 impl ElementNode {
     /// Whether it takes room in the element it stands in.
     fn is_in_flow(&self) -> bool {
-        match self {
-            Self::Div(node) => node.style.position.as_deref() != Some("absolute"),
-            Self::AnchoredLayer(_layer) => false,
-            _other => true,
-        }
+        !matches!(self, Self::AnchoredLayer(_))
+            && self
+                .style()
+                .is_none_or(|style| style.position.as_deref() != Some("absolute"))
     }
 
     pub(crate) fn empty_root() -> Self {
@@ -302,6 +301,113 @@ impl ElementNode {
     /// pre-order `render` numbers them in (as `Hob.Inspector.Model` numbers the tree).
     pub(crate) fn tree_len(&self) -> usize {
         1 + self.children().iter().map(Self::tree_len).sum::<usize>()
+    }
+
+    /// What its classes say, of any kind that takes them.
+    fn style(&self) -> Option<&StyleAttrs> {
+        Some(match self {
+            Self::Viewport(_) | Self::AnchoredLayer(_) => return None,
+            Self::Div(node) => &node.style,
+            Self::TextSurface(node) => &node.style,
+            Self::Input(node) => &node.style,
+            Self::EdgeFadeComponent(node) => &node.style,
+            Self::FrostComponent(node) => &node.style,
+            Self::PaintComponent(node) => &node.style,
+            Self::Image(node) => &node.style,
+            Self::Text(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::DropTargetComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::SplitComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::PanZoomComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::ButtonComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::ProgressComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::PopoverComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::PopoverTriggerComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::PopoverContentComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::TooltipComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::TooltipTriggerComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::DialogComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::DialogTriggerComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::DialogContentComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::DropdownMenuComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::DropdownMenuTriggerComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::DropdownMenuItemComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::CheckboxComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::InputComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::SelectComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::ComboboxComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::SwitchComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::RadioGroupComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::AccordionComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::AccordionItemComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::VirtualListComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::VirtualListItemComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::VirtualCollectionComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::VirtualItemComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::RichTextComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::DataTableComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::TableColumnComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::TableRowComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::TreeComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::TreeItemComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::CodeViewerComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::CodeLineComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::SidebarComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::SidebarHeaderComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::SidebarGroupComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::SidebarMenuComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::SidebarItemComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::StatusBarComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::StatusItemComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::SeparatorComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::TabsComponent(node) => &node.style,
+            #[cfg(feature = "components")]
+            Self::SliderComponent(node) => &node.style,
+        })
     }
 
     #[cfg(feature = "components")]
@@ -1703,15 +1809,18 @@ pub(crate) fn render_container_primitive(
     // State styles are interactivity rather than style: applied below (`state_style`).
     let mut style = style;
     let extents = context.extents.take();
-    let alone = |overflow: &Option<Word>| overflow.is_some();
-    let noted = extents.clone().filter(|_extents| {
-        !(scroll_x
-            || scroll_y
-            || style.position.as_deref() == Some("absolute")
-            || [&style.overflow, &style.overflow_x, &style.overflow_y]
-                .into_iter()
-                .any(alone))
-    });
+    // Each way by itself: a list that scrolls sideways can still be too high.
+    let free =
+        |scrolls: bool, way: &Option<Word>| !scrolls && style.overflow.is_none() && way.is_none();
+    let noted = extents
+        .as_ref()
+        .filter(|_extents| style.position.as_deref() != Some("absolute"))
+        .and_then(|extents| {
+            extents.within([
+                free(scroll_x, &style.overflow_x),
+                free(scroll_y, &style.overflow_y),
+            ])
+        });
     let group = style.group.take();
     let states = style.states.take().unwrap_or_default();
     // The tag's defaults first, so the template's own classes (padding, rounding, cursor)
@@ -1725,12 +1834,14 @@ pub(crate) fn render_container_primitive(
         .as_ref()
         .map(|_extents| std::rc::Rc::new(std::cell::RefCell::new(Vec::<usize>::new())));
     if let (Some(extents), Some(in_flow)) = (noted.clone(), in_flow.clone()) {
+        // gpui tells the places of what is in a scrolling element to its handle only.
+        let scrolled = scroll_handle.clone();
         element = element.on_children_prepainted(move |bounds, _window, _cx| {
-            let in_flow = in_flow.borrow();
-            extents.add(
-                tree_index,
-                in_flow.iter().filter_map(|child| bounds.get(*child)),
-            );
+            let place = |child: &usize| match &scrolled {
+                Some(handle) => handle.bounds_for_item(*child),
+                None => bounds.get(*child).copied(),
+            };
+            extents.add(tree_index, in_flow.borrow().iter().filter_map(place));
         });
     }
     context.extents = noted.map(|extents| extents.inside());

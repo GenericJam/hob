@@ -85,8 +85,8 @@ pub(crate) enum NativeEvent {
     #[cfg(feature = "real-gpui")]
     ContentOverflow {
         window_id: u64,
-        across: Option<(f64, u64)>,
-        down: Option<(f64, u64)>,
+        across: Option<(f64, f64, u64)>,
+        down: Option<(f64, f64, u64)>,
     },
     #[cfg(feature = "real-gpui")]
     UiScale { window_id: u64, scale: f64 },

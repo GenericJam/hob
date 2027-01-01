@@ -38,6 +38,14 @@ defmodule Hob.Window.TreeTest do
     assert {:dark, dark} = List.last(style)
     assert {style[:height], dark[:width], dark[:height]} == {:full, :auto, [:px, 32.0]}
 
+    # The lines of a grid stay together, as they do without the height.
+    lines = fn root -> Tree.encode(root).attrs.style[:align_content] end
+    assert lines.(~HOB(<div class="grid grid-cols-2" />)) == :start
+    assert lines.(~HOB(<div class="flex flex-wrap" />)) == :start
+    assert lines.(~HOB(<div class="grid content-between" />)) == :between
+    assert lines.(~HOB(<div class="grid h-[90px]" />)) == nil
+    assert lines.(~HOB(<div class="flex" />)) == nil
+
     # Only the outermost one.
     assert %{children: [%{attrs: attrs}]} = Tree.encode(~HOB(<div><div /></div>))
     refute attrs[:style]

@@ -232,13 +232,14 @@ pub(crate) fn queue_event(runtime: &SharedRuntime, event: NativeEvent) -> NifRes
     })
 }
 
-/// The content of a window is larger than the window (`crate::overflow`): `{points, index}` each way.
+/// The content of a window is larger than the window (`crate::overflow`): `{points, before, index}`
+/// each way.
 #[cfg(feature = "real-gpui")]
 pub(crate) fn encode_content_overflow_event(
     env: Env,
     window_id: u64,
-    across: Option<(f64, u64)>,
-    down: Option<(f64, u64)>,
+    across: Option<(f64, f64, u64)>,
+    down: Option<(f64, f64, u64)>,
 ) -> NifResult<Term> {
     let value = encode_event_map(
         env,
