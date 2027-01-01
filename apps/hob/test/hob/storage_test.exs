@@ -1136,31 +1136,30 @@ defmodule Hob.StorageTest do
                ["app.db", "app.db.migrate.lock", "backups"] == []
     end
 
-    # The first is killed while it waits for the lock, the second as soon as the new file is ready:
-    # before, between or after the moves, as it comes.
-    for waits? <- [true, false] do
-      test "or nothing at all is there, a kill in the middle leaves the old one or the new: #{waits?}",
+    for {moved, end_, kept?} <- [
+          {"the old one", "", true},
+          {"what SQLite keeps beside it", "-wal", false},
+          {"the new one", ".new", false}
+        ] do
+      test "or nothing at all is there, a kill right before #{moved} is moved leaves the old one or the new",
            context do
         sql!(context.database, "PRAGMA journal_mode = DELETE")
-        app = OtherCopy.start(:restore, [context.migrations])
-        assert OtherCopy.next(app) == :ready
-        other = if unquote(waits?), do: lock(context.database, "DELETE", "IMMEDIATE")
-
-        OtherCopy.go(app)
-        ready(context.database <> ".new", System.monotonic_time(:millisecond) + 10_000)
+        file = context.database <> unquote(end_)
+        app = OtherCopy.start(:restore, [context.migrations, file])
+        assert OtherCopy.next(app) == {:stopped_before, file}
         OtherCopy.kill(app)
-        if other, do: :ok = Sqlite3.close(other)
 
-        # Whichever it was, the next start knows, and the restore can be finished.
-        case migrate(context.migrations) do
-          {:error, %Problem{kind: :newer_database} = problem} ->
-            assert replaced(context.database) == []
-            ended()
-            assert {:ok, _} = solve(context.migrations, problem, :restore)
+        assert File.exists?(context.database) == unquote(kept?)
+        assert File.exists?(context.database <> ".new")
 
-          done ->
-            refute unquote(waits?)
-            assert {:ok, %{migrated: []}} = done
+        # The next start knows, and the restore can be finished.
+        if unquote(kept?) do
+          assert {:error, %Problem{kind: :newer_database} = problem} = migrate(context.migrations)
+          assert replaced(context.database) == []
+          ended()
+          assert {:ok, _} = solve(context.migrations, problem, :restore)
+        else
+          assert {:ok, %{migrated: []}} = migrate(context.migrations)
         end
 
         assert [replaced] = replaced(context.database)
@@ -1168,14 +1167,6 @@ defmodule Hob.StorageTest do
         refute Map.has_key?(contents(context.database), "tags")
         assert sql!(context.database, "SELECT id FROM notes") == [[1]]
         refute File.exists?(context.database <> ".new")
-      end
-    end
-
-    defp ready(file, deadline) do
-      cond do
-        File.exists?(file) -> :ok
-        System.monotonic_time(:millisecond) > deadline -> flunk("#{file} never came")
-        true -> ready(file, deadline)
       end
     end
 
