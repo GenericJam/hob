@@ -61,15 +61,17 @@ defmodule Hob.Windows.ControlScaleE2ETest do
     if names.(before) == names.(now) do
       for {{name, was}, {name, is}} <- Enum.zip(before, now),
           side <- [:x, :y, :width, :height],
-          # Glyphs are placed on whole pixels, so a text isn't exactly as wide. And the hairlines around
-          # a control of the library are one pixel at every scale.
-          allowed = 2 + if(side in [:x, :width], do: was.width * 0.04, else: 0),
-          abs(is[side] - was[side]) > allowed,
+          abs(is[side] - was[side]) > allowed(side, was),
           do: {name, side, was[side], is[side]}
     else
       [{names.(before), names.(now)}]
     end
   end
+
+  # Glyphs are placed on whole pixels, so a text isn't exactly as wide. And the hairlines around a
+  # control of the library are one pixel at every scale.
+  defp allowed(side, %{width: width}) when side in [:x, :width], do: 2 + width * 0.04
+  defp allowed(_side, _was), do: 2
 
   # Every control has an example below, and each of its sizes, looks and directions is tried.
   defp variants do

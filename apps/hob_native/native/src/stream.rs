@@ -1055,6 +1055,9 @@ mod tests {
     fn a_display_slower_than_the_pushes_draws_the_latest_frame_and_drops_the_rest() {
         let (stream, mut commands) = stream();
 
+        // A window shows the stream, which has no frame yet.
+        assert!(draw(&stream, 1).0.is_none());
+
         // Nothing decodes while three frames arrive: only the last is kept.
         assert_eq!(
             [push(&stream, 1), push(&stream, 2), push(&stream, 3)],
@@ -1085,8 +1088,7 @@ mod tests {
             (5, 2, 2, 3, 0)
         );
         assert_eq!((stats.shown, stats.width, stats.height), (Some(5), 1, 1));
-        // No window drew the stream before frame 3 was ready.
-        assert_eq!(redraws(&mut commands).len(), 1);
+        assert_eq!(redraws(&mut commands).len(), 2);
     }
 
     #[test]
