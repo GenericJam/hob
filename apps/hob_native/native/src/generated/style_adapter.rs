@@ -19,6 +19,12 @@ pub(crate) fn style_to_core(wire: StyleAttrs) -> hob_core::Style {
     style.flex_direction = wire.flex_direction;
     style.align_items = wire.align_items;
     style.justify_content = wire.justify_content;
+    style.grid_columns = wire.grid_columns;
+    style.grid_rows = wire.grid_rows;
+    style.grid_column_span = wire.grid_column_span;
+    style.grid_column_span_full = wire.grid_column_span_full;
+    style.grid_row_span = wire.grid_row_span;
+    style.grid_row_span_full = wire.grid_row_span_full;
     style.flex_wrap = wire.flex_wrap;
     style.flex_grow = wire.flex_grow;
     style.flex_shrink = wire.flex_shrink;

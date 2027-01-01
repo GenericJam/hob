@@ -137,6 +137,42 @@ defmodule Hob.Schema do
          ]}
     },
     %Style{
+      name: :grid_columns,
+      field: :grid_columns,
+      type: :count,
+      render: {:option_method, :grid_cols, :count}
+    },
+    %Style{
+      name: :grid_rows,
+      field: :grid_rows,
+      type: :count,
+      render: {:option_method, :grid_rows, :count}
+    },
+    %Style{
+      name: :grid_column_span,
+      field: :grid_column_span,
+      type: :count,
+      render: {:option_method, :col_span, :count}
+    },
+    %Style{
+      name: :grid_column_span_full,
+      field: :grid_column_span_full,
+      type: {:atom_eq, true},
+      render: {:if_true, :col_span_full}
+    },
+    %Style{
+      name: :grid_row_span,
+      field: :grid_row_span,
+      type: :count,
+      render: {:option_method, :row_span, :count}
+    },
+    %Style{
+      name: :grid_row_span_full,
+      field: :grid_row_span_full,
+      type: {:atom_eq, true},
+      render: {:if_true, :row_span_full}
+    },
+    %Style{
       name: :flex_wrap,
       field: :flex_wrap,
       type: :atom_string,
@@ -194,7 +230,12 @@ defmodule Hob.Schema do
       render:
         {:enum_methods, [{"left", :text_left}, {"center", :text_center}, {"right", :text_right}]}
     },
-    %Style{name: :truncate, field: :truncate, type: {:atom_eq, true}, render: :truncate_if_true},
+    %Style{
+      name: :truncate,
+      field: :truncate,
+      type: {:atom_eq, true},
+      render: {:if_true, :truncate}
+    },
     %Style{
       name: :cursor,
       field: :cursor,

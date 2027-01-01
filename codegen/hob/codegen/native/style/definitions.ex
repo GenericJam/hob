@@ -68,6 +68,8 @@ defmodule Hob.Codegen.Native.Style.Definitions do
   defp style_field_type(type) when type in [:number, :px, :radius],
     do: quote(do: R.option(R.f32()))
 
+  defp style_field_type(:count), do: quote(do: R.option(R.u16()))
+
   defp style_field_type(:length),
     do: quote(do: R.option(Gpui.DefiniteLength.t()))
 
@@ -104,6 +106,7 @@ defmodule Hob.Codegen.Native.Style.Definitions do
 
   defp style_decode_call(:atom_string), do: quote(do: atom_string(term))
   defp style_decode_call(:number), do: quote(do: number_value(term))
+  defp style_decode_call(:count), do: quote(do: count_value(term))
   defp style_decode_call(:px), do: quote(do: px_value(term))
   defp style_decode_call(:length), do: quote(do: length_value(term))
   defp style_decode_call(:position_length), do: quote(do: position_length_value(term))
@@ -124,12 +127,12 @@ defmodule Hob.Codegen.Native.Style.Definitions do
     end
   end
 
-  defp render_statement(%{field: field, render: :truncate_if_true}) do
+  defp render_statement(%{field: field, render: {:if_true, method}}) do
     style_field = field_access(:style, field)
 
     quote do
       if unquote(style_field) do
-        assign!(element, element.truncate())
+        assign!(element, element.unquote(method)())
       end
     end
   end
@@ -148,10 +151,10 @@ defmodule Hob.Codegen.Native.Style.Definitions do
   end
 
   defp render_statement(%{field: field, render: {:option_method, method, unit}})
-       when unit in [:color, :px, :length, :position_length, :flex_basis, :f32] do
+       when unit in [:color, :px, :length, :position_length, :flex_basis, :f32, :count] do
     rendered_value =
       case unit do
-        unit when unit in [:f32, :length, :position_length, :flex_basis] ->
+        unit when unit in [:f32, :length, :position_length, :flex_basis, :count] ->
           Macro.var(:value, nil)
 
         :color ->

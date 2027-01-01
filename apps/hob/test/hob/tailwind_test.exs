@@ -249,6 +249,24 @@ defmodule Hob.TailwindTest do
     assert Hob.Tailwind.normalize("hover:shadow-md").unknown == ["hover:shadow-md"]
   end
 
+  test "a grid has columns, rows, and things that take several" do
+    assert Hob.Tailwind.normalize("grid grid-cols-3 grid-rows-2 col-span-2 row-span-4") == %{
+             style: [
+               display: :grid,
+               grid_columns: 3,
+               grid_rows: 2,
+               grid_column_span: 2,
+               grid_row_span: 4
+             ],
+             unknown: []
+           }
+
+    assert Hob.Tailwind.normalize("col-span-full").style == [grid_column_span_full: true]
+
+    for class <- ~w(grid-cols-0 grid-cols--1 grid-cols-1001 grid-cols-none col-span-2.5),
+        do: assert(Hob.Tailwind.normalize(class).unknown == [class])
+  end
+
   test "a margin may be auto, a part or negative" do
     for {class, key} <- [
           {"m", :margin},

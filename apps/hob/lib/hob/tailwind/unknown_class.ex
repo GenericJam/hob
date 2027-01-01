@@ -12,8 +12,10 @@ defmodule Hob.Tailwind.UnknownClass do
   # Names of Tailwind that hob has another way for, each up to the first "-" or in full. Every class="..."
   # in them is one that hob knows; a test looks.
   @instead [
-    {~w(grid-cols grid-rows grid-flow col row auto-cols auto-rows),
-     ~s(what stands side by side goes into a class="flex", and rows of it into a class="flex flex-col")},
+    {~w(grid-cols grid-rows), ~s(a grid takes a number, as in class="grid grid-cols-3")},
+    {~w(col-span row-span), ~s(it takes a number, or full, as in class="col-span-2")},
+    {~w(col row grid-flow auto-cols auto-rows),
+     ~s(things stand in a grid in their order, and take more of it with class="col-span-2")},
     {~w(z), "what has to lie on top goes into a <layer>, with priority={...}"},
     {~w(fixed sticky), "what stays in its place goes beside what scrolls, or into a <layer>"},
     {~w(overflow-visible), ~s(leave it out: only class="overflow-hidden" cuts off)},

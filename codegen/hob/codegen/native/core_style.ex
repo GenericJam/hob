@@ -41,6 +41,8 @@ defmodule Hob.Codegen.Native.CoreStyle do
   defp field_type(:color), do: option(A.type_path(:StyleColor))
   defp field_type(type) when type in [:number, :px, :radius], do: option(A.type_path(:f32))
 
+  defp field_type(:count), do: option(A.type_path(:u16))
+
   defp field_type(type) when type in [:length, :position_length, :flex_basis],
     do: option(A.type_path(:Length))
 

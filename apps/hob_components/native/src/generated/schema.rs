@@ -84,6 +84,13 @@ pub(crate) fn number_value<'a>(term: Term<'a>) -> Option<f32> {
     }
 }
 #[cfg(feature = "real-gpui")]
+pub(crate) fn count_value<'a>(term: Term<'a>) -> Option<u16> {
+    match term.decode::<u16>() {
+        Ok(value) => if value > 0 { Some(value) } else { None }
+        Err(_reason) => None,
+    }
+}
+#[cfg(feature = "real-gpui")]
 pub(crate) fn px_value<'a>(term: Term<'a>) -> Option<f32> {
     match term.decode::<(Term<'a>, Term<'a>)>() {
         Ok((unit, value)) => if atom_eq(unit, "px") { points_value(value) } else { None }
@@ -1036,6 +1043,12 @@ pub(crate) struct StyleAttrs {
     pub(crate) flex_direction: Option<String>,
     pub(crate) align_items: Option<String>,
     pub(crate) justify_content: Option<String>,
+    pub(crate) grid_columns: Option<u16>,
+    pub(crate) grid_rows: Option<u16>,
+    pub(crate) grid_column_span: Option<u16>,
+    pub(crate) grid_column_span_full: bool,
+    pub(crate) grid_row_span: Option<u16>,
+    pub(crate) grid_row_span_full: bool,
     pub(crate) flex_wrap: Option<String>,
     pub(crate) flex_grow: Option<f32>,
     pub(crate) flex_shrink: Option<f32>,
@@ -1211,6 +1224,42 @@ pub(crate) fn apply_generated_style_attr<'a>(
             let value = atom_string(term);
             let valid = value.is_some();
             attrs.justify_content = value;
+            valid
+        }
+        value if value == atoms::grid_columns() => {
+            let value = count_value(term);
+            let valid = value.is_some();
+            attrs.grid_columns = value;
+            valid
+        }
+        value if value == atoms::grid_rows() => {
+            let value = count_value(term);
+            let valid = value.is_some();
+            attrs.grid_rows = value;
+            valid
+        }
+        value if value == atoms::grid_column_span() => {
+            let value = count_value(term);
+            let valid = value.is_some();
+            attrs.grid_column_span = value;
+            valid
+        }
+        value if value == atoms::grid_column_span_full() => {
+            let value = atom_eq(term, "true");
+            let valid = value;
+            attrs.grid_column_span_full = value;
+            valid
+        }
+        value if value == atoms::grid_row_span() => {
+            let value = count_value(term);
+            let valid = value.is_some();
+            attrs.grid_row_span = value;
+            valid
+        }
+        value if value == atoms::grid_row_span_full() => {
+            let value = atom_eq(term, "true");
+            let valid = value;
+            attrs.grid_row_span_full = value;
             valid
         }
         value if value == atoms::flex_wrap() => {
@@ -1760,6 +1809,36 @@ pub(crate) fn apply_generated_render_styles(
         }
         _ => {}
     };
+    match style.grid_columns {
+        Some(value) => {
+            element = element.grid_cols(value);
+        }
+        _ => {}
+    };
+    match style.grid_rows {
+        Some(value) => {
+            element = element.grid_rows(value);
+        }
+        _ => {}
+    };
+    match style.grid_column_span {
+        Some(value) => {
+            element = element.col_span(value);
+        }
+        _ => {}
+    };
+    if style.grid_column_span_full {
+        element = element.col_span_full();
+    }
+    match style.grid_row_span {
+        Some(value) => {
+            element = element.row_span(value);
+        }
+        _ => {}
+    };
+    if style.grid_row_span_full {
+        element = element.row_span_full();
+    }
     match style.flex_wrap.as_deref() {
         Some("wrap") => {
             element = element.flex_wrap();

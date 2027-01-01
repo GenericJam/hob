@@ -49,7 +49,10 @@ mod atoms {
         font_variant_numeric = "font_variant_numeric", font_weight = "font_weight",
         format = "format", gap = "gap", gap_x = "gap_x", gap_y = "gap_y", geometry =
         "geometry", geometry_ranges = "geometry_ranges", gpui_component =
-        "gpui_component", group = "group", handle = "handle", hard_tabs = "hard_tabs",
+        "gpui_component", grid_column_span = "grid_column_span", grid_column_span_full =
+        "grid_column_span_full", grid_columns = "grid_columns", grid_row_span =
+        "grid_row_span", grid_row_span_full = "grid_row_span_full", grid_rows =
+        "grid_rows", group = "group", handle = "handle", hard_tabs = "hard_tabs",
         header_height = "header_height", headless = "headless", height = "height",
         hit_test = "hit_test", hob_close_request = "hob_close_request", hob_events =
         "hob_events", hob_focus = "hob_focus", hob_quit = "hob_quit", hoverable =

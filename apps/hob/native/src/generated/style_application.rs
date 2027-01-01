@@ -151,6 +151,36 @@ pub fn apply(element: gpui::Div, style: Style) -> gpui::Div {
         }
         _ => {}
     };
+    match style.grid_columns {
+        Some(value) => {
+            element = element.grid_cols(value);
+        }
+        _ => {}
+    };
+    match style.grid_rows {
+        Some(value) => {
+            element = element.grid_rows(value);
+        }
+        _ => {}
+    };
+    match style.grid_column_span {
+        Some(value) => {
+            element = element.col_span(value);
+        }
+        _ => {}
+    };
+    if style.grid_column_span_full {
+        element = element.col_span_full();
+    }
+    match style.grid_row_span {
+        Some(value) => {
+            element = element.row_span(value);
+        }
+        _ => {}
+    };
+    if style.grid_row_span_full {
+        element = element.row_span_full();
+    }
     match style.flex_wrap.as_deref() {
         Some("wrap") => {
             element = element.flex_wrap();

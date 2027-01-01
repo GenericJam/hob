@@ -5,7 +5,7 @@ defmodule Hob.Tailwind.UnknownClassTest do
   alias Hob.Tailwind.UnknownClass
 
   @unknown ~w(
-    grid-cols-3 z-10 fixed overflow-visible  divide-y    
+    grid-cols-none col-span-0 col-start-2 z-10 fixed overflow-visible  divide-y    
     self-end place-items-center line-clamp-2 inline    
     w-screen h-screen   border-t-red-500 border-solid border-wide ring-2 shadow-inner  uppercase
     p-large m-wide w-wide  size-wide top-wide gap-x-wide basis-wide  text-huge text-rde-500 text-red

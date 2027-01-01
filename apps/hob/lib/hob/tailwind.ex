@@ -122,6 +122,8 @@ defmodule Hob.Tailwind do
     "block" => {:display, :block},
     "grid" => {:display, :grid},
     "hidden" => {:display, :none},
+    "col-span-full" => {:grid_column_span_full, true},
+    "row-span-full" => {:grid_row_span_full, true},
     "flex-col" => {:flex_direction, :column},
     "flex-col-reverse" => {:flex_direction, :column_reverse},
     "flex-row" => {:flex_direction, :row},
@@ -527,6 +529,17 @@ defmodule Hob.Tailwind do
   defp valued_class("gap-x-" <> value, acc), do: spacing(acc, :gap_x, value)
   defp valued_class("gap-y-" <> value, acc), do: spacing(acc, :gap_y, value)
   defp valued_class("gap-" <> value, acc), do: spacing(acc, :gap, value)
+
+  defp valued_class("grid-cols-" <> value, acc),
+    do: count(acc, :grid_columns, "grid-cols-", value)
+
+  defp valued_class("grid-rows-" <> value, acc), do: count(acc, :grid_rows, "grid-rows-", value)
+
+  defp valued_class("col-span-" <> value, acc),
+    do: count(acc, :grid_column_span, "col-span-", value)
+
+  defp valued_class("row-span-" <> value, acc), do: count(acc, :grid_row_span, "row-span-", value)
+
   defp valued_class("space-x-" <> value, acc), do: space(acc, :gap_x, :row, "space-x-", value)
   defp valued_class("space-y-" <> value, acc), do: space(acc, :gap_y, :column, "space-y-", value)
   defp valued_class("p-" <> value, acc), do: spacing(acc, :padding, value)
@@ -704,6 +717,14 @@ defmodule Hob.Tailwind do
     case parse_spacing(value) do
       {:ok, px} -> acc |> put_style(key, {:px, px}) |> put_style(:space, direction)
       :error -> unknown(acc, prefix <> value)
+    end
+  end
+
+  # More columns than anybody sees would only take time to lay out.
+  defp count(acc, key, prefix, value) do
+    case Integer.parse(value) do
+      {number, ""} when number in 1..1000 -> put_style(acc, key, number)
+      _other -> unknown(acc, prefix <> value)
     end
   end
 

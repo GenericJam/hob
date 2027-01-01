@@ -35,6 +35,15 @@ defmodule Hob.Codegen.Native.Decoder do
     end
   end
 
+  # How many of something: at least one.
+  @spec count_value(term()) :: R.option(R.u16())
+  defrust count_value(term) do
+    case decode_as(term, R.u16()) do
+      {:ok, value} -> if value > 0, do: some(value), else: nil
+      {:error, _reason} -> nil
+    end
+  end
+
   # A `px` length is read in window points at the display's UI scale (`template_points`),
   # so every template length, from sizes and spacing to font sizes, grows with it.
   @spec px_value(term()) :: R.option(R.f32())

@@ -58,6 +58,33 @@ defmodule Hob.Test.Native.ClassesTest do
     assert {place(ui, "c"), place(ui, "d")} == {{0, 48, 20, 20}, {36, 48, 20, 20}}
   end
 
+  test "a grid gives its columns the same width, and spans take several", %{ui: ui} do
+    assigns = %{}
+
+    show(ui, ~HOB"""
+    <div class="w-full h-full">
+      <div class="grid grid-cols-3 gap-[10px] w-[320px]">
+        <div id="one" class="h-[20px]" />
+        <div id="two" class="col-span-2 h-[20px]" />
+        <div id="three" class="h-[20px]" />
+        <div id="all" class="col-span-full h-[20px]" />
+        <div id="tall" class="row-span-2" />
+        <div id="beside" class="h-[20px]" />
+        <div class="h-[20px]" />
+        <div id="under" class="h-[20px]" />
+      </div>
+    </div>
+    """)
+
+    assert place(ui, "one") == {0, 0, 100, 20}
+    assert place(ui, "two") == {110, 0, 210, 20}
+    assert place(ui, "three") == {0, 30, 100, 20}
+    assert place(ui, "all") == {0, 60, 320, 20}
+    assert place(ui, "tall") == {0, 90, 100, 50}
+    assert place(ui, "beside") == {110, 90, 100, 20}
+    assert place(ui, "under") == {110, 120, 100, 20}
+  end
+
   defp show(ui, tree) do
     render(ui, Shown, tree: tree)
     settle(ui)
