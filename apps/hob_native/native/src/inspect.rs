@@ -1019,7 +1019,8 @@ pub(crate) fn menu_observer(
             tag: "popup_menu_item".to_string(),
             features: [(!disabled, "click"), (selected, "selected")]
                 .into_iter()
-                .filter_map(|(is, name)| is.then(|| name.to_string()))
+                .filter(|(is, _name)| *is)
+                .map(|(_is, name)| name.to_string())
                 .collect(),
             role: Some(
                 match checked {
