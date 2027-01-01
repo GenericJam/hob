@@ -23,8 +23,8 @@ It runs on x86-64 Linux, Apple silicon macOS and x86-64 Windows. See
 > **Not on Hex yet.** What follows is for the next release. The one on Hex, 0.1.0-rc.1, doesn't have
 > these templates: to use it now, follow [its README](https://github.com/GenericJam/hob/blob/v0.1.0-rc.1/apps/hob/README.md).
 
-You need Elixir 1.20 or later. Make a project with a supervision tree, `mix new counter --sup`, and
-change three files.
+You need Elixir 1.20 or later. Make a project with a supervision tree, `mix new counter --sup`. Then
+it is four files.
 
 1. Add hob's packages in `mix.exs`. This is a release candidate: names can still change before 0.1.0.
 
@@ -75,7 +75,15 @@ defmodule Counter.Window do
 end
 ```
 
-3. Open it when the application starts, in `lib/counter/application.ex`:
+3. Say who the app is, in `lib/counter/windows.ex`. It is like the `Repo` of a database:
+
+```elixir
+defmodule Counter.Windows do
+  use Hob.Windows, otp_app: :counter, name: "Counter", id: "com.example.counter"
+end
+```
+
+4. Open the window when the application starts, in `lib/counter/application.ex`:
 
 ```elixir
 defmodule Counter.Application do
@@ -83,13 +91,8 @@ defmodule Counter.Application do
 
   @impl true
   def start(_type, _args) do
-    children = [{Hob.Windows, native: Hob.Native.GPUI, name: Counter.Windows, app_name: "Counter"}]
-    options = [strategy: :one_for_one, name: Counter.Supervisor]
-
-    with {:ok, supervisor} <- Supervisor.start_link(children, options),
-         {:ok, _id, _pid} <- Hob.Windows.open(Counter.Windows, :main, Counter.Window) do
-      {:ok, supervisor}
-    end
+    children = [{Counter.Windows, open: [{:main, Counter.Window}]}]
+    Supervisor.start_link(children, strategy: :one_for_one, name: Counter.Supervisor)
   end
 end
 ```
