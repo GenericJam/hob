@@ -12,7 +12,8 @@ defmodule Hob.Native do
   focus every key that types or edits.
 
   A tree is what `Hob.Element.to_payload/1` makes. What waits for a click or an edit has its tag in
-  it (`Hob.Event.Tag`): any term, which comes back as it was. Every text in it is UTF-8, whatever the app
+  it (`Hob.Event.Tag`): any term, which comes back as it was. `Hob.Element.Name.given/3` does the same for the
+  IDs an event brings. Every text in it is UTF-8, whatever the app
   gave.
 
   Each window has a queue of its own, and a count of the events drained from it. A frame given
@@ -181,10 +182,10 @@ defmodule Hob.Native do
   The native side asks no window and closes none. It tells the process given to `c:follow_focus/1`,
   which asks the windows and stops the app if they agree:
 
-    * `{:hob_quit, :user}` - the user chose Quit in a menu, or pressed its key.
+    * `{:hob_quit, :user}` - the user chose Quit in a menu or in the Dock, or pressed its key.
     * `{:hob_quit, :system, within_ms}` - the session ends: the user logs out, or the system shuts
       down. `within_ms` is how long the native side can hold the system back. It differs: Windows wants
-      an answer on the window's thread within about 5 seconds, so there it is 3,000.
+      an answer on the window's thread within about 5 seconds, so there it is 3,000. On macOS it is 30,000.
 
   To the second one `c:quit_answer/1` is the reply. `:no` comes as soon as one window stays. `:yes` comes
   when every window is closed and its process has ended, and what `:on_quit` does is done. The native
@@ -495,7 +496,7 @@ defmodule Hob.Native do
   @callback focus(window_id()) :: :ok | error()
 
   @doc """
-  Gives the element with this ID the focus, once the newest frame is on the screen. The window itself
+  Gives the element with this ID, as it stands in the tree, the focus, once the newest frame is on the screen. The window itself
   isn't brought to the front.
 
   `:ok` only says that it was asked. If the element isn't there by then, or can't take the focus,

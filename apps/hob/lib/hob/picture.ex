@@ -32,8 +32,11 @@ defmodule Hob.Picture do
     * **Make it no larger than it is ever shown,** with `:fit`. A picture takes 5 bytes a pixel,
       however small its file is: that photo is 130 MB. The most is 256 MiB, about 50 megapixels, and
       a larger one is `{:error, :too_large}`. With `:fit` only what comes out counts, and the file's own
-      pixels may take 256 MiB besides, so give it for every file you didn't make. Shown small it is as fast as a small one. Shown
-      at its full size, all windows wait 200 ms, once, until the graphics card has it.
+      pixels may take 256 MiB besides, so give it for every file you didn't make.
+    * **A large one is a little soft at first.** The graphics card gets it in tiles, a few each
+      frame, and only those that are seen. So no window waits for it, but for the first frames after
+      it appears, or is moved or zoomed, parts of it are drawn from a smaller size.
+      `Hob.Inspector.screenshot/3` waits until the window is sharp.
     * **It can't leave the VM.** Sent to another node, or written to a file and read again, it is
       drawn as a grey box, and the log says so. Send the file's bytes.
     * **A process that dropped a picture** lets go of it at its next garbage collection. A window sees

@@ -64,7 +64,7 @@ defmodule Hob.Template.UnknownTag do
       %{^name => {text, events}} ->
         ": #{text}#{Enum.map_join(events, " and ", &Events.written(&1, drawn_by))}."
 
-      %{^name => text} ->
+      %{^name => text} when is_binary(text) ->
         ": #{text}."
 
       _another ->
