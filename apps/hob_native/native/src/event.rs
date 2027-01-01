@@ -223,6 +223,17 @@ pub(crate) fn push_event_sequenced(runtime: &SharedRuntime, event: NativeEvent) 
     Ok(pushed.sequence)
 }
 
+/// Queues the answer to something the process `asker` asked for, and tells it. It comes to nothing if
+/// that has the window no more. Only for the thread that draws.
+#[cfg(feature = "real-gpui")]
+pub(crate) fn push_answer(runtime: &SharedRuntime, event: NativeEvent, asker: rustler::LocalPid) {
+    if let Ok(pushed) = runtime.events.push_answer(event, asker) {
+        if let Some(notice) = crate::window_process::Notice::of(runtime, &pushed) {
+            notice.send();
+        }
+    }
+}
+
 /// Queues `event` and tells nobody.
 pub(crate) fn queue_event(runtime: &SharedRuntime, event: NativeEvent) -> NifResult<Pushed> {
     runtime.events.push(event).map_err(|Unheard| {

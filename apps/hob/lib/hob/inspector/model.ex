@@ -648,7 +648,7 @@ defmodule Hob.Inspector.Model do
     label = label(element, attrs)
 
     element
-    |> Map.delete(:scrollbar)
+    |> Map.drop([:scrollbar, :scrollbar_x])
     |> Map.merge(%{
       # Text runs and images are laid out without their id; the tree has it.
       id: element.id || attrs[:id],
@@ -686,9 +686,14 @@ defmodule Hob.Inspector.Model do
   defp pan_zoom(_none), do: nil
 
   # A scroll container's offset and how far it can scroll (`[x, y]` window points each),
-  # and its scrollbar's thumb `[x, y, width, height]` while one is drawn.
+  # and the thumbs of its scrollbars, `[x, y, width, height]`, while they are drawn.
   defp scroll(%{scroll: [x, y, max_x, max_y]} = element) do
-    %{offset: [x, y], max: [max_x, max_y], thumb: element[:scrollbar]}
+    %{
+      offset: [x, y],
+      max: [max_x, max_y],
+      thumb: element[:scrollbar],
+      thumb_x: element[:scrollbar_x]
+    }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
 

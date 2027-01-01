@@ -70,6 +70,13 @@ pub trait Styled: Sized {
         self
     }
 
+    /// HOB PATCH: which scrollbars space is reserved for: the one at the bottom, the one at the right.
+    fn scrollbars(mut self, bottom: bool, right: bool) -> Self {
+        self.style().no_scrollbar_x = Some(!bottom);
+        self.style().no_scrollbar_y = Some(!right);
+        self
+    }
+
     /// Sets the whitespace of the element to `normal`.
     /// [Docs](https://tailwindcss.com/docs/whitespace#normal)
     fn whitespace_normal(mut self) -> Self {

@@ -1918,7 +1918,7 @@ pub(crate) enum WindowCommand {
     AskForPaths {
         runtime_id: u64,
         window_id: u64,
-        owner: u64,
+        asker: rustler::LocalPid,
         asked: crate::file_dialogs::Asked,
     },
     /// Which displays there are, for a window that is about to open.
@@ -2492,15 +2492,13 @@ fn handle_window_command(
         WindowCommand::AskForPaths {
             runtime_id,
             window_id,
-            owner,
+            asker,
             asked,
         } => {
             if let Some(window) = windows.get(&(runtime_id, window_id)) {
-                let (state, runtime) = (window.state.clone(), window.runtime.clone());
+                let runtime = window.runtime.clone();
                 let parent = window.handle.into();
-                crate::file_dialogs::ask_for_window(
-                    asked, parent, window_id, owner, state, runtime, cx,
-                );
+                crate::file_dialogs::ask_for_window(asked, parent, window_id, asker, runtime, cx);
             }
         }
         WindowCommand::FocusMoved { since } => follow_focus(windows, since, cx),
