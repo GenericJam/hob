@@ -302,7 +302,9 @@ defmodule Hob.Storage.Start do
   defp open_window(%{problem: problem} = state) do
     args = %{storage: self(), problem: problem}
     window = {:hob_storage_problem, Window, args, title: problem.words.window_title}
-    start_stage([{state.windows, open: [window]}], state)
+    # Not what the app's config says: an app in the tray stays without a window, and without its
+    # data it would stay unseen.
+    start_stage([{state.windows, open: [window], on_last_window_closed: :system}], state)
   end
 
   # An app may keep its settings elsewhere, or not at all.

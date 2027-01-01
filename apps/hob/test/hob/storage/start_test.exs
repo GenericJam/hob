@@ -218,6 +218,57 @@ defmodule Hob.Storage.StartTest do
     server
   end
 
+  defp when_the_last_closes(wish) do
+    config = Application.fetch_env!(:notes_of_start_test, Notes)
+    config = Keyword.put(config, :on_last_window_closed, wish)
+    Application.put_env(:notes_of_start_test, Notes, config)
+  end
+
+  # That the app ends with the problem's window where apps do is in `Hob.Windows.LastWindowE2ETest`: in
+  # tests nothing ends by default.
+  describe "the last window" do
+    setup context do
+      context.migrations |> migration(1, @notes)
+      context.migrations |> migration(2, ~s|raise "not with this data"|)
+    end
+
+    test "isn't the problem's, when the app's own follow it", context do
+      when_the_last_closes(:quit)
+      start!(context.migrations)
+      windows = Process.whereis(Notes)
+      :ok = Hob.Windows.observe(Notes, self())
+      monitor = Process.monitor(windows)
+      migration(context.migrations, 2, "")
+      click(problem(), {:choose, :retry})
+      assert_receive {:DOWN, ^monitor, :process, ^windows, _reason}, 5_000
+      assert main()
+      refute_received :hob_last_window_closed
+      refute_received :app_quit
+
+      assert close_window(main()) == :closed
+      assert_receive :app_quit, 5_000
+    end
+
+    test "where the app stays, a click on the Dock shows the problem again, and it can be solved",
+         context do
+      when_the_last_closes(:stay)
+      start!(context.migrations)
+      assert close_window(problem()) == :closed
+      assert Notes.list() == []
+      refute_received :app_quit
+
+      send(Notes, :hob_reopen)
+      eventually(fn -> names() == [:hob_storage_problem] end)
+      migration(context.migrations, 2, "")
+      click(problem(), {:choose, :retry})
+      assert main()
+
+      assert close_window(main()) == :closed
+      send(Notes, :hob_reopen)
+      assert main()
+    end
+  end
+
   describe "data that can be used" do
     test "the app's children start with it, in order, before the supervisor goes on", context do
       migration(context.migrations, 1, @notes)

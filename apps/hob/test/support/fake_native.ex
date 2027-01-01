@@ -148,6 +148,8 @@ defmodule Hob.TestSupport.FakeNative do
 
   @impl Hob.Native
   def open(window_id, options, tree, notify) do
+    # Only in development, and of no use here.
+    options = Map.delete(options, :tells_overflow)
     # As the contract has them: all of them, and no others.
     %{title: _, size: _, min_size: _, resizable: _, chrome: _, place: _} = options
     6 = map_size(options)

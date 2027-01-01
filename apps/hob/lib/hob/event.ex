@@ -49,6 +49,7 @@ defmodule Hob.Event do
           | :window_state
           | :window_closed
           | :ui_scale
+          | :content_overflow
   @type payload :: %{
           required(:type) => type(),
           required(:window_id) => pos_integer(),
@@ -113,7 +114,9 @@ defmodule Hob.Event do
     :keyup
   ]
   @injectable_types @injectable_routed_types ++ @lifecycle_types
-  @known_types @routed_types ++ @lifecycle_types ++ [:window_appearance, :window_state, :ui_scale]
+  @known_types @routed_types ++
+                 @lifecycle_types ++
+                 [:window_appearance, :window_state, :ui_scale, :content_overflow]
   @max_event_name_bytes 512
   @max_file_read_bytes 25 * 1_024 * 1_024
   @click_modifiers [:primary, :ctrl, :alt, :shift]
@@ -177,7 +180,12 @@ defmodule Hob.Event do
   end
 
   defp validate_event_name(type, event)
-       when type in [:window_appearance, :window_state, :ui_scale | @lifecycle_types] do
+       when type in [
+              :window_appearance,
+              :window_state,
+              :ui_scale,
+              :content_overflow | @lifecycle_types
+            ] do
     if Map.has_key?(event, :event), do: invalid(:event), else: :ok
   end
 
@@ -247,6 +255,9 @@ defmodule Hob.Event do
 
   defp normalize_value(:ui_scale, event),
     do: require_value(event, &(is_number(&1) and &1 > 0))
+
+  defp normalize_value(:content_overflow, event),
+    do: require_value(event, &match?(%{across: _across, down: _down}, &1))
 
   defp normalize_value(:change, event), do: require_value(event, &valid_change_value?/1)
 

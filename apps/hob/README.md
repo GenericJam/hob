@@ -97,7 +97,8 @@ defmodule Counter.Application do
 end
 ```
 
-`mix deps.get` and then `mix run --no-halt` opens the window.
+`mix deps.get` and then `mix run --no-halt` opens the window. Closing it ends the app, and the command
+with it. On macOS the app stays until you quit it, and a click on the Dock opens the window again.
 
 The window is a process. Its state is in its assigns, a click arrives as a message in `handle_info/2`,
 and the window is drawn again from what the callback returns. Every window has a process of its own, so
