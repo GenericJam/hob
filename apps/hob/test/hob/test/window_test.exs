@@ -540,7 +540,7 @@ defmodule Hob.Test.WindowTest do
       [
         {"File",
          [
-           item("Save", :save, key: "primary-s", disabled: assigns.stay),
+           item("Save", :save, key: "primary-s", disabled: assigns.stay == true),
            item("Yes", :yes, in_dialog: true)
          ]}
       ]
@@ -559,6 +559,7 @@ defmodule Hob.Test.WindowTest do
       do: {:noreply, Socket.update(socket, :done, &(&1 ++ [tag]))}
 
     @impl Hob.Window
+    def handle_close(%{assigns: %{stay: stuck}}) when is_function(stuck), do: stuck.()
     def handle_close(socket), do: {if(socket.assigns.stay, do: :stay, else: :close), socket}
   end
 
@@ -618,6 +619,20 @@ defmodule Hob.Test.WindowTest do
       assert Windows.list(window.windows) == []
       # Without a function of the test's too.
       assert quit_app(open_window!(Keys)) == :quit
+    end
+
+    test "a window that gives no answer keeps the app from the user, and not from the system" do
+      test = self()
+      stuck = fn -> send(test, :asked) && Process.sleep(:infinity) end
+
+      for {by, outcome} <- [user: :open, system: :quit] do
+        window = open_window!(Keys, %{stay: stuck})
+        assert quit_app(window, by: by) == outcome
+        assert_received :asked
+      end
+
+      window = open_window!(Keys)
+      assert_raise ArgumentError, fn -> quit_app(window, by: :me) end
     end
   end
 

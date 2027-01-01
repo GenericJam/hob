@@ -190,9 +190,17 @@ defmodule Hob.Test do
   `:open` means that one refused in its `handle_close/1`: then all are as before. After `:quit` they
   are closed and their `terminate/2` has run. The app itself never stops in a test; an `:on_quit`
   function given to `open_window!/3` runs.
+
+  `by: :system` asks as the system does when its session ends. There is little time then, so a window
+  that gives no answer counts as agreed.
   """
-  @spec quit_app(Window.t()) :: :quit | :open
-  def quit_app(%Window{} = window), do: Window.quit(window)
+  @spec quit_app(Window.t(), by: :user | :system) :: :quit | :open
+  def quit_app(%Window{} = window, opts \\ []) do
+    case Keyword.validate!(opts, by: :user)[:by] do
+      by when by in [:user, :system] -> Window.quit(window, by)
+      other -> raise ArgumentError, "by: must be :user or :system, got #{inspect(other)}"
+    end
+  end
 
   @doc """
   Presses a shortcut of a `Hob.Window`, one of `shortcuts/1` or of a menu item, and returns the window:
