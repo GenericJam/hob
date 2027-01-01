@@ -120,6 +120,8 @@ use environment::{appearance_impl, clipboard_impl};
 mod app_theme;
 #[cfg(all(test, feature = "real-gpui"))]
 mod atlas_edge_tests;
+#[cfg(feature = "real-gpui")]
+mod icon;
 #[cfg(all(test, feature = "real-gpui"))]
 mod layout_cache_tests;
 #[cfg(all(test, feature = "real-gpui"))]
@@ -158,6 +160,8 @@ use event::{
 use event::{TextCaretGeometry, TextRangeGeometry, TextRectangle, TextViewportGeometry};
 #[cfg(feature = "components")]
 use event::{TransferEventValue, TransferPayload};
+#[cfg(feature = "real-gpui")]
+use icon::{decode_drawing_attr, IconDrawing};
 #[cfg(feature = "real-gpui")]
 use input::{bind_input_keys, NativeTextInput};
 #[cfg(feature = "real-gpui")]

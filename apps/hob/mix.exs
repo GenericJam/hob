@@ -31,7 +31,7 @@ defmodule Hob.MixProject do
   end
 
   def application do
-    [mod: {Hob.OTPApplication, []}, extra_applications: [:logger, :ssl]]
+    [mod: {Hob.OTPApplication, []}, extra_applications: [:logger, :ssl, xmerl: :optional]]
   end
 
   defp project_path(umbrella_path, package_path) do
@@ -92,6 +92,7 @@ defmodule Hob.MixProject do
         "guides/ui/editable-text.md",
         "guides/ui/layout-styling-and-presentation.md",
         "guides/ui/presentation-primitives.md",
+        "guides/ui/icons.md",
         "guides/ui/resources-and-display-actions.md",
         "guides/ui/windows-and-lifecycle.md",
         "guides/ui/commands-and-shortcuts.md",

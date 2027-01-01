@@ -256,6 +256,30 @@ impl ElementNode {
                     )
                 })
             }
+            Self::Icon(node) => {
+                let observer = inspecting.then(|| {
+                    observe(crate::inspect::InspectMeta {
+                        id: node.id.clone(),
+                        ..crate::inspect::InspectMeta::leaf(
+                            tree_index,
+                            crate::inspect::ICON,
+                            node.label.clone(),
+                            None,
+                        )
+                    })
+                });
+                apart(|| {
+                    crate::icon::element(
+                        node.drawing,
+                        node.style,
+                        node.label,
+                        node.id,
+                        format!("{}-icon-{element_id}", context.id_namespace),
+                        context,
+                        observer,
+                    )
+                })
+            }
             Self::Input(input) => {
                 apart(|| render_input_primitive(element_id, tree_index, input, context))
             }
@@ -468,6 +492,7 @@ impl ElementNode {
             | Self::TabsComponent(_)
             | Self::SliderComponent(_)
             | Self::Image(_)
+            | Self::Icon(_)
             | Self::Text(_) => &[],
         }
     }
@@ -484,6 +509,7 @@ impl ElementNode {
             | Self::Input(_)
             | Self::PaintComponent(_)
             | Self::Image(_)
+            | Self::Icon(_)
             | Self::Text(_) => &[],
         }
     }
@@ -791,7 +817,7 @@ fn request_native_focus(
 
 /// Focuses `handle` once the frame's other deferred work has run. A dialog or menu
 /// closing in the same render returns focus to where it opened from (in a deferral of
-/// its own); an element that asked for focus in that render must keep it.
+/// its own); an element that asked for focus in that render must keep it. It comes into view.
 #[cfg(feature = "real-gpui")]
 pub(crate) fn focus_after_frame(
     handle: gpui::FocusHandle,
@@ -799,7 +825,10 @@ pub(crate) fn focus_after_frame(
     cx: &mut gpui::App,
 ) {
     window.defer(cx, move |window, cx| {
-        window.defer(cx, move |window, cx| handle.focus(window, cx));
+        window.defer(cx, move |window, cx| {
+            handle.focus(window, cx);
+            window.reveal_focus();
+        });
     });
 }
 
