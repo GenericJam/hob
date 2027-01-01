@@ -84,6 +84,7 @@ defmodule Hob.Test.Native.CollectionsTest do
       <UI.virtual_collection
         id="variable-records"
         label="Variable records"
+        alignment={assigns[:alignment] || "top"}
         follow={assigns.follow}
         follow_request={assigns.follow_request}
         phx-range="variable_range"
@@ -100,6 +101,25 @@ defmodule Hob.Test.Native.CollectionsTest do
         <text>{id}</text>
       </UI.virtual_item>
       """
+    end
+  end
+
+  for {alignment, first, up} <- [
+        {"top", %{first: 0, last: 5}, -80},
+        {"bottom", %{first: 35, last: 40}, 80}
+      ] do
+    test "a collection tells the rows on the screen: #{alignment}", %{ui: ui} do
+      items = for n <- 1..40, do: {"row-#{n}", 0, 40}
+      state = [alignment: unquote(alignment), items: items, follow: "none", follow_request: 0]
+      render(ui, VariableView, state)
+      first = unquote(Macro.escape(first))
+      assert_receive {:hob, ^ui, {:event, %{event: "variable_range", value: ^first}}}
+
+      # Two rows on, and nothing in between.
+      scroll(ui, "variable-records", delta: {0, unquote(up)})
+      assert_receive {:hob, ^ui, {:event, %{event: "variable_range", value: moved}}}
+      by = if unquote(up) < 0, do: 2, else: -2
+      assert moved == %{first: first.first + by, last: first.last + by}
     end
   end
 
