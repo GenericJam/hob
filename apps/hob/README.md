@@ -51,7 +51,7 @@ defmodule Counter.Window do
   @impl true
   def render(assigns) do
     ~HOB"""
-    <div class="flex flex-col w-full h-full items-center justify-center gap-4 bg-white">
+    <div class="flex flex-col w-full h-full items-center justify-center gap-4">
       <text class={["text-3xl font-semibold", @count < 0 && "text-red-600"]}>Count: {@count}</text>
       <div class="flex gap-2">
         <.button id="less" on_click={:less}>Less</.button>
@@ -117,13 +117,13 @@ Run the progressive examples from the repository:
 ```bash
 RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/01_hello_window.exs
 RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/02_events.exs
-RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/03_supervised_updates.exs
-RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/04_controlled_form.exs
-RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/05_multiple_windows.exs
+RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/03_timer.exs
+RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/04_form.exs
+RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/05_windows.exs
 ```
 
-These use `Hob.Application` and `Hob.View`. For a `Hob.Window`:
-`mix run apps/hob/examples/two_windows/run.exs`.
+For `Hob.Application` and `Hob.View` there are
+[examples](examples/with_views/README.md) too.
 
 ## Why Hob
 

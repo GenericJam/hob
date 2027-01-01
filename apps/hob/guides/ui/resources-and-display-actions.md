@@ -8,6 +8,49 @@ Hob transfers bounded facts rather than product policy. The framework does not
 infer MIME types, open dropped paths, upload attachments, traverse directories,
 or decide whether application code should trust a selected resource.
 
+## A window that takes a file
+
+```elixir
+defmodule MyApp.ImportWindow do
+  use Hob.Window, title: "Import", size: {420, 200}
+
+  import Hob.UI
+
+  @impl true
+  def mount(_args, _session, socket), do: {:ok, assign(socket, file: nil, error: nil)}
+
+  @impl true
+  def render(assigns) do
+    ~HOB"""
+    <div class="flex flex-col gap-4 p-4">
+      <div class="flex gap-2">
+        <.button id="choose" file_prompt="Choose a file" on_file={:picked}>Choose a file</.button>
+      </div>
+      <text :if={@file}>{@file.name}: {byte_size(@file.data)} bytes</text>
+      <text :if={@error} class="text-red-600">{@error}</text>
+    </div>
+    """
+  end
+
+  @impl true
+  def handle_info({:file, :picked, {:ok, file}}, socket) do
+    {:noreply, assign(socket, file: %{file | name: String.replace_invalid(file.name)}, error: nil)}
+  end
+
+  def handle_info({:file, :picked, :cancelled}, socket), do: {:noreply, socket}
+
+  def handle_info({:file, :picked, {:error, reason}}, socket) do
+    {:noreply, assign(socket, error: reason)}
+  end
+end
+```
+
+The window gets the file's name and its bytes, never a path. On Linux a name can hold any bytes, and what
+isn't UTF-8 is replaced here before it is shown.
+
+To open it: `Hob.Windows.open(windows, :import, MyApp.ImportWindow)`, as in
+[Your first application](first-application.html#a-window).
+
 ## Display-machine ownership
 
 Treat every external path as meaningful only on the display machine. Application
@@ -26,7 +69,7 @@ and emits bytes through the normal event path.
 
 ## Read a selected file
 
-`phx-file-read` on `button/1` opens the platform picker on the display machine,
+`on_file` on `button/1` opens the platform picker on the display machine,
 reads one selected file, and emits bytes rather than a path:
 
 ```elixir
@@ -35,32 +78,27 @@ reads one selected file, and emits bytes rather than a path:
   label="Choose image"
   file_prompt="Choose an image"
   file_max_bytes={25 * 1_024 * 1_024}
-  phx-file-read="image-selected"
+  on_file={:image_selected}
 />
 ```
 
-`file_max_bytes` defaults to 10 MiB and is bounded to `1..25 MiB`. The event
-value is one of:
+`file_max_bytes` defaults to 10 MiB and is bounded to `1..25 MiB`. One of these comes:
 
 ```elixir
-%{
-  operation_id: 42,
-  status: :selected,
-  name: "photo.png",
-  size: 12_345,
-  data: encoded_bytes
-}
+def handle_info({:file, :image_selected, {:ok, %{name: name, data: data}}}, socket),
+  do: {:noreply, import_image(socket, name, data)}
 
-%{operation_id: 42, status: :cancelled}
-%{operation_id: 42, status: :error, reason: "permission denied"}
+def handle_info({:file, :image_selected, :cancelled}, socket), do: {:noreply, socket}
+
+def handle_info({:file, :image_selected, {:error, reason}}, socket),
+  do: {:noreply, assign(socket, error: reason)}
 ```
 
-The stable operation ID distinguishes separate picker requests. `name` is the
-selected display-side basename, not an application-authoritative identity.
-Validate the bytes and format before using them.
+`name` is the file's name on the display machine, without its folder. Validate the bytes and the format
+before using them.
 
 If the button also declares clipboard and ordinary click events, clipboard
-operations run first, then the file read, then `phx-click`.
+operations run first, then the file read, then `on_click`.
 
 ## Read and write clipboard text
 
@@ -71,37 +109,35 @@ machine:
 <UI.button
   id="paste"
   label="Paste"
-  phx-clipboard-read="clipboard-read"
+  on_paste={:pasted}
 />
 ```
 
-The handler receives a canonical public payload:
+The window gets what was there:
 
 ```elixir
-def handle_event(
-      "clipboard-read",
-      %{value: %Hob.Transfer.Payload{text: text}},
-      assigns
-    ) do
-  {:noreply, %{assigns | pasted_text: text}}
-end
+def handle_info({:paste, :pasted, %{text: text, paths: paths}}, socket),
+  do: {:noreply, assign(socket, pasted_text: text, pasted_paths: paths)}
+
+def handle_info({:paste, :pasted, %{refused: :too_large}}, socket),
+  do: {:noreply, assign(socket, error: "That is too much to paste")}
 ```
 
 Clipboard text is valid UTF-8. A non-text or empty clipboard produces `text: nil`; arbitrary MIME
-bytes are not exposed. Files that were copied are in `external_paths` on macOS and Windows; macOS may give
-their names as `text` too. On Linux they come only as a text, if the file manager offers one. A text of more than 16 MiB isn't given: `refused` is `:too_large`, and
-the log says so.
-When `phx-click` is also present, the clipboard event is emitted first.
+bytes are not exposed. Files that were copied are in `paths` on macOS and Windows; macOS may give
+their names as `text` too. On Linux they come only as a text, if the file manager offers one. A text of more
+than 16 MiB isn't given: `refused` comes in its place, and the log says so.
+When `on_click` is also present, the clipboard event is emitted first.
 
 Write bounded text by pairing `clipboard_text` with
-`phx-clipboard-write`:
+`on_copy`:
 
 ```elixir
 <UI.button
   id="copy-css"
   label="Copy CSS"
   clipboard_text={@css}
-  phx-clipboard-write="css-copied"
+  on_copy={:css_copied}
 />
 ```
 
@@ -121,51 +157,38 @@ files:
 ```elixir
 <UI.drop_target
   id="attachments"
-  phx-drag-enter="attachments-entered"
-  phx-drag-move="attachments-moved"
-  phx-drag-leave="attachments-left"
-  phx-drop="attachments-dropped"
+  on_drag_enter={:attachments_entered}
+  on_drag_over={:attachments_moved}
+  on_drag_leave={:attachments_left}
+  on_drop={:attachments_dropped}
   class="p-6 border rounded-lg"
 >
   <text>Drop files here</text>
 </UI.drop_target>
 ```
 
-Handlers receive a normalized `Hob.Transfer.Event`:
+The window hears where they are, and which they are when they come and when they are dropped:
 
 ```elixir
-def handle_event(
-      "attachments-dropped",
-      %{value: %Hob.Transfer.Event{} = transfer},
-      assigns
-    ) do
-  paths = transfer.payload.external_paths
-  {:noreply, %{assigns | pending_display_paths: paths}}
-end
+def handle_info({:drag_enter, :attachments_entered, _info}, socket),
+  do: {:noreply, assign(socket, over: true)}
+
+def handle_info({:drag_over, :attachments_moved, %{x: _x, y: _y}}, socket), do: {:noreply, socket}
+
+def handle_info({:drag_leave, :attachments_left, _info}, socket),
+  do: {:noreply, assign(socket, over: false)}
+
+def handle_info({:drop, :attachments_dropped, %{paths: paths}}, socket),
+  do: {:noreply, assign(socket, over: false, pending: paths)}
+
+def handle_info({:drop, :attachments_dropped, %{refused: :too_large}}, socket),
+  do: {:noreply, assign(socket, over: false, error: "Those are too many files")}
 ```
 
-A transfer event contains:
+`:drag_enter` and `:drop` have the `paths`. `:drag_over` has the latest place without them, and of several
+that waited only the newest comes. `x` and `y` are template points.
 
-```elixir
-%Hob.Transfer.Event{
-  session_id: 42,
-  target_id: "attachments",
-  position: {320.0, 180.0},
-  coordinate_space: :template_points,
-  payload: %Hob.Transfer.Payload{
-    text: nil,
-    external_paths: ["/display/tmp/document.pdf"]
-  }
-}
-```
-
-`:drag_enter` and `:drop` include the bounded payload. `:drag_move` carries the
-latest position without repeating paths and may be display-side coalesced.
-`:drag_leave` terminates the session. The renderer-owned monotonic session ID
-prevents stale movement or leave events from being associated with a later
-drag.
-
-Payload bounds are:
+The bounds are:
 
 | Value | Bound |
 | --- | ---: |
@@ -176,8 +199,8 @@ Payload bounds are:
 Duplicate paths are removed in first-seen order. A path is a binary and needn't be UTF-8: a text shows it
 all the same, with `\uFFFD` for what isn't. On X11 it is byte for byte what the other program gave. macOS
 brings a name that is no valid text changed, Windows leaves it out, and a drag over Wayland isn't
-taken if the other program wrote one without escaping it. A drop of more than that brings no paths:
-the payload's `refused` is `:too_large`, no `:drag_enter` came before it, and the log names the target.
+taken if the other program wrote one without escaping it. A drop of more than that brings no paths but
+`refused: :too_large`, no `:drag_enter` came before it, and the log names the target.
 
 ## Dragging items within a window
 
@@ -190,13 +213,12 @@ the application decides what a drop means.
 <div
   id={"page-#{page.id}"}
   drag_id={page.id}
-  drag_label={drag_label(assigns, page)}
-  drag_image={thumbnail_resource_id(page)}
-  phx-click="page_clicked"
-  phx-item-drag-start="page_drag_started"
-  phx-item-drag-end="page_drag_ended"
-  phx-item-drag-over="page_drag_over"
-  phx-item-drop="page_dropped"
+  drag_label={page.title}
+  on_click={{:page, page.id}}
+  on_drag_start={:page_drag_started}
+  on_drag_end={:page_drag_ended}
+  on_drag_over={{:page_drag_over, page.id}}
+  on_drop={{:page_dropped, page.id}}
 >
   ...
 </div>
@@ -204,22 +226,113 @@ the application decides what a drop means.
 
 - `drag_id` makes the container draggable once the pointer moves a few pixels;
   a press without movement remains a click. The preview follows just below and
-  right of the pointer: `drag_label` is its text (default: the drag ID) and
-  `drag_image`, a raster resource id, shows that image (scaled to fit about
-  96 × 124 points) above it.
-- `phx-item-drag-start` and `phx-item-drag-end` are emitted on the source with
-  `value: [drag_id]`. The end event follows every drag, whether or not a target
-  accepted the drop, so applications can clear transient state.
-- A drop target needs a stable `id`. `phx-item-drag-over` is emitted when the
-  hovered target or half changes, and `phx-item-drop` when the pointer is
-  released over the target, both with `value: [drag_id, target_id, side]`.
-  `side` is `"before"` or `"after"`: the left/right half by default, or the
+  right of the pointer: `drag_label` is its text (default: the drag ID).
+- `on_drag_start` and `on_drag_end` go on the source and bring `%{drag_id: drag_id}`. The end
+  event follows every drag, whether or not a target accepted the drop, so applications can clear
+  transient state.
+- A drop target needs a stable `id`. `on_drag_over` is emitted when the
+  hovered target or half changes, and `on_drop` when the pointer is
+  released over the target, both with `%{drag_id: drag_id, side: side}`. The tag says which target it is.
+  `side` is `:before` or `:after`: the left/right half by default, or the
   top/bottom half with `drop_axis="vertical"`.
 
 Drags never leave their window. Test drop policy with
-`Hob.Test.item_drag(runtime, :item_drop, "page_dropped", ["page-2", "page-5", "before"])`.
+`Hob.Test.dispatch(window, {:drop, {:page_dropped, 5}, %{drag_id: "2", side: :before}})`.
 
-## Remote behavior
+## Images and raster resources
+
+`Hob.Image.decode/1` converts common encoded image bytes into a validated
+`Hob.Raster`. Decoding runs on a dirty CPU scheduler, and a large picture takes a while, so let a task do it:
+
+```elixir
+def handle_info({:file, :image_selected, {:ok, file}}, socket),
+  do: {:noreply, start_async(socket, :decode, fn -> Hob.Image.decode(file.data) end)}
+
+def handle_async(:decode, {:ok, {:ok, raster}}, socket), do: {:noreply, assign(socket, raster: raster)}
+def handle_async(:decode, _failed, socket), do: {:noreply, assign(socket, error: "Not a picture")}
+```
+
+```elixir
+<img raster={@raster} label="Preview" />
+```
+
+`label` provides the native accessibility name. The picture goes to the display with every tree the window
+renders, so show one in the size it is needed: `Hob.Image.decode_thumbnail/3` makes it smaller.
+
+### Panning and zooming a page or image
+
+`UI.pan_zoom` shows one content element (a scanned page, a photo) fitted to its
+bounds and lets the user pan it with the wheel, the trackpad or by dragging, and zoom
+it around the pointer with a pinch, with Ctrl or Cmd and the wheel, or with a
+double-click, which goes from the fitted view to actual size and back. Give it the
+content's own size; the view is the app's, so keep what `on_change` sends:
+
+```elixir
+<UI.pan_zoom id="page" label="Scanned page" class="w-full h-full"
+  content_width={@raster.width} content_height={@raster.height} fit="contain" fit_padding={16}
+  pan_x={@pan_x} pan_y={@pan_y} scale={@scale}
+  on_change={:page_view}>
+  <img raster={@raster} label="Page 1" class="w-full h-full" />
+</UI.pan_zoom>
+```
+
+```elixir
+def handle_info({:change, :page_view, [pan_x, pan_y, scale, zoom]}, socket),
+  do: {:noreply, assign(socket, pan_x: pan_x, pan_y: pan_y, scale: scale, zoom: zoom)}
+```
+
+`scale` is relative to the fitted view (`1.0` is fitted, and `min_scale` /
+`max_scale` bound it); `zoom` is the size on screen against the content's own (`1.0`
+is actual size), for a "150%" label. `fit` chooses the fitted view: `"contain"` (the
+whole content), `"scale_down"` (the same, never enlarged), `"width"` (a page read from
+its top) or `"none"` (actual size). Setting `pan_x: 0, pan_y: 0, scale: 1` fits it
+again, from a toolbar button or a saved view. The fitted view follows the viewport as
+the window resizes. With `Hob.Inspector` an agent zooms it with `pinch`, pans it with
+`scroll` and `drag`, and reads its view in the layout (the inspector guide's "Pan and
+zoom").
+
+## Deterministic testing
+
+Renderer-independent helpers exercise application policy without opening native
+pickers or touching the host clipboard:
+
+```elixir
+file_select(window, :image_selected, "fixture.png", encoded_png)
+file_cancel(window, :image_selected)
+dispatch(window, {:paste, :pasted, %{text: "Milk", paths: []}})
+dispatch(window, {:drop, :attachments_dropped, %{x: 20.0, y: 30.0, paths: ["/tmp/report.csv"]}})
+```
+
+Use renderer-independent tests for bounds, normalization, routing, and
+application decisions. Use desktop E2E for real clipboard, picker, and external
+drop behavior. Deterministic native tests may cover target layout and routing,
+but they do not establish operating-system transfer facts.
+
+See [Transfer payload internals](transfers.html) for the pinned native capability
+analysis, renderer session mechanics, remote capability enforcement, and
+intentionally deferred formats.
+
+## In a `Hob.View`
+
+The elements are the same. An event has another name, and the text in it comes to
+`handle_event(name, event, assigns)`. What `event.value` holds differs more here than elsewhere:
+
+| In a window | In a view | `event.value` |
+| --- | --- | --- |
+| `on_file={:image}` | `phx-file-read="image"` | `%{operation_id: id, status: :selected, name: name, size: size, data: data}`, or `status: :cancelled`, or `status: :error` with `reason` |
+| `on_paste={:pasted}` | `phx-clipboard-read="pasted"` | `%Hob.Transfer.Payload{}`, with `text`, `external_paths` and `refused` |
+| `on_copy={:copied}` | `phx-clipboard-write="copied"` | None |
+| `on_drag_enter`, `on_drag_over`, `on_drag_leave`, `on_drop` of `UI.drop_target` | `phx-drag-enter`, `phx-drag-move`, `phx-drag-leave`, `phx-drop` | `%Hob.Transfer.Event{}`, with `position` and the `payload` |
+| `on_drag_start`, `on_drag_end` | `phx-item-drag-start`, `phx-item-drag-end` | `[drag_id]` |
+| `on_drag_over`, `on_drop` | `phx-item-drag-over`, `phx-item-drop` | `[drag_id, target_id, side]`, with `side` `"before"` or `"after"` |
+| `on_change={:page_view}` of `UI.pan_zoom` | `phx-change="page_view"` | `[pan_x, pan_y, scale, zoom]` |
+
+The helpers of `Hob.Test` take the runtime and the name:
+`item_drag(runtime, :item_drop, "page_dropped", ["page-2", "page-5", "before"])`.
+
+What follows needs a `Hob.Runtime`. A `Hob.Window` can't show a `Hob.ResourceRef` yet.
+
+### Remote displays
 
 File reads, clipboard operations, and drops occur where the display runs. Remote
 paths are never rewritten as BEAM-host paths. Bounded bytes and canonical event
@@ -234,11 +347,9 @@ Applications should not branch their window or element topology based on where
 the display runs. Provide an ordinary controlled fallback when a display cannot
 perform an optional platform action.
 
-## Images and raster resources
+### Pictures the runtime keeps
 
-`Hob.Image.decode/1` converts common encoded image bytes into a validated
-`Hob.Raster`. Decoding runs on a dirty CPU scheduler; keep file access and
-larger workflows in supervised tasks:
+A picture that stays the same while the window is drawn many times is installed in the runtime once:
 
 ```elixir
 with {:ok, raster} <- Hob.Image.decode(encoded_bytes) do
@@ -246,14 +357,7 @@ with {:ok, raster} <- Hob.Image.decode(encoded_bytes) do
 end
 ```
 
-Render a one-off inline raster with:
-
-```elixir
-<img raster={raster} label="Preview" />
-```
-
-`label` provides the native accessibility name. For images retained across
-multiple view updates, install the raster once and render a reference:
+The view renders a reference to it:
 
 ```elixir
 <img raster={Hob.ResourceRef.new("preview", :raster)} label="Preview" />
@@ -269,39 +373,10 @@ either, a native display in the same runtime reports the image as a
 should be there but isn't shows in `Hob.Runtime.events(runtime)`; an open stream
 without a frame yet reports nothing, and remote displays don't forward the event.
 
-### Panning and zooming a page or image
+`drag_image` on an element with a `drag_id` is the id of such a picture: it is shown above the label while the
+element is dragged, scaled to fit about 96 × 124 points.
 
-`UI.pan_zoom` shows one content element (a scanned page, a photo) fitted to its
-bounds and lets the user pan it with the wheel, the trackpad or by dragging, and zoom
-it around the pointer with a pinch, with Ctrl or Cmd and the wheel, or with a
-double-click, which goes from the fitted view to actual size and back. Give it the
-content's own size; the view is the app's, so keep what `phx-change` sends:
-
-```elixir
-<UI.pan_zoom id="page" label="Scanned page" class="w-full h-full"
-  content_width={raster.width} content_height={raster.height} fit="contain" fit_padding={16}
-  pan_x={@pan_x} pan_y={@pan_y} scale={@scale}
-  phx-change="page_view">
-  <img raster={Hob.ResourceRef.new("page", :raster)} label="Page 1" class="w-full h-full" />
-</UI.pan_zoom>
-```
-
-```elixir
-def handle_event("page_view", %{value: [pan_x, pan_y, scale, zoom]}, assigns),
-  do: {:noreply, %{assigns | pan_x: pan_x, pan_y: pan_y, scale: scale, zoom: zoom}}
-```
-
-`scale` is relative to the fitted view (`1.0` is fitted, and `min_scale` /
-`max_scale` bound it); `zoom` is the size on screen against the content's own (`1.0`
-is actual size), for a "150%" label. `fit` chooses the fitted view: `"contain"` (the
-whole content), `"scale_down"` (the same, never enlarged), `"width"` (a page read from
-its top) or `"none"` (actual size). Setting `pan_x: 0, pan_y: 0, scale: 1` fits it
-again, from a toolbar button or a saved view. The fitted view follows the viewport as
-the window resizes. With `Hob.Inspector` an agent zooms it with `pinch`, pans it with
-`scroll` and `drag`, and reads its view in the layout (the inspector guide's "Pan and
-zoom").
-
-## Live video and camera frames
+### Live video and camera frames
 
 Frames that change many times a second (a webcam, a video, a live preview) go
 through a streamed resource instead of `put_resource/3`: no resource is replaced,
@@ -344,36 +419,3 @@ that opened it, or `owner: pid`) or until the runtime stops; the windows then dr
 without it. Opening an id that is streaming replaces the old stream. Displays
 without streams, such as `Hob.Test.Display` and remote displays, return
 `{:error, :unsupported}`.
-
-## Deterministic testing
-
-Renderer-independent helpers exercise application policy without opening native
-pickers or touching the host clipboard:
-
-```elixir
-file_select(runtime, "image-selected", "fixture.png", encoded_png)
-file_cancel(runtime, "image-selected")
-```
-
-Construct typed transfer values directly when testing drop policy:
-
-```elixir
-payload = Hob.Transfer.Payload.new(external_paths: ["/display/tmp/report.csv"])
-
-transfer = %Hob.Transfer.Event{
-  session_id: 17,
-  target_id: "attachments",
-  position: {20.0, 30.0},
-  coordinate_space: :template_points,
-  payload: payload
-}
-```
-
-Use renderer-independent tests for bounds, normalization, routing, and
-application decisions. Use desktop E2E for real clipboard, picker, and external
-drop behavior. Deterministic native tests may cover target layout and routing,
-but they do not establish operating-system transfer facts.
-
-See [Transfer payload internals](transfers.html) for the pinned native capability
-analysis, renderer session mechanics, remote capability enforcement, and
-intentionally deferred formats.
