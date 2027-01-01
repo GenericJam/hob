@@ -92,6 +92,15 @@ impl ChosenInMenu {
     }
 }
 
+/// Every item, whether it can be chosen or not.
+fn all_items(entries: &[Entry]) -> Box<dyn Iterator<Item = &Item> + '_> {
+    Box::new(entries.iter().flat_map(|entry| match entry {
+        Entry::Item(item) => Box::new(std::iter::once(item)),
+        Entry::Submenu(submenu) => all_items(&submenu.items),
+        _ => Box::new(std::iter::empty()) as Box<dyn Iterator<Item = &Item>>,
+    }))
+}
+
 /// The items that can be chosen: neither they nor a menu around them is disabled.
 fn items(menus: &[Menu]) -> Box<dyn Iterator<Item = &Item> + '_> {
     fn of(entries: &[Entry]) -> Box<dyn Iterator<Item = &Item> + '_> {
@@ -321,7 +330,11 @@ impl gpui::Global for Bound {}
 /// Shows `menus` in the system's menu bar.
 pub(crate) fn show_in_system(menus: &[Menu], cx: &mut gpui::App) {
     let bound = cx.default_global::<Bound>();
-    let new = items(menus)
+    // The disabled ones too: the system shows the key of an item only if there is a binding. Pressed, it
+    // does nothing (`ChosenInMenu::find`).
+    let new = menus
+        .iter()
+        .flat_map(|menu| all_items(&menu.items))
         .filter(|item| item.key.is_some())
         .filter(|item| {
             let id = (item.tag.clone(), item.key.clone(), item.does.clone());
@@ -435,7 +448,8 @@ mod tests {
             show_in_system(&menus(), cx);
             let bindings = |cx: &gpui::App| cx.key_bindings().borrow().bindings().count();
             let before = bindings(cx);
-            assert_eq!(before, 3);
+            // Also of the two that are off, for the system to show.
+            assert_eq!(before, 5);
             show_in_system(&menus(), cx);
             assert_eq!(bindings(cx), before);
         });
@@ -451,5 +465,11 @@ mod tests {
             ..quit
         };
         assert_eq!(old.find(&menus()), None);
+        let off = ChosenInMenu {
+            tag: "close".into(),
+            key: Some("primary-w".into()),
+            does: Some("close_window".into()),
+        };
+        assert_eq!(off.find(&menus()), None);
     }
 }
