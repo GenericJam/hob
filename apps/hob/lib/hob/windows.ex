@@ -366,6 +366,9 @@ defmodule Hob.Windows do
       (`c:Hob.Native.tool/3`).
     * `{:unhandled, event}` for a UI event no clause of `handle_info/2` matched.
 
+  And `{:hob_quit_ended, :open}` when a quit was called off, or `{:hob_quit_ended, :quit}` when every
+  window is closed and the function in `:on_quit` has run.
+
   An event with what was typed into a masked field is `{:masked, event}` in all of these: show no one
   its value (`t:Hob.Native.drained/0`). What went wrong in a step comes before the step, and what went
   wrong in `terminate/2` before the process ends. Nothing is redacted: keep it out of logs.
@@ -1030,6 +1033,7 @@ defmodule Hob.Windows do
   # It probably shows a question now.
   defp call_off(state, id) do
     if state.system_waits_until, do: state.native.quit_answer(:no)
+    tell_quit(state.observers, :open)
     state = %{state | quit: nil, system_waits_until: nil}
     move_focus(state, id) || state
   end
@@ -1056,10 +1060,12 @@ defmodule Hob.Windows do
   defp stop_if_closed(%{quit: {:closing, []}} = state) do
     # The answer to the system can end the VM at once. If the app stops by itself its end is the answer,
     # and what else the app has to save is saved.
-    answer =
-      if state.system_waits_until,
-        do: fn -> state.native.quit_answer(:yes) end,
-        else: fn -> :ok end
+    %{system_waits_until: until, native: native, observers: observers} = state
+
+    answer = fn ->
+      tell_quit(observers, :quit)
+      if until, do: native.quit_answer(:yes)
+    end
 
     cancel_timer(state.quit_patience)
     how = if state.on_quit == :stop and mix_env() == :test, do: :log, else: state.on_quit
@@ -1070,6 +1076,9 @@ defmodule Hob.Windows do
   end
 
   defp stop_if_closed(state), do: state
+
+  defp tell_quit(observers, outcome),
+    do: for(pid <- observers, do: send(pid, {:hob_quit_ended, outcome}))
 
   # A window that is gone counts as agreed.
   defp quit_without(%{quit: {:asking, %{id: id} = asked}} = state, id) do

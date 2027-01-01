@@ -109,7 +109,7 @@ is missing. `Hob.Test.Native` stands there, so nothing native is built or loaded
 | `focused(window)` | The element `focus/2` gave the focus |
 | `answer_dialog(window, tag, {:ok, paths})` | What the user does in the dialog of `open_files/3`, `open_folders/3` or `save_file/3`; also `:cancelled` |
 | `announced(window)` | What `announce/3` had screen readers say |
-| `quit_app(window)` | Quit in the menus: `:quit`, or `:open` if a window refused |
+| `quit_app(window)` | Quit in the menus: `:quit`, or `:open` if a window refused; with `by: :system` the end of the session |
 | `window!(window, name)` | Another window of the app, such as one a click has opened |
 
 What to know:

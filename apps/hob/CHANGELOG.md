@@ -22,7 +22,7 @@
   system's menu bar on a Mac. (#65)
 - While a dialog is open in a `Hob.Window`, its shortcuts and the menu items that send a click rest.
   `in_dialog: true` keeps one. (#65)
-- `Hob.Test` has `press_shortcut/2`, `focused/1` and `quit_app/1` for a `Hob.Window`, and `Hob.Inspector.menus/2` and
+- `Hob.Test` has `press_shortcut/2`, `focused/1` and `quit_app/2` for a `Hob.Window`, and `Hob.Inspector.menus/2` and
   `menu/3` take its menus. (#65)
 - The windows of `Hob.Window` are on the screen: `Hob.Native.GPUI` in `hob_native` shows them. A window
   stays on the screen while its process is restarted. What it can't do yet is refused by name. (#12)

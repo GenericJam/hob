@@ -79,9 +79,9 @@ defmodule Hob.Test.Native do
   end
 
   @doc false
-  # Asks the windows to quit as the system does at log-out, which is told the answer.
-  @spec quit(pid(), timeout()) :: {:yes | :no, [tuple()]}
-  def quit(screen, timeout), do: GenServer.call(screen, {:quit, timeout}, 2 * timeout)
+  # `message` is how `Hob.Windows` is asked to quit.
+  @spec quit(pid(), tuple(), timeout()) :: {:quit | :open, [tuple()]}
+  def quit(screen, message, timeout), do: GenServer.call(screen, {:quit, message}, timeout)
 
   @doc false
   @spec take_failures(pid()) :: [tuple()]
@@ -132,28 +132,17 @@ defmodule Hob.Test.Native do
   def displays, do: {:ok, []}
 
   @impl Hob.Native
-  def quit_answer(answer) do
-    _not_followed = ask({:quit_answer, answer})
-    :ok
-  end
+  def quit_answer(_answer), do: :ok
 
   @impl Hob.Native
   def close(window_id), do: ask({:close, window_id})
 
-  # Whoever has no screen comes after the coordinator has gone, and all windows with it. The app's
-  # `:on_quit` runs in a process that the coordinator has started for it.
+  # Whoever has no screen comes after the coordinator has gone, and all windows with it.
   defp ask(request) do
-    case Process.get(@key) || screen_of_parent() do
+    case Process.get(@key) do
       nil -> {:error, :unknown_window}
       screen -> GenServer.call(screen, request, :infinity)
     end
-  end
-
-  defp screen_of_parent do
-    with {:parent, parent} when is_pid(parent) <- Process.info(self(), :parent),
-         {:ok, screen} <- screen(parent),
-         do: screen,
-         else: (_none -> nil)
   end
 
   # ── GenServer ─────────────────────────────────────────────────────────────
@@ -204,14 +193,9 @@ defmodule Hob.Test.Native do
     end
   end
 
-  def handle_call({:quit, within_ms}, from, state) do
-    send(state.coordinator, {:hob_quit, :system, within_ms})
+  def handle_call({:quit, message}, from, state) do
+    send(state.coordinator, message)
     {:noreply, %{state | quitting: [from | state.quitting]}}
-  end
-
-  def handle_call({:quit_answer, answer}, _from, state) do
-    state = Enum.reduce(state.quitting, state, &answer(&2, &1, answer))
-    {:reply, :ok, %{state | quitting: []}}
   end
 
   def handle_call(:take_failures, _from, state),
@@ -308,6 +292,11 @@ defmodule Hob.Test.Native do
 
   def handle_info({:hob_window, id, _pid, went_wrong}, state),
     do: {:noreply, %{state | failures: [{id, went_wrong} | state.failures]}}
+
+  def handle_info({:hob_quit_ended, outcome}, state) do
+    state = Enum.reduce(state.quitting, state, &answer(&2, &1, outcome))
+    {:noreply, %{state | quitting: []}}
+  end
 
   def handle_info({:DOWN, _monitor, :process, pid, _reason}, %{coordinator: pid} = state),
     do: {:stop, :normal, state}

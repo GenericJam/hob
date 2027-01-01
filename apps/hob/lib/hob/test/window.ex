@@ -383,12 +383,20 @@ defmodule Hob.Test.Window do
   defp answer?(answer, _dialog), do: answer == :cancelled
 
   @doc false
-  @spec quit(t()) :: :quit | :open
-  def quit(window) do
+  @spec quit(t(), :user | :system) :: :quit | :open
+  def quit(window, by) do
     info!(window)
-    {answer, failures} = Native.quit(screen!(window.windows), 2 * @timeout)
+
+    message =
+      case by do
+        :user -> {:hob_quit, :user}
+        :system -> {:hob_quit, :system, 2 * @timeout}
+      end
+
+    # Longer than windows have to answer and then to close.
+    {outcome, failures} = Native.quit(screen!(window.windows), message, 4 * @timeout)
     raise_first!(failures, window.name)
-    if answer == :yes, do: :quit, else: :open
+    outcome
   end
 
   # ── Waiting ───────────────────────────────────────────────────────────────
