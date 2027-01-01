@@ -20,8 +20,9 @@ pub(crate) enum Quit {
 /// What nobody was there to hear: `Hob.Windows` is being restarted.
 static UNHEARD: Mutex<Option<Quit>> = Mutex::new(None);
 
-/// Tells `Hob.Windows`, or keeps it for the next one. From the thread that draws.
-pub(crate) fn tell(quit: Quit) {
+/// Tells `Hob.Windows`, or keeps it for the next one. Returns whether it was told. From the thread
+/// that draws.
+pub(crate) fn tell(quit: Quit) -> bool {
     let heard = window_process::follower().is_some_and(|process| {
         OwnedEnv::new()
             .send_and_clear(&process, |env| message(quit, env))
@@ -30,6 +31,7 @@ pub(crate) fn tell(quit: Quit) {
     if !heard {
         *lock() = Some(quit);
     }
+    heard
 }
 
 /// `process` is the new `Hob.Windows`. From its own call, whose environment is `env`.
@@ -96,29 +98,46 @@ pub(crate) mod system {
         Later = 2,
     }
 
+    /// AppKit's wait for a reply. There is one at a time, from its beginning until the reply has
+    /// been sent, so no reply can go to another.
     struct Wait {
         /// Counts the waits, so that the end of one's time doesn't end the next.
         number: usize,
-        /// AppKit waits for a reply.
-        waiting: bool,
+        state: State,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum State {
+        Nothing,
+        Waiting,
+        /// The reply is on its way to the main thread.
+        Answered,
     }
 
     static WAIT: Mutex<Wait> = Mutex::new(Wait {
         number: 0,
-        waiting: false,
+        state: State::Nothing,
     });
 
     impl Wait {
-        fn begin(&mut self) -> usize {
+        /// The number of the new one, or `None` while there is one.
+        fn begin(&mut self) -> Option<usize> {
+            if self.state != State::Nothing {
+                return None;
+            }
             self.number += 1;
-            self.waiting = true;
-            self.number
+            self.state = State::Waiting;
+            Some(self.number)
         }
 
-        /// Whether there was one to end: each gets one reply. `number` is the one meant, if not any.
-        fn end(&mut self, number: Option<usize>) -> bool {
+        /// Whether a reply is to be sent: each wait gets one. `number` is the one meant, if not any.
+        fn answer(&mut self, number: Option<usize>) -> bool {
             let meant = number.is_none_or(|number| number == self.number);
-            meant && std::mem::take(&mut self.waiting)
+            let waiting = meant && self.state == State::Waiting;
+            if waiting {
+                self.state = State::Answered;
+            }
+            waiting
         }
     }
 
@@ -126,14 +145,34 @@ pub(crate) mod system {
         WAIT.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// `asked`: whether there is a `Hob.Windows` to ask. An app without one quits at once. After
-    /// Quit the app ends by itself, so AppKit needn't wait for it.
-    fn reply(asked: bool, session_ends: bool) -> Reply {
-        match (asked, session_ends) {
-            (false, _) => Reply::Now,
-            (true, false) => Reply::Cancel,
-            (true, true) => Reply::Later,
+    extern "C" fn should_terminate(_delegate: &Object, _: Sel, _app: *mut Object) -> usize {
+        let reply = if window_process::follower().is_some() {
+            ask(session_ends())
+        } else {
+            // An app without `Hob.Windows`.
+            Reply::Now
+        };
+        reply as usize
+    }
+
+    fn ask(session_ends: bool) -> Reply {
+        // One that is asked to quit while it is being asked goes on with that.
+        if wait().state != State::Nothing {
+            return Reply::Cancel;
         }
+        // After Quit the app ends by itself, so AppKit needn't wait. But if `Hob.Windows` is dead, and
+        // maybe for good, only AppKit can end it: then it waits for the next one, and not for ever.
+        if !session_ends && tell(Quit::User) {
+            return Reply::Cancel;
+        }
+        let Some(number) = wait().begin() else {
+            return Reply::Cancel;
+        };
+        on_main_thread_after(PATIENCE, number);
+        tell(Quit::System {
+            until: Instant::now() + PATIENCE,
+        });
+        Reply::Later
     }
 
     /// From the main thread, once GPUI has set its delegate.
@@ -159,22 +198,6 @@ pub(crate) mod system {
         }
     }
 
-    extern "C" fn should_terminate(_delegate: &Object, _: Sel, _app: *mut Object) -> usize {
-        let reply = reply(window_process::follower().is_some(), session_ends());
-        match reply {
-            Reply::Now => {}
-            Reply::Cancel => tell(Quit::User),
-            Reply::Later => {
-                let number = wait().begin();
-                on_main_thread_after(PATIENCE, number);
-                tell(Quit::System {
-                    until: Instant::now() + PATIENCE,
-                });
-            }
-        }
-        reply as usize
-    }
-
     /// Whether AppKit is handling the event with which the session ends.
     fn session_ends() -> bool {
         // SAFETY: both messages return an object or nil, and nil takes any message.
@@ -188,7 +211,7 @@ pub(crate) mod system {
     }
 
     pub(super) fn answer(yes: bool) {
-        if wait().end(None) {
+        if wait().answer(None) {
             on_main_thread(yes);
         }
     }
@@ -196,11 +219,11 @@ pub(crate) mod system {
     /// Says yes if AppKit still waits: the VM has halted, which is the yes of an app with
     /// `on_quit: :stop`. Returns whether it did. The process ends then, and the loop doesn't return.
     pub(crate) fn halted() -> bool {
-        let waited = wait().end(None);
-        if waited {
+        let mut wait = wait();
+        if wait.answer(None) {
             on_main_thread(true);
         }
-        waited
+        wait.state == State::Answered
     }
 
     // libdispatch, in every process on macOS. AppKit waits in a loop of its own, which serves the
@@ -231,7 +254,7 @@ pub(crate) mod system {
 
     fn on_main_thread_after(time: Duration, number: usize) {
         extern "C" fn work(number: *mut c_void) {
-            if wait().end(Some(number.addr())) {
+            if wait().answer(Some(number.addr())) {
                 send_reply(true);
             }
         }
@@ -248,6 +271,8 @@ pub(crate) mod system {
     }
 
     fn send_reply(yes: bool) {
+        // Before the reply: AppKit may end the process in it, or ask again right after.
+        wait().state = State::Nothing;
         // SAFETY: on the main thread, and only while AppKit waits for it (`Wait`).
         unsafe {
             let app: *mut Object = msg_send![class!(NSApplication), sharedApplication];
@@ -261,27 +286,23 @@ pub(crate) mod system {
         use super::*;
 
         #[test]
-        fn only_the_end_of_the_session_is_held_back_and_only_with_windows_to_ask() {
-            assert_eq!(reply(false, true), Reply::Now);
-            assert_eq!(reply(false, false), Reply::Now);
-            assert_eq!(reply(true, false), Reply::Cancel);
-            assert_eq!(reply(true, true), Reply::Later);
-        }
-
-        #[test]
-        fn each_wait_gets_one_reply_and_an_old_ones_time_does_not_end_the_next() {
+        fn each_wait_gets_one_reply_and_the_next_begins_once_it_is_sent() {
             let mut wait = Wait {
                 number: 0,
-                waiting: false,
+                state: State::Nothing,
             };
-            assert!(!wait.end(None));
+            assert!(!wait.answer(None));
             let first = wait.begin();
-            assert!(wait.end(None));
-            assert!(!wait.end(Some(first)));
+            assert!(first.is_some());
+            assert_eq!(wait.begin(), None);
+            assert!(wait.answer(None));
+            assert!(!wait.answer(first));
+            // The reply isn't sent yet.
+            assert_eq!(wait.begin(), None);
+            wait.state = State::Nothing;
             let second = wait.begin();
-            assert!(!wait.end(Some(first)));
-            assert!(wait.end(Some(second)));
-            assert!(!wait.end(None));
+            assert!(!wait.answer(first));
+            assert!(wait.answer(second));
         }
     }
 }

@@ -17,6 +17,9 @@
   the app ends unsaved.
 - **When the VM halts while macOS waits, hob says yes then.** It waits in a loop that `stop:` doesn't end, and
   the halt would wait 5 seconds for it in vain. Everything in the app has stopped by then.
+- **If `Hob.Windows` is dead, the Dock's Quit waits as a log-out does.** The next one is asked, and with
+  none the app ends after the 30 seconds. Else an app whose windows are gone for good couldn't be quit.
+- **While macOS waits, another quit is told no.** The first goes on, and its reply can't go to the second.
 - **An app without `Hob.Windows` quits at once,** as before.
 
 Turned down:

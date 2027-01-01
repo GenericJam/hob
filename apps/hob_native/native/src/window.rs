@@ -2558,7 +2558,9 @@ fn handle_window_command(
                     }
                 }
                 // An app without a window can still be quit.
-                None if chosen.quits() => crate::quitting::tell(crate::quitting::Quit::User),
+                None if chosen.quits() => {
+                    crate::quitting::tell(crate::quitting::Quit::User);
+                }
                 None => {}
             }
         }
