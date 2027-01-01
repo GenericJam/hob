@@ -10,6 +10,19 @@ use smol::stream::StreamExt;
 
 use gpui::{BackgroundExecutor, Task, WindowAppearance};
 
+// HOB PATCH: whether the desktop was asked if it is dark and hasn't answered yet, so that hob can
+// open its first window with the right colours. No answer to come counts as one.
+static APPEARANCE_PENDING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+pub fn appearance_pending() -> bool {
+    APPEARANCE_PENDING.load(std::sync::atomic::Ordering::Acquire)
+}
+
+fn set_appearance_pending(pending: bool) {
+    APPEARANCE_PENDING.store(pending, std::sync::atomic::Ordering::Release);
+}
+
 pub enum Event {
     WindowAppearance(WindowAppearance),
     #[cfg_attr(feature = "x11", allow(dead_code))]
@@ -33,6 +46,8 @@ pub struct XDPEventSource {
 impl XDPEventSource {
     pub fn new(executor: &BackgroundExecutor) -> Self {
         let (sender, channel) = calloop::channel::channel();
+        // HOB PATCH: see `appearance_pending`.
+        set_appearance_pending(true);
         let listener = executor.spawn(async move {
             if let Err(error) = listen(sender).await {
                 log::debug!("stopped listening to desktop portal settings: {error:#}");
@@ -52,6 +67,9 @@ async fn listen(sender: Sender<Event>) -> anyhow::Result<()> {
         sender.send(Event::WindowAppearance(
             window_appearance_from_color_scheme(initial_appearance),
         ))?;
+    } else {
+        // HOB PATCH: see `appearance_pending`.
+        set_appearance_pending(false);
     }
     if let Ok(initial_theme) = settings
         .read::<String>("org.gnome.desktop.interface", "cursor-theme")
@@ -176,10 +194,16 @@ impl EventSource for XDPEventSource {
     where
         F: FnMut(Self::Event, &mut Self::Metadata) -> Self::Ret,
     {
-        self.channel.process_events(readiness, token, |evt, _| {
-            if let calloop::channel::Event::Msg(msg) = evt {
-                (callback)(msg, &mut ())
+        // HOB PATCH: see `appearance_pending`. Only once the client has taken it.
+        self.channel.process_events(readiness, token, |evt, _| match evt {
+            calloop::channel::Event::Msg(msg) => {
+                let appearance = matches!(msg, Event::WindowAppearance(_));
+                (callback)(msg, &mut ());
+                if appearance {
+                    set_appearance_pending(false);
+                }
             }
+            calloop::channel::Event::Closed => set_appearance_pending(false),
         })?;
 
         Ok(PostAction::Continue)

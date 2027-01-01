@@ -3,6 +3,8 @@ defmodule Hob.Window.ServerTest do
 
   import ExUnit.CaptureLog
 
+  import Hob.Menu, only: [item: 3, submenu: 2]
+
   alias Hob.Element
   alias Hob.Event.Tag
   alias Hob.Menu
@@ -71,7 +73,7 @@ defmodule Hob.Window.ServerTest do
           assert_receive {:hob_fake, :update, ^id, %{tree: %{children: [_only]}}, 1}
         end)
 
-      assert log =~ "render/1 or menus/1 failed"
+      assert log =~ "render/1, menus/1 or shortcuts/1 failed"
       assert assigns(windows).ids == ["a"]
     end
 
@@ -97,7 +99,7 @@ defmodule Hob.Window.ServerTest do
           assert_receive {:hob_fake, :update, ^id, _frame, 1}
         end)
 
-      assert log =~ "render/1 or menus/1 failed"
+      assert log =~ "render/1, menus/1 or shortcuts/1 failed"
       assert log =~ "@titel"
       assert log =~ "Did you mean @title?"
       refute log =~ @secret
@@ -333,6 +335,87 @@ defmodule Hob.Window.ServerTest do
                trace_of(pid)
     end
 
+    test "an element gets the focus after the tree it is in", %{windows: windows} do
+      {id, pid} = open(windows, Scripted, %{count: 0})
+      Fake.click(id, &(&1 |> Socket.focus("field") |> count()))
+      assert_receive {:hob_fake, :focus_element, ^id, "field"}
+      assert assigns(windows).count == 1
+
+      assert [{:update, %{tree: %{count: 1}}, 1}, {:focus_element, "field"}] =
+               id |> Fake.log() |> Enum.take(-2)
+
+      log =
+        capture_log(fn ->
+          Fake.push(id, {:window, :focus_missed, "field"})
+          assert assigns(windows).count == 1
+        end)
+
+      assert log =~ ~s(asked for the focus for "field")
+      assert Windows.whereis(windows, :main) == pid
+    end
+
+    test "a disabled field doesn't get the focus, and the log says so", %{windows: windows} do
+      field = &%Element{type: :ui_input, attrs: [id: &1, label: &1, value: "", disabled: &2]}
+
+      render = fn _assigns ->
+        %Element{type: :div, children: [field.("on", false), field.("off", true)]}
+      end
+
+      {id, _pid} = open(windows, Scripted, %{render: render})
+
+      log =
+        capture_log(fn ->
+          Fake.click(id, &(&1 |> Socket.focus("off") |> Socket.focus("on")))
+          assert_receive {:hob_fake, :focus_element, ^id, "on"}
+        end)
+
+      refute_received {:hob_fake, :focus_element, ^id, "off"}
+      assert log =~ ~s(asked for the focus for "off")
+    end
+
+    test "behind an open dialog the shortcuts and the items that are a click rest", %{
+      windows: windows
+    } do
+      render = fn assigns ->
+        content = %Element{type: :ui_dialog_content, children: ["Really?"]}
+        attrs = [id: "ask", title: "Delete", open: assigns.asking]
+        dialog = %Element{type: :ui_dialog, attrs: attrs, children: [content]}
+        %Element{type: :div, children: [%Element{type: :div, children: [dialog]}]}
+      end
+
+      items = [
+        item("Save", :save, key: "primary-s"),
+        submenu("More", [item("Print", :print, []), item("Yes", :yes, in_dialog: true)]),
+        item("Take", :take, os_action: :copy)
+      ]
+
+      shortcuts = [{"delete", :trash, priority: :window}, {"y", :yes, in_dialog: true}]
+
+      {id, _pid} =
+        open(windows, Scripted, %{
+          asking: false,
+          render: render,
+          menus: fn _assigns -> [{"File", items}] end,
+          shortcuts: fn _assigns -> shortcuts end
+        })
+
+      chosen = fn frame ->
+        tags = frame.menus |> Hob.Menu.enabled_items() |> Enum.map(& &1.tag)
+
+        {Enum.map(frame.shortcuts, & &1.tag),
+         Enum.filter(tags, &(&1 in ~w(save print yes take)a))}
+      end
+
+      for {asking, rest} <- [
+            {true, {[:yes], [:yes, :take]}},
+            {false, {[:trash, :yes], [:save, :print, :yes, :take]}}
+          ] do
+        Fake.click(id, &Socket.assign(&1, :asking, asking))
+        assert_receive {:hob_fake, :update, ^id, frame, _drained}
+        assert chosen.(frame) == rest
+      end
+    end
+
     test "a drain that fails restarts the window, which would hear nothing more", %{
       windows: windows
     } do
@@ -375,9 +458,9 @@ defmodule Hob.Window.ServerTest do
     end
 
     @tag :production
-    test "in render/1 or menus/1 keeps the state and leaks nothing", %{windows: windows} do
-      for callback <- [:render, :menus] do
-        fun = fn assigns -> if assigns.bad, do: raise(assigns.secret), else: :fine end
+    test "in what describes the window keeps the state and leaks nothing", %{windows: windows} do
+      for callback <- [:render, :menus, :shortcuts] do
+        fun = fn assigns -> if assigns.bad, do: raise(assigns.secret), else: [] end
         args = %{callback => fun, bad: false, secret: @secret}
         {:ok, id, _pid} = Windows.open(windows, callback, Scripted, args)
 
@@ -387,7 +470,7 @@ defmodule Hob.Window.ServerTest do
             await_drained(windows, id)
           end)
 
-        assert log =~ "render/1 or menus/1 failed; keeping the state before it"
+        assert log =~ "render/1, menus/1 or shortcuts/1 failed; keeping the state before it"
         refute log =~ @secret
         assert %{bad: false} = Enum.find(Windows.list(windows), &(&1.id == id)).assigns
       end
@@ -577,6 +660,38 @@ defmodule Hob.Window.ServerTest do
     end
   end
 
+  describe "shortcuts" do
+    test "follow the assigns, and a change of nothing else is a frame", %{windows: windows} do
+      shortcuts = &if &1.asking, do: [{"y", {:answer, true}}], else: []
+      args = %{shortcuts: shortcuts, asking: false, render: fn _assigns -> :same end}
+      {id, _pid} = open(windows, Scripted, args)
+      assert_received {:hob_fake, :open, ^id, %{shortcuts: []}, 0}
+
+      Fake.click(id, &Socket.assign(&1, :asking, true))
+
+      assert_receive {:hob_fake, :update, ^id, %{tree: :same, shortcuts: [shortcut]}, 1}
+      assert %{key: "y", tag: {:answer, true}} = shortcut
+    end
+
+    test "give way to a menu item, also one that comes later", %{windows: windows} do
+      menus = &if &1.menu, do: [{"File", [Menu.item("Save", :save, key: "f5")]}], else: []
+      args = %{menus: menus, menu: false, shortcuts: fn _assigns -> [{"f5", :refresh}] end}
+      {id, _pid} = open(windows, Scripted, args)
+      assert_received {:hob_fake, :open, ^id, %{shortcuts: [%{tag: :refresh}]}, 0}
+
+      log =
+        capture_log(fn ->
+          Fake.click(id, &Socket.assign(&1, :menu, true))
+          assert_receive {:hob_fake, :update, ^id, %{shortcuts: [], menus: [_ | _]}, 1}
+          Fake.click(id, &Socket.assign(&1, :other, 1))
+          await_drained(windows, id)
+        end)
+
+      said = "has a problem in shortcuts/1: shortcut_taken, at 0 counted from 0."
+      assert [_before, _after] = String.split(log, said)
+    end
+  end
+
   describe "menus" do
     @reader_problem "SECRET-LABEL"
 
@@ -637,7 +752,7 @@ defmodule Hob.Window.ServerTest do
     test "whose reader fails keep the ones before" do
       {windows, id} = reading(dev_warnings: false)
       log = capture_log(fn -> describe_menus(windows, id, @reader_problem) end)
-      assert log =~ "render/1 or menus/1 failed"
+      assert log =~ "render/1, menus/1 or shortcuts/1 failed"
       refute log =~ @reader_problem
     end
 

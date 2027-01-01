@@ -112,6 +112,10 @@ pub enum PopupMenuItem {
         danger: bool,
         is_link: bool,
         action: Option<Box<dyn Action>>,
+        // HOB PATCH: a shortcut to show that is no binding of the keymap, and the letter that
+        // chooses the item, with the byte in the label where it is.
+        key: Option<gpui::Keystroke>,
+        letter: Option<(usize, SharedString)>,
         // For link item
         handler: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
     },
@@ -132,6 +136,8 @@ pub enum PopupMenuItem {
         icon: Option<Icon>,
         label: SharedString,
         disabled: bool,
+        // HOB PATCH: as for an item.
+        letter: Option<(usize, SharedString)>,
         menu: Entity<PopupMenu>,
     },
 }
@@ -149,6 +155,9 @@ impl PopupMenuItem {
             danger: false,
             action: None,
             is_link: false,
+            // HOB PATCH: see `PopupMenuItem::Item`.
+            key: None,
+            letter: None,
             handler: None,
         }
     }
@@ -178,7 +187,36 @@ impl PopupMenuItem {
             icon: None,
             label: label.into(),
             disabled: false,
+            // HOB PATCH: see `PopupMenuItem::Submenu`.
+            letter: None,
             menu,
+        }
+    }
+
+    // HOB PATCH: shows `key` beside the item. Pressing it is for the app to handle.
+    pub fn shows_key(mut self, shown: gpui::Keystroke) -> Self {
+        if let PopupMenuItem::Item { key, .. } = &mut self {
+            *key = Some(shown);
+        }
+        self
+    }
+
+    // HOB PATCH: typing `letter` chooses the item. It is at byte `at` of the label, and underlined.
+    pub fn letter(mut self, at: usize, chosen_by: impl Into<SharedString>) -> Self {
+        if let PopupMenuItem::Item { letter, .. } | PopupMenuItem::Submenu { letter, .. } = &mut self {
+            *letter = Some((at, chosen_by.into()));
+        }
+        self
+    }
+
+    // HOB PATCH: see `letter`.
+    fn chosen_by(&self, typed: &str) -> bool {
+        match self {
+            PopupMenuItem::Item { letter, disabled: false, .. }
+            | PopupMenuItem::Submenu { letter, disabled: false, .. } => {
+                letter.as_ref().is_some_and(|(_at, letter)| letter.as_ref() == typed)
+            }
+            _ => false,
         }
     }
 
@@ -326,6 +364,9 @@ impl PopupMenuItem {
             danger: false,
             action: None,
             is_link: true,
+            // HOB PATCH: see `PopupMenuItem::Item`.
+            key: None,
+            letter: None,
             handler: Some(Rc::new(move |_, _, cx| cx.open_url(&href))),
         }
     }
@@ -915,6 +956,14 @@ impl PopupMenu {
         self
     }
 
+    // HOB PATCH: changes the item added last, as the one `submenu` made.
+    pub fn change_last(mut self, change: impl FnOnce(PopupMenuItem) -> PopupMenuItem) -> Self {
+        if let Some(item) = self.menu_items.pop() {
+            self.menu_items.push(change(item));
+        }
+        self
+    }
+
     /// Replace all menu items by re-running a builder on this menu, keeping its
     /// identity (focus, parent menu, layer priority).
     ///
@@ -1032,6 +1081,22 @@ impl PopupMenu {
         }
 
         None
+    }
+
+    // HOB PATCH: for the menu bar, opened with the keyboard.
+    pub(super) fn highlight_first(&mut self, cx: &mut Context<Self>) {
+        let first = self.clickable_menu_items().next().map(|(ix, _)| ix);
+        if let Some(ix) = first {
+            self.set_selected_index(ix, cx);
+        }
+    }
+
+    // HOB PATCH: for the menu bar. Also of a submenu that isn't drawn yet.
+    pub(super) fn submenu_has_focus(&self, window: &Window, cx: &App) -> bool {
+        self.active_submenu().is_some_and(|submenu| {
+            let submenu = submenu.read(cx);
+            submenu.focus_handle.is_focused(window) || submenu.submenu_has_focus(window, cx)
+        })
     }
 
     pub fn is_empty(&self) -> bool {
@@ -1277,6 +1342,17 @@ impl PopupMenu {
             return;
         }
 
+        // HOB PATCH: the letter of an item chooses it at once, as in the menus of Windows and Linux.
+        if self.typed_prefix.is_empty() {
+            let typed = text.to_lowercase();
+            if let Some(ix) = self.menu_items.iter().position(|item| item.chosen_by(&typed)) {
+                cx.stop_propagation();
+                self.set_selected_index(ix, cx);
+                self.activate(&ClickEvent::default(), window, cx);
+                return;
+            }
+        }
+
         self.typed_prefix.push_str(&text.to_lowercase());
         self._type_select_timeout = Some(cx.spawn(async move |menu, cx| {
             cx.background_executor().timer(TYPE_SELECT_TIMEOUT).await;
@@ -1322,6 +1398,11 @@ impl PopupMenu {
 
         if let Some(ix) = found {
             self.set_selected_index(ix, cx);
+            cx.stop_propagation();
+        }
+        // HOB PATCH: what is typed in a submenu is not for the menu around it, which could have an item
+        // with that letter.
+        if self.parent_menu.is_some() {
             cx.stop_propagation();
         }
     }
@@ -1589,12 +1670,8 @@ impl PopupMenu {
         .flatten()
         .find_map(|handle| Kbd::binding_for_action_in(action.as_ref(), handle, window))
         .or_else(|| Kbd::global_binding_for_action(action.as_ref(), window))
-        .map(|this| {
-            this.p_0()
-                .flex_nowrap()
-                .border_0()
-                .bg(gpui::transparent_white())
-        })
+        // HOB PATCH: a function of its own, for `shows_key` too.
+        .map(plain_kbd)
     }
 
     fn render_icon(
@@ -1789,11 +1866,18 @@ impl PopupMenu {
                 disabled,
                 is_link,
                 danger,
+                // HOB PATCH: see `shows_key` and `letter`.
+                key: shown_key,
+                letter,
                 ..
             } => {
                 let show_link_icon = *is_link && self.external_link_icon;
                 let action = action.as_ref().map(|action| action.boxed_clone());
-                let key = self.render_key_binding(action, window, cx);
+                // HOB PATCH: `shows_key`.
+                let key = match shown_key {
+                    Some(key) => Some(plain_kbd(Kbd::new(key.clone()))),
+                    None => self.render_key_binding(action, window, cx),
+                };
                 let danger_text = danger_text_color(*danger, *disabled, cx.theme());
                 let icon = icon.clone().map(|icon| match danger_text {
                     Some(color) => icon.text_color(color),
@@ -1832,7 +1916,8 @@ impl PopupMenu {
                                     .overflow_hidden()
                                     .whitespace_nowrap()
                                     .text_ellipsis()
-                                    .child(label.clone()),
+                                    // HOB PATCH: `letter`.
+                                    .child(underlined(label, letter.as_ref())),
                             )
                         })
                         .children(right_check_icon)
@@ -1869,6 +1954,8 @@ impl PopupMenu {
                 label,
                 menu,
                 disabled,
+                // HOB PATCH: `letter`.
+                letter,
             } => this
                 .when(!disabled, |this| {
                     this.on_click(cx.listener(move |this, event, window, cx| {
@@ -1910,7 +1997,8 @@ impl PopupMenu {
                                         .overflow_hidden()
                                         .whitespace_nowrap()
                                         .text_ellipsis()
-                                        .child(label.clone()),
+                                        // HOB PATCH: `letter`.
+                                        .child(underlined(label, letter.as_ref())),
                                 )
                                 .child(
                                     Icon::new(if LayoutDirection::global(cx).is_rtl() {
@@ -1981,6 +2069,39 @@ impl PopupMenu {
                     )
                 }),
         }
+    }
+}
+
+// HOB PATCH: moved out of `render_key_binding`.
+fn plain_kbd(kbd: Kbd) -> Kbd {
+    kbd.p_0()
+        .flex_nowrap()
+        .border_0()
+        .bg(gpui::transparent_white())
+}
+
+// HOB PATCH: `label` with the letter that chooses it underlined (`PopupMenuItem::letter`).
+pub(super) fn underlined(
+    label: &SharedString,
+    letter: Option<&(usize, SharedString)>,
+) -> gpui::StyledText {
+    let text = gpui::StyledText::new(label.clone());
+    let range = letter.and_then(|(at, _letter)| {
+        let length = label.get(*at..)?.chars().next()?.len_utf8();
+        Some(*at..at + length)
+    });
+    match range {
+        Some(range) => text.with_highlights([(
+            range,
+            gpui::HighlightStyle {
+                underline: Some(gpui::UnderlineStyle {
+                    thickness: px(1.),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        )]),
+        None => text,
     }
 }
 

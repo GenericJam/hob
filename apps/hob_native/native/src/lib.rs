@@ -81,6 +81,12 @@ mod perf;
 #[cfg(feature = "real-gpui")]
 use perf::frame_times_impl;
 #[cfg(feature = "real-gpui")]
+mod menus;
+#[cfg(feature = "real-gpui")]
+mod quitting;
+#[cfg(feature = "real-gpui")]
+use quitting::window_process_quit_answer_impl;
+#[cfg(feature = "real-gpui")]
 mod record;
 #[cfg(feature = "real-gpui")]
 use record::observe_input_impl;
@@ -187,7 +193,11 @@ mod nif;
 #[cfg(feature = "real-gpui")]
 mod window;
 #[cfg(feature = "real-gpui")]
+mod window_place;
+#[cfg(feature = "real-gpui")]
 mod window_process;
+#[cfg(all(feature = "real-gpui", target_os = "linux"))]
+mod x11;
 
 #[cfg(feature = "real-gpui")]
 use element::*;
@@ -198,10 +208,11 @@ use window::*;
 use window_codec::*;
 #[cfg(feature = "real-gpui")]
 use window_process::{
-    window_process_close_impl, window_process_drain_impl, window_process_dropped_impl,
-    window_process_focus_impl, window_process_follow_focus_impl, window_process_generation_impl,
-    window_process_keep_impl, window_process_open_impl, window_process_runtime_impl,
-    window_process_ui_scale_impl, window_process_update_impl,
+    window_process_close_impl, window_process_displays_impl, window_process_drain_impl,
+    window_process_dropped_impl, window_process_focus_element_impl, window_process_focus_impl,
+    window_process_follow_focus_impl, window_process_generation_impl, window_process_keep_impl,
+    window_process_open_impl, window_process_runtime_impl, window_process_ui_scale_impl,
+    window_process_update_impl,
 };
 
 fn load(env: Env, _load_info: Term) -> bool {

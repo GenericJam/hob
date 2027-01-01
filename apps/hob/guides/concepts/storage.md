@@ -111,8 +111,8 @@ setting changes, and reads it again.
 
 ## Where a window was
 
-hob can't yet tell an app which displays there are, or open a window at a place. So today only the
-size is of use, for a window's `size`; the rest is ready for when it can.
+A `Hob.Window` does all of this when it is opened with `remember: :main`. An app on `Hob.Runtime`
+can't open a window at a place, so for it only the size is of use. By hand it goes like this:
 
 ```elixir
 placement = %Hob.WindowPlacement{x: 100, y: 80, width: 1024, height: 768, display: display}
@@ -120,6 +120,9 @@ placement = %Hob.WindowPlacement{x: 100, y: 80, width: 1024, height: 768, displa
 {:ok, saved} = Hob.WindowPlacement.load(:main)   # or :not_found
 Hob.WindowPlacement.restore(saved, displays)
 ```
+
+A place is kept for good. With a window for each note, `remember: {:note, id}`, call
+`Hob.WindowPlacement.forget({:note, id})` when the note is deleted, after its window has closed.
 
 A display is a map with `:id`, `:x`, `:y`, `:width`, `:height` and `:primary`. `restore/2` keeps
 the window's place on its display, unless that is gone or the title bar would be out of reach.

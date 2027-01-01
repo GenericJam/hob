@@ -13,4 +13,6 @@ gpui = { path = "apps/hob_native/native/compat/gpui" }
 gpui-base = { path = "apps/hob_native/native/compat/gpui-base" }
 gpui-component = { path = "apps/hob_native/native/compat/gpui-component" }
 gpui_platform_linux = { path = "apps/hob_native/native/compat/gpui_platform_linux" }
+gpui_platform_macos = { path = "apps/hob_native/native/compat/gpui_platform_macos" }
+gpui_platform_windows = { path = "apps/hob_native/native/compat/gpui_platform_windows" }
 gpui_renderer_wgpu = { path = "apps/hob_native/native/compat/gpui_renderer_wgpu" }

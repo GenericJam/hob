@@ -4,6 +4,22 @@
 
 ### Added
 
+- `shortcuts/1`: a window's shortcuts described from its assigns. Each sends a click with its
+  tag, and so does the shortcut of a menu item. (#62)
+- A window is told when the system goes dark, when it is minimized, maximized or fullscreen, and
+  where it is. Opened with `remember: :main` it comes back where it was, and as large as it was at
+  any UI scale; the name can be any term a window's name can be. (#17, #62)
+- A focused text field keeps all its editing keys, word movement too, whatever shortcut or command
+  has them. On a dark Linux desktop the first window is dark from the start.
+- `Hob.Socket.focus/2` gives an element the focus by its `id`. In development the log names an `id`
+  that isn't there. (#83)
+- `Hob.Windows.quit/1` asks every window whether the app may stop, and stops it if all agree. (#67)
+- Windows show the menus of `menus/1`: in a bar with letters for Alt on Windows and Linux, and in the
+  system's menu bar on a Mac. (#65)
+- While a dialog is open in a `Hob.Window`, its shortcuts and the menu items that send a click rest.
+  `in_dialog: true` keeps one. (#65)
+- `Hob.Test` has `press_shortcut/2`, `focused/1` and `quit_app/2` for a `Hob.Window`, and `Hob.Inspector.menus/2` and
+  `menu/3` take its menus. (#65)
 - `Hob.Picture`: a picture as a value, for `img` in a `Hob.Window`. Any process makes one, any window
   shows it, and it is freed when nobody holds or shows it. (#64)
 - The windows of `Hob.Windows` are drawn at the text size the user has set for all apps, and follow it.
@@ -119,8 +135,8 @@
   `aria_snapshot`. They clashed with a test's own helpers of these names. (#83)
 - In a `Hob.Window`, a dialog, popover or menu with a trigger and without `on_change` raises
   `Hob.Element.RefusedError`. It never opened. (#66)
-- `use Hob.Test` imports new names: `open_window!`, `window!`, `close_window`, `text`, `await_window` and
-  `await_async`. A test module with a function `text/1` of its own no longer compiles. Leave the
+- `use Hob.Test` imports new names: `open_window!`, `window!`, `close_window`, `text`, `await_window`,
+  `await_async`, `press_shortcut`, `focused` and `quit_app`. A test module with a function `text/1` of its own no longer compiles. Leave the
   helper out: `use Hob.Test, except: [text: 1]`. (#66)
 
 ### Fixed
@@ -139,6 +155,8 @@
   with `native:` find the viewer by its id. (#96)
 - A click of the inspector scrolls to its target once what covered the list is gone, as a select that was
   closing. It gave up after twenty turns of the wheel, in less than half a second, and waited out its time. (#91)
+- On a Mac a disabled menu item is grey and can't be chosen, also in the menus of a `Hob.Runtime`. It looked
+  like any other. (#65)
 - At a UI scale other than 1 the controls of `Hob.UI` take as much room as they are drawn with. Fields,
   selects, comboboxes and sliders kept the height of scale 1, so they overlapped and a click could land in
   the next one. The default padding of a `<button>`, a dialog and a field, the font of a code viewer, a
@@ -166,6 +184,10 @@
 - `Hob.Storage.solve/4` replaces no database another program is writing to. That program lost what it was
   writing if the file wasn't in WAL mode. (#90)
 - `Hob.Storage` refuses a repo that isn't for SQLite, and a `:busy_timeout` that is no number, by name. (#90)
+- On Windows a window that the app brings to the front no longer presses Alt for it. That gave the keyboard
+  to a menu bar, also to the one of another program that was in front. (#65)
+- On Windows with two displays of different scales, a window could open smaller or larger than it was
+  asked for, by the ratio of the two: two thirds of its size from 150 % to 100 %. (#65)
 - `Hob.Windows` starts in a script that can load Mix and doesn't run it. (#83)
 - In production, neither the reason why the native side couldn't be followed nor the file in a stacktrace
   an app made up can bring data into a log. (#83)

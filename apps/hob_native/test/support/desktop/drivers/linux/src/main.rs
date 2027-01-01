@@ -34,6 +34,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         [command, actions @ ..] if command == "keys" => keys(actions),
         [command, window] if command == "watch-keys" => watch_keys(window.parse()?),
         [command, delay, names @ ..] if command == "tap-keys" => tap_keys(delay.parse()?, names),
+        [command, delay] if command == "dark-portal" => dark_portal(delay.parse()?),
         [command, window, x, y, list, how @ ..] if command == "drag-files" => drag::files(
             window.parse()?,
             (x.parse()?, y.parse()?),
@@ -45,10 +46,61 @@ fn main() -> Result<(), Box<dyn Error>> {
             "usage: hob-e2e-driver close-window WINDOW_ID | minimum-size WINDOW_ID | \
              capture-window WINDOW_ID PATH | window-manager | stale-window-manager | \
              clear-window-manager | keys (down|up KEY)... | watch-keys WINDOW_ID | \
-             tap-keys DELAY_MS KEY... | drag-files WINDOW_ID X Y LIST_PATH [HOW]",
+             tap-keys DELAY_MS KEY... | dark-portal DELAY_MS | \
+             drag-files WINDOW_ID X Y LIST_PATH [HOW]",
         )
         .into()),
     }
+}
+
+/// The settings of a desktop that is dark, as xdg-desktop-portal gives them. That it is dark it says
+/// after `delay` ms, and it answers one question at a time, so nothing else may be slow here: the
+/// app asks for the text size too. Prints `ready` once it can be asked, and as it says that it is dark whether a window
+/// 431 pixels wide is `open` by then, or `none`. Stays until it is killed.
+fn dark_portal(delay: u64) -> Result<(), Box<dyn Error>> {
+    let _connection = zbus::blocking::connection::Builder::session()?
+        .serve_at("/org/freedesktop/portal/desktop", DarkSettings { delay })?
+        .name("org.freedesktop.portal.Desktop")?
+        .build()?;
+    println!("ready");
+    loop {
+        thread::park();
+    }
+}
+
+struct DarkSettings {
+    delay: u64,
+}
+
+#[zbus::interface(name = "org.freedesktop.portal.Settings")]
+impl DarkSettings {
+    fn read(&self, namespace: &str, key: &str) -> zbus::fdo::Result<zbus::zvariant::OwnedValue> {
+        match (namespace, key) {
+            ("org.freedesktop.appearance", "color-scheme") => {
+                thread::sleep(Duration::from_millis(self.delay));
+                let open = window_as_wide_as(431)
+                    .map_err(|error| zbus::fdo::Error::Failed(error.to_string()))?;
+                println!("{}", if open { "open" } else { "none" });
+                Ok(1_u32.into())
+            }
+            _ => Err(zbus::fdo::Error::Failed("no such setting".into())),
+        }
+    }
+
+    #[zbus(property)]
+    fn version(&self) -> u32 {
+        2
+    }
+}
+
+fn window_as_wide_as(width: u16) -> Result<bool, Box<dyn Error>> {
+    let (connection, screen) = x11rb::connect(None)?;
+    let root = connection.setup().roots[screen].root;
+    let windows = connection.query_tree(root)?.reply()?.children;
+    Ok(windows.into_iter().any(|window| {
+        let geometry = connection.get_geometry(window).map(|asked| asked.reply());
+        matches!(geometry, Ok(Ok(geometry)) if geometry.width == width)
+    }))
 }
 
 fn close_window(window: u32) -> Result<(), Box<dyn Error>> {
@@ -89,18 +141,24 @@ fn minimum_size(window: u32) -> Result<(), Box<dyn Error>> {
 /// Presses and releases keys through XTest, to the focused window, all in one request
 /// batch: the X server queues the events together, so the app reads them in one go.
 /// `KEY` is a keysym name (see `keysym`).
-/// Presses and releases each key, `delay` ms after the one before. Both go to the server in one
+/// Presses and releases each key, `delay` ms after the one before, with those that are held for it:
+/// `ctrl+shift+n`. All of it go to the server in one
 /// batch: a key that stays down while this program gets no processor time would be repeated.
 /// (xdotool waits in between, and switching the repeat off doesn't always reach XTest's keyboard.)
 fn tap_keys(delay: u64, keys: &[String]) -> Result<(), Box<dyn Error>> {
     let (connection, _screen) = x11rb::connect(None)?;
     let keyboard = Keyboard::of(&connection)?;
-    let keycodes = keys
+    let chords = keys
         .iter()
-        .map(|key| keyboard.keycode(key))
+        .map(|key| keyboard.chord(key))
         .collect::<Result<Vec<_>, _>>()?;
-    for keycode in keycodes {
-        for event in [KEY_PRESS_EVENT, KEY_RELEASE_EVENT] {
+    for chord in chords {
+        let press = chord.iter().map(|keycode| (KEY_PRESS_EVENT, *keycode));
+        let release = chord
+            .iter()
+            .rev()
+            .map(|keycode| (KEY_RELEASE_EVENT, *keycode));
+        for (event, keycode) in press.chain(release) {
             connection.xtest_fake_input(event, keycode, CURRENT_TIME, x11rb::NONE, 0, 0, 0)?;
         }
         connection.flush()?;
@@ -129,6 +187,24 @@ impl Keyboard {
             per_keycode: usize::from(mapping.keysyms_per_keycode),
             symbols: mapping.keysyms,
         })
+    }
+
+    /// The keys to press for `name`, the one it ends in last.
+    fn chord(&self, name: &str) -> Result<Vec<u8>, Box<dyn Error>> {
+        let mut names = name.split('+').collect::<Vec<_>>();
+        let key = names.pop().unwrap_or(name);
+        let mut chord = names
+            .into_iter()
+            .map(|held| self.keycode(held))
+            .collect::<Result<Vec<_>, _>>()?;
+        let keycode = self.keycode(key)?;
+        // A sign such as `!` is the second symbol of its key.
+        let row = usize::from(keycode - self.first) * self.per_keycode;
+        if self.symbols.get(row).copied() != keysym(key) {
+            chord.push(self.keycode("shift")?);
+        }
+        chord.push(keycode);
+        Ok(chord)
     }
 
     fn keycode(&self, name: &str) -> Result<u8, Box<dyn Error>> {
@@ -242,16 +318,26 @@ fn keysym(name: &str) -> Option<u32> {
     match name.as_bytes() {
         [byte] if byte.is_ascii_graphic() => Some(u32::from(byte.to_ascii_lowercase())),
         _ => match name {
+            "shift" => Some(0xffe1),
+            "ctrl" => Some(0xffe3),
+            "alt" => Some(0xffe9),
             "space" => Some(0x0020),
             "BackSpace" => Some(0xff08),
             "Tab" => Some(0xff09),
             "Return" => Some(0xff0d),
             "Escape" => Some(0xff1b),
+            "Home" => Some(0xff50),
+            "End" => Some(0xff57),
+            "Insert" => Some(0xff63),
+            "Delete" => Some(0xffff),
             "Left" => Some(0xff51),
             "Up" => Some(0xff52),
             "Right" => Some(0xff53),
             "Down" => Some(0xff54),
-            _ => None,
+            _ => {
+                let number = name.strip_prefix('F')?.parse::<u32>().ok()?;
+                (1..=12).contains(&number).then_some(0xffbd + number)
+            }
         },
     }
 }
