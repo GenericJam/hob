@@ -1,12 +1,76 @@
 # Overlays and menus
 
-`Hob.UI.Overlay` contains controlled native overlays. Public templates use
-ordinary HEEx named slots; internal slot nodes remain an implementation detail.
+Dialogs, popovers, dropdown menus and tooltips are in `Hob.UI.Overlay`. Each but the tooltip is open while
+your assign says so: `open={@asking}` shows it, and `on_change` tells when the user opens or closes it. What
+is in it stands in named slots, `<:trigger>` and `<:content>`.
+
+## A window with a menu and a dialog
 
 ```elixir
-alias Hob.UI
-alias Hob.UI.Overlay
+defmodule MyApp.PicturesWindow do
+  use Hob.Window, title: "Pictures", size: {420, 360}
+
+  import Hob.UI
+  import Hob.UI.Overlay
+
+  @impl true
+  def mount(_args, socket) do
+    {:ok, assign(socket, pictures: ["beach.jpg", "cat.jpg"], menu: nil, asking: nil)}
+  end
+
+  @impl true
+  def render(assigns) do
+    ~HOB"""
+    <div class="flex flex-col gap-2 p-4">
+      <div :for={name <- @pictures} class="flex items-center gap-2">
+        <text class="flex-1 min-w-0 truncate">{name}</text>
+        <.dropdown_menu
+          id={"menu-#{name}"}
+          label={"More for #{name}"}
+          open={@menu == name}
+          on_change={{:menu, name}}
+          on_select={{:picture, name}}
+        >
+          <:trigger><.button id={"more-#{name}"} label="More" /></:trigger>
+          <:item value="copy">Duplicate</:item>
+          <:item value="delete">Delete…</:item>
+        </.dropdown_menu>
+      </div>
+      <.dialog id="sure" title="Delete the picture?" open={@asking != nil} on_change={:asking} on_confirm={:delete}>
+        <:content>
+          <div class="flex flex-col gap-4">
+            <text>{@asking} can't be brought back.</text>
+            <div class="flex justify-end gap-2">
+              <.button id="no" on_click={:keep}>Cancel</.button>
+              <.button id="yes" variant="danger" on_click={:delete}>Delete</.button>
+            </div>
+          </div>
+        </:content>
+      </.dialog>
+    </div>
+    """
+  end
+
+  @impl true
+  def handle_info({:change, {:menu, name}, open}, socket), do: {:noreply, assign(socket, menu: if(open, do: name))}
+  def handle_info({:select, {:picture, name}, "delete"}, socket), do: {:noreply, assign(socket, asking: name)}
+
+  def handle_info({:select, {:picture, name}, "copy"}, socket),
+    do: {:noreply, update(socket, :pictures, &(&1 ++ ["Copy of " <> name]))}
+
+  # Escape, the dialog's close button, or a click beside it.
+  def handle_info({:change, :asking, false}, socket), do: {:noreply, assign(socket, asking: nil)}
+  def handle_info({:click, :keep, _info}, socket), do: {:noreply, assign(socket, asking: nil)}
+
+  # The button, or Enter while no control in the dialog has the focus.
+  def handle_info({event, :delete, _info}, socket) when event in [:click, :confirm] do
+    name = socket.assigns.asking
+    {:noreply, socket |> update(:pictures, &List.delete(&1, name)) |> assign(asking: nil)}
+  end
+end
 ```
+
+The shorter examples below name the modules: `alias Hob.UI` and `alias Hob.UI.Overlay`.
 
 ## Tooltips
 
@@ -25,7 +89,7 @@ view lifecycle.
 
 ## Popovers
 
-Popovers accept arbitrary Hob trees in both named slots:
+A popover takes any elements in both slots:
 
 ```elixir
 <Overlay.popover
@@ -33,7 +97,7 @@ Popovers accept arbitrary Hob trees in both named slots:
   label="Account"
   open={@account_open}
   anchor="top_left"
-  phx-change="account_open_changed"
+  on_change={:account_open}
 >
   <:trigger><UI.button id="account-trigger" label="Account" /></:trigger>
   <:content>
@@ -62,11 +126,11 @@ Dialogs are modal and can be opened by a trigger or entirely through assigns:
   open={@dialog_open}
   title="Settings"
   width={520}
-  phx-change="dialog_open_changed"
+  on_change={:dialog_open}
 >
   <:trigger><UI.button id="settings-trigger" label="Settings" /></:trigger>
   <:content>
-    <UI.input id="display-name" label="Display name" value={@name} phx-change="name_changed" />
+    <UI.input id="display-name" label="Display name" value={@name} on_change={:name} />
   </:content>
 </Overlay.dialog>
 ```
@@ -86,27 +150,27 @@ A dialog's classes set its padding, corners and shadow:
 points of padding, the theme's corners and a soft shadow.
 
 The app owns a dialog's open state. Enter in its content belongs to the content: an
-input's `phx-submit` (or a focused button) handles it once and the dialog stays open
-until the view renders `open={false}`. Escape, the close button and the overlay still
-dismiss it, with `phx-change` reporting `false`. When the view closes a dialog and, in
+input's `on_submit` (or a focused button) handles it once and the dialog stays open
+until the window renders `open={false}`. Escape, the close button and the overlay still
+dismiss it, and `on_change` arrives with `false`. When the app closes a dialog and, in
 the same render, increments another element's `focus_request` (a palette command that
 focuses an editor), that element keeps the focus; the dialog returns focus to where it
 opened from only otherwise.
 
-A question whose main button should answer to Enter sets `phx-confirm`:
+A question whose main button should answer to Enter sets `on_confirm`:
 
 ```elixir
 <Overlay.dialog id="trash-dialog" open={@asking} title="Move to the Trash"
-  phx-change="asking_changed" phx-confirm="trash">
+  on_change={:asking} on_confirm={:trash}>
   <:content>
     <text>Put 3 items in the Trash?</text>
-    <UI.button id="cancel" label="Cancel" phx-click="cancel" />
-    <UI.button id="trash" label="Move to Trash" phx-click="trash" />
+    <UI.button id="cancel" label="Cancel" on_click={:cancel} />
+    <UI.button id="trash" label="Move to Trash" on_click={:trash} />
   </:content>
 </Overlay.dialog>
 ```
 
-It is sent while the dialog itself has the focus: when it opens, after a click on its
+`{:confirm, :trash, info}` arrives while the dialog itself has the focus: when it opens, after a click on its
 title or its padding, and after a click on a button that leaves it open. Once the user
 moves to a control in it, Enter is that control's: on Cancel it cancels. Held down, it
 confirms once. An Enter that neither the focused control nor the dialog takes does nothing.
@@ -120,8 +184,8 @@ Dropdown menus use an arbitrary trigger and repeated textual item slots:
   id="file-menu"
   label="File menu"
   open={@file_menu_open}
-  phx-change="file_menu_open_changed"
-  phx-select="file_menu_selected"
+  on_change={:file_menu}
+  on_select={:file}
 >
   <:trigger><UI.button id="file-trigger" label="File" /></:trigger>
   <:item value="new">New file</:item>
@@ -131,21 +195,17 @@ Dropdown menus use an arbitrary trigger and repeated textual item slots:
 ```
 
 The required `label` names the menu trigger and its controlled expanded state.
-Item values must be non-empty and unique. Selection emits the value through
-`phx-select`; open-state changes use `phx-change`. The upstream popup menu
+Item values must be non-empty and unique. A choice arrives as `{:select, tag, value}`, and that the
+menu opens or closes as `{:change, tag, open}`. The upstream popup menu
 provides menu roles, checked state, disabled-item interaction, arrow-key
 navigation, Enter confirmation, Escape dismissal, outside-click dismissal, and
 focus restoration.
 
-A typical view handles both events explicitly:
+A window takes both:
 
 ```elixir
-def handle_event("file_menu_open_changed", %{value: open}, assigns),
-  do: {:noreply, %{assigns | file_menu_open: open}}
-
-def handle_event("file_menu_selected", %{value: action}, assigns) do
-  {:noreply, %{assigns | file_menu_open: false, selected_action: action}}
-end
+def handle_info({:change, :file_menu, open}, socket), do: {:noreply, assign(socket, file_menu_open: open)}
+def handle_info({:select, :file, "new"}, socket), do: {:noreply, new_file(socket)}
 ```
 
 ## Controlled reconciliation
@@ -157,3 +217,14 @@ Stale snapshots are ignored rather than visibly undoing the interaction.
 
 Removing an overlay from the tree removes its registry entry. Stable IDs must
 not be reused for a different component kind in the same tree.
+
+## In a `Hob.View`
+
+The elements are the same. An event has another name, and the text in it comes to
+`handle_event(name, event, assigns)`:
+
+| In a window | In a view | `event.value` |
+| --- | --- | --- |
+| `on_change={:menu}` | `phx-change="menu"` | Whether it is open |
+| `on_select={:file}` | `phx-select="file"` | The item's `value` |
+| `on_confirm={:trash}` | `phx-confirm="trash"` | None |

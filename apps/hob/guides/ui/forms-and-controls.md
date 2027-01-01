@@ -319,7 +319,8 @@ Button variants are `default`, `primary`, `secondary`, `danger`, `warning`,
 
 The semantic `<button>` primitive is a styled native button region with built-in
 button accessibility role, Tab focus, Enter/Space activation, and unified
-pointer/AccessKit activation. Use `<UI.button>` when GPUI Component variants,
+pointer/AccessKit activation. It has padding of its own, 10 points at the sides and 6 above and below, and
+round corners: `class="p-0 rounded-none"` takes both away, as around a picture. Use `<UI.button>` when GPUI Component variants,
 sizing, loading, selection, or clipboard capabilities are needed.
 
 Focusable primitives use a monotonic request token instead of an
