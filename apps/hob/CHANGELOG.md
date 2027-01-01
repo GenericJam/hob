@@ -241,6 +241,11 @@
 
 - A window that crashed and came back hears the answer to a dialog for files it opens at once. The answer was
   lost if it came before the window was drawn again. (#197)
+- `Hob.Storage` on Windows: a database that another program has open can't be replaced there, and the person read
+  that the app may not write to the folder. Now hob tries for two seconds, for a virus scanner that holds it for a
+  moment, and then says that the data is in use. (#162)
+- A database or a copy whose path is too long for SQLite was called a fault of the update. Now the problem is
+  `:unreadable`. (#162)
 - A very large text size, such as `text-[99999px]`, ended the program with all its windows. A text is drawn at 2,000
   points at most now, with the UI scale counted in, and the first larger one is told on standard error. A very high `ui_scale` of a display did the same. (#155)
 - What gets the focus by Tab or another key, or by `Hob.Socket.focus/2`, is scrolled into view. The focus
