@@ -34,6 +34,8 @@
 
 ### Fixed
 
+- A `UI.combobox` tells screen readers its name and what is chosen, as a `UI.select` does. The focus was on a
+  combobox without either, in a group with the name. The inspector can give it the focus. (#33)
 - The name that a button, a link or a row takes from the text in it leaves out what is `invisible`, as what is
   `hidden`. A screen reader read it out. What its group makes visible stays in. (#33)
 - A row of a `UI.data_table` has a name for screen readers, the text in its cells. With the arrow keys the focus is on
