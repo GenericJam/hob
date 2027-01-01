@@ -9,6 +9,9 @@ defmodule Hob.TestSupport.Desktop.MacOS do
             "test/support/desktop/drivers/macos/.build/release/hob-desktop-driver"
           )
 
+  @doc "The command that asks the process `pid` to quit, as the Dock does, or macOS with a `reason`."
+  def quit_command(pid, reason \\ nil), do: [@driver, "quit", pid | List.wrap(reason)]
+
   def window_id!(title), do: driver!("find-window", [title])
 
   def window_presence!(os_pid, title) do

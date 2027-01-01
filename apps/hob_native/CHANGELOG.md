@@ -18,6 +18,8 @@
 - These windows show pictures (`Hob.Picture`) and streams (`Hob.Stream.open/2`), and are drawn at the
   user's text size. `Hob.Native.GPUI.pictures/0` says how many pictures there are and how much
   memory they take. (#64)
+- On macOS a `Hob.Window` is asked before the user logs out, restarts or shuts down, and one that stays keeps
+  the session open. Quit in the Dock asks too. Before, both ended the app without asking. (#94)
 
 ### Changed
 
@@ -27,6 +29,8 @@
 
 ### Fixed
 
+- On macOS VoiceOver is told whether an accordion's section, a tree's branch, or what a button opens, such as
+  a menu or a popover, is open, and when that changes. (#75)
 - On Linux a change between light and dark isn't lost that comes while the desktop still answers the app's first
   questions. (GenericJam/hob#109)
 - The ring around what has the focus has a contrast of 3 to 1 or more in both modes. Around a checkbox, a

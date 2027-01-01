@@ -62,6 +62,21 @@ defmodule Hob.Event.Tag do
 
   # Nobody writes the first byte in a name by accident.
   @prefix <<0, "hob-tag:">>
+  # Of a `:change` that brings the name of what was chosen, and not what was typed or a number.
+  @choice_prefix <<0, "hob-choice:">>
+  @choosing [
+    :ui_select,
+    :ui_combobox,
+    :ui_radio_group,
+    :ui_tabs,
+    :ui_accordion,
+    :ui_virtual_list,
+    :ui_data_table,
+    :ui_tree,
+    :ui_code_viewer
+  ]
+  # These always do.
+  @with_name [:select, :activate, :toggle, :cell_change, :sort, :link]
 
   @attributes for {kind, name} <- @events ++ Enum.flat_map(@other_names, &elem(&1, 1)),
                   do: {kind, :"on_#{kind}", name}
@@ -140,8 +155,18 @@ defmodule Hob.Event.Tag do
 
   @doc "The kind and the tag that a string of `encode/2` stands for."
   @spec decode(String.t()) :: {kind(), term()}
-  def decode(@prefix <> encoded),
-    do: encoded |> Base.decode64!() |> :erlang.binary_to_term([:safe])
+  def decode(@prefix <> encoded), do: term(encoded)
+  def decode(@choice_prefix <> encoded), do: term(encoded)
+
+  defp term(encoded), do: encoded |> Base.decode64!() |> :erlang.binary_to_term([:safe])
+
+  @doc """
+  Whether the event of this kind and string brings the names of elements or choices (`Hob.Element.Name`).
+  The string says it of a `:change`, since only the element knows.
+  """
+  @spec brings_names?(kind(), String.t()) :: boolean()
+  def brings_names?(kind, event),
+    do: kind in @with_name or String.starts_with?(event, @choice_prefix)
 
   @doc "Puts the tags of an element's attributes where the native side looks for events."
   @spec put_names(keyword(), atom()) :: keyword()
@@ -150,8 +175,15 @@ defmodule Hob.Event.Tag do
       case {native_name(name, type), value} do
         {nil, _value} -> [attr]
         {_native, nil} -> []
-        {native, tag} -> [{native, encode(@kinds[name], tag)}]
+        {native, tag} -> [{native, encode(@kinds[name], tag, type)}]
       end
     end)
   end
+
+  defp encode(:change, tag, type) when type in @choosing do
+    @prefix <> encoded = encode(:change, tag)
+    @choice_prefix <> encoded
+  end
+
+  defp encode(kind, tag, _type), do: encode(kind, tag)
 end

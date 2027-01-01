@@ -24,7 +24,77 @@ pub(crate) const MAX_TREE_DEPTH: usize = 220;
 /// process's main thread, which has 8 MiB too.
 pub(crate) const TREE_STACK_SIZE: usize = 8 * 1024 * 1024;
 
-pub(crate) fn decode_tree(tree: Term<'_>) -> NifResult<ElementNode> {
+/// A tree for an app that is light, and another where it has `dark:` classes. They differ in their
+/// styles only.
+#[derive(Clone, Debug)]
+pub(crate) struct Tree {
+    pub(crate) light: ElementNode,
+    pub(crate) dark: Option<ElementNode>,
+}
+
+impl Tree {
+    /// The one to draw.
+    pub(crate) fn of(&self, dark: bool) -> &ElementNode {
+        self.dark
+            .as_ref()
+            .filter(|_tree| dark)
+            .unwrap_or(&self.light)
+    }
+}
+
+impl From<ElementNode> for Tree {
+    fn from(light: ElementNode) -> Self {
+        Self { light, dark: None }
+    }
+}
+
+/// What the styles that are decoded now are for, and whether one had a dark one of its own.
+#[derive(Clone, Copy, Default)]
+struct Decoding {
+    dark: bool,
+    found_dark: bool,
+}
+
+thread_local! {
+    static DECODING: std::cell::Cell<Decoding> = const {
+        std::cell::Cell::new(Decoding { dark: false, found_dark: false })
+    };
+}
+
+/// A tree without `dark:` is decoded once, as ever. With it, once for each mode.
+fn decode_modes(tree: Term<'_>) -> NifResult<Tree> {
+    DECODING.set(Decoding::default());
+    let light = decode_element_node(tree)?;
+    let dark = if DECODING.get().found_dark {
+        DECODING.set(Decoding {
+            dark: true,
+            found_dark: true,
+        });
+        Some(decode_element_node(tree)?)
+    } else {
+        None
+    };
+    Ok(Tree { light, dark })
+}
+
+/// The entries of a style in the mode that is decoded. Its last one is `dark`, with the whole style
+/// for a dark app, if it has `dark:` classes (`Hob.Tailwind`).
+pub(crate) fn style_entries<'a>(style: Term<'a>) -> NifResult<Vec<(rustler::Atom, Term<'a>)>> {
+    let mut entries = style.decode::<Vec<(rustler::Atom, Term<'a>)>>()?;
+    if let Some((_dark, style)) = entries.pop_if(|(key, _value)| *key == crate::atoms::dark()) {
+        let decoding = DECODING.get();
+        if decoding.dark {
+            return style.decode();
+        }
+        DECODING.set(Decoding {
+            found_dark: true,
+            ..decoding
+        });
+    }
+    Ok(entries)
+}
+
+pub(crate) fn decode_tree(tree: Term<'_>) -> NifResult<Tree> {
     check_depth(tree)?;
     let owned = OwnedEnv::new();
     let saved = owned.save(tree);
@@ -35,7 +105,7 @@ pub(crate) fn decode_tree(tree: Term<'_>) -> NifResult<ElementNode> {
         .stack_size(TREE_STACK_SIZE)
         .spawn(move || {
             let result = owned.run(|env| {
-                ui_scale::decoding(scale, || decode_element_node(saved.load(env)))
+                ui_scale::decoding(scale, || decode_modes(saved.load(env)))
                     .map_err(|error| SentError::save(&owned, env, error))
             });
             (owned, result)

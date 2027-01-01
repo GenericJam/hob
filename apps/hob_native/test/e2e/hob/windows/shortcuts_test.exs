@@ -115,6 +115,89 @@ defmodule Hob.Windows.ShortcutsE2ETest do
     assert heard() == [{:change, :text, "r"}, {:click, :refresh, @plain}]
   end
 
+  defmodule Fields do
+    @moduledoc "Every kind of thing to write in. `{:focus, id}` gives one the focus."
+    use Hob.Window
+
+    alias Hob.Text
+
+    @impl Hob.Window
+    def mount(args, _session, socket) do
+      {:ok, buffer} = Text.Buffer.new("one")
+      {:ok, Socket.assign(socket, Map.put(args, :buffer, buffer))}
+    end
+
+    @impl Hob.Window
+    def render(assigns) do
+      ~HOB"""
+      <div class="flex flex-col w-full h-full bg-white text-black">
+        <Hob.UI.input id="input" label="Text" value="" on_change={:typed} />
+        <Hob.UI.input id="textarea" label="Text" multiline={true} submit_policy="newline" value="" on_change={:typed} />
+        <text_input id="primitive" value="" on_change={:typed} />
+        <Hob.UI.combobox id="combobox" label="Language" value="a" options={["a", "b"]} on_change={:typed} />
+        <text_surface id="surface" class="w-full h-[40px]" buffer={@buffer} />
+      </div>
+      """
+    end
+
+    @impl Hob.Window
+    def shortcuts(assigns), do: assigns.shortcuts
+
+    @impl Hob.Window
+    def handle_info({:focus, id}, socket), do: {:noreply, Socket.focus(socket, id)}
+
+    def handle_info({:click, tag, _info}, socket) do
+      send(socket.assigns.test, {:heard, tag})
+      {:noreply, socket}
+    end
+
+    def handle_info(_told, socket), do: {:noreply, socket}
+  end
+
+  for priority <- [:control, :window] do
+    @tag x11()
+    test "function keys with priority #{priority} work in every field, and what types doesn't", %{
+      windows: windows
+    } do
+      keys = ~w(F1 F5 F8 F12 shift+F5)
+      typing = ~w(r 5 space BackSpace Delete Left Right Home End Page_Up Page_Down)
+
+      shortcuts =
+        for key <- keys ++ typing,
+            do: {plain(key), key, priority: unquote(priority)}
+
+      {:ok, id, pid} = open(windows, :fields, Fields, %{shortcuts: shortcuts})
+
+      for field <- ~w(input textarea primitive surface combobox) do
+        reach(field, id, pid)
+        press(keys)
+        assert {field, heard()} == {field, keys}
+        press(typing)
+        assert {field, heard()} == {field, []}
+      end
+    end
+  end
+
+  # `Hob.Socket.focus/2` is for fields only. The one in a combobox is there while it is open.
+  defp reach("combobox", id, pid) do
+    reach("primitive", id, pid)
+    press(~w(Tab Down))
+    await_drawn(id)
+  end
+
+  defp reach(field, id, pid) do
+    send(pid, {:focus, field})
+    await_drawn(id)
+    assert eventually(fn -> element(id, field).focused end), field
+  end
+
+  defp plain(key) do
+    key
+    |> String.downcase()
+    |> String.replace("shift+", "shift-")
+    |> String.replace("page_", "page")
+  end
+
   # What a text field does with these on Linux: moves the caret, selects, deletes, undoes.
   @editing ~w(ctrl+a ctrl+c ctrl+x ctrl+v ctrl+z ctrl+y ctrl+shift+z ctrl+Left ctrl+Right
               ctrl+shift+Left ctrl+shift+Right ctrl+Home ctrl+End ctrl+shift+Home ctrl+shift+End
@@ -182,6 +265,15 @@ defmodule Hob.Windows.ShortcutsE2ETest do
     set(windows, keys, %{menus: file.(true)})
     press(~w(ctrl+s))
     assert heard() == []
+
+    # A function key types nothing, so a text field doesn't keep it.
+    set(windows, keys, %{
+      focus: 1,
+      menus: [{"View", [Hob.Menu.item("Refresh", :refresh, key: "f5")]}]
+    })
+
+    press(~w(F5))
+    assert heard() == [{:click, :refresh, @plain}]
   end
 
   @tag x11()

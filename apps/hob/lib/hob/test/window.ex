@@ -7,12 +7,14 @@ defmodule Hob.Test.Window do
   """
 
   alias Hob.Element
+  alias Hob.Element.Name
   alias Hob.Event.Tag
   alias Hob.Event.Value
   alias Hob.Menu.Shortcut
   alias Hob.Test.Native
   alias Hob.Test.NativeSession
   alias Hob.Test.UI
+  alias Hob.Window.Finishing
   alias Hob.Window.Server
   alias Hob.Window.Shown
   alias Hob.Window.Written
@@ -170,14 +172,15 @@ defmodule Hob.Test.Window do
   @spec focused(t()) :: String.t() | nil
   def focused(window) do
     info = info!(window)
+    asked = info.asked_focus && Name.decode(info.asked_focus)
 
     there? =
       info.tree
       |> Written.tree()
       |> Shown.entries()
-      |> Enum.any?(&(&1.shut == nil and &1.element.attrs[:id] == info.asked_focus))
+      |> Enum.any?(&(&1.shut == nil and &1.element.attrs[:id] == asked))
 
-    if there?, do: info.asked_focus
+    if there?, do: asked
   end
 
   # ── Acting ────────────────────────────────────────────────────────────────
@@ -444,6 +447,30 @@ defmodule Hob.Test.Window do
     await_until(window, what, done?, timeout, System.monotonic_time(:millisecond) + timeout)
   end
 
+  @doc false
+  @spec await_async(t(), timeout()) :: t()
+  def await_async(window, timeout) do
+    if perform!(window, {:events, []}) == :closed do
+      unless window.windows |> Windows.unfinished(window.name) |> Finishing.late(timeout) == [],
+        do: raise(ExUnit.AssertionError, message: still_running(window, timeout))
+
+      window
+    else
+      await(window, "its tasks didn't end", &(&1.async_count == 0), timeout)
+    end
+  end
+
+  defp still_running(window, timeout),
+    do: "window #{inspect(window.name)}: its tasks didn't end within #{timeout} ms"
+
+  @doc false
+  @spec ended_tasks(t()) :: [term()]
+  def ended_tasks(window) do
+    # What the window tells comes before its end.
+    perform!(window, {:events, []})
+    Native.ended_tasks(screen!(window.windows), window.id)
+  end
+
   defp await_until(window, what, done?, timeout, deadline) do
     info = info!(window)
     left = max(deadline - System.monotonic_time(:millisecond), 0)
@@ -508,7 +535,7 @@ defmodule Hob.Test.Window do
     :exit, {:timeout, _call} ->
       raise "window #{inspect(window.name)} hasn't come back from #{describe_input(input)} " <>
               "within #{@timeout} ms: a callback of it still runs. Long work belongs into " <>
-              "Hob.Socket.start_async/3"
+              "Hob.Socket.start_async/4"
   end
 
   defp describe_input({:events, []}), do: "what it was doing before"
@@ -522,14 +549,18 @@ defmodule Hob.Test.Window do
   defp event({:masked, {kind, tag, _typed}}), do: {kind, tag, "[masked]"}
   defp event(event), do: event
 
-  defp drawn(%{ui: nil}, info, _rounds), do: info
+  # The helpers read the tree as it is drawn now: with `dark:hidden` nobody clicks there in the dark.
+  defp drawn(%{ui: nil}, info, _rounds), do: as_drawn(info)
 
   defp drawn(window, info, rounds) do
     case NativeSession.draw(window.ui, info.frames, info.tree, info.theme) do
-      [] -> info
+      [] -> as_drawn(info)
       events -> perform!(window, {:events, events}, rounds - 1)
     end
   end
+
+  defp as_drawn(%{theme: {appearance, _colors}} = info),
+    do: %{info | tree: Hob.Theme.tree_in(info.tree, appearance)}
 
   # As if the test had called the window's code itself: with the exception it raised, and where.
   defp raise_first!([], _name), do: :ok

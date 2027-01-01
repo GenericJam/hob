@@ -90,7 +90,7 @@ defmodule Hob.Inspector.Model do
 
   @doc false
   def build(layout, tree) do
-    nodes = index_tree(tree)
+    nodes = tree |> Hob.Theme.tree_in(Map.get(layout, :appearance, :light)) |> index_tree()
     viewport = {0.0, 0.0, layout.width / 1, layout.height / 1}
 
     {laid_out, nodes} = place_parts(layout.elements, nodes)
@@ -797,6 +797,10 @@ defmodule Hob.Inspector.Model do
 
   defp expanded(%{type: :ui_accordion_item, attrs: attrs, ancestors: [accordion | _]}, nodes),
     do: attrs[:id] in List.wrap(nodes[accordion].attrs[:expanded])
+
+  # A false attribute is left out of the rendered tree.
+  defp expanded(%{type: :ui_tree_item, attrs: %{branch: true} = attrs}, _nodes),
+    do: flag(attrs[:expanded]) || false
 
   defp expanded(node, _nodes), do: flag(node.attrs[:accessibility_expanded])
 

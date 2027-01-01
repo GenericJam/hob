@@ -497,7 +497,7 @@ fn window_process_generation<'a>(env: Env<'a>, window_id: u64) -> NifResult<Term
 fn window_process_dropped<'a>(env: Env<'a>) -> NifResult<Term<'a>> {
     window_process_dropped_impl(env)
 }
-fn decode_update<'a>(request: UpdateRequest<'a>) -> NifResult<(u64, ElementNode)> {
+fn decode_update<'a>(request: UpdateRequest<'a>) -> NifResult<(u64, Tree)> {
     match decode_tree(request.tree) {
         Ok(tree) => Ok((request.window_id, tree)),
         Err(reason) => Err(reason),
