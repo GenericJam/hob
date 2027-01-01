@@ -32,14 +32,20 @@ defmodule Hob.Window.Shown do
     ui_dropdown_menu: :ui_dropdown_menu_item
   }
 
-  @top %{shut: nil, drawn?: true, parent: nil, above: nil}
+  @top %{shut: nil, drawn?: true, parent: nil, above: nil, depth: 0}
 
   @typedoc """
   An element, and what is known of it. `:shut` is why nobody can get at it: the element it is in, or it
   itself, that is closed or hidden. `:disabled?` is only about itself, as on the screen: a button in a
-  disabled accordion works.
+  disabled accordion works. `:depth` is how many elements it is in, and `:up` is for `said/1`.
   """
-  @type entry :: %{element: map(), shut: map() | nil, disabled?: boolean()}
+  @type entry :: %{
+          element: map(),
+          shut: map() | nil,
+          disabled?: boolean(),
+          depth: non_neg_integer(),
+          up: map()
+        }
 
   @doc "Every element, in order."
   @spec entries(term()) :: [entry()]
@@ -49,7 +55,13 @@ defmodule Hob.Window.Shown do
     at = at(element, up)
 
     [
-      %{element: element, shut: at.shut, disabled?: disabled?(element)}
+      %{
+        element: element,
+        shut: at.shut,
+        disabled?: disabled?(element),
+        depth: up.depth,
+        up: up
+      }
       | Enum.flat_map(children, &entries(&1, at))
     ]
   end
@@ -62,8 +74,16 @@ defmodule Hob.Window.Shown do
 
   @doc "The words that are drawn, in order: texts, titles and labels."
   @spec text(term()) :: String.t()
-  def text(tree),
-    do: tree |> words(@top) |> IO.iodata_to_binary() |> String.split() |> Enum.join(" ")
+  def text(tree), do: tree |> words(@top) |> IO.iodata_to_binary() |> words()
+
+  @doc "The words that are drawn of an element where it is: none if it is in something closed."
+  @spec said(entry()) :: String.t()
+  def said(%{element: element, up: up}),
+    do: element |> words(up) |> IO.iodata_to_binary() |> words()
+
+  @doc "A text with single spaces, as the others here give theirs."
+  @spec words(String.t()) :: String.t()
+  def words(text), do: text |> String.split() |> Enum.join(" ")
 
   defp words(%{type: type, attrs: attrs, children: children} = element, up) do
     at = at(element, up)
@@ -101,7 +121,8 @@ defmodule Hob.Window.Shown do
       shut: shut,
       drawn?: up.drawn? and shut == nil and not invisible?,
       parent: element,
-      above: up.parent
+      above: up.parent,
+      depth: up.depth + 1
     }
   end
 

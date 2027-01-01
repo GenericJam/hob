@@ -14,6 +14,7 @@ defmodule Hob.Test.Window do
   alias Hob.Test.Native
   alias Hob.Test.NativeSession
   alias Hob.Test.UI
+  alias Hob.Tree.Selector
   alias Hob.Window.Finishing
   alias Hob.Window.Server
   alias Hob.Window.Shown
@@ -187,8 +188,24 @@ defmodule Hob.Test.Window do
 
   @doc false
   @spec click(t(), term(), keyword()) :: t()
-  def click(window, tag, opts) do
-    dispatch(window, {:click, tag, %{modifiers: Keyword.get(opts, :modifiers, [])}})
+  def click(window, target, opts) do
+    {target, opts} = click_options(target, opts)
+    dispatch(window, {:click, target, %{modifiers: Keyword.get(opts, :modifiers, [])}})
+  end
+
+  # Both are keywords: `click(window, id: "add", modifiers: [:shift])` has them in one list.
+  defp click_options(target, opts) do
+    {given, target} =
+      if Keyword.keyword?(target), do: Keyword.split(target, [:modifiers]), else: {[], target}
+
+    case Keyword.split(opts, [:modifiers]) do
+      {opts, []} ->
+        {target, given ++ opts}
+
+      {_opts, names} ->
+        raise ArgumentError,
+              "an element is named by keywords alone: click(window, #{Selector.written(names)})"
+    end
   end
 
   @doc false
@@ -251,15 +268,7 @@ defmodule Hob.Test.Window do
   defp sender!(info, kind, target, value, window) do
     on = on!(kind)
 
-    shown =
-      for entry <- Shown.entries(Written.tree(info.tree)),
-          entry.element.attrs[on] != nil,
-          do: entry
-
-    entries =
-      if on == :on_click,
-        do: shown ++ menu_items(info.menus) ++ shortcuts(info.shortcuts),
-        else: shown
+    all = Shown.entries(Written.tree(info.tree))
 
     {what, entries} =
       case target do
@@ -267,18 +276,19 @@ defmodule Hob.Test.Window do
           Map.new(attrs)[on] ||
             raise ArgumentError, "the #{type} has no #{on}: #{inspect(attrs)}"
 
-          {describe(target), Enum.filter(entries, &same?(&1.element, target))}
+          {describe(target), all |> with_event(on) |> Enum.filter(&same?(&1.element, target))}
+
+        [{name, _value} | _more] when is_atom(name) ->
+          {Selector.written(target), named!(all, on, target, window)}
 
         tag ->
-          {"#{on}={#{inspect(tag)}}", Enum.filter(entries, &(&1.element.attrs[on] === tag))}
+          {"#{on}={#{inspect(tag)}}", info |> senders(all, on) |> Enum.filter(&tag?(&1, on, tag))}
       end
 
     if entries == [] do
-      tags = shown |> Enum.map(& &1.element.attrs[on]) |> Enum.uniq()
-
       raise ArgumentError,
             "nothing in window #{inspect(window.name)} has #{what}; there is: " <>
-              Enum.map_join(tags, ", ", &inspect/1)
+              tags(all, on) <> other_name(target, with_event(all, on))
     end
 
     checked = Enum.map(entries, &checked(&1, kind, value))
@@ -292,6 +302,61 @@ defmodule Hob.Test.Window do
         raise ArgumentError, "what has #{what} in window #{inspect(window.name)} #{why}"
     end
   end
+
+  defp with_event(entries, on), do: Enum.filter(entries, &(&1.element.attrs[on] != nil))
+
+  # Menu items and shortcuts are known by their tag only.
+  defp senders(info, all, :on_click),
+    do: with_event(all, :on_click) ++ menu_items(info.menus) ++ shortcuts(info.shortcuts)
+
+  defp senders(_info, all, on), do: with_event(all, on)
+
+  defp tag?(entry, on, tag), do: entry.element.attrs[on] === tag
+
+  defp tags(all, on) do
+    all
+    |> with_event(on)
+    |> Enum.map(& &1.element.attrs[on])
+    |> Enum.uniq()
+    |> Enum.map_join(", ", &inspect/1)
+  end
+
+  defp other_name(target, entries) when is_binary(target),
+    do: ". " <> Selector.hint(target, entries)
+
+  defp other_name(_target, _entries), do: ""
+
+  # The element with these names that has the event. If one is in reach, no other is meant.
+  defp named!(all, on, selector, window) do
+    found = Selector.choose(all, Selector.check!(selector), &(&1.element.attrs[on] != nil))
+
+    case {found, Enum.filter(found, &(&1.shut == nil))} do
+      {[], _in_reach} ->
+        raise ArgumentError, unnamed(all, on, selector, window)
+
+      {_found, [_one, _two | _more] = several} ->
+        raise ArgumentError,
+              "#{length(several)} elements in window #{inspect(window.name)} have " <>
+                "#{Selector.written(selector)} and #{on}; say which:" <> Selector.lines(several)
+
+      {found, []} ->
+        found
+
+      {_found, one} ->
+        one
+    end
+  end
+
+  defp unnamed(all, on, selector, window) do
+    there = all |> with_event(on) |> Selector.nearest(selector)
+
+    "nothing in window #{inspect(window.name)} has #{Selector.written(selector)} and #{on}" <>
+      without_event(Selector.choose(all, selector), on) <>
+      if(there == [], do: "", else: "; the nearest with #{on}:" <> Selector.lines(there))
+  end
+
+  defp without_event([], _on), do: ""
+  defp without_event([entry | _more], on), do: " (#{describe(entry.element)} has no #{on})"
 
   # These come because something went away.
   defp checked(%{shut: shut}, kind, _value) when shut != nil and kind not in [:blur, :drag_end],

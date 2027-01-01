@@ -111,4 +111,4 @@ The accessibility check of the inspector asks that such an icon stands out from 
 
 ## In tests
 
-The tree has the name: `find!(tree(window), icon: "trash")`. For an app's own it is the path as it is written.
+The tree has the name: `find!(window, icon: "trash")`. For an app's own it is the path as it is written.

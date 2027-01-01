@@ -37,7 +37,8 @@ defmodule Hob.Test do
         end
       end
 
-  `click(window, :add)` is what `on_click={:add}` sends. Every helper returns once the window has
+  `click(window, :add)` is what `on_click={:add}` sends. `click(window, text: "Add")` and
+  `click(window, id: "add")` click the element, as `find!/2` finds it. Every helper returns once the window has
   handled what it was sent, and those that act return the window. They raise if nothing in the
   window has the tag, or only something disabled. If one of the window's callbacks raises, so does
   the helper, with the same exception. The window itself logs it and keeps its state, so a test can
@@ -66,8 +67,14 @@ defmodule Hob.Test do
   alias Hob.Event
   alias Hob.Runtime
   alias Hob.Snapshot
+  alias Hob.Test.NativeSession
+  alias Hob.Test.OtherWords
   alias Hob.Test.UI
   alias Hob.Test.Window
+  alias Hob.Tree.Selector
+
+  @typedoc "An element of a native UI: its ID, or keywords as for `find!/2`."
+  @type place :: String.t() | integer() | Hob.Tree.selector()
 
   # Those that take nothing but a native UI.
   @drawn_only [
@@ -94,16 +101,15 @@ defmodule Hob.Test do
     native_opts = session_opts!(:native, native_opts)
 
     left_out =
-      Enum.uniq(
-        (except -- [all: 2, find: 2, find!: 2, path: 2]) ++
-          if(native_opts, do: [], else: @drawn_only)
-      )
+      Enum.uniq(except ++ OtherWords.names() ++ if(native_opts, do: [], else: @drawn_only))
 
     quote do
       use ExUnit.Case, unquote(case_opts)
 
       import Hob.Test, except: unquote(left_out)
-      import Hob.Tree, only: unquote([all: 2, find: 2, find!: 2, path: 2] -- except)
+
+      @hob_test_except unquote(if(native_opts, do: [type: 2], else: []) ++ except)
+      @before_compile Hob.Test
 
       if unquote(native_opts != nil) do
         @moduletag :native
@@ -119,6 +125,35 @@ defmodule Hob.Test do
     end
   end
 
+  @doc false
+  # A helper of another library, such as `render_click/1`, would only be an "undefined function". Here
+  # it raises and names hob's. One the test has itself, or imports, stays as it is: that is why they
+  # aren't imported, which would clash with it.
+  defmacro __before_compile__(env) do
+    given = Module.get_attribute(env.module, :hob_test_except)
+
+    for {name, arity} = word <- [{:type, 2} | OtherWords.names()],
+        word not in given,
+        not Module.defines?(env.module, word),
+        Macro.Env.lookup_import(env, word) == [] do
+      args = Macro.generate_arguments(arity, __MODULE__)
+
+      quote do
+        @doc false
+        def unquote(name)(unquote_splicing(args)),
+          do: Hob.Test.unquote(name)(unquote_splicing(args))
+      end
+    end
+  end
+
+  for {name, arity} <- OtherWords.names() do
+    args = List.duplicate({:_, [], __MODULE__}, arity)
+    @doc false
+    @spec unquote(name)(unquote_splicing(List.duplicate({:term, [], []}, arity))) :: no_return()
+    def unquote(name)(unquote_splicing(args)),
+      do: raise(ArgumentError, OtherWords.instead(unquote(name), unquote(arity)))
+  end
+
   @doc "Initializes the supervised native UI handle used by `use Hob.Test, native: ...`."
   @spec __setup_native__(map(), keyword()) :: {:ok, ui: UI.t()}
   def __setup_native__(_context, opts) do
@@ -129,7 +164,7 @@ defmodule Hob.Test do
       )
 
     pid = ExUnit.Callbacks.start_supervised!(child_spec)
-    {:ok, ui: Hob.Test.NativeSession.ui(pid)}
+    {:ok, ui: NativeSession.ui(pid)}
   end
 
   @doc """
@@ -174,10 +209,68 @@ defmodule Hob.Test do
   The words in a window, in order: its texts, titles and labels. Also takes a tree, or a part of one.
 
       assert text(window) =~ "Saved"
-      assert window |> tree() |> find!(id: "status") |> text() == "Saved"
   """
   @spec text(Window.t() | Hob.Tree.element_node()) :: String.t()
   def text(window), do: Window.text(window)
+
+  @doc """
+  The words of one element, named as for `find!/2`:
+
+      assert text(window, id: "status") == "Saved"
+
+  Those of something in a closed dialog, or hidden, are none: `""`.
+  """
+  @spec text(Window.t() | Hob.Tree.element_node(), Hob.Tree.selector()) :: String.t()
+  def text(window, selector),
+    do: window |> searched() |> Hob.Tree.one!(selector) |> Hob.Window.Shown.said()
+
+  @doc """
+  The element with these keywords, in a window or a tree:
+
+      find!(window, id: "save").attrs.disabled
+      find!(window, type: :ui_button, text: "Save")
+
+  They are those of `Hob.Tree`: `id:`, `type:`, any other attribute, and `text:`, a part of what it says
+  or a regex. `click/3`, `change/3`, `submit/3`, `text/2` and `has_element?/2` take the same. Raises if
+  there is none, or more than one, and says which there are.
+  """
+  @spec find!(Window.t() | Hob.Tree.element_node(), Hob.Tree.selector()) ::
+          Hob.Tree.element_node()
+  def find!(window, selector), do: window |> searched() |> Hob.Tree.find!(selector)
+
+  @doc "The first element with these keywords, as for `find!/2`, or `nil`."
+  @spec find(Window.t() | Hob.Tree.element_node(), Hob.Tree.selector()) ::
+          Hob.Tree.element_node() | nil
+  def find(window, selector), do: window |> searched() |> Hob.Tree.find(selector)
+
+  @doc "Every element with these keywords, as for `find!/2`, in order."
+  @spec all(Window.t() | Hob.Tree.element_node(), Hob.Tree.selector()) ::
+          [Hob.Tree.element_node()]
+  def all(window, selector), do: window |> searched() |> Hob.Tree.all(selector)
+
+  @doc "The elements from the outermost to the first with these keywords, or `nil`."
+  @spec path(Window.t() | Hob.Tree.element_node(), Hob.Tree.selector()) ::
+          [Hob.Tree.element_node()] | nil
+  def path(window, selector), do: window |> searched() |> Hob.Tree.path(selector)
+
+  @doc """
+  Whether an element with these keywords is on the screen, as for `find!/2`:
+
+      assert has_element?(window, id: "task-1", text: "Buy milk")
+      refute has_element?(window, text: "Delete this?")
+
+  What is in a closed dialog, or hidden, isn't, though `find/2` finds it by its `id:`.
+  """
+  @spec has_element?(Window.t() | Hob.Tree.element_node(), Hob.Tree.selector()) :: boolean()
+  def has_element?(window, selector),
+    do: window |> searched() |> Hob.Tree.chosen(selector) |> Enum.any?(&(&1.shut == nil))
+
+  defp searched(%Window{} = window), do: Window.tree(window)
+  defp searched(%{type: _type} = tree), do: tree
+
+  defp searched(other) do
+    raise ArgumentError, "elements are looked for in a window or a tree, not in #{inspect(other)}"
+  end
 
   @doc """
   Asks a window to close, as its close button does. `:open` means that its `handle_close/1` refused.
@@ -244,7 +337,7 @@ defmodule Hob.Test do
   In a test the system is light until then, whatever the computer's is. An app with a fixed
   `:appearance` (`Hob.Windows`) stays as it is, and its windows aren't told. What a class of
   `Hob.Theme` is now stands beside the style in `tree/1`:
-  `find!(tree(window), id: "card").attrs.colors` is `%{background: "card #0a0a0a"}`.
+  `find!(window, id: "card").attrs.colors` is `%{background: "card #0a0a0a"}`.
   """
   @spec system_appearance(Window.t(), :light | :dark) :: Window.t()
   def system_appearance(%Window{} = window, appearance) when appearance in [:light, :dark],
@@ -307,14 +400,22 @@ defmodule Hob.Test do
 
   @doc "Renders a view directly with map or keyword assigns."
   @spec render(module(), map() | keyword()) :: Element.t()
-  def render(view, assigns \\ %{}) do
+  def render(view, assigns \\ %{})
+
+  def render(%Window{}, _assigns) do
+    raise ArgumentError,
+          "render/2 is for a Hob.View. text(window) has the words in a window, " <>
+            "and tree(window) its elements"
+  end
+
+  def render(view, assigns) do
     view.render(Map.new(assigns))
   end
 
   @doc "Renders a view into an interactive deterministic native UI."
   @spec render(UI.t(), module(), map() | keyword()) :: UI.t()
   def render(%UI{} = ui, view, assigns),
-    do: Hob.Test.NativeSession.render(ui, view, assigns)
+    do: NativeSession.render(ui, view, assigns)
 
   @doc "Returns the runtime snapshot, or passes an existing snapshot through. Raises on render failure."
   @spec snapshot(GenServer.server() | Snapshot.t()) :: Snapshot.t()
@@ -357,7 +458,7 @@ defmodule Hob.Test do
   @doc """
   Returns a window's rendered tree, or that of a selected window of a runtime.
 
-  A `Hob.Window`'s has its tags as they were written: `find!(tree(window), on_click: :save)`.
+  A `Hob.Window`'s has its tags as they were written: `find!(window, on_click: :save)`.
   """
   @spec tree(
           Window.t() | GenServer.server() | Snapshot.t(),
@@ -418,41 +519,44 @@ defmodule Hob.Test do
 
   @doc "Simulates a left-button drag between logical points and settles native work."
   @spec drag(UI.t(), {number(), number()}, {number(), number()}) :: UI.t()
-  def drag(%UI{} = ui, from, to), do: Hob.Test.NativeSession.drag(ui, from, to)
+  def drag(%UI{} = ui, from, to), do: NativeSession.drag(ui, from, to)
 
   @doc """
-  Clicks an element, by its ID, or a point `{x, y}` in an interactive deterministic UI.
+  Clicks an element or a point `{x, y}` in an interactive deterministic UI. The element is named by its
+  ID, `click(ui, "save")`, or as for `find!/2`, `click(ui, text: "Save")`. So it is for `hover/2`,
+  `focus/2`, `bounds/2` and `scroll/3`. It needs an ID either way: the UI knows elements by it.
 
   What scrolls around the element scrolls until it is in view first, as a person would see to. If
   that doesn't bring it into view, because something hides it that can't scroll, it raises.
   """
-  @spec click(UI.t(), String.t() | integer() | {number(), number()}) :: UI.t()
-  def click(%UI{} = ui, target), do: Hob.Test.NativeSession.click(ui, target)
+  @spec click(UI.t(), place() | {number(), number()}) :: UI.t()
+  def click(%UI{} = ui, target), do: NativeSession.click(ui, place!(ui, target))
 
   @doc """
   Moves the pointer over a stable element ID in an interactive deterministic UI, as a
   person resting the mouse on it does (its `title` tooltip shows after the delay, see
   `advance/2`).
   """
-  @spec hover(UI.t(), String.t() | integer()) :: UI.t()
-  def hover(%UI{} = ui, target), do: Hob.Test.NativeSession.hover(ui, target)
+  @spec hover(UI.t(), place()) :: UI.t()
+  def hover(%UI{} = ui, target), do: NativeSession.hover(ui, place!(ui, target))
 
   @doc "Scrolls a stable target by a bounded logical-pixel delta."
-  @spec scroll(UI.t(), String.t() | integer(), keyword()) :: UI.t()
+  @spec scroll(UI.t(), place(), keyword()) :: UI.t()
   def scroll(%UI{} = ui, target, opts),
-    do: Hob.Test.NativeSession.scroll(ui, target, opts)
+    do: NativeSession.scroll(ui, place!(ui, target), opts)
 
   @doc "Types text into the focused native input."
   @spec type(UI.t(), String.t()) :: UI.t()
-  def type(%UI{} = ui, text), do: Hob.Test.NativeSession.type(ui, text)
+  def type(%UI{} = ui, text), do: NativeSession.type(ui, text)
+  def type(_other, _text), do: raise(ArgumentError, OtherWords.instead(:type, 2))
 
   @doc "Resizes the deterministic native viewport."
   @spec resize(UI.t(), {number(), number()}) :: UI.t()
-  def resize(%UI{} = ui, size), do: Hob.Test.NativeSession.resize(ui, size)
+  def resize(%UI{} = ui, size), do: NativeSession.resize(ui, size)
 
   @doc "Moves native keyboard focus to a stable element ID."
-  @spec focus(UI.t(), String.t() | integer()) :: UI.t()
-  def focus(%UI{} = ui, target), do: Hob.Test.NativeSession.focus(ui, target)
+  @spec focus(UI.t(), place()) :: UI.t()
+  def focus(%UI{} = ui, target), do: NativeSession.focus(ui, place!(ui, target))
 
   @doc """
   Presses a semantic key in an interactive deterministic UI: down, then up.
@@ -464,20 +568,20 @@ defmodule Hob.Test do
   """
   @spec press(UI.t(), atom() | String.t(), keyword()) :: UI.t()
   def press(%UI{} = ui, key, opts \\ []),
-    do: Hob.Test.NativeSession.press(ui, key, opts)
+    do: NativeSession.press(ui, key, opts)
 
   @doc "Returns the rendered bounds for a stable element ID."
-  @spec bounds(UI.t(), String.t() | integer()) :: map()
-  def bounds(%UI{} = ui, target), do: Hob.Test.NativeSession.bounds(ui, target)
+  @spec bounds(UI.t(), place()) :: map()
+  def bounds(%UI{} = ui, target), do: NativeSession.bounds(ui, place!(ui, target))
 
   @doc "Runs native UI work until GPUI is parked."
   @spec settle(UI.t()) :: UI.t()
-  def settle(%UI{} = ui), do: Hob.Test.NativeSession.settle(ui)
+  def settle(%UI{} = ui), do: NativeSession.settle(ui)
 
   @doc "Advances GPUI's deterministic clock by the given milliseconds."
   @spec advance(UI.t(), non_neg_integer()) :: UI.t()
   def advance(%UI{} = ui, milliseconds),
-    do: Hob.Test.NativeSession.advance(ui, milliseconds)
+    do: NativeSession.advance(ui, milliseconds)
 
   @doc """
   The window's accessibility tree as a screen reader gets it: built from the AccessKit
@@ -499,7 +603,7 @@ defmodule Hob.Test do
   """
   @spec aria_snapshot(UI.t(), keyword()) :: String.t() | [map()]
   def aria_snapshot(%UI{} = ui, opts \\ []) do
-    nodes = ui |> Hob.Test.NativeSession.accessibility() |> Hob.Test.Accessible.tree()
+    nodes = ui |> NativeSession.accessibility() |> Hob.Test.Accessible.tree()
 
     nodes =
       case Keyword.fetch(opts, :within) do
@@ -529,7 +633,7 @@ defmodule Hob.Test do
           map() | nil
   def accessible(%UI{} = ui, target) do
     ui
-    |> Hob.Test.NativeSession.accessibility()
+    |> NativeSession.accessibility()
     |> Hob.Test.Accessible.tree()
     |> Hob.Test.Accessible.find(target)
   end
@@ -540,11 +644,14 @@ defmodule Hob.Test do
   Pass `modifiers: [:shift]` (any of `:primary`, `:ctrl`, `:alt`, `:shift`, in
   that order) to dispatch a pointer click made while those modifiers are held.
 
-  For a `Hob.Window`, takes the tag of `on_click`, of a menu item or of a shortcut, or an element of its tree that
-  has one, and returns the window:
+  For a `Hob.Window`, takes the tag of `on_click`, of a menu item or of a shortcut, or an element that
+  has an `on_click`, named as for `find!/2`, and returns the window:
 
       click(window, {:remove, 3})
-      click(window, find!(tree(window), id: "save"))
+      click(window, id: "save")
+      click(window, text: "Save", modifiers: [:shift])
+
+  A list of keywords always names an element, also if a tag looks like that.
   """
   @spec click(GenServer.server(), String.t(), keyword()) :: Snapshot.t()
   @spec click(Window.t(), term(), keyword()) :: Window.t()
@@ -562,7 +669,10 @@ defmodule Hob.Test do
   Dispatches a change event and returns the updated snapshot.
 
   For a `Hob.Window`, takes the tag of `on_change`, or an element that has one, and returns the
-  window.
+  window:
+
+      change(window, :name, "Ada")
+      change(window, [id: "name"], "Ada")
   """
   @spec change(GenServer.server(), String.t(), term(), keyword()) :: Snapshot.t()
   @spec change(Window.t(), term(), term(), []) :: Window.t()
@@ -583,7 +693,10 @@ defmodule Hob.Test do
   def activate(runtime, event, id, opts) when is_integer(id) or (is_binary(id) and id != ""),
     do: change(runtime, event, Hob.Schema.id_text(id), opts)
 
-  @doc "Dispatches an input submission with its current string value."
+  @doc """
+  Dispatches an input submission with its current string value. For a `Hob.Window`, takes the tag of
+  `on_submit`, or an element that has one, as `change/3` does.
+  """
   @spec submit(GenServer.server(), String.t(), String.t(), keyword()) :: Snapshot.t()
   def submit(runtime, event, value, opts \\ []) when is_binary(value),
     do: dispatch_value(runtime, :submit, event, value, opts)
@@ -791,6 +904,25 @@ defmodule Hob.Test do
 
     Hob.Stub.calls(name, opts)
   end
+
+  # The ID under which the native UI knows an element.
+  defp place!(ui, [{name, _value} | _more] = selector) when is_atom(name) do
+    tree = NativeSession.tree(ui)
+    %{node: node} = Hob.Tree.one!(tree, selector)
+
+    node.attrs[:id] ||
+      raise ArgumentError,
+            "the #{node.type} with #{Selector.written(selector)} has no id:, and a native UI " <>
+              "knows elements by it. Give it one, or what it is in"
+  end
+
+  defp place!(ui, "#" <> _id = target) do
+    if Hob.Tree.find(NativeSession.tree(ui), id: target),
+      do: target,
+      else: Selector.check!(target)
+  end
+
+  defp place!(_ui, target), do: target
 
   defp ensure_stub_registry! do
     unless Hob.Stub.running?() do
