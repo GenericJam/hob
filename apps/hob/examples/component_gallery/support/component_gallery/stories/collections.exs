@@ -127,7 +127,7 @@ defmodule Examples.ComponentGallery.Stories.Tree do
     }
 
   @impl true
-  def initial_state, do: %{selected: nil, expanded: true}
+  def initial_state, do: %{selected: nil, expanded: ["lib", "lib/hob"]}
 
   @impl true
   def render_story(state) do
@@ -136,7 +136,7 @@ defmodule Examples.ComponentGallery.Stories.Tree do
         id: "lib",
         level: 1,
         branch: true,
-        expanded: state.expanded,
+        expanded: "lib" in state.expanded,
         children: ["lib"]
       }),
       UI.tree_item(%{
@@ -144,12 +144,18 @@ defmodule Examples.ComponentGallery.Stories.Tree do
         parent_id: "lib",
         level: 2,
         branch: true,
-        expanded: true,
+        expanded: "lib/hob" in state.expanded,
         children: ["hob"]
       }),
       UI.tree_item(%{id: "runtime", parent_id: "lib/hob", level: 3, children: ["runtime.ex"]}),
       UI.tree_item(%{id: "session", parent_id: "lib/hob", level: 3, children: ["session.ex"]}),
-      UI.tree_item(%{id: "test", level: 1, branch: true, expanded: false, children: ["test"]})
+      UI.tree_item(%{
+        id: "test",
+        level: 1,
+        branch: true,
+        expanded: "test" in state.expanded,
+        children: ["test"]
+      })
     ]
 
     tree =
@@ -172,6 +178,12 @@ defmodule Examples.ComponentGallery.Stories.Tree do
   def story_event("selected", %{value: value}, state), do: {:noreply, %{state | selected: value}}
 
   @impl true
-  def story_event("toggled", %{value: "lib"}, state),
-    do: {:noreply, %{state | expanded: not state.expanded}}
+  def story_event("toggled", %{value: id}, state) do
+    expanded =
+      if id in state.expanded,
+        do: List.delete(state.expanded, id),
+        else: [id | state.expanded]
+
+    {:noreply, %{state | expanded: expanded}}
+  end
 end
