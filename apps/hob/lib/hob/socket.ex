@@ -13,6 +13,7 @@ defmodule Hob.Socket do
   `use Hob.Window` imports all of this but `new/2`.
   """
 
+  alias Hob.Window.Finishing
   alias Hob.Window.Options
 
   @typedoc """
@@ -137,6 +138,11 @@ defmodule Hob.Socket do
 
     unless on_close in [:stop, :finish],
       do: raise(ArgumentError, "the option :on_close must be :stop or :finish")
+
+    if on_close == :finish and not Finishing.started?() do
+      raise "start_async/4 with on_close: :finish needs hob's application, which isn't started: " <>
+              "call Application.ensure_all_started(:hob) first"
+    end
 
     request(socket, {:start_async, name, fun, on_close})
   end
