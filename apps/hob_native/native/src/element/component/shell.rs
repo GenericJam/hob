@@ -120,7 +120,8 @@ fn sidebar_item(
     let label = node
         .accessibility_label
         .unwrap_or_else(|| node.label.clone());
-    let visual = SidebarMenuItem::new(node.label)
+    let icon = crate::icon::of_control(node.drawing.as_deref());
+    let mut visual = SidebarMenuItem::new(node.label)
         // The element around it is the button.
         .role(None)
         .active(node.active)
@@ -130,6 +131,10 @@ fn sidebar_item(
                 crate::element::event::emit_click_event(&visual_runtime, window_id, event);
             }
         });
+
+    if let Some(icon) = icon {
+        visual = visual.icon(icon);
+    }
 
     AccessibleSidebarItem {
         visual,

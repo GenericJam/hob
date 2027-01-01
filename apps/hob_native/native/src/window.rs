@@ -1444,7 +1444,8 @@ fn scale_rem_size(scale: f32, window: &mut gpui::Window, cx: &gpui::App) {
         let _ = cx;
         None
     };
-    window.set_rem_size(theme_size.unwrap_or(gpui::px(16.)) * scale);
+    let size = f32::from(theme_size.unwrap_or(gpui::px(16.)) * scale);
+    window.set_rem_size(gpui::px(crate::ui_scale::text_size(size)));
 }
 
 #[cfg(feature = "real-gpui")]
@@ -2852,7 +2853,10 @@ fn focus_once_drawn(
             // if it was drawn, and this one the app handles everywhere.
             .filter(|handle| window.is_action_available_in(&MenuCommand::default(), handle, cx));
         match handle {
-            Some(handle) if frames < FRAMES_FOR_FOCUS => handle.focus(window, cx),
+            Some(handle) if frames < FRAMES_FOR_FOCUS => {
+                handle.focus(window, cx);
+                window.reveal_focus();
+            }
             _ if frames > 0 => focus_once_drawn(window, runtime, window_id, id, frames - 1),
             _ => {
                 let _ = push_event(&runtime, NativeEvent::FocusMissed { window_id, id });

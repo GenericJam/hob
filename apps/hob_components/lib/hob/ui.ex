@@ -100,6 +100,10 @@ defmodule Hob.UI do
   Its label may stand between the tags: `<.button id="save">Save</.button>`. Either that or `label`
   is required, and both at once raise. With `label`, elements between the tags are drawn beside it.
 
+  `icon` is the name of an icon of `Hob.Icon`, drawn before the label: `<.button id="delete" icon="trash"
+  label="Delete" />`. With `size="icon"` the button shows the icon alone. Its label is the tooltip then, and
+  what a screen reader says.
+
   `phx-clipboard-write` writes bounded `clipboard_text` to the display-side
   clipboard on activation. `phx-clipboard-read` reads bounded display-side text
   and emits it as `Hob.Transfer.Payload`. When clipboard and click events are
@@ -117,6 +121,8 @@ defmodule Hob.UI do
     assigns =
       assigns
       |> label_between_tags(:ui_button)
+      |> Hob.Icon.put_drawing()
+      |> only_an_icon!()
       |> normalize_attr_key(:"phx-clipboard-read")
       |> normalize_attr_key(:"phx-clipboard-write")
 
@@ -143,6 +149,27 @@ defmodule Hob.UI do
 
     component(:ui_button, assigns)
   end
+
+  # Its label is the tooltip, and what a screen reader says.
+  defp only_an_icon!(%{size: "icon"} = assigns) do
+    unless Map.has_key?(assigns, :icon),
+      do:
+        raise(
+          ArgumentError,
+          ~s(Hob.UI.button/1 with size="icon" shows its icon alone, and has no icon)
+        )
+
+    if Map.get(assigns, :children, []) != [],
+      do:
+        raise(
+          ArgumentError,
+          ~s(Hob.UI.button/1 with size="icon" shows its icon and nothing beside it)
+        )
+
+    assigns
+  end
+
+  defp only_an_icon!(assigns), do: assigns
 
   @doc """
   Builds a neutral bounded edge-fade overlay around arbitrary child content.
@@ -859,7 +886,11 @@ defmodule Hob.UI do
   @doc "Builds a left-aligned sidebar navigation item. Its label may stand between the tags."
   @spec sidebar_item(sidebar_item_options()) :: Element.t()
   def sidebar_item(assigns) when is_map(assigns),
-    do: component(:ui_sidebar_item, label_between_tags(assigns, :ui_sidebar_item))
+    do:
+      component(
+        :ui_sidebar_item,
+        assigns |> label_between_tags(:ui_sidebar_item) |> Hob.Icon.put_drawing()
+      )
 
   @doc "Builds a themed bottom status bar."
   @spec status_bar(status_bar_options()) :: Element.t()
@@ -893,7 +924,7 @@ defmodule Hob.UI do
   """
   @spec tabs(tabs_options()) :: Element.t()
   def tabs(assigns) do
-    assigns = normalize_options_assigns!(:ui_tabs, assigns)
+    assigns = :ui_tabs |> normalize_options_assigns!(assigns) |> put_tab_icons(assigns.options)
     values = Enum.map(assigns.options, & &1.value)
 
     if is_nil(Map.get(assigns, :value)) or assigns.value not in values do
@@ -902,6 +933,27 @@ defmodule Hob.UI do
     end
 
     component(:ui_tabs, assigns)
+  end
+
+  # The tree has the names of the icons, and beside the options what the native side draws, in order.
+  defp put_tab_icons(assigns, given) do
+    icons =
+      for option <- given do
+        case option do
+          %{icon: icon} when icon != nil -> Hob.Icon.get!(icon)
+          _no_icon -> nil
+        end
+      end
+
+    options =
+      Enum.zip_with(assigns.options, icons, fn option, icon ->
+        if icon, do: Map.put(option, :icon, icon.name), else: option
+      end)
+
+    drawings =
+      if Enum.any?(icons), do: Enum.map(icons, &if(&1, do: &1.drawing, else: "")), else: []
+
+    Map.merge(assigns, %{options: options, drawings: drawings})
   end
 
   @doc """
@@ -1196,9 +1248,14 @@ defmodule Hob.UI do
     "Hob.UI.#{name}/1"
   end
 
-  # `field/1` is put together from elements, so the schema doesn't have it.
+  @doc "An icon by its name, or from the app's own file: see `Hob.Icon`."
+  @spec icon(map()) :: Element.t()
+  defdelegate icon(assigns), to: Hob.Icon
+
+  # `field/1` is put together from elements, so the schema doesn't have it. `icon/1` isn't a control.
   @controls __MODULE__
             |> ComponentsSchema.controls()
+            |> Map.merge(Hob.Icon.__controls__())
             |> Map.put(:field, %Control{
               attributes: [:label, :help, :error, :required],
               required: [:label],

@@ -192,6 +192,9 @@ takes the height that is left:
   the class from a caller (`<.panel class="overflow-y-auto">`, with `class={@class}` in the component).
 - A row with a height gives way when there is no room, as in a browser. `shrink-0` keeps it.
 - One in the other: the wheel moves the inner one until it is at its end.
+- **It answers the keyboard too:** the arrows, Page Up and Down, Home and End, unless what has the focus in it uses
+  them itself. If Tab stops at nothing in it, it is a stop of its own, and Space scrolls it then. The focus
+  ring is the one of `focus-visible:`, if it has a style for that.
 - A wheel that turns up and down doesn't move what only scrolls sideways: the page around it goes on. Shift and
   the wheel do, or a touchpad.
 
@@ -293,7 +296,8 @@ Supported groups include:
   form, such as `bg-[#abc]`, `text-[#abcd]`, and `border-[#101828]`; arbitrary
   colors also accept percentage alpha modifiers;
 - typography, weight, line height, alignment, whitespace, ellipsis/truncation,
-  and opacity, including safe arbitrary pixel and numeric values;
+  and opacity, including safe arbitrary pixel and numeric values. The largest text is 2,000 points, with the UI
+  scale counted in; what is larger is drawn at that size;
 - padding, margin, and gaps (`gap-*`, and `gap-x-*` / `gap-y-*` for the column
   or row gap alone) using Tailwind's numeric spacing convention where one unit
   is four pixels, including decimal values such as `gap-1.5`, or arbitrary
@@ -477,12 +481,12 @@ Which to take:
   a surface or a stream draws, or a word like "Night". It costs a new `render/1`, and the change shows when that
   is done, a moment after the rest. The first picture is drawn before it, so `mount/3` gives `mode` a value.
 
-What changes by itself: everything with a named colour, the components with `UI.code_viewer` and
+What changes by itself: everything with a named colour, the icons of `<.icon>`, the components with `UI.code_viewer` and
 `UI.data_table`, tooltips, the keyboard focus ring, marked text, the scrollbar of `<scroll>`, and the
 edges of `UI.edge_fade`. What stays:
 
 - colours you write as such: `bg-white`, `bg-slate-900`, `bg-[#0f172a]`, `{:rgb, 0x0F172A}`;
-- pictures, icons among them, and what a surface or a stream draws;
+- pictures, and what a surface or a stream draws;
 - colours given as numbers: the runs of rich text and text surfaces, and what `UI.paint` paints.
 
 So write `bg-card` or `bg-background`, or a class for each mode (`bg-white dark:bg-slate-900`), not `bg-white`

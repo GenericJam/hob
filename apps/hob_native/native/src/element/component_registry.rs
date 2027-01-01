@@ -375,6 +375,7 @@ pub(crate) struct DropdownMenuItemConfig {
     pub(crate) label: String,
     pub(crate) disabled: bool,
     pub(crate) checked: bool,
+    pub(crate) drawing: Option<String>,
 }
 
 pub(crate) struct ComponentDropdownMenu {

@@ -626,14 +626,14 @@ defmodule Hob.Template do
   defp compile_element({:block, component_type, name, attrs, children, meta, _close}, caller) do
     {slots, children} = Enum.split_with(children, &slot_node?/1)
     children = drop_spaces(children, :trim, :nothing)
-    check_control!({component_type, name, meta}, attrs, slots, children, caller)
+    {attrs, slots} = check_control!({component_type, name, meta}, attrs, slots, children, caller)
     children = flat_children(children, :nothing, caller)
     slots = compile_slots(slots, caller)
     component_call({component_type, name, meta}, attrs, children, slots, caller)
   end
 
   defp compile_element({:self_close, component_type, name, attrs, meta}, caller) do
-    check_control!({component_type, name, meta}, attrs, [], [], caller)
+    {attrs, []} = check_control!({component_type, name, meta}, attrs, [], [], caller)
     component_call({component_type, name, meta}, attrs, [], [], caller)
   end
 
@@ -995,10 +995,12 @@ defmodule Hob.Template do
   end
 
   # A module that says which controls it has (`Hob.Template.Control`) has them checked here, as the
-  # lowercase tags are: no window has to find out.
+  # lowercase tags are: no window has to find out. Gives the attributes
+  # and the slots, with the icons looked up.
   defp check_control!({type, name, meta}, attrs, slots, children, caller) do
     with {prefix, function, %{} = controls} <- controls(type, name, caller),
          %Control{} = control <- controls[function] do
+      twice!(type, function, meta, caller)
       called = "<#{name(type, name)}>"
       others = for {other, its} <- controls, do: {"<#{prefix}#{other}>", its}
       drawn_by = Events.drawn_by(caller)
@@ -1013,20 +1015,139 @@ defmodule Hob.Template do
       if function != :field,
         do: Classes.refuse_scrolling(attrs, {called, inside(control)}, caller)
 
-      for slot <- slots do
-        {slot_name, attrs, children} = slot_parts(slot)
+      icon_says_nothing!(control, called, attrs, children, caller)
 
-        control.slots[String.to_existing_atom(slot_name)]
-        |> Control.problem("<:#{slot_name}> of #{called}", written(attrs, [], children, drawn_by))
-        |> control_error!(attrs, [], slot_meta(slot), caller)
+      slots =
+        for slot <- slots do
+          {slot_name, attrs, children} = slot_parts(slot)
+          called = "<:#{slot_name}> of #{called}"
+          control = control.slots[String.to_existing_atom(slot_name)]
 
-        Classes.check(attrs, caller)
-        Classes.refuse_scrolling(attrs, {"<:#{slot_name}>", :inside}, caller)
-      end
+          control
+          |> Control.problem(called, written(attrs, [], children, drawn_by))
+          |> control_error!(attrs, [], slot_meta(slot), caller)
+
+          Classes.check(attrs, caller)
+          Classes.refuse_scrolling(attrs, {"<:#{slot_name}>", :inside}, caller)
+          put_elem(slot, 3, look_up_icons(attrs, control, called, caller))
+        end
+
+      {look_up_icons(attrs, control, called, caller), slots}
+    else
+      _no_control -> {attrs, slots}
     end
-
-    :ok
   end
+
+  # `<.button><.icon name="trash" /></.button>`, which HEEx would take. The button has no name then.
+  defp icon_says_nothing!(control, called, attrs, [_ | _] = children, caller) do
+    if control.label_between_tags and not List.keymember?(attrs, "label", 0) and
+         Enum.all?(children, &icon?/1) do
+      directive_error!(
+        children |> hd() |> elem(4),
+        caller,
+        "a #{called} with an icon alone needs a label, which screen readers say and the tooltip " <>
+          ~s(shows: <.button icon="trash" label="Delete" size="icon" />)
+      )
+    end
+  end
+
+  defp icon_says_nothing!(_control, _called, _attrs, [], _caller), do: :ok
+
+  defp icon?({:self_close, type, name, _attrs, _meta})
+       when type in [:local_component, :remote_component],
+       do: name == "icon" or String.ends_with?(name, ".icon")
+
+  defp icon?(_node), do: false
+
+  defp look_up_icons(attrs, control, called, caller) do
+    one_icon!(attrs, control, called, caller)
+    Enum.map(attrs, &look_up_icon(&1, control, caller))
+  end
+
+  # Elixir refuses such a call too, but only after what is said here of the other function's attributes.
+  defp twice!(:local_component, function, meta, caller) do
+    if caller.module && Module.open?(caller.module) &&
+         Module.defines?(caller.module, {function, 1}) do
+      [{_kind, module} | _others] = Macro.Env.lookup_import(caller, {function, 1})
+
+      directive_error!(
+        meta,
+        caller,
+        "both this module and its import of #{inspect(module)} have #{function}/1. For your own write " <>
+          "import #{inspect(module)}, except: [#{function}: 1]"
+      )
+    end
+  end
+
+  defp twice!(:remote_component, _function, _meta, _caller), do: :ok
+
+  defp one_icon!(attrs, control, called, caller) do
+    names = names(control.icons ++ control.icon_files)
+
+    with [{one, _, _}, {other, _, meta} | _] <- Enum.filter(attrs, &(elem(&1, 0) in names)) do
+      directive_error!(meta, caller, "a #{called} has both #{one} and #{other}; give it one")
+    end
+  end
+
+  # An icon whose name stands in the template is a part of the compiled module.
+  defp look_up_icon({name, value, _meta} = attr, control, caller) do
+    cond do
+      name in names(control.icons) -> named_icon(attr, literal(value), control, caller)
+      name in names(control.icon_files) -> icon_file(attr, literal(value), caller)
+      true -> attr
+    end
+  end
+
+  defp names(attributes), do: attributes |> List.flatten() |> Enum.map(&Atom.to_string/1)
+
+  defp named_icon(attr, :error, _control, _caller), do: attr
+
+  defp named_icon(attr, {:ok, text}, _control, caller) when is_binary(text),
+    do: icon!(attr, Hob.Icon.fetch(text), caller)
+
+  defp named_icon({name, _value, meta} = attr, {:ok, other}, control, caller) do
+    if other == nil and name not in names(control.required),
+      do: attr,
+      else:
+        directive_error!(
+          meta,
+          caller,
+          "the name of an icon is a text; it is #{Hob.ValueKind.name(other)}"
+        )
+  end
+
+  defp icon_file(attr, {:ok, nil}, _caller), do: attr
+
+  defp icon_file(attr, {:ok, path}, caller) when is_binary(path),
+    do: icon!(attr, Hob.Icon.read_in(path, caller), caller)
+
+  defp icon_file({name, _value, meta}, _not_a_path, caller) do
+    directive_error!(
+      meta,
+      caller,
+      "#{name} takes a path that stands in the template, as in " <>
+        "#{name}=\"priv/icons/logo.svg\": the file is read while the app is compiled"
+    )
+  end
+
+  defp icon!({name, _value, meta}, {:ok, icon}, _caller),
+    do: {name, {:quoted, Macro.escape(icon)}, meta}
+
+  defp icon!({_name, _value, meta}, {:error, message}, caller),
+    do: directive_error!(meta, caller, message)
+
+  defp literal({:string, text, _meta}), do: {:ok, text}
+  # `<.icon name />`
+  defp literal(nil), do: {:ok, true}
+
+  defp literal({:expr, code, _meta}) do
+    case Code.string_to_quoted(code) do
+      {:ok, value} when is_binary(value) or is_atom(value) or is_number(value) -> {:ok, value}
+      _an_expression -> :error
+    end
+  end
+
+  defp literal(_no_text), do: :error
 
   # Where something that should scroll can stand in a control.
   defp inside(control) do

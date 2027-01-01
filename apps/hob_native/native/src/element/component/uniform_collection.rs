@@ -763,6 +763,8 @@ mod a11y_click_tests {
                 ..StyleAttrs::default()
             },
             id: "more".to_string(),
+            icon: None,
+            drawing: None,
             label: "More".to_string(),
             accessibility_label: None,
             clipboard_text: None,

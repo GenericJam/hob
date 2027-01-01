@@ -56,7 +56,9 @@ defmodule Hob.Windows.DarkStartE2ETest do
 
   @tag x11()
   test "a desktop that is slow to answer doesn't hold it up" do
-    {env, portal} = dark_desktop(2_000)
+    # It answers two seconds after the window is there. Counted from the question, an app that
+    # takes longer to start, as on GitHub, had the answer before it had a window.
+    {env, portal} = desktop("late-portal", 2_000)
     colors = watch_colors()
     assert appearances([{"UNTIL", "dark"} | env]) == ["light", "dark"]
     assert drawn(colors) == ["ffffff", "0a0a0a"]

@@ -1611,6 +1611,11 @@ pub struct Window {
     // and paint); part of a cached view's cache key.
     pub(crate) rounded_clip_stack: Vec<crate::RoundedClip>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
+    // HOB PATCH: bringing an element into view (`src/reveal.rs`): what the next frame is asked
+    // for, what this one is, and where that element is.
+    pub(crate) reveal_next: Option<crate::reveal::Reveal>,
+    pub(crate) revealing: Option<crate::reveal::Reveal>,
+    pub(crate) revealed: Option<crate::reveal::Revealed>,
     /// The [`TextInputConfiguration`] most recently forwarded to the platform
     /// window, so that only actual changes are forwarded (reconfiguring a live
     /// input session can restart the IME connection).
@@ -2833,6 +2838,9 @@ impl Window {
             rounded_clip_stack: Vec::new(), // HOB PATCH
             element_opacity: 1.0,
             requested_autoscroll: None,
+            reveal_next: None, // HOB PATCH
+            revealing: None,   // HOB PATCH
+            revealed: None,    // HOB PATCH
             last_text_input_configuration: None,
             focused_text_input: None,
             rendered_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
@@ -3175,6 +3183,17 @@ impl Window {
     pub fn disable_focus(&mut self, cx: &mut App) {
         self.blur(cx);
         self.focus_enabled = false;
+    }
+
+    /// HOB PATCH: how much has been painted that can take the focus, for
+    /// [`Window::painted_tab_stop_since`]. Only while painting.
+    pub fn painted_focus_mark(&self) -> usize {
+        self.next_frame.tab_stops.paint_index()
+    }
+
+    /// HOB PATCH: whether Tab stops at anything painted since `mark`. Only while painting.
+    pub fn painted_tab_stop_since(&self, mark: usize) -> bool {
+        self.next_frame.tab_stops.stops_since(mark)
     }
 
     /// Move focus to next tab stop.
@@ -4299,6 +4318,11 @@ impl Window {
         debug_assert!(self.rendered_entity_stack.is_empty());
         self.invalidator.set_dirty(false);
         self.requested_autoscroll = None;
+        // HOB PATCH: one request, one frame.
+        self.revealing = self.reveal_next.take();
+        if self.revealing.is_some() {
+            self.revealed = None;
+        }
 
         // Restore the previously-used input handler.
         // Place it back into a None slot (left by a previous .take()) so that
@@ -4435,6 +4459,7 @@ impl Window {
         self.record_entities_accessed(cx);
         self.reset_cursor_style(cx);
         self.refreshing = false;
+        self.revealing = None; // HOB PATCH
         self.invalidator.set_phase(DrawPhase::None);
         // Focus listeners may move focus (e.g. a dock forwarding focus to its active
         // panel). `Window::focus` suppresses `refresh` while a draw is in progress, so
@@ -6953,7 +6978,12 @@ impl Window {
         if let Some(any_mouse_event) = event.mouse_event() {
             self.dispatch_mouse_event(any_mouse_event, cx);
         } else if let Some(any_key_event) = event.keyboard_event() {
+            // HOB PATCH: a key that moves the focus brings it into view.
+            let focus = self.focus;
             self.dispatch_key_event(any_key_event, cx);
+            if self.focus != focus && self.focus.is_some() {
+                self.reveal_focus();
+            }
         } else if let Some(touch_event) = event.touch_event() {
             self.dispatch_touch_event(touch_event, cx);
         }
