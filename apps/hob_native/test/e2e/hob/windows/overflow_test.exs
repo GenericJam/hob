@@ -5,7 +5,10 @@ defmodule Hob.Windows.OverflowE2ETest do
   import ExUnit.CaptureLog
   import Hob.Template, only: [sigil_HOB: 2]
 
+  alias Hob.Native.{Backend, GPUI}
+  alias Hob.TestSupport.Desktop.Linux
   alias Hob.TestSupport.Desktop.Shows
+  alias Hob.UI.Overlay
 
   # As one of the models wrote it that had read nothing of hob (`<div>` for its `<column>`): no
   # `h-full` on the outermost element.
@@ -48,6 +51,117 @@ defmodule Hob.Windows.OverflowE2ETest do
     log = told(windows, written(%{column: false, scrolls: true}))
     assert log =~ ~s(<div id="list"> would scroll, but nothing limits its size)
     assert log =~ ~s(class="flex flex-col min-h-0")
+  end
+
+  test "a window without a size is as large as ever, and not as what is in it", %{
+    windows: windows
+  } do
+    assigns = %{}
+    tree = ~HOB(<div id="all" class="p-4"><div class="w-[20px] h-[20px]" /></div>)
+
+    {:ok, id, _process} = Hob.Windows.open(windows, :plain, Shows, %{tree: tree, test: self()})
+    assert %{x: 0.0, y: 0.0, width: 800.0, height: 600.0} = element(id, "all")
+  end
+
+  @tag x11()
+  test "it is told once, however often the window gets another size", %{windows: windows} do
+    assigns = %{}
+
+    tree = ~HOB"""
+    <div class="flex flex-col">
+      <div id="tall" class="h-[260px] shrink-0" />
+    </div>
+    """
+
+    log =
+      capture_log(fn ->
+        {:ok, id, _process} = open(windows, :sized, Shows, %{tree: tree})
+        window = Linux.window_id!("sized")
+        for height <- [420, 270, 500], do: resized(window, id, height)
+        send(self(), :fits)
+      end)
+
+    assert_received :fits
+    refute log =~ "nothing scrolls"
+
+    log =
+      capture_log(fn ->
+        {:ok, id, _process} = open(windows, :again, Shows, %{tree: tree})
+        window = Linux.window_id!("again")
+        for height <- [200, 420, 180, 300], do: resized(window, id, height)
+      end)
+
+    assert [_before, _after] = String.split(log, "60 points higher than the window")
+    assert [_before, _after] = String.split(log, "nothing scrolls")
+  end
+
+  defp resized(window, id, height) do
+    Linux.resize!(window, 400, height)
+    {:ok, runtime} = GPUI.runtime(id)
+
+    assert eventually(fn ->
+             match?({:ok, %{height: at}} when at == height, Backend.inspect_layout(runtime, id))
+           end)
+
+    Process.sleep(100)
+  end
+
+  test "what is open over the window's edge isn't its content", %{windows: windows} do
+    assigns = %{}
+
+    content =
+      ~HOB(<div id="foot" class="w-[700px] h-[900px] bg-red-500"><div class="h-[900px]" /></div>)
+
+    assigns = Map.put(assigns, :content, content)
+
+    for tree <- [
+          ~HOB"""
+          <div>
+            <Overlay.popover id="it" label="More" open={true} on_change={:a}>
+              <:trigger><text>More</text></:trigger>
+              <:content>{@content}</:content>
+            </Overlay.popover>
+          </div>
+          """,
+          ~HOB"""
+          <div>
+            <Overlay.dialog id="it" title="Title" open={true} on_change={:a}>
+              <:content>{@content}</:content>
+            </Overlay.dialog>
+          </div>
+          """,
+          ~HOB"""
+          <div><layer position_mode="window" position_x={300} position_y={200}>{@content}</layer></div>
+          """
+        ],
+        do: refute(told(windows, tree) =~ "nothing scrolls")
+  end
+
+  defmodule WithMenus do
+    @moduledoc false
+    use Hob.Window
+
+    import Hob.Menu
+
+    @impl Hob.Window
+    def menus(_assigns), do: [{"File", for(n <- 1..40, do: item("Item #{n}", n))}]
+
+    @impl Hob.Window
+    def render(assigns), do: ~HOB(<div id="foot" class="h-full"><div class="h-full" /></div>)
+  end
+
+  @tag x11()
+  test "nor is a menu, and its bar leaves room for a page of full height", %{windows: windows} do
+    log =
+      capture_log(fn ->
+        {:ok, id, _process} = open(windows, :menus, WithMenus, %{})
+        assert %{y: bar, height: height} = element(id, "foot")
+        assert bar > 10 and bar + height == 300
+        Linux.click!(Linux.window_id!("menus"), 16, 12)
+        Process.sleep(500)
+      end)
+
+    refute log =~ "nothing scrolls"
   end
 
   test "what scrolls, is cut off or stands by itself isn't told", %{windows: windows} do
