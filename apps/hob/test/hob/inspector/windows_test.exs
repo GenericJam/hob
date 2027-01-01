@@ -59,6 +59,8 @@ defmodule Hob.Inspector.WindowsTest do
     def handle_info({:change, :name, name}, socket),
       do: {:noreply, Socket.assign(socket, :name, name)}
 
+    def handle_info({:open, url}, socket), do: {:noreply, Socket.open_url(socket, url)}
+
     def handle_info({:change, {:secret, 1}, secret}, socket),
       do: {:noreply, Socket.assign(socket, :secret, secret)}
 
@@ -363,6 +365,25 @@ defmodule Hob.Inspector.WindowsTest do
       assert %{"handled" => 1} = Enum.find(events, &(&1["event"] == ~s({:enter, "Ada"})))
       assert %{"handled" => 0} = Enum.find(events, &(&1["event"] == ":nobody"))
     end
+  end
+
+  test "opened lists what a window handed to the system, and forgets it on request", %{
+    window: window,
+    app: app
+  } do
+    # The inspector listens from its first use, or with HOB_INSPECT=1 from the first window.
+    assert Inspector.opened(app).opened == []
+    send_view(window, {:open, "https://example.com/1"})
+    send_view(window, {:open, "file:///refused"})
+    send_view(window, {:open, "https://example.com/2"})
+
+    assert [
+             %{kind: :url, target: "https://example.com/1"},
+             %{kind: :url, target: "https://example.com/2"}
+           ] = Inspector.opened(app).opened
+
+    assert [_, _] = Inspector.opened(app, clear: true).opened
+    assert Inspector.opened(app).opened == []
   end
 
   test "close asks the window", %{app: app} do

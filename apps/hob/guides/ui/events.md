@@ -185,8 +185,11 @@ Text with a link (`Hob.Text.RichRun` says which part, and what its `link` is):
 ```elixir
 <Hob.UI.rich_text id="about" label="About" text={@text} runs={@runs} on_link={:follow} />
 
-def handle_info({:link, :follow, link}, socket), do: {:noreply, follow(socket, link)}
+def handle_info({:link, :follow, link}, socket), do: {:noreply, open_url(socket, link)}
 ```
+
+hob does nothing with the link itself. `open_url/3` opens only `https`, `http` and `mailto`, because the text
+can be somebody else's, and a link with another scheme reaches other programs on the computer.
 
 A bar between two panes that can be dragged. `x` counts from the bar, which moves along with the pane,
 so each move is a difference from where it was pressed:

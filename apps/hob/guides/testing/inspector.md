@@ -128,7 +128,7 @@ dialogs above; queue their answers.
 `HOB_INSPECT=1`: URLs it opened with `Hob.Display.Native.open_url/2` (`kind: "url"`),
 files and folders opened with their default application by `open_path/2` (`"path"`) and
 paths shown in the file manager by `reveal_path/2` (`"reveal"`), each with its
-`target`. `opened --clear` lists them and forgets them, so the next `opened` shows only
+`target`. Of a `Hob.Window` it lists `open_url/3`, `open_file/3` and `show_file/3` under the same kinds. `opened --clear` lists them and forgets them, so the next `opened` shows only
 what came after. A
 headless app opens none of them on the screen (see below), so this is how to check
 that a link or an "Open in…" button would have worked.

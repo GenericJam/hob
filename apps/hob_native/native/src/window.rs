@@ -1815,6 +1815,13 @@ pub(crate) enum WindowCommand {
         window_id: u64,
         id: String,
     },
+    /// Has the system open something for a window that has a process (`crate::external`).
+    OpenExternal {
+        runtime_id: u64,
+        window_id: u64,
+        owner: u64,
+        asked: crate::external::Asked,
+    },
     /// Shows a dialog for files for a window that has a process (`crate::file_dialogs`).
     AskForPaths {
         runtime_id: u64,
@@ -2387,6 +2394,18 @@ fn handle_window_command(
                 let _ = window.handle.update(cx, |_root, window, _cx| {
                     focus_once_drawn(window, runtime, window_id, id, FRAMES_FOR_FOCUS)
                 });
+            }
+        }
+        WindowCommand::OpenExternal {
+            runtime_id,
+            window_id,
+            owner,
+            asked,
+        } => {
+            if let Some(window) = windows.get(&(runtime_id, window_id)) {
+                let (state, runtime) = (window.state.clone(), window.runtime.clone());
+                let parent = window.handle.into();
+                crate::external::open(asked, parent, window_id, owner, state, runtime, cx);
             }
         }
         WindowCommand::AskForPaths {

@@ -2790,15 +2790,18 @@ defmodule Hob.Inspector do
   (the last 100): `%{opened: [%{kind: :url | :path | :reveal, target: String.t()}]}` for
   `Hob.Display.Native.open_url/2` (a URL for its handler, the browser say),
   `open_path/2` (a file or folder for its default application) and `reveal_path/2` (a
-  path to show in the file manager). A headless app (`HOB_HEADLESS=1`) hands none of
+  path to show in the file manager), and of a `Hob.Window` for `Hob.Socket.open_url/3`, `open_file/3`
+  and `show_file/3`. A headless app (`HOB_HEADLESS=1`) hands none of
   them to the system: nothing opens on the screen, and this is how to see that it would
   have. `clear: true` also forgets them, so the next call lists only newer ones.
   """
   @spec opened(GenServer.server(), keyword()) :: %{opened: [map()]}
   def opened(runtime, opts \\ []) do
-    if Keyword.get(opts, :clear, false),
-      do: %{opened: native_ui!(runtime, :take_opened)},
-      else: Map.take(native_ui!(runtime, :describe), [:opened])
+    cond do
+      Keyword.get(opts, :clear, false) -> %{opened: native_ui!(runtime, :take_opened)}
+      own_menus?(runtime) -> %{opened: native_ui!(runtime, :opened)}
+      true -> Map.take(native_ui!(runtime, :describe), [:opened])
+    end
   end
 
   ## Stubs

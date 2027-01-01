@@ -392,6 +392,11 @@ defmodule Hob.Codegen.Native.Window do
     do: window_process_ask_for_paths_impl(nif_env(), window_id, request)
   )
 
+  @spec window_process_open_external(R.u64(), term()) :: R.nif_result(term())
+  defnif(window_process_open_external(window_id, request),
+    do: window_process_open_external_impl(nif_env(), window_id, request)
+  )
+
   @spec window_process_announce(R.u64(), String.t(), boolean()) :: R.nif_result(term())
   defnif(window_process_announce(window_id, text, assertive),
     do: window_process_announce_impl(nif_env(), window_id, text, assertive)

@@ -300,6 +300,14 @@ fn window_process_ask_for_paths<'a>(
 }
 #[rustler::nif]
 #[allow(unused_variables)]
+fn window_process_open_external<'a>(
+    _window_id: u64,
+    _request: Term<'a>,
+) -> NifResult<Term<'a>> {
+    real_gpui_disabled()
+}
+#[rustler::nif]
+#[allow(unused_variables)]
 fn window_process_announce<'a>(
     _window_id: u64,
     _text: String,

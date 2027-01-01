@@ -87,7 +87,7 @@ stops all the others.
 
 `use Hob.Window` takes the options of `Hob.Window.Options` as the window's own, and imports `~HOB`,
 `assign`, `update`, `assign_new`, `start_async`, `cancel_async`, `focus`, `open_files`, `open_folders`,
-`save_file`, `announce`, `open_window`, `focus_window` and `close_window` from `Hob.Socket`.
+`save_file`, `open_url`, `open_file`, `show_file`, `announce`, `open_window`, `focus_window` and `close_window` from `Hob.Socket`.
 
 An app has one module with `use Hob.Windows`, which says who it is. Its supervisor starts it with the
 windows to open first, and anyone opens more by name:
@@ -150,6 +150,10 @@ where it was when it was last closed, on the displays there are. Opening a name 
   `{:open_files, :import, answer}` comes when the user is done: `{:ok, paths}`, `:cancelled` or
   `{:error, reason}`. The window goes on meanwhile. `open_folders/3` and `save_file/3` work the same.
   `types: [{"Pictures", ["png", "jpg"]}]` offers only those, which checks nothing: look at what you got.
+- **`open_url(socket, "https://…")` opens a link in the browser,** `open_file(socket, path)` a file in its
+  program, and `show_file(socket, path)` shows it in the file manager. hob opens only `https`, `http` and
+  `mailto`, and no programs, unless you say so. Give a tag to hear of it: `open_file(socket, path, tag:
+  :export)` sends `{:open_file, :export, {:error, reason}}`, or `:ok`, which needs no clause.
 - **`announce(socket, "3 files copied")` has screen readers say it,** for what a user who can't see the
   window would miss.
 - **`MyApp.Windows.quit()` asks every window,** through `handle_close/1`, and closes none

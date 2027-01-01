@@ -36,6 +36,8 @@ defmodule Hob.Test.Native do
              asked_focus: String.t() | nil,
              dialogs: [{Hob.Native.paths_kind(), tag :: term(), Hob.Native.paths_options()}],
              announced: [String.t()],
+             opened: [{Hob.Window.External.kind(), binary()}],
+             checking: non_neg_integer(),
              async_count: non_neg_integer(),
              frames: non_neg_integer(),
              theme: {:light | :dark, Hob.Theme.t()},
@@ -142,6 +144,10 @@ defmodule Hob.Test.Native do
 
   @impl Hob.Native
   def announce(window_id, text, _politeness), do: ask({{:announce, text}, window_id})
+
+  @impl Hob.Native
+  def open_external(window_id, kind, tag, target),
+    do: ask({{:open_external, kind, tag, target}, window_id})
 
   # A window opens where the system likes.
   @impl Hob.Native
@@ -272,7 +278,10 @@ defmodule Hob.Test.Native do
           asked_focus: nil,
           # The dialogs for files that are open, and what screen readers were given, oldest first.
           dialogs: [],
-          announced: []
+          announced: [],
+          # What the system was given to open, oldest first, and the reasons for what is to fail, by tag.
+          opened: [],
+          fails: %{}
         }
 
         # The real one tells every new window. Here only what a test has changed is news.
@@ -321,6 +330,14 @@ defmodule Hob.Test.Native do
   defp of_window({:ask_for_paths, dialog}, id, _caller, state),
     do: {:reply, :ok, update_in(state.windows[id].dialogs, &(&1 ++ [dialog]))}
 
+  defp of_window({:open_external, kind, tag, target}, id, _caller, state) do
+    window = state.windows[id]
+    {reason, fails} = Map.pop(window.fails, tag)
+    window = %{window | fails: fails, opened: window.opened ++ [{kind, target}]}
+    answer = if reason, do: {:error, reason}, else: :ok
+    {:reply, :ok, put(state, id, give(window, id, {:events, [{kind, tag, answer}]}))}
+  end
+
   defp of_window({:announce, text}, id, _caller, state),
     do: {:reply, :ok, update_in(state.windows[id].announced, &(&1 ++ [text]))}
 
@@ -349,6 +366,10 @@ defmodule Hob.Test.Native do
 
     {:noreply, stepped(state, id)}
   end
+
+  # `open_external/4` has it.
+  def handle_info({:hob_window, _id, _pid, {:opened, _kind, _target}}, state),
+    do: {:noreply, state}
 
   def handle_info({:hob_window, id, _pid, {:tasks_ended, names}}, state),
     do: {:noreply, put_in(state.ended_tasks[id], names)}
@@ -434,6 +455,9 @@ defmodule Hob.Test.Native do
     %{window | queue: window.queue ++ events}
   end
 
+  defp give(window, _id, {:fail_open, tag, reason}),
+    do: %{window | fails: Map.put(window.fails, tag, reason)}
+
   defp give(window, id, {:answer, {kind, tag, _options} = dialog, answer}) do
     window = %{window | dialogs: List.delete(window.dialogs, dialog)}
     give(window, id, {:events, [{kind, tag, answer}]})
@@ -457,7 +481,9 @@ defmodule Hob.Test.Native do
 
     {:ok,
      info
-     |> Map.merge(Map.take(window, [:frames, :steps, :asked_focus, :dialogs, :announced]))
+     |> Map.merge(
+       Map.take(window, [:frames, :steps, :asked_focus, :dialogs, :announced, :opened])
+     )
      |> Map.put(:theme, {drawn(state), colors})}
   end
 

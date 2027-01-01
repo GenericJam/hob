@@ -47,7 +47,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         [command, window] if command == "watch-keys" => watch_keys(window.parse()?),
         [command, delay, names @ ..] if command == "tap-keys" => tap_keys(delay.parse()?, names),
         [command, delay] if command == "dark-portal" => dark_portal(delay.parse()?),
-        [command] if command == "file-portal" => file_portal(),
+        [command] if command == "file-portal" => file_portal(false),
+        [command, more] if command == "file-portal" && more == "file-manager" => file_portal(true),
         [command] if command == "screen-reader" => screen_reader(),
         [command, delay] if command == "turning-portal" => turning_portal(delay.parse()?),
         [command] if command == "window-colors" => window_colors(),
@@ -63,7 +64,7 @@ fn main() -> Result<(), Box<dyn Error>> {
              capture-window WINDOW_ID PATH | window-manager | stale-window-manager | \
              clear-window-manager | keys (down|up KEY)... | watch-keys WINDOW_ID | \
              tap-keys DELAY_MS KEY... | dark-portal DELAY_MS | turning-portal DELAY_MS | window-colors | \
-              file-portal | screen-reader | \
+              file-portal [file-manager] | screen-reader | \
              drag-files WINDOW_ID X Y LIST_PATH [HOW]",
         )
         .into()),
@@ -204,13 +205,19 @@ impl ScreenReaderOn {
 /// asked for `ask NUMBER METHOD KEY=VALUE...`, counted from 1. A line `NUMBER CODE URI...` on its input
 /// answers one: code 0 is chosen, 1 is cancelled, 2 ended by itself. Ends with its input, or at once
 /// with the line `die`.
-fn file_portal() -> Result<(), Box<dyn Error>> {
+fn file_portal(with_file_manager: bool) -> Result<(), Box<dyn Error>> {
     let asks = Arc::new(Mutex::new(Vec::new()));
     let portal = FilePortal { asks: asks.clone() };
-    let connection = zbus::blocking::connection::Builder::session()?
-        .serve_at("/org/freedesktop/portal/desktop", portal)?
-        .name("org.freedesktop.portal.Desktop")?
-        .build()?;
+    let mut builder = zbus::blocking::connection::Builder::session()?
+        .serve_at("/org/freedesktop/portal/desktop", portal.clone())?
+        .serve_at("/org/freedesktop/portal/desktop", OpensWithPortal(portal))?
+        .name("org.freedesktop.portal.Desktop")?;
+    if with_file_manager {
+        builder = builder
+            .serve_at("/org/freedesktop/FileManager1", FileManager)?
+            .name("org.freedesktop.FileManager1")?;
+    }
+    let connection = builder.build()?;
     println!("ready");
     for line in io::stdin().lines() {
         let line = line?;
@@ -234,6 +241,7 @@ fn file_portal() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+#[derive(Clone)]
 struct FilePortal {
     /// Who asked, and the path of the request.
     asks: Arc<Mutex<Vec<(String, String)>>>,
@@ -305,6 +313,69 @@ fn type_of_file(filter: &Value) -> Option<String> {
         "{label}:{}",
         patterns.collect::<Vec<_>>().join(",")
     ))
+}
+
+/// What opens links and files. Its requests are numbered with those for dialogs.
+struct OpensWithPortal(FilePortal);
+
+impl OpensWithPortal {
+    fn ask(
+        &self,
+        method: &str,
+        file: &zbus::zvariant::Fd<'_>,
+        parent: &str,
+        options: &HashMap<String, OwnedValue>,
+        header: &zbus::message::Header<'_>,
+    ) -> zbus::fdo::Result<OwnedObjectPath> {
+        use std::os::fd::AsRawFd;
+        let path = std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))
+            .map_err(|error| zbus::fdo::Error::Failed(error.to_string()))?;
+        self.0
+            .ask(&format!("{method} {path:?}"), parent, options, header)
+    }
+}
+
+#[zbus::interface(name = "org.freedesktop.portal.OpenURI")]
+impl OpensWithPortal {
+    #[zbus(name = "OpenURI")]
+    fn open_uri(
+        &self,
+        parent: &str,
+        uri: &str,
+        options: HashMap<String, OwnedValue>,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> zbus::fdo::Result<OwnedObjectPath> {
+        self.0.ask(&format!("uri {uri}"), parent, &options, &header)
+    }
+
+    fn open_file(
+        &self,
+        parent: &str,
+        file: zbus::zvariant::Fd<'_>,
+        options: HashMap<String, OwnedValue>,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> zbus::fdo::Result<OwnedObjectPath> {
+        self.ask("file", &file, parent, &options, &header)
+    }
+
+    fn open_directory(
+        &self,
+        parent: &str,
+        file: zbus::zvariant::Fd<'_>,
+        options: HashMap<String, OwnedValue>,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> zbus::fdo::Result<OwnedObjectPath> {
+        self.ask("directory", &file, parent, &options, &header)
+    }
+}
+
+struct FileManager;
+
+#[zbus::interface(name = "org.freedesktop.FileManager1")]
+impl FileManager {
+    fn show_items(&self, uris: Vec<String>, _startup_id: &str) {
+        println!("show {}", uris.join(" "));
+    }
 }
 
 #[zbus::interface(name = "org.freedesktop.portal.FileChooser")]

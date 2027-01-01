@@ -156,6 +156,9 @@ corners before it gets there, the same on every system:
   system's dialogs for files, with the window that asks, the types of file and the folder to start in,
   which `prompt_for_paths` and `prompt_for_new_path` don't pass on. A platform without it shows its
   own, without those.
+- **`Platform::open_external`, `ExternalTarget`** (`src/platform.rs`, `src/app.rs`): opens a link or a
+  file, or shows one, and answers whether the system took it. `open_url`, `open_with_system` and
+  `reveal_path` only log that. A platform without it does as those do, and says that it worked.
 
 ## Dropped in the move from Zed `1662f5f` to 0.3.0
 

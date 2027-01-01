@@ -599,6 +599,7 @@ defmodule Hob.Windows do
       (`c:Hob.Native.tool/3`).
     * `{:unhandled, event}` for a UI event no clause of `handle_info/2` matched.
     * `{:tasks_ended, names}` when the window closes and tasks of it were cut off.
+    * `{:opened, kind, target}` when a link or a file was handed to the system (`Hob.Socket.open_url/3`).
 
   And `{:hob_quit_ended, :open}` when a quit was called off, or `{:hob_quit_ended, :quit}` when every
   window is closed and the function in `:on_quit` has run.

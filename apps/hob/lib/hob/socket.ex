@@ -3,7 +3,7 @@ defmodule Hob.Socket do
   State passed through `Hob.Window` callbacks. A `Hob.View` has no socket, only its assigns.
 
   Adapted from `Mob.Socket`. What is surprising: nothing here acts at once. `start_async/4`,
-  `cancel_async/3`, `focus/2`, `open_files/3`, `announce/3`, `open_window/5`, `focus_window/2` and `close_window/2` only note a request
+  `cancel_async/3`, `focus/2`, `open_files/3`, `open_url/3`, `announce/3`, `open_window/5`, `focus_window/2` and `close_window/2` only note a request
   in the socket. The window's process carries the requests out, in the order they were made,
   once the callback has returned and what it changed has been rendered. A callback that
   raises, or whose result can't be rendered, therefore leaves nothing behind: no task, no
@@ -13,6 +13,7 @@ defmodule Hob.Socket do
   `use Hob.Window` imports all of this but `new/2`.
   """
 
+  alias Hob.Window.External
   alias Hob.Window.Finishing
   alias Hob.Window.Options
 
@@ -26,6 +27,7 @@ defmodule Hob.Socket do
           {:open_window, window_name(), module(), map(), Hob.Native.options()}
           | {:focus, id :: String.t()}
           | {:ask_for_paths, Hob.Native.paths_kind(), tag :: term(), Hob.Native.paths_options()}
+          | {:open_external, External.kind(), binary(), tag :: term(), External.options()}
           | {:announce, String.t(), :polite | :assertive}
           | {:focus_window, target()}
           | {:close_window, target()}
@@ -249,6 +251,60 @@ defmodule Hob.Socket do
     do: ask_for_paths(socket, :save_file, tag, opts, [:name, :types, :start])
 
   @doc """
+  Opens a link in the program the system has for it, the browser for instance:
+
+      open_url(socket, "https://example.com/help")
+
+  Only `https`, `http` and `mailto` are opened. A link can come from outside, as in a text somebody else
+  wrote, and other schemes reach other programs on the computer. Name those your app needs, as in
+  `schemes: ["tel"]`; `data`, `file`, `javascript` and `vbscript` are never opened.
+
+  With `tag: :help` the answer comes as `{:open_url, :help, answer}`:
+
+    * `:ok` - the system has taken it. Nobody tells whether the page is there. It needs no clause. On a
+      Linux desktop without a portal it only says that `xdg-open` was started.
+    * `{:error, :scheme_not_allowed}` or `{:error, :invalid_url}` - it wasn't opened.
+    * `{:error, text}` - the system couldn't, with its words for the log.
+
+  Without a tag a failure goes into the log. Asked for twice within a second, as by a double click, the
+  same opens once, and is answered once.
+  """
+  @spec open_url(t(), String.t(), tag: term(), schemes: [String.t()]) :: t()
+  def open_url(%__MODULE__{} = socket, url, opts \\ []) when is_binary(url),
+    do: open_external(socket, :open_url, url, opts, [:schemes])
+
+  @doc """
+  Opens a file in the program the system has for it, for instance a PDF your app has written:
+
+      open_file(socket, path, tag: :export)
+
+  `path` is a full path. The answer and `:tag` are as for `open_url/3`, with the name `:open_file`. These
+  errors say why hob didn't try: `:not_found`, `:folder` (`show_file/3` shows one), `:not_a_file` for a
+  device, and `:program`.
+
+  What can be run isn't opened, unless you say `programs: true`: programs and scripts, installers, and
+  what stands for them, as a shortcut. hob goes by the ending of the file the path leads to, and but on
+  Windows by how it begins. This keeps a mistake from starting a program. It is no protection against a file
+  from somebody who means harm.
+  """
+  @spec open_file(t(), Path.t(), tag: term(), programs: boolean()) :: t()
+  def open_file(%__MODULE__{} = socket, path, opts \\ []),
+    do: open_external(socket, :open_file, full_path!(path, :open_file), opts, [:programs])
+
+  @doc """
+  Shows a file or a folder in the file manager, selected in the folder it is in. Where the desktop can't
+  select one, the folder opens.
+
+      show_file(socket, path)
+
+  `path` is a full path. The answer and `:tag` are as for `open_url/3`, with the name `:show_file`; of the
+  errors `:not_found` is its own.
+  """
+  @spec show_file(t(), Path.t(), tag: term()) :: t()
+  def show_file(%__MODULE__{} = socket, path, opts \\ []),
+    do: open_external(socket, :show_file, full_path!(path, :show_file), opts, [])
+
+  @doc """
   Has screen readers say `text`, for what happens without the focus moving there, as "3 files copied".
   They finish what they are saying first; with `:assertive` they are interrupted, for what can't wait.
   Saying the same again is heard again. Of several from one callback all are said, the assertive ones
@@ -296,6 +352,33 @@ defmodule Hob.Socket do
 
   defp request(%__MODULE__{__hob__: hob} = socket, request) do
     %{socket | __hob__: %{hob | requests: [request | hob.requests]}}
+  end
+
+  defp open_external(socket, kind, target, opts, names) do
+    :ok = Options.check_names!(opts, [:tag | names])
+    schemes = Keyword.get(opts, :schemes, [])
+    programs? = Keyword.get(opts, :programs, false)
+
+    unless is_list(schemes) and not List.improper?(schemes) and
+             Enum.all?(schemes, &External.allowable?/1) do
+      raise ArgumentError,
+            "the option :schemes of #{kind}/3 must be a list as [\"tel\"], in lower case and without " <>
+              "the colon; data, file, javascript and vbscript are never opened"
+    end
+
+    unless is_boolean(programs?),
+      do: raise(ArgumentError, "the option :programs of #{kind}/3 must be true or false")
+
+    options = %{schemes: ["https", "http", "mailto" | schemes], programs: programs?}
+    request(socket, {:open_external, kind, target, opts[:tag], options})
+  end
+
+  # What isn't quoted can come from the assigns.
+  defp full_path!(path, kind) do
+    unless is_binary(path) and no_nul?(path) and Path.type(path) != :relative,
+      do: raise(ArgumentError, "#{kind}/3 needs a full path, as Path.expand/1 makes one")
+
+    path
   end
 
   defp ask_for_paths(_socket, kind, nil, _opts, _names),

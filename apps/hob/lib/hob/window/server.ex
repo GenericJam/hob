@@ -32,6 +32,7 @@ defmodule Hob.Window.Server do
   alias Hob.Socket
   alias Hob.Window.Async
   alias Hob.Window.CrashReport
+  alias Hob.Window.External
   alias Hob.Window.FixedColors
   alias Hob.Window.Pictures
   alias Hob.Window.Place
@@ -72,6 +73,12 @@ defmodule Hob.Window.Server do
     open?: false,
     # The dialogs for files that are open, as `{kind, tag}`.
     dialogs: MapSet.new(),
+    # When each link or file was last handed to the system, by `{kind, target}`, in ms.
+    handed_over: %{},
+    # Whether the requests of the callback that closes it are being carried out.
+    closing?: false,
+    # What is being checked before that, by reference.
+    checking: %{},
     # The pictures in `frame`, and whether the garbage of one that has gone is to be collected.
     pictures: MapSet.new(),
     collect_due?: false,
@@ -87,6 +94,10 @@ defmodule Hob.Window.Server do
   # A process that waits this long collects its garbage and hibernates. That also lets go of
   # pictures it dropped without ever showing them (`Hob.Window.Pictures`).
   @hibernate_after_ms 1_000
+
+  @external External.kinds()
+  # The same link or file asked for again within this time opens once.
+  @once_within_ms 1_000
 
   # How long to wait before each new try of an update that failed.
   @retry_delays_ms [50, 100, 200, 400, 800, 1_600]
@@ -191,7 +202,8 @@ defmodule Hob.Window.Server do
        tree: frame.tree,
        menus: frame.menus,
        shortcuts: frame.shortcuts,
-       async_count: map_size(state.tasks)
+       async_count: map_size(state.tasks),
+       checking: map_size(state.checking)
      }, state}
   end
 
@@ -283,6 +295,14 @@ defmodule Hob.Window.Server do
 
   def handle_info(:hob_save_place, state),
     do: {:noreply, %{state | place: Place.save(state.place)}}
+
+  def handle_info({:hob_checked, ref, checked}, state) do
+    {{kind, target, tag}, checking} = Map.pop!(state.checking, ref)
+    state = hand_over(checked, {kind, target, tag}, %{state | checking: checking})
+    handle_inputs([], [], state)
+  catch
+    kind, reason -> CrashReport.reraise(kind, reason, __STACKTRACE__)
+  end
 
   def handle_info(:hob_collect, state) do
     :erlang.garbage_collect()
@@ -476,6 +496,7 @@ defmodule Hob.Window.Server do
     Enum.map(events, fn
       {:window, :close_request} -> :close_button
       {:window, :focus_missed, id} -> {:focus_missed, id}
+      {kind, nil, answer} when kind in @external -> {:untagged, kind, answer}
       {:masked, event} -> {:masked, event}
       event -> {:message, event}
     end)
@@ -575,6 +596,11 @@ defmodule Hob.Window.Server do
 
   defp run([{:focus_missed, id} | rest], steps, state) do
     warn_of_missed_focus(id, state)
+    run(rest, steps, state)
+  end
+
+  defp run([{:untagged, kind, answer} | rest], steps, state) do
+    log_not_opened(kind, nil, answer, state)
     run(rest, steps, state)
   end
 
@@ -845,7 +871,7 @@ defmodule Hob.Window.Server do
     for {:ask_for_paths, kind, tag, _options} <- requests,
         do: warn_of_dialog(kind, tag, "as it closed; nobody would hear the answer", state)
 
-    requests |> without_tasks() |> perform(%{state | socket: socket})
+    requests |> without_tasks() |> perform(%{state | socket: socket, closing?: true})
   end
 
   defp event?({kind, _event}), do: kind in [:message, :masked]
@@ -892,6 +918,19 @@ defmodule Hob.Window.Server do
       %{state | open?: false}
     else
       ask_coordinator(request, state)
+    end
+  end
+
+  # A held key or a double click asks again and again.
+  defp perform_one({:open_external, kind, target, tag, options}, state) do
+    now = System.monotonic_time(:millisecond)
+    recent = Map.filter(state.handed_over, fn {_what, at} -> now - at < @once_within_ms end)
+
+    if is_map_key(recent, {kind, target}) do
+      %{state | handed_over: recent}
+    else
+      state = %{state | handed_over: Map.put(recent, {kind, target}, now)}
+      check_external(kind, target, tag, options, state)
     end
   end
 
@@ -951,6 +990,56 @@ defmodule Hob.Window.Server do
   end
 
   defp perform_one(request, state), do: ask_coordinator(request, state)
+
+  # A file can be on a drive that doesn't answer, so the window doesn't wait. One that closes has no
+  # other moment: the native side takes requests only from the window's process.
+  defp check_external(kind, target, tag, options, state) do
+    if kind == :open_url or state.closing? do
+      kind |> External.check(target, options) |> hand_over({kind, target, tag}, state)
+    else
+      {window, ref} = {self(), make_ref()}
+      spawn(fn -> send(window, {:hob_checked, ref, External.check(kind, target, options)}) end)
+      %{state | checking: Map.put(state.checking, ref, {kind, target, tag})}
+    end
+  end
+
+  defp hand_over({:ok, checked}, {kind, _target, tag}, state) do
+    tell(state, {:opened, kind, checked})
+
+    case state.native.open_external(state.window_id, kind, tag, checked) do
+      :ok -> state
+      {:error, :unknown_window} -> state
+      {:error, reason} -> not_opened(kind, nil, tag, CrashReport.reason(reason), state)
+    end
+  end
+
+  defp hand_over({:error, reason}, {kind, target, tag}, state),
+    do: not_opened(kind, target, tag, reason, state)
+
+  defp not_opened(kind, target, nil, reason, state) do
+    log_not_opened(kind, target, {:error, reason}, state)
+    state
+  end
+
+  # As the native side answers, in its turn.
+  defp not_opened(kind, _target, tag, reason, state) do
+    send(self(), {kind, tag, {:error, reason}})
+    state
+  end
+
+  defp log_not_opened(_kind, _target, :ok, _state), do: :ok
+
+  # The target can be private, and so can what the system says about it.
+  defp log_not_opened(kind, target, {:error, reason}, state) do
+    {said, metadata} = CrashReport.report(fn -> CrashReport.format(reason) end)
+    what = if target && state.dev_warnings, do: " " <> inspect(target), else: ""
+    advice = if state.dev_warnings, do: " (#{External.advice(reason)})", else: ""
+
+    Logger.warning(
+      "[hob] window #{inspect(state.module)}: #{kind}/3 did not open#{what}: " <> said <> advice,
+      metadata
+    )
+  end
 
   defp disabled?(%{attrs: %{id: id, disabled: true}}, id), do: true
 
@@ -1050,6 +1139,8 @@ defmodule Hob.Window.Server do
   # Every window is told, whether the app cares or not.
   defp unhandled({:window, _what}, _state), do: :ok
   defp unhandled({:window, _what, _value}, _state), do: :ok
+  # It went well, and nobody has to do anything.
+  defp unhandled({kind, _tag, :ok}, _state) when kind in @external, do: :ok
 
   defp unhandled(message, state) do
     if CrashReport.ui_event?(message) do

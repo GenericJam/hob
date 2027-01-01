@@ -73,7 +73,7 @@ unchanged selected byte range across ordinary rerenders and streaming appends;
 changing the selected bytes or removing the stateful component discards the
 selection.
 
-A link requires `on_link` and emits its opaque value, here `{:link, :open, "message://details"}`; the framework does not open URLs or interpret schemes. Linked rich text
+A link requires `on_link` and emits its opaque value, here `{:link, :open, "message://details"}`; the framework does not open URLs or interpret schemes. `open_url(socket, link)` does, for `https`, `http` and `mailto`. Linked rich text
 is one native Tab stop. Left/Up and Right/Down navigate links in document order,
 and Enter or Space uses the same typed event path as pointer activation.
 AccessKit currently exposes the continuous value as `Role::Document` with a

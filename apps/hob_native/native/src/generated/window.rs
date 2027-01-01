@@ -442,6 +442,15 @@ fn window_process_ask_for_paths<'a>(
 }
 #[rustler::nif]
 #[allow(unused_variables)]
+fn window_process_open_external<'a>(
+    env: Env<'a>,
+    window_id: u64,
+    request: Term<'a>,
+) -> NifResult<Term<'a>> {
+    window_process_open_external_impl(env, window_id, request)
+}
+#[rustler::nif]
+#[allow(unused_variables)]
 fn window_process_announce<'a>(
     env: Env<'a>,
     window_id: u64,

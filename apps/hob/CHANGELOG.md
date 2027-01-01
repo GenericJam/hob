@@ -4,6 +4,11 @@
 
 ### Added
 
+- `open_url/3`, `open_file/3` and `show_file/3` in a `Hob.Window` open a link or a file in the program the
+  system has for it, and show a file in the file manager. With `tag: :export` the answer comes as
+  `{:open_file, :export, :ok | {:error, reason}}`. Only `https`, `http` and `mailto` are opened unless the
+  app names more, and no programs without `programs: true`. `Hob.Test` has `opened/1` and `fail_open/3`.
+  (#169)
 - `use Hob.Windows, otp_app: :notes, name: "Notes", id: "com.example.notes"` makes the module that says who
   the app is, as an `Ecto.Repo` is for a database. The menus, the system, `mix hob.doctor`, `mix hob.icon`
   and `mix hob.gen.flow_test` take it from there, and a release has it too. (#67, #83)
