@@ -39,6 +39,8 @@ in `../gpui-base`. Seeing the changes: `diff -r` against the published crate.
   text on a filled tag, the text of those buttons, and table headings. Upstream has 1.5 to 4.4.
   The light `ring` is a shade darker, and the ring isn't half clear (`FOCUS_RING_OPACITY` in
   `src/styled.rs`, `src/input/group.rs`, `src/slider.rs`): it has 4 to 1 where upstream has under 2. A test in `hob_nif`'s `theme_colors.rs` measures them.
+- **Combobox** (`src/combobox.rs`): `accessibility_label`, `accessibility_id` and `accessibility_value`, which
+  `Select` has and gpui-base's combobox takes. Upstream's has the focus and no name.
 - **Radio** (`src/radio.rs`): `Radio::focus_handle` tracks a handle its group owns, so the group
   can move the focus with the check.
 - **Switch** (`src/switch.rs`): `Switch::track_focus` tracks a handle the app keeps, as
