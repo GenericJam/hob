@@ -1,4 +1,4 @@
-# Run from the Hob repository with:
+# Run from the repository root with:
 #   RUST_FONTCONFIG_DLOPEN=1 mix run examples/features/editable_text_surface.exs
 
 Code.require_file("editable_text_surface.exs", __DIR__)

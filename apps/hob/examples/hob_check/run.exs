@@ -1,4 +1,4 @@
-# Run from the Hob repository with:
+# Run from the repository root with:
 #   mix run apps/hob/examples/hob_check/run.exs [results file]
 
 Code.require_file("support/hob_check.exs", __DIR__)

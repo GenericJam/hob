@@ -214,8 +214,10 @@ defmodule Hob.Inspector.StubServerTest do
              Server.run(runtime, "stub", %{"name" => "fake_link", "reset" => true})
   end
 
+  @tag :tmp_dir
   test "Flow.replayable?, Flow.run reset before/after, and Trace preserve stub steps", %{
-    runtime: runtime
+    runtime: runtime,
+    tmp_dir: tmp
   } do
     assert Flow.replayable?("stub", %{"name" => "fake_link", "with" => "none"})
     assert Flow.replayable?("stub", %{"reset" => true})
@@ -225,9 +227,6 @@ defmodule Hob.Inspector.StubServerTest do
     # Pre-activate stub to verify Flow.run resets before the flow starts.
     Hob.Stub.enable(:fake_link, "connected")
     Hob.Stub.call(:fake_link, :open_pairing, [], fn -> :real end)
-
-    tmp = Path.join(System.tmp_dir!(), "hob-stub-flow-#{System.unique_integer([:positive])}")
-    on_exit(fn -> File.rm_rf(tmp) end)
 
     {:ok, flow} =
       Flow.parse(
@@ -327,10 +326,9 @@ defmodule Hob.Inspector.StubServerTest do
     assert source =~ ~S|Inspector.stub(runtime, reset: true)|
   end
 
-  test "trace records stub emit and preserves it in flow.json", %{runtime: runtime} do
+  @tag :tmp_dir
+  test "trace records stub emit and preserves it in flow.json", %{runtime: runtime, tmp_dir: tmp} do
     Hob.Stub.sink(:fake_link, self())
-    tmp = Path.join(System.tmp_dir!(), "hob-stub-trace-#{System.unique_integer([:positive])}")
-    on_exit(fn -> File.rm_rf(tmp) end)
 
     {:ok, trace} = Trace.start(runtime, path: tmp, screenshots: false)
     Trace.run(trace, "stub", %{"name" => "fake_link", "with" => "connected"})

@@ -9,10 +9,11 @@ defmodule Hob.Native.ThemeColorsE2ETest do
   alias Hob.TestSupport.Desktop.HeadlessProcess
 
   @moduletag :e2e
+  @moduletag :tmp_dir
   @moduletag timeout: 240_000
 
-  test "the app's colours are drawn in each mode and survive switching" do
-    app = start!(env: [{"HOB_THEME_COLORS_E2E", "1"}])
+  test "the app's colours are drawn in each mode and survive switching", %{tmp_dir: tmp} do
+    app = start!(tmp, env: [{"HOB_THEME_COLORS_E2E", "1"}])
 
     light = %{
       selected: 0xCCFBF1,
@@ -43,8 +44,10 @@ defmodule Hob.Native.ThemeColorsE2ETest do
     assert_backdrop(app, 0xA06060)
   end
 
-  test "select options and menu items take the popover's text colour, or the highlight's" do
-    app = start!(env: [{"HOB_THEME_COLORS_E2E", "1"}])
+  test "select options and menu items take the popover's text colour, or the highlight's", %{
+    tmp_dir: tmp
+  } do
+    app = start!(tmp, env: [{"HOB_THEME_COLORS_E2E", "1"}])
     request!(app.wire, "clock", %{"finish" => true})
 
     # Light, then dark: text at rest and text highlighted.
@@ -53,28 +56,33 @@ defmodule Hob.Native.ThemeColorsE2ETest do
     assert_popup_text(app, 0x0000C0, 0xC00000)
   end
 
-  test "text typed in a combobox's search field takes the popover's text colour when given" do
-    app = start!(env: [{"HOB_THEME_COLORS_E2E", "1"}])
+  test "text typed in a combobox's search field takes the popover's text colour when given", %{
+    tmp_dir: tmp
+  } do
+    app = start!(tmp, env: [{"HOB_THEME_COLORS_E2E", "1"}])
     request!(app.wire, "clock", %{"finish" => true})
     assert_search_text(app, 0x00FF00)
     set_theme!(app, :dark)
     assert_search_text(app, 0x0000C0)
   end
 
-  test "text typed in a combobox's search field takes the default popover's text colour without one" do
-    app = start!([])
+  test "text typed in a combobox's search field takes the default popover's text colour without one",
+       %{tmp_dir: tmp} do
+    app = start!(tmp, [])
     request!(app.wire, "clock", %{"finish" => true})
     # Not the red of the form around the combobox.
     assert_search_text(app, 0x0A0A0A)
   end
 
-  test "selected row text without a colour of its own is readable on the one given" do
-    app = start!(env: [{"HOB_THEME_COLORS_E2E", "selected_row"}])
+  test "selected row text without a colour of its own is readable on the one given", %{
+    tmp_dir: tmp
+  } do
+    app = start!(tmp, env: [{"HOB_THEME_COLORS_E2E", "selected_row"}])
     assert_text(app, %{"test_id" => "two"}, 0x0A0A0A)
   end
 
-  test "without colours the components draw what they always did" do
-    app = start!([])
+  test "without colours the components draw what they always did", %{tmp_dir: tmp} do
+    app = start!(tmp, [])
 
     assert_colors(app, %{
       selected: 0x1D4ED8,
@@ -101,10 +109,8 @@ defmodule Hob.Native.ThemeColorsE2ETest do
     assert_backdrop(app, 0xF2F2F2)
   end
 
-  defp start!(opts) do
+  defp start!(tmp, opts) do
     id = System.unique_integer([:positive])
-    tmp = Path.join(System.tmp_dir!(), "hob-theme-colors-e2e-#{id}")
-    on_exit(fn -> File.rm_rf(tmp) end)
 
     wire =
       HeadlessProcess.start!(

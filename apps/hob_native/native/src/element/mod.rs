@@ -103,6 +103,29 @@ impl ElementNode {
     }
 
     pub(crate) fn render(self, context: &mut ElementRenderContext<'_, '_>) -> gpui::AnyElement {
+        let control = context
+            .runtime
+            .inspector
+            .enabled()
+            .then(|| {
+                crate::inspect::component_meta(
+                    &self,
+                    context.tree_index,
+                    context.window_id,
+                    &context.id_namespace,
+                )
+            })
+            .flatten();
+        let element = self.render_in_item(context);
+        match control {
+            Some(meta) => {
+                crate::inspect::recorded(element, meta, context.runtime.clone(), context.window_id)
+            }
+            None => element,
+        }
+    }
+
+    fn render_in_item(self, context: &mut ElementRenderContext<'_, '_>) -> gpui::AnyElement {
         #[cfg(feature = "components")]
         if self.takes_clicks() {
             if let Some(clicks) = context.item_clicks.clone() {
@@ -1693,7 +1716,6 @@ pub(crate) fn render_container_primitive(
         element = styled;
         probe.focus = tracked.then_some(handle);
     }
-    let synthetic_children = usize::from(bounds_change.is_some()) + usize::from(inspecting);
 
     if let Some(event) = bounds_change {
         use gpui::Styled;
@@ -1829,22 +1851,10 @@ pub(crate) fn render_container_primitive(
     .then(|| std::mem::replace(&mut context.said, accessibility.label.clone()));
     // What a scrollbar drawn over the content covers.
     let covered = (scrollbar == scroll::Scrollbar::Over).then(scroll::Content::default);
-    let synthetic_children = synthetic_children + usize::from(covered.is_some());
     if let Some(content) = &covered {
         element = element.child(content.before());
     }
-    let mut component_metas = Vec::new();
-    for (position, child) in children.into_iter().enumerate() {
-        if inspecting {
-            if let Some(meta) = crate::inspect::component_meta(
-                &child,
-                context.tree_index,
-                context.window_id,
-                &context.id_namespace,
-            ) {
-                component_metas.push((synthetic_children + position, meta));
-            }
-        }
+    for child in children {
         element = element.child(child.render(context));
     }
     if let Some(content) = &covered {
@@ -1862,15 +1872,6 @@ pub(crate) fn render_container_primitive(
     if let Some(revealer) = revealer {
         element = element.child(revealer);
     }
-    if !component_metas.is_empty() {
-        element = element.on_children_prepainted(crate::inspect::children_recorder(
-            component_metas,
-            scroll_handle.clone(),
-            runtime.clone(),
-            window_id,
-        ));
-    }
-
     if let Some(event) = pointer {
         let id = stable_id
             .clone()

@@ -16,6 +16,10 @@ defmodule Hob.Template do
   `Hob.UI.Overlay`; their internal `ui_*` element tags are intentionally not a
   public template surface.
 
+  The attributes, events and slots of both are checked here. A name that a tag or a control doesn't
+  have, or a control without one it needs, is a compile error. A package with controls of its own
+  gets the same with `Hob.Template.Control`.
+
   Elements, components and slot entries take the HEEx directives `:if={expr}` (the
   node is rendered only when `expr` is truthy), `:else` (the node is rendered when the
   `:if` sibling right before it is not; `:else :if={expr}` continues the chain),
@@ -43,6 +47,7 @@ defmodule Hob.Template do
   """
 
   alias Hob.Element
+  alias Hob.Template.Control
   alias Hob.Template.Text
   alias Phoenix.LiveView.TagEngine.Parser
 
@@ -598,12 +603,15 @@ defmodule Hob.Template do
 
   defp compile_element({:block, component_type, name, attrs, children, meta, _close}, caller) do
     {slots, children} = Enum.split_with(children, &slot_node?/1)
-    children = children |> drop_spaces(:trim, :nothing) |> flat_children(:nothing, caller)
+    children = drop_spaces(children, :trim, :nothing)
+    check_control!({component_type, name, meta}, attrs, slots, children, caller)
+    children = flat_children(children, :nothing, caller)
     slots = compile_slots(slots, caller)
     component_call({component_type, name, meta}, attrs, children, slots, caller)
   end
 
   defp compile_element({:self_close, component_type, name, attrs, meta}, caller) do
+    check_control!({component_type, name, meta}, attrs, [], [], caller)
     component_call({component_type, name, meta}, attrs, [], [], caller)
   end
 
@@ -887,6 +895,122 @@ defmodule Hob.Template do
     end
   end
 
+  # A module that says which controls it has (`Hob.Template.Control`) has them checked here, as the
+  # lowercase tags are: no window has to find out.
+  defp check_control!({type, name, meta}, attrs, slots, children, caller) do
+    with {prefix, function, %{} = controls} <- controls(type, name, caller),
+         %Control{} = control <- controls[function] do
+      called = "<#{name(type, name)}>"
+      others = for {other, its} <- controls, do: {"<#{prefix}#{other}>", its}
+
+      control
+      |> Control.problem(called, written(attrs, slots, children), others)
+      |> control_error!(attrs, slots, meta, caller)
+
+      for slot <- slots do
+        {slot_name, attrs, children} = slot_parts(slot)
+
+        control.slots[String.to_existing_atom(slot_name)]
+        |> Control.problem("<:#{slot_name}> of #{called}", written(attrs, [], children))
+        |> control_error!(attrs, [], slot_meta(slot), caller)
+      end
+    end
+
+    :ok
+  end
+
+  defp control_error!(nil, _attrs, _slots, _meta, _caller), do: :ok
+
+  defp control_error!({where, message}, attrs, slots, meta, caller) do
+    at =
+      case where do
+        {:attribute, name} ->
+          attrs |> List.keyfind(name, 0) |> elem(2)
+
+        {:slot, name} ->
+          slots |> Enum.filter(&(slot_name(&1) == name)) |> List.last() |> slot_meta()
+
+        nil ->
+          meta
+      end
+
+    directive_error!(at, caller, message)
+  end
+
+  # What the template says in any case, whatever the assigns are, is told apart from what it may say.
+  defp written(attrs, slots, children) do
+    # `compile_attrs/2` has the words for directives and for `{...}`.
+    attrs = for {name, _, _} = attr <- attrs, is_binary(name), not directive?(name), do: attr
+    always = for slot <- slots, always?(slot), do: slot_name(slot)
+
+    %{
+      attributes: for({name, _value, _meta} <- attrs, do: name),
+      fixed: for({name, value, _meta} <- attrs, fixed?(value), do: name),
+      slots: Enum.map(slots, &slot_name/1),
+      twice: always -- Enum.uniq(always),
+      inside?: children != [],
+      text?: Enum.any?(children, &match?({:text, _text, _meta}, &1)),
+      element?: Enum.any?(children, &(lowercase?(&1) and always?(&1)))
+    }
+  end
+
+  defp directive?(":" <> _name), do: true
+  defp directive?(_name), do: false
+
+  # A literal, and neither nil nor the empty text, which count as not written.
+  defp fixed?(nil), do: true
+  defp fixed?({:string, text, _meta}), do: text != ""
+
+  defp fixed?({:expr, code, _meta}) do
+    case Code.string_to_quoted(code) do
+      {:ok, value} -> value not in [nil, ""] and Macro.quoted_literal?(value)
+      {:error, _told_when_it_is_compiled} -> false
+    end
+  end
+
+  defp fixed?(_key), do: false
+
+  defp lowercase?({:block, :tag, name, _attrs, _children, _meta, _close_meta}),
+    do: name != "template"
+
+  defp lowercase?({:self_close, :tag, name, _attrs, _meta}), do: name != "template"
+  defp lowercase?(_node), do: false
+
+  defp always?({:block, _type, _name, attrs, _children, _meta, _close_meta}), do: always?(attrs)
+  defp always?({:self_close, _type, _name, attrs, _meta}), do: always?(attrs)
+
+  defp always?(attrs),
+    do: not Enum.any?(attrs, fn {name, _value, _meta} -> name in @directives end)
+
+  defp slot_name(slot), do: slot |> slot_parts() |> elem(0)
+
+  defp name(:local_component, name), do: "." <> name
+  defp name(:remote_component, name), do: name
+
+  # What stands before the function's name, the function, and the controls of its module, if it has any.
+  defp controls(:local_component, name, caller) do
+    function = compile_time_atom(name)
+
+    with [{_kind, module} | _others] <- Macro.Env.lookup_import(caller, {function, 1}),
+         do: {".", function, controls_of(module)}
+  end
+
+  defp controls(:remote_component, name, caller) do
+    {module, function} = remote_component_target(name, caller)
+    controls = if module != caller.module, do: controls_of(module)
+
+    # The template has to be compiled again when they change.
+    if controls, do: remote_component_target(name, %{caller | function: nil})
+    {String.replace_suffix(name, Atom.to_string(function), ""), function, controls}
+  end
+
+  defp controls_of(module) do
+    with {:module, _module} <- Code.ensure_compiled(module),
+         true <- function_exported?(module, :__controls__, 0),
+         do: module.__controls__(),
+         else: (_no_controls -> nil)
+  end
+
   # A slot entry with `:if`, `:else` or `:for` contributes zero or more entries, so the
   # list is flattened at runtime only then.
   defp compile_slots(slots, caller) do
@@ -940,6 +1064,9 @@ defmodule Hob.Template do
     |> then(&{:__aliases__, [], &1})
     |> Macro.expand(caller)
   end
+
+  defp slot_meta({:block, :slot, _name, _attrs, _children, meta, _close_meta}), do: meta
+  defp slot_meta({:self_close, :slot, _name, _attrs, meta}), do: meta
 
   defp slot_node?({:self_close, :slot, _name, _attrs, _meta}), do: true
   defp slot_node?({:block, :slot, _name, _attrs, _children, _open_meta, _close_meta}), do: true
@@ -1014,6 +1141,15 @@ defmodule Hob.Template do
         meta,
         caller,
         "~HOB doesn't take {...} among the attributes; write each one, as in id={@id}"
+      )
+    end
+
+    for {":let", _value, meta} <- attrs do
+      directive_error!(
+        meta,
+        caller,
+        "hob has no :let. What stands in a slot sees the variables around it. A component that has to " <>
+          "give something back takes a function: row={fn item -> ~HOB\"...\" end}"
       )
     end
 

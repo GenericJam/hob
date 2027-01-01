@@ -1,11 +1,8 @@
 defmodule Hob.TestSupport.SSLCerts do
   @moduledoc false
 
-  def generate!(_context) do
-    dir = Path.join(System.tmp_dir!(), "hob_ssl_#{System.unique_integer([:positive])}")
-    File.rm_rf!(dir)
-    File.mkdir_p!(dir)
-
+  # Into `dir`, the test's `:tmp_dir`.
+  def generate!(dir) do
     ca_key = Path.join(dir, "ca.key")
     ca_cert = Path.join(dir, "ca.pem")
     server_key = Path.join(dir, "server.key")
@@ -28,8 +25,6 @@ defmodule Hob.TestSupport.SSLCerts do
     openssl!(
       ~w(x509 -req -in #{server_csr} -CA #{ca_cert} -CAkey #{ca_key} -CAcreateserial -out #{server_cert} -days 1 -sha256 -extfile #{ext})
     )
-
-    ExUnit.Callbacks.on_exit(fn -> File.rm_rf!(dir) end)
 
     %{ca_cert: ca_cert, server_cert: server_cert, server_key: server_key}
   end

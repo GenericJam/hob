@@ -8,4 +8,4 @@ The published crate `gpui_platform_macos` 0.3.0 from crates.io, substituted thro
 
 - **A disabled menu item is grey** (`src/platform.rs`, `mark_disabled`): upstream says `setEnabled:`, but
   a menu that enables its items itself, as every menu does unless told otherwise, asks
-  `validateMenuItem:` each time and forgets it. Type-checked on Linux.
+  `validateMenuItem:` each time and forgets it. `macos-agent.yml` looks at it on a Mac.

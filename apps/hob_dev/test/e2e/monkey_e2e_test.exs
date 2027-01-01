@@ -4,19 +4,18 @@ defmodule Hob.DevServer.MonkeyE2ETest do
   use ExUnit.Case, async: false
 
   @moduletag :e2e
+  @moduletag :tmp_dir
   @moduletag :capture_log
   @moduletag timeout: 900_000
 
   @root Path.expand("../../../..", __DIR__)
-  @example "mix run --no-halt apps/hob/examples/getting_started/04_controlled_form.exs"
+  @example "mix run --no-halt apps/hob/examples/with_views/controlled_form.exs"
   @fixture "mix run apps/hob_dev/test/support/monkey_app.exs"
 
-  setup do
+  setup %{tmp_dir: tmp} do
     shell = Mix.shell()
     Mix.shell(Mix.Shell.Process)
-    tmp = Path.join(System.tmp_dir!(), "hob-monkey-e2e-#{System.unique_integer([:positive])}")
     on_exit(fn -> Mix.shell(shell) end)
-    on_exit(fn -> File.rm_rf(tmp) end)
     %{tmp: tmp}
   end
 
@@ -86,7 +85,7 @@ defmodule Hob.DevServer.MonkeyE2ETest do
                  end
   end
 
-  test "setup flows run before the first random step and begin the flow written; a failing one stops the run",
+  test "setup flows run before the first random step and begin the flow written, and a failing one stops the run",
        %{tmp: tmp} do
     File.mkdir_p!(tmp)
     seed = Path.join(tmp, "seed.json")

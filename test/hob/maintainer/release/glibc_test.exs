@@ -17,11 +17,11 @@ defmodule Hob.Maintainer.Release.GlibcTest do
     assert_raise ArgumentError, fn -> Hob.Maintainer.Release.Glibc.parse_version!("2") end
   end
 
-  test "accepts an archive at the ceiling and rejects a newer requirement" do
-    archive = archive!("libdemo.so")
-    on_exit(fn -> File.rm_rf!(Path.dirname(archive)) end)
+  @tag :tmp_dir
+  test "accepts an archive at the ceiling and rejects a newer requirement", %{tmp_dir: tmp} do
+    archive = archive!(tmp, "libdemo.so")
 
-    supported = FakeTool.create!("objdump", "000 GLIBC_2.9\n000 GLIBC_2.35\n")
+    supported = FakeTool.create!(tmp, "objdump", "000 GLIBC_2.9\n000 GLIBC_2.35\n")
 
     assert :ok =
              Hob.Maintainer.Release.Glibc.check_archive!(archive,
@@ -29,24 +29,23 @@ defmodule Hob.Maintainer.Release.GlibcTest do
                objdump: supported
              )
 
-    newer = FakeTool.create!("objdump", "000 GLIBC_2.36\n")
+    newer = FakeTool.create!(tmp, "objdump", "000 GLIBC_2.36\n")
 
     assert_raise Mix.Error, ~r/requires GLIBC_2.36, exceeding supported GLIBC_2.35/, fn ->
       Hob.Maintainer.Release.Glibc.check_archive!(archive, max: "2.35", objdump: newer)
     end
   end
 
-  test "rejects malformed native archive inventories" do
-    archive = archive!("README.txt")
-    on_exit(fn -> File.rm_rf!(Path.dirname(archive)) end)
+  @tag :tmp_dir
+  test "rejects malformed native archive inventories", %{tmp_dir: tmp} do
+    archive = archive!(tmp, "README.txt")
 
     assert_raise Mix.Error, ~r/contains no dynamic library/, fn ->
       Hob.Maintainer.Release.Glibc.check_archive!(archive, max: "2.35", objdump: "/usr/bin/true")
     end
   end
 
-  defp archive!(name) do
-    directory = temp_dir!("archive")
+  defp archive!(directory, name) do
     input = Path.join(directory, name)
     File.write!(input, "native")
     archive = Path.join(directory, "native.tar.gz")
@@ -59,16 +58,5 @@ defmodule Hob.Maintainer.Release.GlibcTest do
       )
 
     archive
-  end
-
-  defp temp_dir!(name) do
-    path =
-      Path.join(
-        System.tmp_dir!(),
-        "hob-glibc-test-#{name}-#{System.unique_integer([:positive])}"
-      )
-
-    File.mkdir_p!(path)
-    path
   end
 end
