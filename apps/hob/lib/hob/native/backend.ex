@@ -170,7 +170,8 @@ defmodule Hob.Native.Backend do
 
   @doc """
   A window's pixels as PNG, rendered offscreen by gpui (`Hob.Inspector`): `rect` is `[]`
-  for the whole window or `[x, y, width, height]` in window points.
+  for the whole window or `[x, y, width, height]` in window points. It waits, for 5 seconds
+  at most, until the pictures in view are sharp.
   """
   def capture_window(runtime, window_id, rect),
     do: call(:capture_window, [runtime, window_id, rect])
@@ -342,6 +343,14 @@ defmodule Hob.Native.Backend do
   @spec window_process_focus_element(pos_integer(), String.t()) :: :ok | {:error, term()}
   def window_process_focus_element(window_id, id),
     do: call(:window_process_focus_element, [window_id, id])
+
+  @doc "Shows a dialog for files, for the calling process's window. The answer is an event."
+  def window_process_ask_for_paths(window_id, request),
+    do: call(:window_process_ask_for_paths, [window_id, request])
+
+  @doc "Has screen readers say `text`, for the calling process's window."
+  def window_process_announce(window_id, text, assertive),
+    do: call(:window_process_announce, [window_id, text, assertive])
 
   @doc "Tells the system whether the app lets the session end, if it waits for that."
   def window_process_quit_answer(yes), do: call(:window_process_quit_answer, [yes])

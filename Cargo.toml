@@ -8,6 +8,7 @@ members = [
 exclude = ["apps/hob_native/test/support/desktop/drivers/linux"]
 
 [patch.crates-io]
+accesskit_atspi_common = { path = "apps/hob_native/native/compat/accesskit_atspi_common" }
 accesskit_macos = { path = "apps/hob_native/native/compat/accesskit_macos" }
 gpui = { path = "apps/hob_native/native/compat/gpui" }
 gpui-base = { path = "apps/hob_native/native/compat/gpui-base" }

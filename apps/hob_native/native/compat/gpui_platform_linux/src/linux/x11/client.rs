@@ -2294,6 +2294,20 @@ impl X11Client {
         Some(handles)
     }
 
+    // HOB PATCH: of a window that needn't have the focus.
+    pub(crate) fn window_identifier_of(
+        &self,
+        window: AnyWindowHandle,
+    ) -> impl Future<Output = Option<WindowIdentifier>> + Send + 'static {
+        let state = self.0.borrow();
+        let found = state
+            .windows
+            .values()
+            .find(|open| open.window.state.borrow().handle == window)
+            .map(|open| WindowIdentifier::from_xid(open.window.x_window as u64));
+        std::future::ready(found)
+    }
+
     pub(crate) fn window_identifier(
         &self,
     ) -> impl Future<Output = Option<WindowIdentifier>> + Send + 'static {

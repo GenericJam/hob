@@ -167,6 +167,8 @@ jobs:
           front 'keystroke "hello"'; sleep 1
           check "typed text arrives" 'mix hob.inspect aria_snapshot --window notes 2>&1 | grep -q hello'
           check "Save is enabled after typing" '[ "$(enabled Save)" = true ]'
+          front 'key code 96'; sleep 1
+          check "F5 is heard in a text field ($(heard))" '[[ "$(heard)" == *refresh* ]]'
           front 'keystroke "a" using command down'; front 'keystroke "c" using command down'; sleep 1
           check "Command+C copies once ($(pbpaste))" '[ "$(pbpaste)" = hello ]'
           front 'key code 124'; front 'keystroke "v" using command down'; sleep 1
@@ -186,6 +188,64 @@ jobs:
           front 'keystroke "q" using command down'
           for _ in $(seq 1 15); do kill -0 $app 2> /dev/null || break; sleep 1; done
           check "Quit ends the app once all agree" '! kill -0 $app 2> /dev/null'
+          exit $failed
+      - name: Dialogs for files
+        if: success() || failure()
+        run: |
+          set -uo pipefail
+          mkdir -p artifacts
+          export DIALOG_DIR="$HOME/hob-dialogs"
+          mkdir -p "$DIALOG_DIR"
+          for file in one.txt picture.png; do echo "$file" > "$DIALOG_DIR/$file"; done
+          echo kept > "$DIALOG_DIR/taken.txt"
+          HOB_INSPECT=1 mix run --no-halt .github/scripts/macos_dialogs.exs > artifacts/dialogs.log 2>&1 &
+          app=$!
+          trap 'kill $app 2> /dev/null || true; cat artifacts/dialogs.log' EXIT
+
+          front() { osascript -e "tell application \"System Events\" to tell (first process whose frontmost is true) to $1" 2>&1; }
+          picture() { screencapture -x "artifacts/$1.png" || echo "no picture $1"; }
+          sheets() { front "get count of sheets of window \"$1\""; }
+          heard() { mix hob.inspect aria_snapshot --window asker 2>&1 | grep -o 'Heard: .*' | head -1; }
+          failed=0
+          check() { if eval "$2"; then echo "OK   $1"; else echo "FAIL $1"; failed=1; fi; }
+
+          for _ in $(seq 1 90); do
+            if mix hob.inspect windows > /dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          mix hob.inspect activate --window asker; sleep 2
+
+          front 'keystroke "o" using command down'; sleep 4
+          picture dialogs-open
+          check "the dialog is a sheet on the window that asked ($(sheets Asker))" '[ "$(sheets Asker)" = 1 ]'
+          front 'keystroke "g" using {command down, shift down}'; sleep 2
+          front "keystroke \"$DIALOG_DIR/one.txt\""; sleep 2
+          front 'key code 36'; sleep 2
+          picture dialogs-chosen
+          front 'key code 36'; sleep 3
+          check "the file is heard ($(heard))" '[[ "$(heard)" == *:ok*one.txt* ]]'
+
+          front 'keystroke "o" using command down'; sleep 3
+          front 'key code 53'; sleep 2
+          check "cancelling is heard ($(heard))" '[[ "$(heard)" == *:cancelled* ]]'
+
+          front 'keystroke "l" using command down'; sleep 1
+          mix hob.inspect activate --window other; sleep 8
+          picture dialogs-other-in-front
+          check "it is on the window that asked, though another has the focus" '[ "$(sheets Asker)" = 1 ] && [ "$(sheets Other)" = 0 ]'
+          mix hob.inspect activate --window asker; sleep 2
+          front 'key code 53'; sleep 2
+          check "and is cancelled there ($(heard))" '[[ "$(heard)" == *:cancelled* ]]'
+
+          front 'keystroke "e" using command down'; sleep 4
+          picture dialogs-save
+          front 'key code 36'; sleep 3
+          picture dialogs-replace
+          check "nothing is heard while the system asks whether to replace ($(heard))" '[[ "$(heard)" != *save_file* ]]'
+          echo "buttons: $(front 'get name of every button of sheet 1 of sheet 1 of window "Asker"')"
+          front 'click button "Replace" of sheet 1 of sheet 1 of window "Asker"'; sleep 3
+          check "the name is heard after that ($(heard))" '[[ "$(heard)" == *save_file*:ok*taken.txt* ]]'
+          check "hob writes nothing itself" '[ "$(cat "$DIALOG_DIR/taken.txt")" = kept ]'
           exit $failed
       - name: What the app said
         if: always()

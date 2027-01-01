@@ -54,6 +54,12 @@ painted with; upstream remembers only what a move of the pointer changed. One th
 a pointer that rests is painted hovered, and upstream's stays so after the pointer left, until
 something else draws the window. Tested in `resting_pointer_test.exs` (E2E).
 
+**What is invisible isn't told** (`src/window/a11y.rs`, `src/elements/div.rs`). An element with
+`visibility: hidden` or `display: none` and all that is in it have no accessibility nodes, as in a browser. Upstream
+writes them before it looks at `visibility`. If a state of its group can show it, as with `invisible
+group-hover:visible`, it keeps them. Tested in `hob_nif`'s `invisible_nodes_test.exs` and
+`os_a11y_atspi_e2e_test.exs` (E2E).
+
 **`HitboxBehavior::Cover`** (`src/window.rs`, `src/window/native_view.rs`), with
 `Window::insert_hitbox_mark`: takes the pointer, not the wheel, from the hitboxes between two
 marks only, and lets drags through. `BlockMouse` and `BlockMouseExceptScroll` take it from the
@@ -138,12 +144,18 @@ corners before it gets there, the same on every system:
   path away from the corners costs one look at its bounds. Gradients stay where the uncut path
   had them.
 - A cached view has the clips around it in its cache key.
+- `Window::largest_rounded_clip` is for a picture drawn in tiles (`hob_nif`'s
+  `src/picture_tiles.rs`): a corner has to fit in one tile.
 - Not clipped to the arc, only to the rectangle: text, SVGs, shadows, and a quad or image
   reaching more than half a pixel past the clip's edge. Overlays are outside every clip.
 - `Window::rendered_scene`, `bench-support` upstream, is there with `test-support` too, and
   `Path::covers` is for tests.
 - Tested in the file (with a property over random paths, fills and strokes), in `hob_nif`'s
   `src/rounded_clip_tests.rs` and in `rounded_clip_test.exs` (E2E, pixels).
+- **`Platform::path_dialog`, `PathDialog`** (`src/platform.rs`, `src/app.rs`): one call for the
+  system's dialogs for files, with the window that asks, the types of file and the folder to start in,
+  which `prompt_for_paths` and `prompt_for_new_path` don't pass on. A platform without it shows its
+  own, without those.
 
 ## Dropped in the move from Zed `1662f5f` to 0.3.0
 

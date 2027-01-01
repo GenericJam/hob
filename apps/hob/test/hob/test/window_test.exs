@@ -66,7 +66,7 @@ defmodule Hob.Test.WindowTest do
         <Hob.UI.input id="input" label="Name" value={@title} on_change={:title} />
         <Hob.UI.button id="save" label="Save" on_click={{:save, 1}} />
         <Hob.UI.button id="off" label="Off" disabled={true} on_click={:off} />
-        <div id="named" phx-click="named"><text>Named</text></div>
+        <div id="named" on_click="named"><text>Named</text></div>
         <div id="wrong" on_click={:mistyped}><text>Wrong</text></div>
         <div id="raise" on_click={:raise}><text>Raise</text></div>
         <div id="odd" on_click={:odd}><text>Odd</text></div>
@@ -554,13 +554,18 @@ defmodule Hob.Test.WindowTest do
 
     @impl Hob.Window
     def mount(args, _session, socket),
-      do: {:ok, Socket.assign(socket, Map.merge(%{asking: false, done: [], stay: false}, args))}
+      do:
+        {:ok,
+         Socket.assign(
+           socket,
+           Map.merge(%{asking: false, done: [], field: "name", stay: false}, args)
+         )}
 
     @impl Hob.Window
     def render(assigns) do
       ~HOB"""
       <div>
-        <Hob.UI.input id="name" label="Name" value="" on_change={:name} />
+        <Hob.UI.input id={@field} label="Name" value="" on_change={:name} />
         <Hob.UI.input id="off" label="Off" value="" disabled={true} on_change={:off} />
         <Hob.UI.Overlay.dialog id="ask" open={@asking} title="Really delete?" on_change={:asking}>
           <:content><Hob.UI.input id="why" label="Why" value="" on_change={:why} /></:content>
@@ -586,6 +591,11 @@ defmodule Hob.Test.WindowTest do
     @impl Hob.Window
     def handle_info({:change, :asking, asking}, socket),
       do: {:noreply, Socket.assign(socket, :asking, asking)}
+
+    def handle_info({:run, fun}, socket), do: {:noreply, fun.(socket)}
+
+    def handle_info({kind, tag, answer}, socket) when kind in [:open_files, :save_file],
+      do: {:noreply, Socket.update(socket, :done, &(&1 ++ [{kind, tag, answer}]))}
 
     def handle_info({:focus, id}, socket), do: {:noreply, Socket.focus(socket, id)}
 
@@ -629,6 +639,12 @@ defmodule Hob.Test.WindowTest do
       assert List.last(assigns(window).done) == :trash
     end
 
+    test "an element with a file's name as its id gets the focus too" do
+      name = <<"caf", 233, ".jpg">>
+      window = open_window!(Keys, %{field: name})
+      assert window |> send_view({:focus, name}) |> focused() == name
+    end
+
     test "the focus is where the window put it, if that is on the screen" do
       window = open_window!(Keys)
       assert focused(window) == nil
@@ -636,6 +652,39 @@ defmodule Hob.Test.WindowTest do
       # It stays there.
       assert window |> send_view({:focus, "off"}) |> focused() == "name"
       assert window |> send_view({:focus, "why"}) |> focused() == nil
+    end
+
+    test "dialogs for files are answered by their tag, in any order" do
+      asks = fn socket ->
+        socket |> Socket.open_files(:one) |> Socket.open_files({:many, 1}, multiple: true)
+      end
+
+      window = Keys |> open_window!() |> send_view({:run, asks})
+      paths = ["/a", <<"/", 255>>]
+
+      assert_raise ArgumentError, ~r/and one unless/, fn ->
+        answer_dialog(window, :one, {:ok, paths})
+      end
+
+      assert_raise ArgumentError, ~r/and one unless/, fn ->
+        answer_dialog(window, :one, {:ok, []})
+      end
+
+      assert_raise ArgumentError, ~r/full path/, fn ->
+        answer_dialog(window, :one, {:ok, ["a"]})
+      end
+
+      window |> answer_dialog({:many, 1}, {:ok, paths}) |> answer_dialog(:one, :cancelled)
+      answers = [{:open_files, {:many, 1}, {:ok, paths}}, {:open_files, :one, :cancelled}]
+      assert assigns(window).done == answers
+      assert_raise ArgumentError, ~r/no dialog/, fn -> answer_dialog(window, :one, :cancelled) end
+    end
+
+    test "what screen readers were given" do
+      says = &(&1 |> Socket.announce("Saved") |> Socket.announce("Full", :assertive))
+      window = Keys |> open_window!() |> send_view({:run, says})
+      # What can't wait is said first.
+      assert announced(window) == ["Full", "Saved"]
     end
 
     test "every window is asked to quit" do

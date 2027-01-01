@@ -9,19 +9,21 @@ shows `gpui` coming from `compat/gpui`, and in `Cargo.lock` the patched packages
 
 | Directory | Upstream | Why |
 | --- | --- | --- |
+| `accesskit_atspi_common` | `accesskit_atspi_common` 0.19.1 | on Linux, whatever is disabled says so to screen readers |
 | `accesskit_macos` | `accesskit_macos` 0.26.3 | VoiceOver is told whether a section, a menu or a popover is open |
 | `gpui` | `gpui` 0.3.0 | animation clock, input and accessibility hooks for the inspector, rounded clips, drawing and focus fixes |
 | `gpui-base` | `gpui-base` 1.2.0 | caret, transitions and scrollbars follow the clock; a disabled text field says so |
 | `gpui-component` | `gpui-component` 1.2.0 | what the inspector needs of dialogs, menus and sidebars, and the clock |
 | `gpui_platform_linux` | `gpui_platform_linux` 0.3.0 | window capture, display scale simulation, X11 focus and key repeat, drawing obscured X11 windows |
-| `gpui_platform_macos` | `gpui_platform_macos` 0.3.0 | a disabled menu item is grey |
-| `gpui_platform_windows` | `gpui_platform_windows` 0.3.0 | no changes yet |
+| `gpui_platform_macos` | `gpui_platform_macos` 0.3.0 | dialogs for files belong to the window that asks; a disabled menu item is grey |
+| `gpui_platform_windows` | `gpui_platform_windows` 0.3.0 | dialogs for files belong to the window that asks |
 | `gpui_renderer_wgpu` | `gpui_renderer_wgpu` 0.3.0 | window capture on Linux |
 
 Every changed file says so in `HOB PATCH` comments, at each change (Apache-2.0 asks for it).
 Each directory's `PATCHES.md` lists them.
 
-Commit `4b992e9e` has the crates byte for byte as published (`a0ac0e94` has `accesskit_macos`), so
+Commit `4b992e9e` has the crates byte for byte as published (`accesskit_atspi_common`: `bc5f24be`,
+`accesskit_macos`: `a0ac0e94`), so
 
 ```sh
 git diff 4b992e9e -- apps/hob_native/native/compat/gpui/src

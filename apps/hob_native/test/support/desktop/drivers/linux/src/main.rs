@@ -1,6 +1,17 @@
 mod drag;
 
-use std::{env, error::Error, fs::File, io, io::Write, process, thread, time::Duration};
+use std::{
+    collections::HashMap,
+    env,
+    error::Error,
+    fs::File,
+    io,
+    io::Write,
+    process,
+    sync::{Arc, Mutex},
+    thread,
+    time::Duration,
+};
 use x11rb::{
     connection::Connection,
     properties::WmSizeHints,
@@ -18,6 +29,7 @@ use x11rb::{
     wrapper::ConnectionExt as _,
     CURRENT_TIME,
 };
+use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args = env::args().skip(1).collect::<Vec<_>>();
@@ -35,6 +47,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         [command, window] if command == "watch-keys" => watch_keys(window.parse()?),
         [command, delay, names @ ..] if command == "tap-keys" => tap_keys(delay.parse()?, names),
         [command, delay] if command == "dark-portal" => dark_portal(delay.parse()?),
+        [command] if command == "file-portal" => file_portal(),
+        [command] if command == "screen-reader" => screen_reader(),
         [command, delay] if command == "turning-portal" => turning_portal(delay.parse()?),
         [command] if command == "window-colors" => window_colors(),
         [command, window, x, y, list, how @ ..] if command == "drag-files" => drag::files(
@@ -49,6 +63,7 @@ fn main() -> Result<(), Box<dyn Error>> {
              capture-window WINDOW_ID PATH | window-manager | stale-window-manager | \
              clear-window-manager | keys (down|up KEY)... | watch-keys WINDOW_ID | \
              tap-keys DELAY_MS KEY... | dark-portal DELAY_MS | turning-portal DELAY_MS | window-colors | \
+              file-portal | screen-reader | \
              drag-files WINDOW_ID X Y LIST_PATH [HOW]",
         )
         .into()),
@@ -140,6 +155,183 @@ impl DarkSettings {
     #[zbus(property)]
     fn version(&self) -> u32 {
         2
+    }
+}
+
+/// Says on the session bus that a screen reader is on, and that the accessibility bus is that same bus.
+/// The desktop's own launcher would say it by a setting of the whole desktop. Prints `ready`, and stays
+/// until it is killed.
+fn screen_reader() -> Result<(), Box<dyn Error>> {
+    let address = env::var("DBUS_SESSION_BUS_ADDRESS")?;
+    let _connection = zbus::blocking::connection::Builder::session()?
+        .serve_at("/org/a11y/bus", AccessibilityBus { address })?
+        .serve_at("/org/a11y/bus", ScreenReaderOn)?
+        .name("org.a11y.Bus")?
+        .build()?;
+    println!("ready");
+    loop {
+        thread::park();
+    }
+}
+
+struct AccessibilityBus {
+    address: String,
+}
+
+#[zbus::interface(name = "org.a11y.Bus")]
+impl AccessibilityBus {
+    fn get_address(&self) -> &str {
+        &self.address
+    }
+}
+
+struct ScreenReaderOn;
+
+#[zbus::interface(name = "org.a11y.Status")]
+impl ScreenReaderOn {
+    #[zbus(property)]
+    fn is_enabled(&self) -> bool {
+        true
+    }
+
+    #[zbus(property)]
+    fn screen_reader_enabled(&self) -> bool {
+        true
+    }
+}
+
+/// The dialogs for files of xdg-desktop-portal, without a dialog. Prints `ready`, and for each that is
+/// asked for `ask NUMBER METHOD KEY=VALUE...`, counted from 1. A line `NUMBER CODE URI...` on its input
+/// answers one: code 0 is chosen, 1 is cancelled, 2 ended by itself. Ends with its input, or at once
+/// with the line `die`.
+fn file_portal() -> Result<(), Box<dyn Error>> {
+    let asks = Arc::new(Mutex::new(Vec::new()));
+    let portal = FilePortal { asks: asks.clone() };
+    let connection = zbus::blocking::connection::Builder::session()?
+        .serve_at("/org/freedesktop/portal/desktop", portal)?
+        .name("org.freedesktop.portal.Desktop")?
+        .build()?;
+    println!("ready");
+    for line in io::stdin().lines() {
+        let line = line?;
+        if line == "die" {
+            return Ok(());
+        }
+        let mut words = line.split_whitespace();
+        let number: usize = words.next().ok_or("no number")?.parse()?;
+        let code: u32 = words.next().ok_or("no code")?.parse()?;
+        let uris = words.collect::<Vec<_>>();
+        let results = HashMap::from([("uris", Value::from(uris))]);
+        let (sender, path) = asks.lock().unwrap()[number - 1].clone();
+        connection.emit_signal(
+            Some(sender.as_str()),
+            path.as_str(),
+            "org.freedesktop.portal.Request",
+            "Response",
+            &(code, results),
+        )?;
+    }
+    Ok(())
+}
+
+struct FilePortal {
+    /// Who asked, and the path of the request.
+    asks: Arc<Mutex<Vec<(String, String)>>>,
+}
+
+impl FilePortal {
+    fn ask(
+        &self,
+        method: &str,
+        parent: &str,
+        options: &HashMap<String, OwnedValue>,
+        header: &zbus::message::Header<'_>,
+    ) -> zbus::fdo::Result<OwnedObjectPath> {
+        let failed = |reason: &str| zbus::fdo::Error::Failed(reason.into());
+        let sender = header.sender().ok_or_else(|| failed("no sender"))?;
+        let token = options
+            .get("handle_token")
+            .and_then(|token| <&str>::try_from(token).ok())
+            .ok_or_else(|| failed("no token"))?;
+        let path = format!(
+            "/org/freedesktop/portal/desktop/request/{}/{token}",
+            sender.trim_start_matches(':').replace('.', "_")
+        );
+        let mut told = vec![format!("parent={parent}")];
+        for (key, value) in options {
+            match &**value {
+                Value::Bool(value) => told.push(format!("{key}={value}")),
+                Value::Str(value) if key != "handle_token" => told.push(format!("{key}={value}")),
+                Value::Array(bytes) if key == "current_folder" => {
+                    let bytes = bytes
+                        .iter()
+                        .filter_map(|byte| u8::try_from(byte).ok())
+                        .collect::<Vec<_>>();
+                    let folder = String::from_utf8_lossy(&bytes);
+                    told.push(format!("{key}={}", folder.trim_end_matches('\0')));
+                }
+                Value::Array(filters) if key == "filters" => {
+                    for filter in filters.iter() {
+                        told.push(format!("type={}", type_of_file(filter).unwrap_or_default()));
+                    }
+                }
+                _ => {}
+            }
+        }
+        told.sort();
+        let mut asks = self.asks.lock().unwrap();
+        asks.push((sender.to_string(), path.clone()));
+        println!("ask {} {method} {}", asks.len(), told.join(" "));
+        OwnedObjectPath::try_from(path).map_err(|error| failed(&error.to_string()))
+    }
+}
+
+/// `LABEL:PATTERN,PATTERN` of a type of file, `(sa(us))`.
+fn type_of_file(filter: &Value) -> Option<String> {
+    let Value::Structure(filter) = filter else {
+        return None;
+    };
+    let [Value::Str(label), Value::Array(patterns)] = filter.fields() else {
+        return None;
+    };
+    let patterns = patterns.iter().filter_map(|pattern| match pattern {
+        Value::Structure(pattern) => match pattern.fields() {
+            [Value::U32(0), Value::Str(glob)] => Some(glob.to_string()),
+            _ => None,
+        },
+        _ => None,
+    });
+    Some(format!(
+        "{label}:{}",
+        patterns.collect::<Vec<_>>().join(",")
+    ))
+}
+
+#[zbus::interface(name = "org.freedesktop.portal.FileChooser")]
+impl FilePortal {
+    fn open_file(
+        &self,
+        parent: &str,
+        _title: &str,
+        options: HashMap<String, OwnedValue>,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> zbus::fdo::Result<OwnedObjectPath> {
+        self.ask("open", parent, &options, &header)
+    }
+
+    fn save_file(
+        &self,
+        parent: &str,
+        _title: &str,
+        options: HashMap<String, OwnedValue>,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> zbus::fdo::Result<OwnedObjectPath> {
+        self.ask("save", parent, &options, &header)
+    }
+
+    #[zbus(property)]
+    fn version(&self) -> u32 {
+        4
     }
 }
 
@@ -415,6 +607,8 @@ fn keysym(name: &str) -> Option<u32> {
             "Escape" => Some(0xff1b),
             "Home" => Some(0xff50),
             "End" => Some(0xff57),
+            "Page_Up" => Some(0xff55),
+            "Page_Down" => Some(0xff56),
             "Insert" => Some(0xff63),
             "Delete" => Some(0xffff),
             "Left" => Some(0xff51),

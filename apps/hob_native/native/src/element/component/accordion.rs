@@ -37,6 +37,7 @@ pub(crate) fn render(
             index,
             &item_id,
             "ui_accordion_item",
+            None,
             !item_disabled,
             &context.runtime,
             context.window_id,

@@ -344,6 +344,10 @@ defmodule Hob.Window.ServerTest do
       assert [{:update, %{tree: %{count: 1}}, 1}, {:focus_element, "field"}] =
                id |> Fake.log() |> Enum.take(-2)
 
+      # As it stands in the tree.
+      Fake.click(id, &Socket.focus(&1, <<"caf", 233>>))
+      assert_receive {:hob_fake, :focus_element, ^id, "\\x:caf\\xE9"}
+
       log =
         capture_log(fn ->
           Fake.push(id, {:window, :focus_missed, "field"})
@@ -352,6 +356,55 @@ defmodule Hob.Window.ServerTest do
 
       assert log =~ ~s(asked for the focus for "field")
       assert Windows.whereis(windows, :main) == pid
+    end
+
+    test "a dialog and an announcement are asked for after the tree", %{windows: windows} do
+      {id, _pid} = open(windows, Scripted, %{count: 0})
+      ask = &Socket.save_file(&1, {:copy, 1}, name: "a.txt")
+      Fake.click(id, &(&1 |> ask.() |> Socket.announce("Saved", :assertive) |> count()))
+      assert assigns(windows).count == 1
+
+      options = %{multiple: false, button: nil, start: nil, name: "a.txt", types: []}
+
+      assert [
+               {:update, %{tree: %{count: 1}}, 1},
+               {:asked, {:ask_for_paths, :save_file, {:copy, 1}, ^options}},
+               {:asked, {:announce, "Saved", :assertive}}
+             ] = id |> Fake.log() |> Enum.take(-3)
+    end
+
+    test "a second dialog with the kind and tag of an open one isn't shown", %{windows: windows} do
+      {id, _pid} = open(windows, Scripted, %{count: 0})
+      ask = fn tag -> &Socket.open_files(&1, tag) end
+      for tag <- [:a, :b], do: Fake.click(id, ask.(tag))
+      Fake.click(id, &Socket.save_file(&1, :a))
+      log = capture_log(fn -> Fake.click(id, ask.(:a)) && assigns(windows) end)
+      assert log =~ "asked for open_files with the tag :a while one is open"
+
+      asked = fn ->
+        for {:asked, {:ask_for_paths, kind, tag, _}} <- Fake.log(id), do: {kind, tag}
+      end
+
+      assert asked.() == [open_files: :a, open_files: :b, save_file: :a]
+
+      # It is open until its answer comes, which no clause takes here.
+      log =
+        capture_log(fn -> Fake.push(id, {:open_files, :a, :cancelled}) && assigns(windows) end)
+
+      assert log =~ "has no handle_info/2 clause for the UI event"
+      Fake.click(id, ask.(:a))
+      assigns(windows)
+      assert List.last(asked.()) == {:open_files, :a}
+      assert length(asked.()) == 4
+    end
+
+    test "a dialog asked for as the window closes is told, as nobody would hear its answer", %{
+      windows: windows
+    } do
+      closes = &{:close, Socket.open_files(&1, :late)}
+      {_id, _pid} = open(windows, Scripted, %{close: closes})
+      log = capture_log(fn -> assert Windows.close(windows, :main) == :ok end)
+      assert log =~ "asked for open_files with the tag :late as it closed"
     end
 
     test "a disabled field doesn't get the focus, and the log says so", %{windows: windows} do

@@ -66,6 +66,12 @@ defmodule Hob.Codegen.Native.Event.Contract do
          [:env, :window_id, :minimized, :maximized, :fullscreen, :display, :scale]},
         {:WindowPlace, "real-gpui", window ++ [value: quote(do: Place.t())],
          :encode_window_place_event, [:env, :window_id, :value]},
+        {:Paths, "real-gpui",
+         window ++
+           [
+             event: quote(do: String.t()),
+             answer: quote(do: Answer.t())
+           ], :encode_paths_event, [:env, :window_id, :event, :answer]},
         {:FocusMissed, "real-gpui", window ++ [id: quote(do: String.t())],
          :encode_focus_missed_event, [:env, :window_id, :id]},
         {:UiScale, "real-gpui", window ++ [scale: quote(do: RustQ.Type.f64())],

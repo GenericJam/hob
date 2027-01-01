@@ -298,8 +298,14 @@ layout explicitly with classes. `<span>` is likewise a neutral container.
 Use the semantic `<scroll>` element for scrolling. An overflow utility is not
 accepted as a substitute because GPUI scrolling requires native scroll state and
 behavior. Unsupported variants and CSS expressions, such as `disabled:*`,
-`mx-auto`, or `w-[calc(...)]`, follow `Hob.Tailwind`'s configured unknown-class
-policy instead of being silently reinterpreted. Programmatic trees explicitly
+`mx-auto`, or `w-[calc(...)]`, are not silently reinterpreted. A class that hob
+doesn't know and that stands in a template is a warning of the compiler, which
+says what hob has in its place, if there is something. One that is only known
+when the window is drawn is logged in development, in the same words.
+`config :hob, :unknown_classes` sets `:warn`, `:error` or `:keep` for both. It
+holds for the packages an app uses as well, so `:error` can stop at a template
+that isn't yours. An app that wants to be strict with itself compiles with
+`mix compile --warnings-as-errors`. Programmatic trees explicitly
 import helpers such as `Hob.Builder.style/3`, `Hob.Builder.px/1`, and
 `Hob.Builder.rgb/1`.
 
@@ -387,6 +393,20 @@ other states. `Hob.Theme` lists them. A name stays one until it is drawn, so all
 once, without a new `render/1`. The window's background and its text have `background` and
 `foreground` without a class.
 
+What has no name gets a class for each, with `dark:`:
+
+```elixir
+<div class="bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-100 hover:dark:bg-amber-900">
+  <img src={@day} class="w-6 h-6 dark:hidden" />
+  <img src={@night} class="hidden dark:block w-6 h-6" />
+</div>
+```
+
+`dark:` takes every class, sizes and `hidden` too, but not `group`. It counts when the app is drawn
+dark, whatever the system is, and changes without a new `render/1` as well. Among classes for the same
+thing the dark one wins in the dark, wherever it stands; a state such as `hover:` is drawn over both. What
+`style=` says holds in both modes.
+
 To fix it, or to let the person choose:
 
 ```elixir
@@ -396,8 +416,27 @@ To fix it, or to let the person choose:
 %{chosen: :system, drawn: :dark} = Hob.Windows.appearance(MyApp.Windows)
 ```
 
-A window hears how it is drawn as `{:window, :appearance, :dark}`, for what has no name. With a fixed
-appearance a change of the system is no news, and isn't told.
+A window can also know the mode itself. It hears `{:window, :appearance, :dark}` or `:light` after its first
+picture and with each change, as the app is drawn: with a fixed appearance a change of the system isn't told.
+
+```elixir
+def handle_info({:window, :appearance, mode}, socket), do: {:noreply, assign(socket, mode: mode)}
+
+def render(assigns) do
+  ~HOB"""
+  <UI.rich_text id="note" text={@note} runs={runs(@note, @mode)} />
+  """
+end
+```
+
+Which to take:
+
+- **A name** (`bg-card`) for nearly everything.
+- **`dark:`** for a class that has to be another one in the dark. Both are right in the first picture and
+  change at once, also in a window that is busy.
+- **The message** only for what no class can say: colours given as numbers, as in the runs above, what
+  a surface or a stream draws, or a word like "Night". It costs a new `render/1`, and the change shows when that
+  is done, a moment after the rest. The first picture is drawn before it, so `mount/3` gives `mode` a value.
 
 What changes by itself: everything with a named colour, the components with `UI.code_viewer` and
 `UI.data_table`, tooltips, the keyboard focus ring, marked text, the scrollbar of `<scroll>`, and the
@@ -407,10 +446,11 @@ edges of `UI.edge_fade`. What stays:
 - pictures, icons among them, and what a surface or a stream draws;
 - colours given as numbers: the runs of rich text and text surfaces, and what `UI.paint` paints.
 
-So write `bg-card` or `bg-background`, not `bg-white`: on white a text without a colour turns light in the
-dark, and so does the label of a checkbox or a plain button, whatever colour the text around it has. For an
-app that is to stay light there is `appearance: :light`. A text colour beside it (`bg-white text-slate-900`)
-is enough only where no control stands on it. In development the log names the class at fault.
+So write `bg-card` or `bg-background`, or a class for each mode (`bg-white dark:bg-slate-900`), not `bg-white`
+alone: on white a text without a colour turns light in the dark, and so does the label of a checkbox or a plain
+button, whatever colour the text around it has. For an app that is to stay light there is `appearance: :light`.
+A text colour beside it (`bg-white text-slate-900`) is enough only where no control stands on it. In
+development the log names the class at fault.
 
 In a test the system is light, and `Hob.Test.system_appearance/2` turns it.
 

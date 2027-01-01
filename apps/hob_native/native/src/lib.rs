@@ -75,11 +75,15 @@ use os_accessibility::os_accessibility_impl;
 #[cfg(feature = "real-gpui")]
 mod picture;
 #[cfg(feature = "real-gpui")]
+mod picture_tiles;
+#[cfg(feature = "real-gpui")]
 use picture::{picture_decode_impl, picture_memory_impl, picture_new_impl};
 #[cfg(feature = "real-gpui")]
 mod perf;
 #[cfg(feature = "real-gpui")]
 use perf::frame_times_impl;
+#[cfg(feature = "real-gpui")]
+mod file_dialogs;
 #[cfg(feature = "real-gpui")]
 mod menus;
 #[cfg(feature = "real-gpui")]
@@ -120,6 +124,8 @@ mod layout_cache_tests;
 mod line_wrap_tests;
 #[cfg(all(test, feature = "real-gpui"))]
 mod numeric_digits_tests;
+#[cfg(all(test, feature = "real-gpui"))]
+mod picture_tiles_tests;
 #[cfg(all(test, feature = "real-gpui"))]
 mod rounded_clip_tests;
 mod text_buffer;
@@ -188,7 +194,7 @@ include!("generated/vanilla_schema.rs");
 #[cfg(feature = "real-gpui")]
 mod decode;
 #[cfg(feature = "real-gpui")]
-use decode::decode_tree;
+use decode::{decode_tree, style_entries, Tree};
 #[cfg(all(target_os = "windows", feature = "real-gpui"))]
 mod dpi;
 #[cfg(feature = "real-gpui")]
@@ -212,11 +218,11 @@ use window::*;
 use window_codec::*;
 #[cfg(feature = "real-gpui")]
 use window_process::{
-    window_process_close_impl, window_process_displays_impl, window_process_drain_impl,
-    window_process_dropped_impl, window_process_focus_element_impl, window_process_focus_impl,
-    window_process_follow_focus_impl, window_process_generation_impl, window_process_keep_impl,
-    window_process_open_impl, window_process_runtime_impl, window_process_ui_scale_impl,
-    window_process_update_impl,
+    window_process_announce_impl, window_process_ask_for_paths_impl, window_process_close_impl,
+    window_process_displays_impl, window_process_drain_impl, window_process_dropped_impl,
+    window_process_focus_element_impl, window_process_focus_impl, window_process_follow_focus_impl,
+    window_process_generation_impl, window_process_keep_impl, window_process_open_impl,
+    window_process_runtime_impl, window_process_ui_scale_impl, window_process_update_impl,
 };
 
 fn load(env: Env, _load_info: Term) -> bool {
