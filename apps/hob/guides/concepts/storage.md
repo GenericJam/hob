@@ -55,11 +55,18 @@ button for each thing they can do. Once one has helped, your children start. A c
 crashes. If the person closes it meanwhile, it stays, says that the app closes when this is done, and then quits
 the app.
 
+An update that takes longer than a second shows a window too, "Your data is being updated", with the step it is at.
+Each migration is two steps, one on the copy and one on the database. The window goes by itself. If the person closes
+it, the update is still finished, and then the app ends. In tests there is no such window, and the start waits.
+
+In both cases the supervisor goes on before the data can be used. So whatever needs it belongs in `then:`, and not
+after `Hob.Storage` in your own list.
+
 While there is a problem your windows module runs with that window only. Colours for both belong in the config,
 as in `config :my_app, MyApp.Windows, theme_colors: ...`, not beside `open:`.
 
 For other words, or another language, give `texts:` a function that gets the `Hob.Storage.Problem` and returns it
-with its own. Everything the window says is in there: `title`, `text`, the labels of `choices`, and `words` for the
+with its own. During an update its `kind` is `:updating`. Everything the window says is in there: `title`, `text`, the labels of `choices`, and `words` for the
 rest, which `Hob.Storage.Problem` lists.
 
 ```elixir

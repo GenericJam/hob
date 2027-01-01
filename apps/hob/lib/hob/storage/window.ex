@@ -37,7 +37,7 @@ defmodule Hob.Storage.Window do
         <text>{@problem.text}</text>
       </scroll>
       <text :if={status(assigns)} id="status" class="font-semibold">{status(assigns)}</text>
-      <text :if={@doing and @step != nil} id="step">{step(@problem, @step)}</text>
+      <text :if={@doing and step(@problem, @step) != nil} id="step">{step(@problem, @step)}</text>
       <div class="flex flex-wrap items-center gap-2">
         <button
           :for={{choice, label} <- if(@doing, do: [], else: @problem.choices)}
@@ -84,6 +84,10 @@ defmodule Hob.Storage.Window do
   defp status(_assigns), do: nil
 
   # Not announced: a screen reader would talk all the time.
+  defp step(_problem, nil), do: nil
+  # "Step 1 of 1" tells nobody anything.
+  defp step(_problem, {1, 1}), do: nil
+
   defp step(problem, {step, steps}) do
     problem.words.step
     |> String.replace("{step}", "#{step}")

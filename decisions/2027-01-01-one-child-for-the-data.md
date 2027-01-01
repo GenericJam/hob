@@ -38,4 +38,6 @@ Turned down:
 - One of `then:` that can't start is no problem with the data: the app doesn't start, and says why.
 - The copy button is a control of `hob_components`, found as the app runs. The tests of `hob_native` cover it; those
   of `hob` can't.
-- While a long update runs nothing is shown yet (hob#161).
+- An update that takes longer than a second is shown by the same window, as a `Problem` of the kind `:updating`: one
+  place for the words, and one process that knows how far things are (hob#161). It has steps and no bar, since one
+  migration can take as long as all the others. It stays for at least half a second, so that it doesn't flash by.
