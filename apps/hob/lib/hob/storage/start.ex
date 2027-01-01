@@ -81,12 +81,15 @@ defmodule Hob.Storage.Start do
     unless is_function(Keyword.get(opts, :texts, & &1), 1),
       do: raise(ArgumentError, "texts: takes a function with one argument, a Hob.Storage.Problem")
 
-    case Keyword.get(opts, :show_update_after, :infinity) do
-      :infinity -> opts
-      time when is_integer(time) and time >= 0 -> opts
-      _other -> raise ArgumentError, "show_update_after: takes milliseconds or :infinity"
-    end
+    :ok = check_time!(Keyword.get(opts, :show_update_after, :infinity))
+    opts
   end
+
+  defp check_time!(:infinity), do: :ok
+  defp check_time!(time) when is_integer(time) and time >= 0, do: :ok
+
+  defp check_time!(_other),
+    do: raise(ArgumentError, "show_update_after: takes milliseconds or :infinity")
 
   # ── For the window ────────────────────────────────────────────────────────
 
