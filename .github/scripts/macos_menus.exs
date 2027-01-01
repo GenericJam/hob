@@ -27,8 +27,9 @@ defmodule MacMenus.Notes do
          submenu("Share", [item("Nowhere", :nowhere)], disabled: true),
          item("Ask", :ask, key: "primary-d", icon: "circle-question-mark")
        ]},
-      :edit,
-      :window,
+      # The system puts items of its own into these two.
+      {:edit, [item("Find", :find, icon: "search")]},
+      {:window, [item("Arrange", :arrange, icon: "layout-grid")]},
       :help
     ]
   end
