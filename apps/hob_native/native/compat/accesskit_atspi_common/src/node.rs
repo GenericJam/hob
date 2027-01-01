@@ -372,7 +372,11 @@ impl NodeWrapper<'_> {
 
         if state.is_read_only_supported() && state.is_read_only_or_disabled() {
             atspi_state.insert(State::ReadOnly);
-        } else {
+        }
+        // HOB PATCH: these two only if the node isn't disabled, whatever its role. Upstream gives
+        // them to every role that can't be read-only, as a button, and takes them from a text that
+        // is read-only and can still be used.
+        if !state.is_disabled() {
             atspi_state.insert(State::Enabled | State::Sensitive);
         }
 

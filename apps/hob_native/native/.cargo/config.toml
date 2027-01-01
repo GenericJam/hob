@@ -10,6 +10,7 @@
 # build. (Paths here are relative to this directory's parent.)
 
 [patch.crates-io]
+accesskit_atspi_common = { path = "compat/accesskit_atspi_common" }
 gpui = { path = "compat/gpui" }
 gpui-base = { path = "compat/gpui-base" }
 gpui-component = { path = "compat/gpui-component" }
