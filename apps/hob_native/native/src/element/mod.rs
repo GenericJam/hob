@@ -1729,17 +1729,23 @@ fn named_by_content(role: &AccessibilityRole) -> bool {
 
 /// The text runs inside `children`, in order, with runs of breakable whitespace as one
 /// space (matching `accessible_text` and Elixir's `String.split/1`). Text that isn't
-/// displayed (`display: none`, itself or a container around it) says nothing.
+/// displayed (`display: none`, itself or a container around it) says nothing, nor does text that is
+/// invisible and can't be made visible by its group: neither is told to screen readers.
 #[cfg(feature = "real-gpui")]
 pub(crate) fn content_text(children: &[ElementNode]) -> String {
-    fn displayed(style: &StyleAttrs) -> bool {
+    // Only boxes take state styles.
+    fn displayed(style: &StyleAttrs, states: Option<&StateStyles>) -> bool {
         style.display.as_deref() != Some("none")
+            && (style.visibility.as_deref() != Some("hidden")
+                || states.is_some_and(StateStyles::appears))
     }
     fn collect<'a>(children: &'a [ElementNode], texts: &mut Vec<&'a str>) {
         for child in children {
             match child {
-                ElementNode::Text(node) if displayed(&node.style) => texts.push(&node.text),
-                ElementNode::Div(node) if displayed(&node.style) => collect(&node.children, texts),
+                ElementNode::Text(node) if displayed(&node.style, None) => texts.push(&node.text),
+                ElementNode::Div(node) if displayed(&node.style, node.style.states.as_ref()) => {
+                    collect(&node.children, texts)
+                }
                 _ => {}
             }
         }

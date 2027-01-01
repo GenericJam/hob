@@ -91,6 +91,16 @@ pub(crate) struct StateStyles {
     pub(crate) group_active: Option<GroupState>,
 }
 
+impl StateStyles {
+    /// Whether the element's group can make it visible, as with `invisible group-hover:visible`.
+    pub(crate) fn appears(&self) -> bool {
+        [&self.group_hover, &self.group_active]
+            .into_iter()
+            .flatten()
+            .any(|state| state.refinement.visible == Some(true))
+    }
+}
+
 /// The states that need the element's id (gpui keeps the pressed state per element).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PressStates {

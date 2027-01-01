@@ -58,6 +58,26 @@ defmodule Hob.Inspector.A11yTest do
     assert [%{role: "button", name: "Save", id: "save"}] = Model.aria(model, 1)
   end
 
+  test "a name leaves out what is invisible, unless its group can make it visible" do
+    appears = [visibility: :hidden, states: %{group_hover: %{visibility: :visible}}]
+
+    for {style, name} <- [
+          {[], "Save now"},
+          {[visibility: :hidden], "Save"},
+          {[visibility: :hidden, states: %{hover: %{visibility: :visible}}], "Save"},
+          {appears, "Save now"}
+        ] do
+      button =
+        node(:button, %{id: "save"}, [
+          node(:text, %{}, ["Save"]),
+          node(:div, %{style: style}, [node(:text, %{}, ["now"])])
+        ])
+
+      model = model(tree([button]), [element(1, "button", {0, 0, 80, 24}, 1, id: "save")])
+      assert [%{role: "button", name: ^name}] = Model.aria(model, 0)
+    end
+  end
+
   test "only what is scrolled away counts as out of view: not what is hidden, nor a repeated id" do
     tree =
       tree([

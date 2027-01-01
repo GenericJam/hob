@@ -40,6 +40,43 @@ defmodule Hob.Test.Native.InvisibleNodesTest do
     end
   end
 
+  defmodule Names do
+    @moduledoc false
+    use Hob.View
+
+    alias Hob.UI
+
+    @impl Hob.View
+    def render(assigns) do
+      ~HOB"""
+      <div class="flex flex-col w-full">
+        <button id="save" phx-click="save" class="group flex">
+          <text>Save</text>
+          <div class={@class}><text>now</text></div>
+        </button>
+        <UI.data_table id="table" label="Table" total_count={1} class="h-[100px]">
+          <UI.table_column id="name" label="Name" width={200} />
+          <UI.table_row id="one"><div class="group flex"><text>one</text><div class={@class}><text>now</text></div></div></UI.table_row>
+        </UI.data_table>
+      </div>
+      """
+    end
+  end
+
+  for {class, more} <- [
+        {"", " now"},
+        {"invisible group-hover:visible", " now"},
+        {"invisible", ""},
+        {"invisible hover:visible", ""},
+        {"hidden", ""}
+      ] do
+    test "with class #{inspect(class)} a name says #{inspect(more)} of it", %{ui: ui} do
+      render(ui, Names, %{class: unquote(class)})
+      assert %{name: "Save" <> unquote(more)} = accessible(ui, "save")
+      assert %{name: "one" <> unquote(more)} = accessible(ui, role: "row", name: ~r/^one/)
+    end
+  end
+
   # It takes no state styles, so nothing ever shows it.
   test "a control isn't shown by its group, nor told", %{ui: ui} do
     refute "Itself" in told(ui, "invisible group-hover:visible")

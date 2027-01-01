@@ -34,6 +34,8 @@
 
 ### Fixed
 
+- The name that a button, a link or a row takes from the text in it leaves out what is `invisible`, as what is
+  `hidden`. A screen reader read it out. What its group makes visible stays in. (#33)
 - A row of a `UI.data_table` has a name for screen readers, the text in its cells. With the arrow keys the focus is on
   the row, and nothing said which one. (#33)
 - The inspector has the buttons that a `UI.input` draws itself: "Show password" and "Hide password" of one with
