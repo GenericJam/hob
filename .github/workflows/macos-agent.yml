@@ -167,6 +167,8 @@ jobs:
           front 'keystroke "hello"'; sleep 1
           check "typed text arrives" 'mix hob.inspect aria_snapshot --window notes 2>&1 | grep -q hello'
           check "Save is enabled after typing" '[ "$(enabled Save)" = true ]'
+          front 'key code 96'; sleep 1
+          check "F5 is heard in a text field ($(heard))" '[[ "$(heard)" == *refresh* ]]'
           front 'keystroke "a" using command down'; front 'keystroke "c" using command down'; sleep 1
           check "Command+C copies once ($(pbpaste))" '[ "$(pbpaste)" = hello ]'
           front 'key code 124'; front 'keystroke "v" using command down'; sleep 1

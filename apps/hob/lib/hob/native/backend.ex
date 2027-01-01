@@ -170,7 +170,8 @@ defmodule Hob.Native.Backend do
 
   @doc """
   A window's pixels as PNG, rendered offscreen by gpui (`Hob.Inspector`): `rect` is `[]`
-  for the whole window or `[x, y, width, height]` in window points.
+  for the whole window or `[x, y, width, height]` in window points. It waits, for 5 seconds
+  at most, until the pictures in view are sharp.
   """
   def capture_window(runtime, window_id, rect),
     do: call(:capture_window, [runtime, window_id, rect])

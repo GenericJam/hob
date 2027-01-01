@@ -606,6 +606,25 @@ func capture(windowID: String, path: String) async throws {
     }
 }
 
+/// Sends the Apple event that the Dock and scripts send for Quit. With a reason, a four-character
+/// code such as `rlgo`, it is the one loginwindow sends as the session ends.
+func quit(pid: String, reason: String?) throws {
+    guard let pid = pid_t(pid) else { throw DriverError(description: "invalid process: \(pid)") }
+    let event = NSAppleEventDescriptor(
+        eventClass: AEEventClass(kCoreEventClass),
+        eventID: AEEventID(kAEQuitApplication),
+        targetDescriptor: NSAppleEventDescriptor(processIdentifier: pid),
+        returnID: AEReturnID(kAutoGenerateReturnID),
+        transactionID: AETransactionID(kAnyTransactionID)
+    )
+    if let reason {
+        let code = reason.utf8.reduce(OSType(0)) { $0 << 8 | OSType($1) }
+        event.setAttribute(
+            NSAppleEventDescriptor(typeCode: code), forKeyword: AEKeyword(kAEQuitReason))
+    }
+    _ = try event.sendEvent(options: .noReply, timeout: 5)
+}
+
 func main() async throws {
     let args = Array(CommandLine.arguments.dropFirst())
     switch args.count {
@@ -632,8 +651,10 @@ func main() async throws {
     case 3 where args[0] == "window-presence": try windowPresence(pid: args[1], title: args[2])
     case 3 where args[0] == "capture": try await capture(windowID: args[1], path: args[2])
     case 2 where args[0] == "close": try close(windowID: args[1])
+    case 2 where args[0] == "quit": try quit(pid: args[1], reason: nil)
+    case 3 where args[0] == "quit": try quit(pid: args[1], reason: args[2])
     default:
-        throw DriverError(description: "usage: hob-desktop-driver find-window TITLE | move WINDOW X Y | click WINDOW X Y | scroll WINDOW X Y DELTA_X DELTA_Y | key WINDOW KEY | type WINDOW TEXT | capture WINDOW PATH | close WINDOW")
+        throw DriverError(description: "usage: hob-desktop-driver find-window TITLE | move WINDOW X Y | click WINDOW X Y | scroll WINDOW X Y DELTA_X DELTA_Y | key WINDOW KEY | type WINDOW TEXT | capture WINDOW PATH | close WINDOW | quit PID [REASON]")
     }
 }
 

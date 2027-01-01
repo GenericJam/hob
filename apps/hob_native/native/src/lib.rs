@@ -75,6 +75,8 @@ use os_accessibility::os_accessibility_impl;
 #[cfg(feature = "real-gpui")]
 mod picture;
 #[cfg(feature = "real-gpui")]
+mod picture_tiles;
+#[cfg(feature = "real-gpui")]
 use picture::{picture_decode_impl, picture_memory_impl, picture_new_impl};
 #[cfg(feature = "real-gpui")]
 mod perf;
@@ -122,6 +124,8 @@ mod layout_cache_tests;
 mod line_wrap_tests;
 #[cfg(all(test, feature = "real-gpui"))]
 mod numeric_digits_tests;
+#[cfg(all(test, feature = "real-gpui"))]
+mod picture_tiles_tests;
 #[cfg(all(test, feature = "real-gpui"))]
 mod rounded_clip_tests;
 mod text_buffer;
@@ -190,7 +194,7 @@ include!("generated/vanilla_schema.rs");
 #[cfg(feature = "real-gpui")]
 mod decode;
 #[cfg(feature = "real-gpui")]
-use decode::decode_tree;
+use decode::{decode_tree, style_entries, Tree};
 #[cfg(all(target_os = "windows", feature = "real-gpui"))]
 mod dpi;
 #[cfg(feature = "real-gpui")]

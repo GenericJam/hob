@@ -202,20 +202,6 @@ mod platform {
         y: f64,
     }
 
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    struct NSSize {
-        width: f64,
-        height: f64,
-    }
-
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    struct NSRect {
-        origin: NSPoint,
-        size: NSSize,
-    }
-
     extern "C" {
         fn object_setClass(object: *mut Object, class: *const Class) -> *const Class;
     }

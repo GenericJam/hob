@@ -35,6 +35,11 @@ impl RoundedClip {
         }
     }
 
+    pub(crate) fn largest_radius(&self) -> Pixels {
+        let radii = &self.corner_radii;
+        (radii.top_left.max(radii.top_right)).max(radii.bottom_right.max(radii.bottom_left))
+    }
+
     /// The clip of an element at `bounds` with `style`, whose content mask is `mask`:
     /// `None` unless it hides its overflow both ways and rounds a corner.
     pub(crate) fn for_style(

@@ -41,8 +41,8 @@ Turned down:
   that belongs in `terminate/2`.
 - What the user types in a window that has agreed, while another is asked, can be lost. Only a window
   that is slow to answer makes that time longer than a moment.
-- **No system is held back yet.** The Mac and the Windows half have their place in `quitting.rs`; until
-  then those two end the app at once.
+- **Windows isn't held back yet.** Its half has a place in `quitting.rs`; until then it ends the app at once.
+  The Mac is: `2026-12-31-the-mac-asks-before-a-log-out.md`.
 - On Linux the VM gets SIGTERM at the end of a session. Tried with two windows whose `terminate/2` takes
   200 ms: both ran, and the VM ended after 252 ms with status 0. No window is asked. That would need
   the session monitor of the desktop portal.

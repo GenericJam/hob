@@ -339,6 +339,17 @@ mod command_tests {
     }
 
     #[test]
+    fn function_keys_are_told_from_the_letter() {
+        let is_one = |key| super::function_key(&gpui::Keystroke::parse(key).expect("a keystroke"));
+        assert!(["f1", "f5", "f12", "f24", "shift-f5"]
+            .into_iter()
+            .all(is_one));
+        assert!(!["f", "5", "enter", "delete", "forward"]
+            .into_iter()
+            .any(is_one));
+    }
+
+    #[test]
     fn native_editing_shortcuts_are_reserved_while_an_input_is_focused() {
         let select_all = gpui::Keystroke::parse("ctrl-a").expect("valid keystroke");
         let refresh = gpui::Keystroke::parse("ctrl-r").expect("valid keystroke");
@@ -350,7 +361,7 @@ mod command_tests {
 
 #[cfg(feature = "real-gpui")]
 pub(crate) struct WindowState {
-    tree: Mutex<ElementNode>,
+    tree: Mutex<Tree>,
     /// The sequence of the last event the view had handled when it rendered `tree`.
     acknowledged_events: std::sync::atomic::AtomicU64,
     /// The window's tree generation `tree` is (a dialog's content: of the window's tree it
@@ -390,9 +401,9 @@ pub(crate) struct WindowState {
 
 #[cfg(feature = "real-gpui")]
 impl WindowState {
-    pub(crate) fn new(tree: ElementNode, commands: Vec<CommandBinding>) -> Self {
+    pub(crate) fn new(tree: impl Into<Tree>, commands: Vec<CommandBinding>) -> Self {
         Self {
-            tree: Mutex::new(tree),
+            tree: Mutex::new(tree.into()),
             acknowledged_events: std::sync::atomic::AtomicU64::new(0),
             tree_generation: std::sync::atomic::AtomicU64::new(1),
             tree_base: std::sync::atomic::AtomicUsize::new(0),
@@ -440,7 +451,11 @@ impl WindowState {
     /// Takes the view's latest tree, rendered after it handled the events up to
     /// `acknowledged_events`, as the window's next generation: returns it (None when the
     /// tree's lock is poisoned).
-    pub(crate) fn replace_tree(&self, tree: ElementNode, acknowledged_events: u64) -> Option<u64> {
+    pub(crate) fn replace_tree(
+        &self,
+        tree: impl Into<Tree>,
+        acknowledged_events: u64,
+    ) -> Option<u64> {
         let owner = self.owner.load(std::sync::atomic::Ordering::Acquire);
         self.replace_frame(owner, tree, None, acknowledged_events)
     }
@@ -450,7 +465,7 @@ impl WindowState {
     pub(crate) fn replace_frame(
         &self,
         owner: u64,
-        tree: ElementNode,
+        tree: impl Into<Tree>,
         described: Option<(Vec<CommandBinding>, Vec<crate::menus::Menu>)>,
         acknowledged_events: u64,
     ) -> Option<u64> {
@@ -461,7 +476,7 @@ impl WindowState {
             return None;
         }
         let generation = self.requested_generation.fetch_add(1, Ordering::AcqRel) + 1;
-        *current = tree;
+        *current = tree.into();
         if let Some((commands, menus)) = described {
             *self
                 .commands
@@ -531,7 +546,7 @@ impl WindowState {
         let Ok(mut current) = self.tree.lock() else {
             return false;
         };
-        *current = tree;
+        *current = tree.into();
         self.acknowledged_events
             .store(acknowledged_events, Ordering::Release);
         self.tree_generation.store(generation, Ordering::Release);
@@ -539,14 +554,14 @@ impl WindowState {
         true
     }
 
-    /// The latest tree, the sequence of the last event its view had handled, its
-    /// generation and its absolute root position in the window's tree.
-    pub(crate) fn tree(&self) -> (ElementNode, u64, u64, usize) {
+    /// The latest tree, as it is for an app that is `dark` or not, the sequence of the last event
+    /// its view had handled, its generation and its absolute root position in the window's tree.
+    pub(crate) fn tree(&self, dark: bool) -> (ElementNode, u64, u64, usize) {
         use std::sync::atomic::Ordering;
 
         match self.tree.lock() {
             Ok(tree) => (
-                tree.clone(),
+                tree.of(dark).clone(),
                 self.acknowledged_events(),
                 self.tree_generation(),
                 self.tree_base.load(Ordering::Acquire),
@@ -581,6 +596,8 @@ pub(crate) struct ElixirRoot {
     pub(crate) window_id: u64,
     inspect_layer: u64,
     id_namespace: String,
+    /// The tiles of large pictures in this window, from its first draw.
+    picture_tiles: Option<crate::picture_tiles::TilesOf>,
     input_entities: HashMap<String, gpui::Entity<NativeTextInput>>,
     tracked_input_ids: HashSet<String>,
     #[cfg(feature = "components")]
@@ -637,6 +654,7 @@ impl ElixirRoot {
             window_id,
             inspect_layer: crate::inspect::CONTENT_LAYER,
             id_namespace: "root".to_string(),
+            picture_tiles: None,
             input_entities: HashMap::new(),
             tracked_input_ids: HashSet::new(),
             #[cfg(feature = "components")]
@@ -1051,7 +1069,8 @@ impl ElixirRoot {
                 .upgrade()
                 .is_some_and(|root| root.read(cx).editable_input_focused(window, cx));
             let typed = if command.plain_key {
-                editing || in_context(event, crate::element::TEXT_SURFACE_CONTEXT)
+                !function_key(&event.keystroke)
+                    && (editing || in_context(event, crate::element::TEXT_SURFACE_CONTEXT))
             } else {
                 editing && field_keeps(event, window, cx)
             };
@@ -1193,7 +1212,7 @@ impl ElixirRoot {
             // editor types them and a focused menu or list binds them to actions.
             // Enter and Space activate a focused button (it handles them on key down,
             // which leaves no action behind). Escape leaves a text field's task, so it
-            // isn't the editor's to keep.
+            // isn't the editor's to keep. Nor is a function key: it types nothing.
             let key = event.keystroke.key.as_str();
             let reserved = if command.plain_key && key == "escape" {
                 event.action.is_some()
@@ -1202,8 +1221,9 @@ impl ElixirRoot {
                     // A letter in an open menu chooses an item, or nothing.
                     || in_context(event, "PopupMenu")
                     || in_context(event, "AppMenuBar")
-                    || root.editable_input_focused(window, cx)
-                    || in_context(event, crate::element::TEXT_SURFACE_CONTEXT)
+                    || (!function_key(&event.keystroke)
+                        && (root.editable_input_focused(window, cx)
+                            || in_context(event, crate::element::TEXT_SURFACE_CONTEXT)))
                     // Enter answers an open dialog, or nothing, never the page behind it.
                     || (key == "enter" && dialog_open(window, cx))
                     || (matches!(key, "enter" | "space")
@@ -1225,6 +1245,15 @@ impl ElixirRoot {
             }
         }));
     }
+}
+
+/// F1 and the others. They neither type nor edit, so a text field has no use for them.
+#[cfg(feature = "real-gpui")]
+fn function_key(keystroke: &gpui::Keystroke) -> bool {
+    keystroke
+        .key
+        .strip_prefix('f')
+        .is_some_and(|number| number.parse::<u8>().is_ok())
 }
 
 /// Whether the key went to an element in the key context `context`.
@@ -1294,7 +1323,8 @@ impl gpui::Render for ElixirRoot {
         self.observe_window_state(_window, cx);
         scale_rem_size(self.runtime.ui_scale(), _window, cx);
 
-        let (tree, acknowledged_events, generation, tree_base) = self.window_state.tree();
+        let (tree, acknowledged_events, generation, tree_base) =
+            self.window_state.tree(crate::app_theme::is_dark(cx));
         // A dialog's root paints inside the main root's frame.
         if !self.is_dialog() {
             if self.runtime.own_window.is_some() {
@@ -1312,6 +1342,9 @@ impl gpui::Render for ElixirRoot {
         let layer = self.inspect_layer();
         if !self.is_dialog() {
             crate::stream::window_draw_started(&self.runtime, self.window_id, _window);
+            self.picture_tiles
+                .get_or_insert_with(|| crate::picture_tiles::TilesOf::new(_window))
+                .draw_started();
         }
         let element = crate::inspect::in_layer(layer, generation, || {
             tree.render(&mut ElementRenderContext {
@@ -1766,7 +1799,7 @@ pub(crate) enum WindowCommand {
     Update {
         runtime_id: u64,
         window_id: u64,
-        tree: Box<ElementNode>,
+        tree: Box<Tree>,
         acknowledged_events: u64,
         /// Answered with the tree's generation.
         reply: WindowGenerationReply,
@@ -1939,11 +1972,14 @@ pub(crate) enum WindowCommand {
         ready_after: Option<u64>,
         reply: std::sync::mpsc::SyncSender<Result<crate::os_accessibility::Step, String>>,
     },
-    /// Renders a window's last frame offscreen and reads its pixels (`Hob.Inspector`).
+    /// Renders a window's last frame offscreen and reads its pixels (`Hob.Inspector`), or
+    /// replies `None` while it still draws a picture less sharp than it will be and `soft`
+    /// is false.
     Capture {
         runtime_id: u64,
         window_id: u64,
-        reply: std::sync::mpsc::SyncSender<Result<crate::inspect::CapturedFrame, String>>,
+        soft: bool,
+        reply: std::sync::mpsc::SyncSender<Result<Option<crate::inspect::CapturedFrame>, String>>,
     },
     /// Pauses, steps, finishes or resumes the animation clock and redraws every window
     /// (`Hob.Inspector.clock`).
@@ -2073,6 +2109,8 @@ pub(crate) fn run_gpui(
 
     application.run(move |cx: &mut App| {
         crate::inspect::platform_started(cx.compositor_name());
+        #[cfg(target_os = "macos")]
+        crate::quitting::system::listen();
         #[cfg(feature = "components")]
         gpui_component::init(cx);
         // The inspector sees drawn context menus; headless windows only ever get those
@@ -2577,7 +2615,9 @@ fn handle_window_command(
                     }
                 }
                 // An app without a window can still be quit.
-                None if chosen.quits() => crate::quitting::tell(crate::quitting::Quit::User),
+                None if chosen.quits() => {
+                    crate::quitting::tell(crate::quitting::Quit::User);
+                }
                 None => {}
             }
         }
@@ -2686,6 +2726,7 @@ fn handle_window_command(
         WindowCommand::Capture {
             runtime_id,
             window_id,
+            soft,
             reply,
         } => {
             let result = windows
@@ -2695,7 +2736,10 @@ fn handle_window_command(
                     let handle: gpui::AnyWindowHandle = window.handle.into();
                     handle
                         .update(cx, |_root, native_window, _cx| {
-                            crate::inspect::capture_frame(native_window)
+                            if !soft && !crate::picture_tiles::is_sharp(native_window) {
+                                return Ok(None);
+                            }
+                            crate::inspect::capture_frame(native_window).map(Some)
                         })
                         .map_err(|error| error.to_string())?
                 });
@@ -3105,7 +3149,7 @@ fn send_reply(reply: WindowCommandReply, result: Result<(), String>) {
 fn update_gpui_window(
     windows: &mut HashMap<WindowKey, ManagedWindow>,
     key: WindowKey,
-    tree: ElementNode,
+    tree: Tree,
     acknowledged_events: u64,
     cx: &mut gpui::App,
 ) -> Result<u64, String> {
