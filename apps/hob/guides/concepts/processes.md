@@ -39,7 +39,7 @@ defmodule MyApp.Note do
   use Hob.Window, title: "Note", size: {600, 400}
 
   @impl Hob.Window
-  def mount(%{path: path}, _session, socket) do
+  def mount(%{path: path}, socket) do
     {:ok, assign(socket, path: path, text: File.read!(path, [:raw]), saved: true)}
   end
 
@@ -182,7 +182,7 @@ where it was when it was last closed, on the displays there are. Opening a name 
 | A callback raises, throws or returns something odd | The window keeps the state it had before it. An error is logged |
 | `render/1` or `menus/1` raises | It goes back to the newest state that can be drawn, and forgets what later events changed and asked for |
 | `handle_close/1` raises | The window stays open |
-| `mount/3` raises or returns `{:error, reason}` | `Hob.Windows.open/5` returns an error. After a crash, the window is given up on and closes |
+| `mount/2` raises or returns `{:error, reason}` | `Hob.Windows.open/5` returns an error. After a crash, the window is given up on and closes |
 | The process dies | The window stays where it is, with the focus and its last picture. A new process takes it over with the window's name, ID and arguments. **Its assigns are lost,** and so are events it hadn't handled. If it was being asked to close, the window closes |
 | The user acts before the new process shows something | Nothing hears of it. The close button closes the window as soon as the old process has ended, and `terminate/2` with it |
 | The native side doesn't take a tree | The newest one is sent again, six times over about 3 seconds. Then one error is logged, and the window shows an old state until its next change |

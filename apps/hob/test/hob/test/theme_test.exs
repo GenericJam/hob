@@ -8,7 +8,7 @@ defmodule Hob.Test.ThemeTest do
     use Hob.Window
 
     @impl Hob.Window
-    def mount(_args, _session, socket), do: {:ok, Hob.Socket.assign(socket, :told, [])}
+    def mount(_args, socket), do: {:ok, Hob.Socket.assign(socket, :told, [])}
 
     @impl Hob.Window
     def render(assigns) do

@@ -164,14 +164,14 @@ defmodule Hob.Test do
   end
 
   @doc """
-  Opens a `Hob.Window` in a `Hob.Windows` of its own, supervised by the test. Raises what `mount/3`
+  Opens a `Hob.Window` in a `Hob.Windows` of its own, supervised by the test. Raises what `mount/2`
   or `render/1` raised.
 
-  `args` go to `mount/3`. Options:
+  `args` go to `mount/2`. Options:
 
     * `:name` - the window's name, `:main` by default;
     * `:in` - a window, or a `Hob.Windows` with `Hob.Test.Native`, to open this one beside;
-    * `:session` and `:app_name` - as `Hob.Windows.start_link/1` takes them, for the first window;
+    * `:app_name` - as `Hob.Windows.start_link/1` takes it, for the first window;
     * those of `Hob.Window.Options`, such as `:title`.
 
   With a UI from `use Hob.Test, native: ...` first, the window is drawn there. What `click/2`,

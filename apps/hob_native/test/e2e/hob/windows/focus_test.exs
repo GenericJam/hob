@@ -15,7 +15,7 @@ defmodule Hob.Windows.FocusE2ETest do
     alias Hob.UI
 
     @impl Hob.Window
-    def mount(args, _session, socket),
+    def mount(args, socket),
       do: {:ok, Socket.assign(socket, Map.merge(%{shown: ["first"], asking: false}, args))}
 
     @impl Hob.Window
@@ -84,13 +84,13 @@ defmodule Hob.Windows.FocusE2ETest do
   end
 
   @tag x11()
-  test "in mount/3 too, and the last one asked for has it", %{windows: windows} do
+  test "in mount/2 too, and the last one asked for has it", %{windows: windows} do
     defmodule Starts do
       use Hob.Window
 
       @impl Hob.Window
-      def mount(args, session, socket) do
-        {:ok, socket} = Fields.mount(Map.put(args, :shown, ["first", "second"]), session, socket)
+      def mount(args, socket) do
+        {:ok, socket} = Fields.mount(Map.put(args, :shown, ["first", "second"]), socket)
         {:ok, socket |> Socket.focus("first") |> Socket.focus("second")}
       end
 

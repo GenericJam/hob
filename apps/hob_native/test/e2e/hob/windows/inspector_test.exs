@@ -18,7 +18,7 @@ defmodule Hob.Windows.InspectorE2ETest do
     use Hob.Window
 
     @impl Hob.Window
-    def mount(args, _session, socket) do
+    def mount(args, socket) do
       defaults = %{name: "", secret: "", language: "rust", on: false, saved: 0, stay: false}
       {:ok, Socket.assign(socket, Map.merge(defaults, args))}
     end
@@ -65,7 +65,7 @@ defmodule Hob.Windows.InspectorE2ETest do
     use Hob.Window
 
     @impl Hob.Window
-    def mount(_args, _session, socket) do
+    def mount(_args, socket) do
       send(self(), :next)
       {:ok, Socket.assign(socket, count: 0, stopped: false)}
     end
@@ -95,7 +95,7 @@ defmodule Hob.Windows.InspectorE2ETest do
     use Hob.Window
 
     @impl Hob.Window
-    def mount(_args, _session, socket), do: {:ok, Socket.assign(socket, text: "", revision: 0)}
+    def mount(_args, socket), do: {:ok, Socket.assign(socket, text: "", revision: 0)}
 
     @impl Hob.Window
     def render(assigns) do

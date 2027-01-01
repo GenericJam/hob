@@ -6,11 +6,11 @@ defmodule Hob.Windows.CoordinatorE2ETest do
   alias Hob.Windows
 
   defmodule Stuck do
-    @moduledoc "Stays in `mount/3` for ever if the agent `:gate` says `:shut`."
+    @moduledoc "Stays in `mount/2` for ever if the agent `:gate` says `:shut`."
     use Hob.Window
 
     @impl Hob.Window
-    def mount(args, _session, socket) do
+    def mount(args, socket) do
       if Agent.get(args.gate, & &1) == :shut do
         send(args.test, {:mounting, self()})
         Process.sleep(:infinity)

@@ -7,7 +7,7 @@ defmodule GettingStarted.Windows.Main do
   alias GettingStarted.Windows.Note
 
   @impl true
-  def mount(_args, _session, socket), do: {:ok, assign(socket, titles: ["Shopping", "Ideas"])}
+  def mount(_args, socket), do: {:ok, assign(socket, titles: ["Shopping", "Ideas"])}
 
   @impl true
   def render(assigns) do
@@ -34,7 +34,7 @@ defmodule GettingStarted.Windows.Note do
   import Hob.UI
 
   @impl true
-  def mount(%{title: title}, _session, socket),
+  def mount(%{title: title}, socket),
     do: {:ok, assign(socket, title: title, text: "", asked: false)}
 
   @impl true

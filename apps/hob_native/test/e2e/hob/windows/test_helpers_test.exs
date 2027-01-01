@@ -20,7 +20,7 @@ defmodule Hob.Windows.TestHelpersE2ETest do
     use Hob.Window
 
     @impl Hob.Window
-    def mount(args, _session, socket) do
+    def mount(args, socket) do
       defaults = %{
         heard: [],
         text: "",

@@ -23,7 +23,7 @@ defmodule MyApp.FilesWindow do
   @files [".git", "README.md", "lib", "mix.exs"]
 
   @impl true
-  def mount(_args, _session, socket) do
+  def mount(_args, socket) do
     {:ok, assign(socket, hidden: false, open: nil)}
   end
 
