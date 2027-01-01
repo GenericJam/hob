@@ -9,8 +9,9 @@ defmodule Hob.Remote.Transport.TCPTest do
     assert_round_trip(port: 0)
   end
 
-  test "sends and receives SafeRPC frames over SSL", context do
-    certs = Hob.TestSupport.SSLCerts.generate!(context)
+  @tag :tmp_dir
+  test "sends and receives SafeRPC frames over SSL", %{tmp_dir: tmp} do
+    certs = Hob.TestSupport.SSLCerts.generate!(tmp)
 
     assert_round_trip(
       port: 0,

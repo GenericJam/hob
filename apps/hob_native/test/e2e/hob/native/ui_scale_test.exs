@@ -314,12 +314,11 @@ defmodule Hob.Native.UIScaleE2ETest do
   @tag skip: not match?({:unix, :linux}, :os.type()) && "X11's WM_NORMAL_HINTS"
   # Longer than `HeadlessProcess.start!` waits for the app to start.
   @tag timeout: 240_000
+  @tag :tmp_dir
   test "the minimum size is in the pixels of a scaled display, and follows a simulated scale",
-       %{desktop: desktop} do
+       %{desktop: desktop, tmp_dir: tmp} do
     id = System.unique_integer([:positive])
     title = "Hob Display Scale Minimum E2E #{id}"
-    tmp = Path.join(System.tmp_dir!(), "hob-display-scale-#{id}")
-    on_exit(fn -> File.rm_rf(tmp) end)
 
     wire =
       HeadlessProcess.start!(title, tmp,

@@ -6,6 +6,7 @@ defmodule Hob.Inspector.TraceTest do
   alias Hob.Inspector.{Client, Flow, Trace}
 
   @moduletag :capture_log
+  @moduletag :tmp_dir
 
   @png <<137, 80, 78, 71, 13, 10, 26, 10, "trace-test">>
 
@@ -171,12 +172,7 @@ defmodule Hob.Inspector.TraceTest do
     # As an app generates it: random hex after a prefix.
     :persistent_term.put({FormDisplay, :draft}, "draft-426aec762192fb0d1f0f8e089eedc504")
 
-    # Expanded as the trace reports it (`c:/Users/...` rather than `C:\Users\...` on Windows).
-    dir =
-      Path.join(System.tmp_dir!(), "hob-trace-test-#{System.unique_integer([:positive])}")
-      |> Path.expand()
-
-    on_exit(fn -> File.rm_rf(dir) end)
+    dir = context.tmp_dir
 
     if context[:endpoint] do
       file = Path.join(dir, "endpoint.json")

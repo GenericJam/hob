@@ -6,6 +6,7 @@ defmodule Hob.Inspector.ScreenshotTest do
   alias Hob.Inspector.{Flow, PNG, Screenshot, Trace}
 
   @moduletag :capture_log
+  @moduletag :tmp_dir
 
   # A 20×15-point window at scale 2: 40×30 pixels. The banner is at (4, 3) 6×4 points,
   # pixels 8..19 × 6..13. The edge, (-2, 1) 6×3 points, sticks out of the window's left
@@ -180,13 +181,7 @@ defmodule Hob.Inspector.ScreenshotTest do
 
   defp show(image), do: :persistent_term.put({PictureDisplay, :image}, image)
 
-  setup do
-    # Expanded as the assertion reports it (`c:/Users/...` rather than `C:\Users\...` on Windows).
-    dir =
-      Path.join(System.tmp_dir!(), "hob-screenshot-test-#{System.unique_integer([:positive])}")
-      |> Path.expand()
-
-    on_exit(fn -> File.rm_rf(dir) end)
+  setup %{tmp_dir: dir} do
     :persistent_term.put({PictureDisplay, :counter}, :counters.new(1, []))
     :persistent_term.put({PictureDisplay, :clock}, {"running", "initial"})
     :persistent_term.put({PictureDisplay, :fail}, nil)
