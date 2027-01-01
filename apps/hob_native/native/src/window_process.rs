@@ -478,7 +478,7 @@ pub(crate) fn window_process_ask_for_paths_impl<'a>(
     window.command(WindowCommand::AskForPaths {
         runtime_id: window.runtime.id,
         window_id,
-        owner: window.owner,
+        asker: env.pid(),
         asked,
     })?;
     Ok(atoms::ok().encode(env))
