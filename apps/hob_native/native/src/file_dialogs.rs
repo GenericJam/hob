@@ -1,10 +1,11 @@
 //! The system's dialogs for files. They can be open for minutes, and more than one at once: nothing
 //! waits for them, and the answer is an event.
 
+use crate::event::push_answer;
 use crate::gpui::{PathDialog, PathDialogKind};
-use crate::{atoms, gpui, push_event, NativeEvent, SharedRuntime, SharedWindow};
+use crate::{atoms, gpui, NativeEvent, SharedRuntime};
 use futures::future::BoxFuture;
-use rustler::{Atom, Binary, Encoder, Env, NifMap, NifResult, OwnedBinary, Term};
+use rustler::{Atom, Binary, Encoder, Env, LocalPid, NifMap, NifResult, OwnedBinary, Term};
 use std::path::{Path, PathBuf};
 
 /// Shows the dialog. `None` is a dialog that was cancelled.
@@ -71,14 +72,13 @@ pub(crate) enum Answer {
     Failed(String),
 }
 
-/// Shows the dialog for window `window_id`, which it belongs to, and tells its process the answer. `owner` is the process that
-/// asked: another one that has the window by then doesn't know the tag.
+/// Shows the dialog for window `window_id`, which it belongs to, and tells `asker` the
+/// answer.
 pub(crate) fn ask_for_window(
     asked: Asked,
     parent: gpui::AnyWindowHandle,
     window_id: u64,
-    owner: u64,
-    state: SharedWindow,
+    asker: LocalPid,
     runtime: SharedRuntime,
     cx: &mut gpui::App,
 ) {
@@ -101,17 +101,12 @@ pub(crate) fn ask_for_window(
                 Ok(None) => Answer::Cancelled,
                 Err(error) => Answer::Failed(error),
             };
-            if state.owner() == owner {
-                // Refused if the window has closed meanwhile.
-                let _ = push_event(
-                    &runtime,
-                    NativeEvent::Paths {
-                        window_id,
-                        event,
-                        answer,
-                    },
-                );
-            }
+            let answer = NativeEvent::Paths {
+                window_id,
+                event,
+                answer,
+            };
+            push_answer(&runtime, answer, asker);
         })
         .detach();
 }
