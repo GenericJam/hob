@@ -27,6 +27,11 @@
 
 ### Changed
 
+- A name that a control of `Hob.UI` or `Hob.UI.Overlay` doesn't have is a compile error at its line, as it is
+  for a lowercase tag: `a <UI.button> has no on_chnge; did you mean on_change?`. So are an unknown slot, and a
+  control without an attribute, event or slot it can't be without. They raised when the window was drawn.
+  Values are still checked then. (#83)
+- A package with controls of its own gets the same: `Hob.Template.Control`. (#83)
 - The README and the guide "Your first application" begin with a `Hob.Window`. `Hob.Application` and
   `Hob.View` are described after it. (#83)
 - The guides about templates, forms, collections, files and text show a `Hob.Window`. What is different in a

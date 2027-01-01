@@ -10,6 +10,7 @@ defmodule Hob.Components.Schema do
   @behaviour Hob.Schema.Provider
 
   alias Hob.Schema.Component.Docs
+  alias Hob.Template.Control
 
   @components Hob.Components.Schema.Declarations.components()
 
@@ -53,6 +54,28 @@ defmodule Hob.Components.Schema do
   @doc "Returns generated public option documentation for a component tag."
   @spec component_options_doc(atom()) :: String.t()
   def component_options_doc(tag), do: tag |> component!() |> Docs.options_doc()
+
+  # These show their label, so it may stand between their tags.
+  @label_between_tags ~w(ui_button ui_checkbox ui_switch ui_sidebar_item ui_table_column ui_separator)a
+
+  @doc """
+  The components of the schema that `module`, which is being compiled, has a function for, as
+  `c:Hob.Template.Control.__controls__/0` gives them.
+  """
+  @spec controls(module()) :: %{atom() => Control.t()}
+  def controls(module) do
+    for component <- Hob.Schema.Surfaces.components() ++ @components,
+        "ui_" <> name = Atom.to_string(component.tag),
+        function = String.to_atom(name),
+        Module.defines?(module, {function, 1}),
+        into: %{} do
+      tag = component.tag
+      slots = for {slot, _needed} <- component.public_slots, do: {slot, part(:"#{tag}_#{slot}")}
+      {function, Control.from_component(component, slots, tag in @label_between_tags)}
+    end
+  end
+
+  defp part(tag), do: Enum.find(@components, &(&1.tag == tag))
 
   @doc "Defines public component option types from conventional declarations."
   defmacro define_component_option_types(definitions) do

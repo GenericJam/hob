@@ -7,10 +7,13 @@ defmodule Hob.UI.Overlay do
   and dismissal behavior between snapshots.
   """
 
+  @behaviour Hob.Template.Control
+
   alias Hob.Components.Schema, as: ComponentsSchema
   alias Hob.Element
   alias Hob.Element.RefusedError
   alias Hob.Template.Component.Slot
+  alias Hob.Template.Control
   alias Hob.Template.Text
 
   require ComponentsSchema
@@ -338,4 +341,9 @@ defmodule Hob.UI.Overlay do
 
     slot
   end
+
+  @controls ComponentsSchema.controls(__MODULE__)
+
+  @impl Control
+  def __controls__, do: @controls
 end

@@ -67,6 +67,18 @@ defmodule Hob.Schema.Component do
           public_slots: [{atom(), :required | :optional | :one_or_more}]
         }
 
+  @doc """
+  The attributes a control can't be without. Its events are in `:required_events`. A `paint/1` keeps
+  nothing between two renders, so it alone needs no id.
+  """
+  @spec required_attrs(t()) :: [atom()]
+  def required_attrs(%__MODULE__{} = component) do
+    for {name, type} <- component.attrs,
+        (name == :id and component.tag != :ui_paint) or type == :required_string or
+          name in component.public_required_attrs,
+        do: name
+  end
+
   @doc "Returns whether a schema component exists only for renderer orchestration."
   @spec renderer_internal?(t()) :: boolean()
   def renderer_internal?(%__MODULE__{kind: :viewport}), do: true

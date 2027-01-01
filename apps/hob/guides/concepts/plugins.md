@@ -77,6 +77,31 @@ The first four are required, and `nifs` or `surfaces` if the kind says so.
 started after ten seconds, and starts the app without it. Put processes in `supervised`
 rather than in the package's own application: that starts whether or not the plugin is activated.
 
+### Controls
+
+A package whose functions are controls, such as `<HobDials.gauge ...>`, can have their names checked while
+the app is compiled, as those of `Hob.UI` are. Its module says which attributes and slots each one takes:
+
+```elixir
+defmodule HobDials do
+  @behaviour Hob.Template.Control
+
+  alias Hob.Template.Control
+
+  @controls %{
+    gauge: %Control{
+      attributes: [:id, :label, :value, :max, :on_change],
+      required: [:id, :label, :value]
+    }
+  }
+
+  @impl Control
+  def __controls__, do: @controls
+end
+```
+
+`Hob.Template.Control` has the rest: slots, one of several names, and a label between the tags.
+
 ### Packaging
 
 | Under | Fields |
