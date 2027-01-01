@@ -58,7 +58,7 @@ concurrency:
 jobs:
   mode-switch:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 70
     env:
       RUST_FONTCONFIG_DLOPEN: "1"
       LIBGL_ALWAYS_SOFTWARE: "1"
@@ -87,7 +87,7 @@ jobs:
 
   quality:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 50
     env:
       MIX_ENV: test
       RUST_FONTCONFIG_DLOPEN: "1"

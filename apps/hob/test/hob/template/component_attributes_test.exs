@@ -63,7 +63,7 @@ defmodule Hob.Template.ComponentAttributesTest do
       ~w(class style id label title value raster phx-click phx-change on_click variant data-x any_name)
 
     check all given <-
-                uniq_list_of(tuple({member_of(names), string(:printable)}),
+                uniq_list_of(tuple({member_of(names), filter(string(:printable), &readable?/1)}),
                   uniq_fun: &elem(&1, 0),
                   max_length: 5
                 ),
@@ -113,6 +113,10 @@ defmodule Hob.Template.ComponentAttributesTest do
 
     assigns
   end
+
+  # Elixir 1.20 itself can't read a string that ends in U+0600 or one of 26 other characters that
+  # belong to the one after them: it takes the closing quote for a part of it.
+  defp readable?(text), do: match?({:ok, _text}, Code.string_to_quoted(inspect(text)))
 
   # LiveView's tokenizer counts braces inside strings too, so `style={"}"}` ends at the first one.
   defp code(text),
