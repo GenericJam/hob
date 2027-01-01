@@ -140,6 +140,23 @@ defmodule Hob.Native.InspectorMaskedE2ETest do
              Flow.run(runtime, flow, health: false, secrets: %{"password" => "s3cr3t!"})
   end
 
+  test "an agent finds the button that shows the password, and the secret stays one", %{
+    desktop: desktop
+  } do
+    runtime = start_runtime!(desktop, app: LoginApp, args: [password: "hunter2"])
+    Inspector.settle(runtime)
+    names = fn -> for %{name: name} <- Inspector.find(runtime, %{role: "button"}), do: name end
+
+    assert names.() == ["Show password"]
+    Inspector.click(runtime, role: "button", name: "Show password")
+    Inspector.settle(runtime)
+    assert names.() == ["Hide password"]
+    refute inspect(Inspector.layout(runtime)) =~ "hunter2"
+
+    if match?({:unix, :darwin}, :os.type()),
+      do: assert(%{differences: []} = Inspector.os_a11y(runtime))
+  end
+
   test "select-all then copy and cut in a masked field leaves clipboard sentinel and text untouched",
        %{desktop: desktop} do
     runtime = start_runtime!(desktop, app: LoginApp, args: [test: self()])
@@ -169,7 +186,7 @@ defmodule Hob.Native.InspectorMaskedE2ETest do
 
     {:ok, recorder} = Inspector.record_start(runtime, name: "masked option")
 
-    [element] = Inspector.find(runtime, "password")
+    [element] = Inspector.find(runtime, %{id: "password"})
     center = {round(element.x + element.width / 2), round(element.y + element.height / 2)}
     Desktop.click!(desktop, window, at: center)
     Desktop.press!(desktop, window, "alt+a")

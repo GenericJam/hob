@@ -23,6 +23,7 @@ defmodule Hob.Inspector.Model do
     ui_accordion_item: "button",
     ui_dialog: "dialog",
     ui_dropdown_menu_item: "menuitem",
+    field_button: "button",
     button: "button",
     ui_virtual_collection: "list",
     ui_virtual_item: "listitem",
@@ -594,6 +595,12 @@ defmodule Hob.Inspector.Model do
         when is_map_key(nodes, owner) ->
           node = tree_node(:dialog_close, %{id: close.id}, [owner | nodes[owner].ancestors], "")
           {%{close | index: index, owner: nil}, {Map.put(nodes, index, node), index + 1}}
+
+        # A button that a field draws itself: to show a password, to clear the text.
+        %{tag: "field_button", owner: owner} = button, {nodes, index}
+        when is_map_key(nodes, owner) ->
+          node = tree_node(:field_button, %{}, [owner | nodes[owner].ancestors], button.label)
+          {%{button | index: index, owner: nil}, {Map.put(nodes, index, node), index + 1}}
 
         %{owner: owner} = part, {nodes, index} when is_map_key(nodes, owner) ->
           parent = nodes[owner]
