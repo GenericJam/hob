@@ -9,6 +9,8 @@ use futures::{channel::mpsc, StreamExt};
 #[cfg(feature = "real-gpui")]
 use gpui::Styled;
 #[cfg(feature = "real-gpui")]
+use hob_core::style::TextLines;
+#[cfg(feature = "real-gpui")]
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
@@ -129,6 +131,8 @@ mod picture_tiles_tests;
 #[cfg(all(test, feature = "real-gpui"))]
 mod rounded_clip_tests;
 mod text_buffer;
+#[cfg(feature = "components")]
+mod text_merge;
 #[cfg(feature = "components")]
 mod theme_colors;
 #[cfg(feature = "real-gpui")]

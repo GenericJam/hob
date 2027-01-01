@@ -134,11 +134,22 @@ with different content returns a conflict, and applying against an old revision
 returns a stale-revision error. Take a fresh snapshot and reconcile application
 intent rather than silently overwriting newer text.
 
-A mounted surface observes successful external edits through the shared buffer
-revision. External transactions, undo, and redo are not echoed as local
-`phx-transaction` events.
+A mounted surface draws external edits, also if no assign of the window changed. External transactions,
+undo, and redo are not echoed as local `phx-transaction` events.
 
-A letter that is typed before such an edit is drawn is lost. So don't edit a text while somebody types in it.
+Somebody can type while the application edits the same text. Both stay: what was typed is carried past the
+application's edit, and its event tells where it came to be. An undo in the surface takes back what was typed
+since the application's last edit, and never that edit. Of what was selected only that is replaced which the
+application hasn't changed meanwhile. Text that is being composed is put in when it is committed.
+
+A transaction says where the caret is afterwards. So move it along when you edit the text before it. If
+somebody has moved the caret meanwhile, theirs counts, past your edit.
+
+An edit doesn't scroll anybody away: the first line in view stays where it is. Only a caret that was in view
+is kept there. To take somebody to a place use `scroll_to`.
+
+Several surfaces can show one buffer, in several windows too. What is typed in one is drawn in the others,
+and each keeps its own caret. The buffer has the selection of the one that was used last.
 
 ## Snapshots, undo, and redo
 

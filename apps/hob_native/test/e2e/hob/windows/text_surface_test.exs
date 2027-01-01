@@ -6,6 +6,7 @@ defmodule Hob.Windows.TextSurfaceE2ETest do
 
   alias Hob.Native.Backend
   alias Hob.Native.GPUI
+  alias Hob.TestSupport.Desktop.Linux
   alias Hob.Text.Buffer
   alias Hob.Text.CaretGeometry
   alias Hob.Text.Edit
@@ -99,8 +100,8 @@ defmodule Hob.Windows.TextSurfaceE2ETest do
   end
 
   # Every editor meets this: the new process makes its buffer anew, under the same id.
-  # Each clicks somewhere else: two clicks at one spot, soon after each other, select a word, also in
-  # two windows.
+  # Every test here clicks somewhere else: two clicks at one spot, soon after each other, select a word,
+  # also in two windows.
   for {name, text, typed, x} <- [
         {"with what was saved, and the caret stays", "onea", "oneab", 250},
         {"with something else", "other", "bother", 200}
@@ -183,6 +184,104 @@ defmodule Hob.Windows.TextSurfaceE2ETest do
     assert {:ok, %{text: "##oneabcd"}} = Buffer.snapshot(buffer)
   end
 
+  # Between an edit of the app's and its drawing many a letter is typed.
+  for {name, letters, pause, edits, every, x} <- [
+        {"at an ordinary pace", 60, 60, 20, 200, 130},
+        {"fast, with an edit every few milliseconds", 120, 10, 60, 15, 170}
+      ] do
+    @tag x11()
+    test "every letter and every edit of the app's is there, #{name}", %{windows: windows} do
+      {:ok, buffer} = Buffer.new("one")
+      live = live(windows, %{buffer: buffer, count: 0}, &note/1)
+      click(live, "page", {unquote(x), 12})
+      drawn(windows, live.id)
+
+      edits =
+        Task.async(fn ->
+          for n <- 1..unquote(edits),
+              do: put_at_start(buffer, "#", n) && Process.sleep(unquote(every))
+        end)
+
+      letters = Enum.map(1..unquote(letters), &<<?a + rem(&1, 26)>>)
+      Linux.press_fast!(letters, unquote(pause))
+      Task.await(edits, 60_000)
+      whole = String.duplicate("#", unquote(edits)) <> "one" <> Enum.join(letters)
+      assert eventually(fn -> match?({:ok, %{text: ^whole}}, Buffer.snapshot(buffer)) end)
+    end
+  end
+
+  # Of 240 keys each fourth is an arrow, left and right in turn, so the letters typed after a left one
+  # go in before the last. Each edit says where the caret was that the buffer knew of.
+  @tag x11()
+  test "an arrow key counts, however many edits the app makes meanwhile", %{windows: windows} do
+    {:ok, buffer} = Buffer.new("one")
+    live = live(windows, %{buffer: buffer, count: 0}, &note/1)
+    click(live, "page", {210, 12})
+    drawn(windows, live.id)
+
+    edits =
+      Task.async(fn ->
+        for n <- 1..90, do: put_at_start(buffer, "#", n) && Process.sleep(40)
+      end)
+
+    keys =
+      for n <- 0..239 do
+        case rem(n, 8) do
+          3 -> "Left"
+          7 -> "Right"
+          _letter -> <<?a + rem(n, 26)>>
+        end
+      end
+
+    Linux.press_fast!(keys, 15)
+    Task.await(edits, 60_000)
+    whole = String.duplicate("#", 90) <> typed("one", keys)
+    assert eventually(fn -> match?({:ok, %{text: ^whole}}, Buffer.snapshot(buffer)) end)
+  end
+
+  # The place of the caret is told when it is drawn somewhere else. The surface hasn't the focus: a
+  # blinking caret would have the window drawn anyway.
+  @tag x11()
+  test "an edit of the app's own is drawn though no assign changed", %{windows: windows} do
+    {:ok, buffer} = Buffer.new("one")
+
+    view = fn assigns ->
+      ~HOB"""
+      <div id="page" class="w-full h-full bg-white text-black">
+        <text_surface id="note" class="w-full h-[100px]" buffer={@buffer} on_caret={:caret} />
+      </div>
+      """
+    end
+
+    live = live(windows, %{buffer: buffer}, view)
+    assert_receive {:told, {:caret, :caret, %{caret: %{utf16_offset: 0}}}}, 30_000
+    drawn(windows, live.id)
+    # The window draws itself a few times when it opens.
+    Process.sleep(500)
+    put_at_start(buffer, "##")
+    assert_receive {:told, {:caret, :caret, %{caret: %{utf16_offset: 2}}}}, 5_000
+  end
+
+  @tag x11()
+  test "an app that answers every letter with an edit loses none, and shows no more", %{
+    windows: windows
+  } do
+    {:ok, buffer} = Buffer.new("one")
+
+    answer = fn
+      {:transaction, :edit, %{revision: n}}, _assigns -> put_at_start(buffer, "#", n) && %{}
+      _other, _assigns -> %{}
+    end
+
+    live = live(windows, %{buffer: buffer, count: 0}, &note/1, answer)
+    click(live, "page", {270, 12})
+    drawn(windows, live.id)
+    letters = Enum.map(1..90, &<<?a + rem(&1, 26)>>)
+    Linux.press_fast!(letters, 20)
+    whole = String.duplicate("#", 90) <> "one" <> Enum.join(letters)
+    assert eventually(fn -> match?({:ok, %{text: ^whole}}, Buffer.snapshot(buffer)) end)
+  end
+
   @tag x11()
   test "a selection that is being dragged ends with its document", %{windows: windows} do
     {:ok, first} = Buffer.new("one two three")
@@ -205,6 +304,25 @@ defmodule Hob.Windows.TextSurfaceE2ETest do
     assert {:ok, %{selections: [%{anchor: place, head: place}]}} = Buffer.snapshot(second)
   end
 
+  # What a field at the end of `text` has after `keys`.
+  defp typed(text, keys) do
+    {before, behind} =
+      Enum.reduce(keys, {text, ""}, fn
+        "Left", {before, behind} ->
+          {rest, last} = String.split_at(before, -1)
+          {rest, last <> behind}
+
+        "Right", {before, behind} ->
+          {next, rest} = String.split_at(behind, 1)
+          {before <> next, rest}
+
+        letter, {before, behind} ->
+          {before <> letter, behind}
+      end)
+
+    before <> behind
+  end
+
   defp note(assigns) do
     ~HOB"""
     <div id="page" class="w-full h-full bg-white text-black">
@@ -222,7 +340,8 @@ defmodule Hob.Windows.TextSurfaceE2ETest do
   end
 
   # The app says where the caret is afterwards, so it goes along.
-  defp put_at_start(buffer, text) do
+  # Again if a letter came in between.
+  defp put_at_start(buffer, text, id \\ 0) do
     {:ok, %{selections: [%{head: %{utf16_offset: offset}}]} = snapshot} = Buffer.snapshot(buffer)
     edits = [Edit.insert(Position.new(0, 0), text)]
 
@@ -230,8 +349,10 @@ defmodule Hob.Windows.TextSurfaceE2ETest do
       Selection.caret("primary", Position.new(0, offset + String.length(text)), primary: true)
     ]
 
-    change = Transaction.new(snapshot, id: "app", edits: edits, selections: caret)
-    {:ok, _result} = Buffer.transact(buffer, change)
+    change = Transaction.new(snapshot, id: "app-#{id}", edits: edits, selections: caret)
+
+    with {:error, {:stale_revision, _now}} <- Buffer.transact(buffer, change),
+         do: put_at_start(buffer, text, id)
   end
 
   @tag x11()

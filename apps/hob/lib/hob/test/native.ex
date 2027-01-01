@@ -94,6 +94,10 @@ defmodule Hob.Test.Native do
   @spec take_failures(pid()) :: [tuple()]
   def take_failures(screen), do: GenServer.call(screen, :take_failures)
 
+  @doc "The names of the tasks that were cut off as the window closed."
+  @spec ended_tasks(pid(), Hob.Native.window_id()) :: [term()]
+  def ended_tasks(screen, window_id), do: GenServer.call(screen, {:ended_tasks, window_id})
+
   # ── Hob.Native ────────────────────────────────────────────────────────────
 
   @impl Hob.Native
@@ -185,6 +189,8 @@ defmodule Hob.Test.Native do
        theme: {:system, nil},
        # What went wrong and nobody was told of yet, newest first.
        failures: [],
+       # The names of the tasks that were cut off as a window closed, by its ID.
+       ended_tasks: %{},
        # The calls that wait for a window to answer, as
        # `{window_id, process, from}`.
        asked: :gen_server.reqids_new(),
@@ -220,6 +226,9 @@ defmodule Hob.Test.Native do
     send(state.coordinator, message)
     {:noreply, %{state | quitting: [from | state.quitting]}}
   end
+
+  def handle_call({:ended_tasks, id}, _from, state),
+    do: {:reply, Map.get(state.ended_tasks, id, []), state}
 
   def handle_call(:take_failures, _from, state),
     do: {:reply, Enum.reverse(state.failures), %{state | failures: []}}
@@ -340,6 +349,9 @@ defmodule Hob.Test.Native do
 
     {:noreply, stepped(state, id)}
   end
+
+  def handle_info({:hob_window, id, _pid, {:tasks_ended, names}}, state),
+    do: {:noreply, put_in(state.ended_tasks[id], names)}
 
   def handle_info({:hob_window, id, _pid, went_wrong}, state),
     do: {:noreply, %{state | failures: [{id, went_wrong} | state.failures]}}

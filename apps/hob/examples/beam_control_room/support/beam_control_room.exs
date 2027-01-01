@@ -54,7 +54,7 @@ defmodule Examples.BeamControlRoom.View do
 
     ~HOB"""
     <div class="flex w-full h-full min-h-0 flex-col bg-white">
-      <div class="flex items-center justify-between px-4 py-3 bg-slate-50">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-slate-200 bg-slate-50">
         <div class="flex flex-col">
           <text class="text-lg font-semibold text-slate-900">BEAM Control Room</text>
           <text class="text-sm text-slate-500">{runtime_identity(assigns)}</text>
@@ -65,7 +65,7 @@ defmodule Examples.BeamControlRoom.View do
         </div>
       </div>
 
-      <div class="flex items-center gap-5 px-4 py-2">
+      <div class="flex items-center gap-5 px-4 py-2 border-b border-slate-200">
         {stat("Processes", length(@processes))}
         {stat("Memory", format_bytes(@memory.total))}
         {stat("Run queue", "#{@run_queue} / #{@schedulers}")}
@@ -76,7 +76,7 @@ defmodule Examples.BeamControlRoom.View do
       </div>
 
       <div class="flex grow min-h-0">
-        <div class="flex grow min-w-0 min-h-0 flex-col">
+        <div class="flex grow min-w-0 min-h-0 flex-col border-r border-slate-200">
           <div class="flex items-end justify-between gap-4 px-4 py-3">
             <div class="flex flex-col">
               <text class="font-semibold text-slate-900">Processes</text>
@@ -202,7 +202,7 @@ defmodule Examples.BeamControlRoom.View do
     assigns = %{memory: memory}
 
     ~HOB"""
-    <div class="flex flex-col gap-2 pt-4"><text class="font-semibold text-slate-900">Memory</text>{detail("Processes", format_bytes(@memory.processes))}{detail("Binary", format_bytes(@memory.binary))}{detail("ETS", format_bytes(@memory.ets))}{detail("Code", format_bytes(@memory.code))}</div>
+    <div class="flex flex-col gap-2 border-t border-slate-200 pt-4"><text class="font-semibold text-slate-900">Memory</text>{detail("Processes", format_bytes(@memory.processes))}{detail("Binary", format_bytes(@memory.binary))}{detail("ETS", format_bytes(@memory.ets))}{detail("Code", format_bytes(@memory.code))}</div>
     """
   end
 
@@ -210,7 +210,7 @@ defmodule Examples.BeamControlRoom.View do
     assigns = %{tables: tables |> Enum.sort_by(& &1.memory, :desc) |> Enum.take(6)}
 
     ~HOB"""
-    <div class="flex flex-col gap-2 pt-4"><text class="font-semibold text-slate-900">ETS ownership</text>{Enum.map(@tables, &ets_row/1)}</div>
+    <div class="flex flex-col gap-2 border-t border-slate-200 pt-4"><text class="font-semibold text-slate-900">ETS ownership</text>{Enum.map(@tables, &ets_row/1)}</div>
     """
   end
 

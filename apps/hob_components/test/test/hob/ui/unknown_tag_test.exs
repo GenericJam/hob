@@ -3,9 +3,14 @@ defmodule Hob.UI.UnknownTagTest do
   use ExUnit.Case, async: false
 
   @html ~w(
-    a article aside b body br canvas code details dialog em fieldset figure footer form h1 h2 h3 h4 h5 h6 header
-    hr i input label li main nav ol option p pre progress section select small strong svg table tbody td
+    a article aside b body br canvas code del details dialog em fieldset figure footer form h1 h2 h3 h4 h5 h6 header
+    hr i input label li main nav ol option p pre progress s section select small strong svg table tbody td
     textarea th thead tr u ul
+  )
+
+  # From answers of models that had read nothing about hob.
+  @invented ~w(
+    row hstack column stack vstack box container text_field spacer separator heading scroll_view modal
   )
 
   # What the message for a tag proposes, filled in with what the compiler then asks for. EVENT is how the
@@ -23,7 +28,6 @@ defmodule Hob.UI.UnknownTagTest do
     "<.progress>" => ~S|<.progress id="a" label="A" value={1} />|,
     "<.separator>" => ~S|<.separator id="a" />|,
     "<.paint>" => ~S|<.paint id="a" commands={[]} />|,
-    "<.rich_text>" => ~S|<.rich_text id="a" label="A" text="A" runs={[]} />|,
     "<.code_viewer>" =>
       ~S(<.code_viewer id="a" label="A"><.code_line id="b" text="A" /></.code_viewer>),
     "<.accordion>" =>
@@ -34,7 +38,7 @@ defmodule Hob.UI.UnknownTagTest do
     "<img raster={...}>" => ~S|<img label="A" raster={Hob.Raster.new(1, 1, <<0, 0, 0, 0>>)} />|
   }
 
-  for name <- @html, kind <- ["Hob.Window", "Hob.View"] do
+  for name <- @html ++ @invented, kind <- ["Hob.Window", "Hob.View"] do
     test "<#{name}> in a #{kind}: what the message says to write compiles, and is drawn" do
       {:error, message} = compile(unquote(kind), "<#{unquote(name)} />")
       assert message =~ ~r/^hob has no <#{unquote(name)}>: .*\. Its tags are <button>, <div>, /
@@ -51,7 +55,9 @@ defmodule Hob.UI.UnknownTagTest do
         else: refute(proposal =~ "on_")
 
       for [tag] <- Regex.scan(~r/<[^>]+>/, proposal) do
-        written = @filled[tag] || String.replace(tag, ">", ~s| id="a" EVENT>A</#{element(tag)}>|)
+        written =
+          @filled[tag] || String.replace(tag, ~r| ?/?>|, ~s| id="a" EVENT>A</#{element(tag)}>|)
+
         change = if unquote(kind) == "Hob.Window", do: "on_change={:a}", else: ~S|phx-change="a"|
 
         # A <form> is a <div>, and the event is its fields'.
@@ -66,6 +72,21 @@ defmodule Hob.UI.UnknownTagTest do
 
         assert drawn.type == tree.type
       end
+    end
+  end
+
+  test "a component that hob doesn't have is refused with what there is" do
+    for {written, said} <- [
+          {"<.row>a</.row>", ~s(In hob, write <div class="flex">)},
+          {"<.text_input />", "In hob, write <.input> of Hob.UI"},
+          {"<Hob.UI.column>a</Hob.UI.column>", ~s(write <div class="flex flex-col">)},
+          {"<Hob.UI.Button>a</Hob.UI.Button>", "write <.button>, or <Hob.UI.button>"},
+          {"<Hob.UI.MenuItem />", "a window's menus are what menus/1 returns"},
+          {"<Hob.UI.buton />", "did you mean <Hob.UI.button>?"},
+          {"<Hob.UI.Overlay.wizard />", "it has dialog, dropdown_menu, popover, tooltip"}
+        ] do
+      assert {:error, message} = compile("Hob.Window", written)
+      assert message =~ said, message
     end
   end
 

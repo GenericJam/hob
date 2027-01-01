@@ -12,67 +12,41 @@ defmodule Hob.Tailwind.UnknownClass do
   # Names of Tailwind that hob has another way for, each up to the first "-" or in full. Every class="..."
   # in them is one that hob knows; a test looks.
   @instead [
-    {~w(grid-cols grid-rows grid-flow col row auto-cols auto-rows),
-     ~s(what stands side by side goes into a class="flex", and rows of it into a class="flex flex-col")},
+    {~w(grid-cols grid-rows), ~s(a grid takes a number, as in class="grid grid-cols-3")},
+    {~w(col-span row-span), ~s(it takes a number, or full, as in class="col-span-2")},
+    {~w(col row grid-flow auto-cols auto-rows),
+     ~s(things stand in a grid in their order, and take more of it with class="col-span-2")},
     {~w(z), "what has to lie on top goes into a <layer>, with priority={...}"},
-    {~w(fixed sticky), "what stays in its place goes beside the <scroll>, or into a <layer>"},
+    {~w(fixed sticky), "what stays in its place goes beside what scrolls, or into a <layer>"},
     {~w(overflow-visible), ~s(leave it out: only class="overflow-hidden" cuts off)},
-    {~w(overflow-auto overflow-scroll overflow-x overflow-y), "a <scroll> is what scrolls"},
-    {~w(space-x space-y),
-     ~s(the parent sets the space between its children, with class="flex gap-2")},
     {~w(divide), "put a <.separator /> of Hob.UI between"},
-    {~w(mx-auto m-auto), ~s(the parent centers it, with class="flex flex-col items-center")},
-    {~w(my-auto), ~s(the parent centers it, with class="flex items-center")},
-    {~w(ml-auto mr-auto), ~s(put <div class="flex-1" /> beside it in a class="flex")},
-    {~w(mt-auto mb-auto), ~s(put <div class="flex-1" /> beside it in a class="flex flex-col")},
-    {~w(self justify-self), ~s(give it a parent of its own, as with class="flex justify-end")},
+    {~w(justify-self), ~s(give it a parent of its own, as with class="flex justify-end")},
+    {~w(aspect), ~s(it takes two sides, as in class="aspect-3/2")},
     {~w(place-items place-content), ~s(write class="flex items-center justify-center")},
-    {~w(text-wrap), ~s(write class="whitespace-normal")},
-    {~w(text-nowrap), ~s(write class="whitespace-nowrap")},
-    {~w(italic underline line-through overline not-italic no-underline),
-     "UI.rich_text has runs with font_style, underline and strikethrough"},
     {~w(uppercase), "write String.upcase(...)"},
     {~w(lowercase), "write String.downcase(...)"},
     {~w(capitalize), "write String.capitalize(...)"},
-    {~w(line-clamp), ~s(class="truncate" cuts a text to one line)},
+    {~w(line-clamp), ~s(it takes a number of lines, as in class="line-clamp-2")},
     {~w(inline inline-block inline-flex),
      ~s(words run on in a <text>, and other things stand side by side in a class="flex")},
-    {~w(flex-grow-0), ~s(write class="grow-0")},
-    {~w(flex-grow), ~s(write class="grow")},
-    {~w(flex-shrink-0), ~s(write class="shrink-0")},
-    {~w(flex-shrink), ~s(write class="shrink")},
     {~w(w-screen), ~s(write class="w-full" on each element from the outermost)},
     {~w(h-screen min-h-screen), ~s(write class="h-full" on each element from the outermost)},
-    {~w(w-auto h-auto w-fit h-fit), "leave it out: an element is as large as what is in it"},
+    {~w(w-fit h-fit size-fit),
+     ~s(leave it out, and keep the parent from stretching it: class="items-start")},
     {~w(border-t border-b border-l border-r border-x border-y),
-     ~s(a border goes all around. A line is <div class="h-[1px] bg-gray-300" />)},
+     ~s(a side takes a width, as in class="border-t-2", and all sides have one colour: class="border-gray-300")},
+    {~w(border-solid), "leave it out: a border is solid"},
     {~w(ring), ~s(there is class="border border-blue-500")},
-    {~w(shadow), ~s(only controls have shadows; class="shadow-none" takes one away)},
-    {~w(-m -mx -my -mt -mr -mb -ml), "a margin can't be negative"},
+    {~w(shadow drop-shadow inset-shadow),
+     ~s(there are class="shadow-2xs" to class="shadow-2xl", and class="shadow-none"; they have no colour of their own)},
     {~w(transition duration ease delay animate),
      "an element comes in with motion_request={...} and motion_from_opacity={...}"},
     {~w(backdrop-blur blur), "a <.frost> of Hob.UI blurs what is behind it"}
   ]
 
   @lengths ~w(w h size min-w max-w min-h max-h basis)
-  @spacings ~w(p px py pt pr pb pl m mx my mt mr mb ml gap gap-x gap-y)
-  @places ~w(inset inset-x inset-y top right bottom left)
-  # In pixels; these stand for no number of hob's.
-  @widths %{
-    "xs" => 320,
-    "sm" => 384,
-    "md" => 448,
-    "lg" => 512,
-    "xl" => 576,
-    "2xl" => 672,
-    "3xl" => 768,
-    "4xl" => 896,
-    "5xl" => 1024,
-    "6xl" => 1152,
-    "7xl" => 1280
-  }
-  @texts %{"4xl" => 36, "5xl" => 48, "6xl" => 60, "7xl" => 72, "8xl" => 96, "9xl" => 128}
-  @corners %{"xl" => 12, "2xl" => 16, "3xl" => 24}
+  @spacings ~w(p px py pt pr pb pl gap gap-x gap-y space-x space-y)
+  @places ~w(m mx my mt mr mb ml inset inset-x inset-y top right bottom left)
 
   @doc "The message, a sentence or two."
   @spec message(String.t()) :: String.t()
@@ -146,8 +120,8 @@ defmodule Hob.Tailwind.UnknownClass do
     properties = Enum.map_join(StateStyle.properties(), ", ", &Atom.to_string/1)
 
     "a state variant (#{variants}) takes one class that only paints: bg-*, text-<colour>, " <>
-      "border-<colour>, opacity-*, visible or invisible, setting #{properties}; an element follows " <>
-      "one group per group state"
+      "border-<colour>, opacity-*, underline, line-through, no-underline, visible or invisible, " <>
+      "setting #{properties}; an element follows one group per group state"
   end
 
   # ── What to write ─────────────────────────────────────────────────────────
@@ -164,12 +138,20 @@ defmodule Hob.Tailwind.UnknownClass do
   # The name before the value is one that hob has.
   defp value(class) do
     case split(class) do
-      {"rounded", value} -> corners(value)
-      {"text", value} when is_map_key(@texts, value) -> pixels("text", @texts[value])
-      {name, value} when name in ["text", "bg", "border"] -> color(name, value)
-      {"opacity", _value} -> "it takes a percentage, as in #{example("opacity-50")}"
-      {"leading", value} -> line_height(value)
-      {name, value} -> size(name, value)
+      {"rounded", _value} ->
+        "it takes none, xs, sm, md, lg, xl to 4xl, full, or pixels, as in #{example("rounded-[10px]")}"
+
+      {name, value} when name in ["text", "bg", "border"] ->
+        color(name, value)
+
+      {"opacity", _value} ->
+        "it takes a percentage, as in #{example("opacity-50")}"
+
+      {"leading", _value} ->
+        ~s(it takes none to loose, steps of 4 pixels, as in class="leading-5", or pixels)
+
+      {name, value} ->
+        size(name, value)
     end
   end
 
@@ -196,24 +178,8 @@ defmodule Hob.Tailwind.UnknownClass do
     )
   end
 
-  # A number is steps of 4 pixels in Tailwind.
-  defp line_height(value) do
-    case Integer.parse(value) do
-      {steps, ""} when steps > 0 -> pixels("leading", steps * 4)
-      _no_number -> ~s(it takes none to loose, or pixels, as in class="leading-[18px]")
-    end
-  end
-
-  defp corners(value) when is_map_key(@corners, value), do: pixels("rounded", @corners[value])
-  defp corners(_value), do: ~s(it takes none, sm, md, lg, full or pixels: class="rounded-[10px]")
-
-  defp length(name, "px"), do: pixels(name, 1)
-  defp length(name, value) when is_map_key(@widths, value), do: pixels(name, @widths[value])
-
   defp length(name, _value),
     do: "#{number(name)}, a part, as in #{example("#{name}-1/2")}, or #{example("#{name}-full")}"
-
-  defp pixels(name, pixels), do: "write #{example("#{name}-[#{pixels}px]")}"
 
   defp number(name),
     do:
@@ -231,16 +197,14 @@ defmodule Hob.Tailwind.UnknownClass do
   end
 
   defp besides("text"), do: "a size, as in #{example("text-sm")}, or "
-  defp besides("border"), do: "a width of 0, 2, 4 or 8 pixels, or "
+  defp besides("border"), do: "a width in pixels, as in #{example("border-2")}, or "
   defp besides("bg"), do: ""
 
   # Names of Tailwind that hob has nothing for. What looks like them is something else.
   @others ~w(
-    justify-stretch justify-normal justify-items whitespace-pre whitespace-break-spaces font-thin
-    font-extralight font-sans font-serif font-mono cursor-auto cursor-none cursor-wait cursor-help
-    cursor-progress cursor-cell cursor-crosshair cursor-copy cursor-alias cursor-grab cursor-grabbing
-    cursor-zoom cursor-context-menu cursor-no-drop cursor-vertical-text cursor-all-scroll cursor-row-resize
-    cursor-col-resize grow shrink overflow-clip content
+    justify-stretch justify-normal justify-items whitespace-pre whitespace-break-spaces font-sans
+    font-serif font-mono cursor-auto cursor-none cursor-wait cursor-help cursor-progress cursor-cell
+    cursor-zoom cursor-all-scroll grow shrink overflow-clip content order self
   )
 
   # Nearer than for other names: many classes look alike, and have little to do with each other.

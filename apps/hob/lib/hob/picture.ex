@@ -27,7 +27,7 @@ defmodule Hob.Picture do
   What may surprise you:
 
     * **Making one takes a while,** 400 ms for a photo of 25 megapixels, and the calling process
-      waits. In a window use `Hob.Socket.start_async/3`, as above, and it answers meanwhile. The
+      waits. In a window use `Hob.Socket.start_async/4`, as above, and it answers meanwhile. The
       thread that draws never waits for it.
     * **Make it no larger than it is ever shown,** with `:fit`. A picture takes 5 bytes a pixel,
       however small its file is: that photo is 130 MB. The most is 256 MiB, about 50 megapixels, and
@@ -36,7 +36,7 @@ defmodule Hob.Picture do
     * **A large one is a little soft at first.** The graphics card gets it in tiles, a few each
       frame, and only those that are seen. So no window waits for it, but for the first frames after
       it appears, or is moved or zoomed, parts of it are drawn from a smaller size.
-      `Hob.Inspector.screenshot/3` waits until the window is sharp.
+      A picture of the window by `Hob.Inspector.screenshot/3` is always sharp.
     * **It can't leave the VM.** Sent to another node, or written to a file and read again, it is
       drawn as a grey box, and the log says so. Send the file's bytes.
     * **A process that dropped a picture** lets go of it at its next garbage collection. A window sees

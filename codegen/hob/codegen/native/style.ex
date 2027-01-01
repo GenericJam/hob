@@ -15,6 +15,7 @@ defmodule Hob.Codegen.Native.Style do
   defrustmod(StyleAttrs, as: :StyleAttrs)
   defrustmod(StateStyles, as: :StateStyles)
   defrustmod(StyleColor, as: :StyleColor)
+  defrustmod(Word, as: :Word)
 
   Definitions.define_style_data()
 

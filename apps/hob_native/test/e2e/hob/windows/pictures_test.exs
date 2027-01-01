@@ -111,6 +111,8 @@ defmodule Hob.Windows.PicturesE2ETest do
 
   test "a window that crashed shows its last picture until the next process has one",
        %{windows: windows} do
+    # The pictures of the test before may still be held.
+    assert eventually(fn -> GPUI.pictures().count == 0 end)
     before = megabytes()
     pages = start_supervised!({Agent, fn -> picture(@red, 1_000) end})
     {:ok, id, pid} = open(windows, :crash, Album, %{pages: pages})

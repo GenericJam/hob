@@ -5,7 +5,7 @@ defmodule Features.EditableTextSurface.View do
   def render(assigns) do
     ~HOB"""
     <div class="flex grow flex-col w-full h-full bg-slate-900 text-white">
-      <div class="flex items-center justify-between px-4 py-2 bg-slate-800">
+      <div class="flex items-center justify-between px-4 py-2 bg-slate-800 border-b border-slate-700">
         <text class="font-semibold">Editable text primitives</text>
         <text class="text-xs text-slate-400">revision {@revision}</text>
       </div>
@@ -37,7 +37,7 @@ defmodule Features.EditableTextSurface.View do
           phx-hit-test="hit-tested"
         />
       </div>
-      <div class="flex items-center justify-between px-4 py-2 bg-slate-800">
+      <div class="flex items-center justify-between px-4 py-2 bg-slate-800 border-t border-slate-700">
         <div class="flex items-center gap-3">
           <text class="text-xs text-slate-400">{@visible}</text>
           <text class="text-xs text-slate-400">{@caret}</text>
