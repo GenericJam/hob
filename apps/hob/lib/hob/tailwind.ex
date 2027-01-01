@@ -16,6 +16,11 @@ defmodule Hob.Tailwind do
   `group` marking the group (`group/name` and `group-hover/name:` for a named one). A
   variant takes one paint class (`bg-*`, `text-<colour>`, `border-<colour>`, `opacity-*`,
   `visible`, `invisible`); anything else in a variant is an unsupported class.
+
+  `dark:` is for an app that is drawn dark (`Hob.Windows`, "Light and dark"). It takes every class but
+  `group`, also with a state: `dark:bg-slate-900`, `dark:hidden`, `dark:hover:bg-slate-800`. Of a light
+  and a dark class for the same thing the dark one counts there, wherever it stands. A state is drawn over
+  both: in the dark `hover:bg-x` wins over `dark:bg-y`, and `dark:hover:bg-z` over it.
   """
 
   alias Hob.StateStyle
@@ -95,6 +100,38 @@ defmodule Hob.Tailwind do
     "normal" => 24.0,
     "relaxed" => 26.0,
     "loose" => 32.0
+  }
+
+  # What a class for the whole sets in a dark app, where the light one may have set a part of it:
+  # `dark:p-2` over `px-4`.
+  @parts %{
+    padding: ~w(padding_x padding_y padding_top padding_right padding_bottom padding_left)a,
+    padding_x: ~w(padding_left padding_right)a,
+    padding_y: ~w(padding_top padding_bottom)a,
+    margin: ~w(margin_x margin_y margin_top margin_right margin_bottom margin_left)a,
+    margin_x: ~w(margin_left margin_right)a,
+    margin_y: ~w(margin_top margin_bottom)a,
+    inset: ~w(inset_x inset_y top right bottom left)a,
+    inset_x: ~w(left right)a,
+    inset_y: ~w(top bottom)a,
+    gap: ~w(gap_x gap_y)a,
+    flex: ~w(flex_grow flex_shrink flex_basis)a,
+    overflow: ~w(overflow_x overflow_y)a,
+    grid_column_span: [:grid_column_span_full],
+    grid_column_span_full: [:grid_column_span],
+    grid_row_span: [:grid_row_span_full],
+    grid_row_span_full: [:grid_row_span],
+    border_width:
+      ~w(border_x_width border_y_width border_top_width border_right_width border_bottom_width border_left_width)a,
+    border_x_width: ~w(border_left_width border_right_width)a,
+    border_y_width: ~w(border_top_width border_bottom_width)a,
+    border_radius:
+      ~w(border_radius_top border_radius_right border_radius_bottom border_radius_left
+         border_radius_top_left border_radius_top_right border_radius_bottom_right border_radius_bottom_left)a,
+    border_radius_top: ~w(border_radius_top_left border_radius_top_right)a,
+    border_radius_right: ~w(border_radius_top_right border_radius_bottom_right)a,
+    border_radius_bottom: ~w(border_radius_bottom_right border_radius_bottom_left)a,
+    border_radius_left: ~w(border_radius_top_left border_radius_bottom_left)a
   }
 
   @state_variants %{
@@ -256,6 +293,10 @@ defmodule Hob.Tailwind do
     "left-auto" => {:left, :auto}
   }
 
+  @typedoc """
+  The style, and the classes hob doesn't know. With `dark:` among the classes the last key of the style
+  is `:dark`, with the whole style an app that is drawn dark has instead.
+  """
   @type result :: %{style: keyword(), unknown: [String.t()]}
 
   @typedoc "What a `class` attribute takes, as in HEEx: `nil` and `false` count for nothing."
@@ -391,11 +432,56 @@ defmodule Hob.Tailwind do
   end
 
   defp normalize_binary(classes) do
-    classes
-    |> String.split(~r/\s+/, trim: true)
-    |> Enum.reduce(%{style: [], unknown: []}, &normalize_token/2)
-    |> Map.update!(:style, &(&1 |> spaced() |> Enum.reverse()))
-    |> Map.update!(:unknown, &Enum.reverse/1)
+    tokens = String.split(classes, ~r/\s+/, trim: true)
+    {dark, plain} = Enum.split_with(tokens, &dark?/1)
+    light = Enum.reduce(plain, %{style: [], unknown: []}, &normalize_token/2)
+    %{unknown: unknown} = over = Enum.reduce(dark, light, &dark_token/2)
+    style = finished(light.style)
+    style = if dark == [], do: style, else: style ++ [dark: finished(over.style)]
+    %{style: style, unknown: Enum.reverse(unknown)}
+  end
+
+  defp finished(style), do: style |> spaced() |> Enum.reverse()
+
+  # `dark:` stands before or after a state.
+  defp dark?(class), do: class |> String.split(":") |> Enum.drop(-1) |> Enum.member?("dark")
+
+  defp dark_token(token, acc) do
+    {variants, [class]} = token |> String.split(":") |> Enum.split(-1)
+    variants = List.delete(variants, "dark")
+    alone = normalize_token(Enum.join(variants ++ [class], ":"), %{style: [], unknown: []})
+
+    case alone do
+      %{style: [_ | _] = style, unknown: []} ->
+        cond do
+          # A group is there in both modes or in none.
+          Keyword.has_key?(style, :group) -> unknown(acc, token)
+          variants == [] -> over_light(acc, style)
+          true -> dark_state(acc, style[:states], token)
+        end
+
+      # `dark:w-auto` only takes something away.
+      %{style: [], unknown: []} when variants == [] ->
+        normalize_token(class, acc)
+
+      _unknown ->
+        unknown(acc, token)
+    end
+  end
+
+  defp over_light(acc, style) do
+    hidden = Enum.flat_map(style, fn {key, _value} -> Map.get(@parts, key, []) end)
+    acc = update_in(acc.style, &Keyword.drop(&1, hidden))
+    Enum.reduce(style, acc, fn {key, value}, acc -> put_style(acc, key, value) end)
+  end
+
+  defp dark_state(acc, states, token) do
+    [{state, refinement}] = Map.to_list(states)
+
+    case put_state(Keyword.get(acc.style, :states, %{}), state, refinement) do
+      {:ok, states} -> put_style(acc, :states, states)
+      :error -> unknown(acc, token)
+    end
   end
 
   # `space-y-4` is a gap, and so needs a column. Where a template gives the element no display, it is one.

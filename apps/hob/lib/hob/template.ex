@@ -1347,7 +1347,7 @@ defmodule Hob.Template do
       {:ok, style} ->
         style =
           if Keyword.keyword?(style),
-            do: Keyword.merge(class_style, style),
+            do: Hob.Element.over_class(class_style, style),
             else: quote(do: Hob.Element.merge_styles(unquote(class_style), unquote(style)))
 
         Keyword.put(attrs, :style, style)

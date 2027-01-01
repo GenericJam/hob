@@ -364,6 +364,7 @@ fn render_visible(
             item.index,
             &item.id,
             "ui_tree_item",
+            None,
             !item.disabled,
             &runtime,
             window_id,

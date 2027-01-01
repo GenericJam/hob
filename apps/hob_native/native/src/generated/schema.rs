@@ -2445,7 +2445,7 @@ pub(crate) fn decode_style<'a>(term: Term<'a>) -> NifResult<StyleAttrs> {
     let attrs = decode_element_attrs(term)?;
     match attrs.map_get(atoms::style()) {
         Ok(style) => {
-            let entries = style.decode::<Vec<(Atom, Term<'a>)>>()?;
+            let entries = style_entries(style)?;
             let mut decoded = default_style();
             let valid = {
                 let mut __rustq_reduce = true;
@@ -5134,167 +5134,276 @@ pub(crate) fn render_generated_component_node(
 ) -> gpui::AnyElement {
     match node {
         ElementNode::EdgeFadeComponent(node) => {
-            element::component::edge_fade::render_edge_fade(node, context)
+            element::apart(|| element::component::edge_fade::render_edge_fade(
+                node,
+                context,
+            ))
         }
         ElementNode::FrostComponent(node) => {
-            element::component::frost::render_frost(node, context)
+            element::apart(|| element::component::frost::render_frost(node, context))
         }
         ElementNode::PaintComponent(node) => {
-            element::component::paint::render_paint(node, context)
+            element::apart(|| element::component::paint::render_paint(node, context))
         }
         ElementNode::DropTargetComponent(node) => {
-            element::component::drop_target::render(element_id, node, context)
+            element::apart(|| element::component::drop_target::render(
+                element_id,
+                node,
+                context,
+            ))
         }
         ElementNode::SplitComponent(node) => {
-            element::component::split::render(node, context)
+            element::apart(|| element::component::split::render(node, context))
         }
         ElementNode::PanZoomComponent(node) => {
-            element::component::pan_zoom::render(element_id, node, context)
+            element::apart(|| element::component::pan_zoom::render(
+                element_id,
+                node,
+                context,
+            ))
         }
         ElementNode::ButtonComponent(node) => {
-            element::component::controls::render_button_component(node, context)
+            element::apart(|| element::component::controls::render_button_component(
+                node,
+                context,
+            ))
         }
         ElementNode::ProgressComponent(node) => {
-            element::component::display::render_progress(node, context)
+            element::apart(|| element::component::display::render_progress(
+                node,
+                context,
+            ))
         }
         ElementNode::PopoverComponent(node) => {
-            element::component::overlay::render(element_id, node, context)
+            element::apart(|| element::component::overlay::render(
+                element_id,
+                node,
+                context,
+            ))
         }
         ElementNode::PopoverTriggerComponent(node) => {
-            element::component::overlay::render_trigger(node, context)
+            element::apart(|| element::component::overlay::render_trigger(node, context))
         }
         ElementNode::PopoverContentComponent(node) => {
-            element::component::overlay::render_content(node, context)
+            element::apart(|| element::component::overlay::render_content(node, context))
         }
         ElementNode::TooltipComponent(node) => {
-            element::component::overlay::tooltip::render_tooltip(
+            element::apart(|| element::component::overlay::tooltip::render_tooltip(
                 element_id,
                 node,
                 context,
-            )
+            ))
         }
         ElementNode::TooltipTriggerComponent(node) => {
-            element::component::overlay::tooltip::render_tooltip_trigger(node, context)
+            element::apart(|| element::component::overlay::tooltip::render_tooltip_trigger(
+                node,
+                context,
+            ))
         }
         ElementNode::DialogComponent(node) => {
-            element::component::overlay::dialog::render_dialog(element_id, node, context)
+            element::apart(|| element::component::overlay::dialog::render_dialog(
+                element_id,
+                node,
+                context,
+            ))
         }
         ElementNode::DialogTriggerComponent(node) => {
-            element::component::overlay::dialog::render_dialog_trigger(node, context)
+            element::apart(|| element::component::overlay::dialog::render_dialog_trigger(
+                node,
+                context,
+            ))
         }
         ElementNode::DialogContentComponent(node) => {
-            element::component::overlay::dialog::render_dialog_content(node, context)
+            element::apart(|| element::component::overlay::dialog::render_dialog_content(
+                node,
+                context,
+            ))
         }
         ElementNode::DropdownMenuComponent(node) => {
-            element::component::overlay::dropdown::render(element_id, node, context)
+            element::apart(|| element::component::overlay::dropdown::render(
+                element_id,
+                node,
+                context,
+            ))
         }
         ElementNode::DropdownMenuTriggerComponent(node) => {
-            element::component::overlay::render_dropdown_menu_trigger(node, context)
+            element::apart(|| element::component::overlay::render_dropdown_menu_trigger(
+                node,
+                context,
+            ))
         }
         ElementNode::DropdownMenuItemComponent(node) => {
-            element::component::overlay::render_dropdown_menu_item(node, context)
+            element::apart(|| element::component::overlay::render_dropdown_menu_item(
+                node,
+                context,
+            ))
         }
         ElementNode::CheckboxComponent(node) => {
-            element::component::controls::render_checkbox_component(node, context)
+            element::apart(|| element::component::controls::render_checkbox_component(
+                node,
+                context,
+            ))
         }
         ElementNode::InputComponent(node) => {
-            element::component::form::render_input_component(element_id, node, context)
+            element::apart(|| element::component::form::render_input_component(
+                element_id,
+                node,
+                context,
+            ))
         }
         ElementNode::SelectComponent(node) => {
-            element::component::form::render_select_component(element_id, node, context)
+            element::apart(|| element::component::form::render_select_component(
+                element_id,
+                node,
+                context,
+            ))
         }
         ElementNode::ComboboxComponent(node) => {
-            element::component::form::render_combobox_component(node, context)
+            element::apart(|| element::component::form::render_combobox_component(
+                node,
+                context,
+            ))
         }
         ElementNode::SwitchComponent(node) => {
-            element::component::switch::render(node, context)
+            element::apart(|| element::component::switch::render(node, context))
         }
         ElementNode::RadioGroupComponent(node) => {
-            element::component::radio::render(node, context)
+            element::apart(|| element::component::radio::render(node, context))
         }
         ElementNode::AccordionComponent(node) => {
-            element::component::accordion::render(element_id, node, context)
+            element::apart(|| element::component::accordion::render(
+                element_id,
+                node,
+                context,
+            ))
         }
         ElementNode::AccordionItemComponent(node) => {
-            element::component::accordion::render_item(node, context)
+            element::apart(|| element::component::accordion::render_item(node, context))
         }
         ElementNode::VirtualListComponent(node) => {
-            element::component::virtual_list::render(element_id, node, context)
+            element::apart(|| element::component::virtual_list::render(
+                element_id,
+                node,
+                context,
+            ))
         }
         ElementNode::VirtualListItemComponent(node) => {
-            element::component::virtual_list::render_item(node, context)
+            element::apart(|| element::component::virtual_list::render_item(
+                node,
+                context,
+            ))
         }
         ElementNode::VirtualCollectionComponent(node) => {
-            element::component::virtual_collection::render(element_id, node, context)
+            element::apart(|| element::component::virtual_collection::render(
+                element_id,
+                node,
+                context,
+            ))
         }
         ElementNode::VirtualItemComponent(node) => {
-            element::component::virtual_collection::render_item(node, context)
+            element::apart(|| element::component::virtual_collection::render_item(
+                node,
+                context,
+            ))
         }
         ElementNode::RichTextComponent(node) => {
-            element::component::rich_text::render(node, context)
+            element::apart(|| element::component::rich_text::render(node, context))
         }
         ElementNode::DataTableComponent(node) => {
-            element::component::data_table::render(element_id, node, context)
+            element::apart(|| element::component::data_table::render(
+                element_id,
+                node,
+                context,
+            ))
         }
         ElementNode::TableColumnComponent(node) => {
-            element::component::data_table::render_column(node, context)
+            element::apart(|| element::component::data_table::render_column(
+                node,
+                context,
+            ))
         }
         ElementNode::TableRowComponent(node) => {
-            element::component::data_table::render_row(node, context)
+            element::apart(|| element::component::data_table::render_row(node, context))
         }
         ElementNode::TreeComponent(node) => {
-            element::component::tree::render(element_id, node, context)
+            element::apart(|| element::component::tree::render(
+                element_id,
+                node,
+                context,
+            ))
         }
         ElementNode::TreeItemComponent(node) => {
-            element::component::tree::render_item(node, context)
+            element::apart(|| element::component::tree::render_item(node, context))
         }
         ElementNode::CodeViewerComponent(node) => {
-            element::component::code_viewer::render(node, context)
+            element::apart(|| element::component::code_viewer::render(
+                element_id,
+                node,
+                context,
+            ))
         }
         ElementNode::CodeLineComponent(node) => {
-            element::component::code_viewer::render_line(node, context)
+            element::apart(|| element::component::code_viewer::render_line(
+                node,
+                context,
+            ))
         }
         ElementNode::SidebarComponent(node) => {
-            element::component::shell::render_sidebar_component(
+            element::apart(|| element::component::shell::render_sidebar_component(
                 element_id,
                 node,
                 context,
-            )
+            ))
         }
         ElementNode::SidebarHeaderComponent(node) => {
-            element::component::shell::render_sidebar_header_component(node, context)
+            element::apart(|| element::component::shell::render_sidebar_header_component(
+                node,
+                context,
+            ))
         }
         ElementNode::SidebarGroupComponent(node) => {
-            element::component::shell::render_sidebar_group_component(node, context)
+            element::apart(|| element::component::shell::render_sidebar_group_component(
+                node,
+                context,
+            ))
         }
         ElementNode::SidebarMenuComponent(node) => {
-            element::component::shell::render_sidebar_menu_component(node, context)
+            element::apart(|| element::component::shell::render_sidebar_menu_component(
+                node,
+                context,
+            ))
         }
         ElementNode::SidebarItemComponent(node) => {
-            element::component::shell::render_sidebar_item_component(
+            element::apart(|| element::component::shell::render_sidebar_item_component(
                 element_id,
                 node,
                 context,
-            )
+            ))
         }
         ElementNode::StatusBarComponent(node) => {
-            element::component::shell::render_status_bar_component(
+            element::apart(|| element::component::shell::render_status_bar_component(
                 element_id,
                 node,
                 context,
-            )
+            ))
         }
         ElementNode::StatusItemComponent(node) => {
-            element::component::shell::render_status_item_component(node, context)
+            element::apart(|| element::component::shell::render_status_item_component(
+                node,
+                context,
+            ))
         }
         ElementNode::SeparatorComponent(node) => {
-            element::component::shell::render_separator_component(node, context)
+            element::apart(|| element::component::shell::render_separator_component(
+                node,
+                context,
+            ))
         }
         ElementNode::TabsComponent(node) => {
-            element::component::tabs::render(node, context)
+            element::apart(|| element::component::tabs::render(node, context))
         }
         ElementNode::SliderComponent(node) => {
-            element::component::slider::render(node, context)
+            element::apart(|| element::component::slider::render(node, context))
         }
         _ => unreachable!(),
     }

@@ -26,7 +26,7 @@ defmodule Hob.Codegen.Native.Style do
 
     case attrs.map_get(Atoms.style()) do
       {:ok, style} ->
-        entries = decode_as!(style, R.vec({atom(), term()}))
+        entries = unwrap!(style_entries(style))
         decoded = default_style()
 
         valid =

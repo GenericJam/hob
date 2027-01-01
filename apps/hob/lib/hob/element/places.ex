@@ -44,12 +44,16 @@ defmodule Hob.Element.Places do
   defp source(%{module: module, function: {name, arity}}, line),
     do: "#{Exception.format_mfa(module, name, arity)}, line #{line}"
 
-  @doc "Whether a style makes an element scroll."
+  @doc "Whether a style makes an element scroll, in the light or in the dark."
   @spec scrolls?(Enumerable.t({atom(), term()}) | nil) :: boolean()
   def scrolls?(nil), do: false
 
   def scrolls?(style),
-    do: Enum.any?(style, fn {name, value} -> name in @scrolling and value == :scroll end)
+    do:
+      Enum.any?(style, fn
+        {:dark, dark} -> scrolls?(dark)
+        {name, value} -> name in @scrolling and value == :scroll
+      end)
 
   @doc "Numbers the places that are there more than once. Nearly always the tree stays as it is."
   @spec number(Element.t()) :: Element.t()

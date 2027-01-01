@@ -1,6 +1,7 @@
 defmodule Hob.Native.TextStyleRunE2ETest do
   use ExUnit.Case, async: false
 
+  alias Hob.Inspector
   alias Hob.TestSupport.Desktop
   import Hob.TestSupport.Desktop, only: [start_runtime!: 2]
 
@@ -29,6 +30,10 @@ defmodule Hob.Native.TextStyleRunE2ETest do
       />
       """
     end
+
+    @impl Hob.View
+    def handle_info({:open, buffer, style_runs}, assigns),
+      do: {:noreply, %{assigns | buffer: buffer, style_runs: style_runs}}
   end
 
   defmodule App do
@@ -65,5 +70,28 @@ defmodule Hob.Native.TextStyleRunE2ETest do
 
     assert %{windows: [%{root: %{assigns: %{style_runs: [^run]}}}]} =
              Hob.Runtime.snapshot!(runtime)
+  end
+
+  # The place of a run is counted in the text. In the one before, this run has no place.
+  test "the runs given with another buffer are of its text", %{desktop: desktop} do
+    {:ok, empty} = Buffer.new("")
+    {:ok, other} = Buffer.new("green")
+    title = "Hob Style Run E2E #{System.unique_integer([:positive])}"
+    args = %{title: title, buffer: empty, style_runs: []}
+    runtime = start_runtime!(desktop, app: App, args: args)
+    Inspector.settle(runtime)
+    refute green?(runtime)
+
+    run = StyleRun.new(Range.new(Position.new(0, 0), Position.new(0, 5)), color: 0x00FF00)
+    [%{id: window_id}] = Hob.Runtime.snapshot!(runtime).windows
+    {:ok, _snapshot} = Hob.Runtime.send_view(runtime, window_id, {:open, other, [run]})
+    Inspector.settle(runtime)
+    assert green?(runtime)
+  end
+
+  defp green?(runtime) do
+    %{png: png} = Inspector.screenshot(runtime, nil)
+    {:ok, _width, _height, pixels} = Hob.Native.Backend.decode_image(png)
+    Enum.any?(for <<r, g, b, _a <- pixels>>, do: g > 200 and r < 90 and b < 90)
   end
 end

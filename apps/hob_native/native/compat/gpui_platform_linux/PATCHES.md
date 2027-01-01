@@ -103,6 +103,11 @@ No patch was dropped: 0.3.0 has none of them.
 - `current_platform(false)` is headless whenever `GPUI_HEADLESS` is set, to any value. Use
   `linux_platform(WindowingModes::all())` for real windows regardless.
 - `compositor_name()` says `headless` until `Application::run` has connected.
+- **`path_dialog`** (`src/linux/path_dialog.rs`, which is wholly ours; `platform.rs`,
+  `display_connection.rs`, `window_identifier_of` in both clients): the dialogs for files of the portal,
+  as the patch to `gpui` describes them. Besides the window that asks, the types and the folder: a
+  portal that dies is an answer, so is a dialog that ended by itself, which upstream tells as
+  cancelled, and of files without a path on this computer upstream leaves some out without a word.
 
 ## Tests
 

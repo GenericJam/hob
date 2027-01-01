@@ -32,6 +32,8 @@ defmodule Hob.Inspector.Model do
     ui_tree_item: "treeitem",
     ui_data_table: "grid",
     ui_table_row: "row",
+    ui_code_viewer: "listbox",
+    ui_code_line: "option",
     ui_sidebar_item: "button",
     img: "img",
     scroll: "scrollable"
@@ -44,6 +46,7 @@ defmodule Hob.Inspector.Model do
     ui_virtual_list: :ui_virtual_list_item,
     ui_tree: :ui_tree_item,
     ui_data_table: :ui_table_row,
+    ui_code_viewer: :ui_code_line,
     ui_sidebar: :ui_sidebar_group
   }
 
@@ -61,9 +64,33 @@ defmodule Hob.Inspector.Model do
 
   @editable [:ui_input, :text_input]
 
+  # What is disabled with the element it belongs to: the rows of a list, the parts of an
+  # accordion, the items and options of a control.
+  @belongs_to %{
+    ui_virtual_list_item: :ui_virtual_list,
+    ui_table_row: :ui_data_table,
+    ui_tree_item: :ui_tree,
+    ui_code_line: :ui_code_viewer,
+    ui_accordion_item: :ui_accordion,
+    ui_dropdown_menu_item: :ui_dropdown_menu,
+    ui_radio_option: :ui_radio_group,
+    ui_tab: :ui_tabs,
+    ui_select_option: [:ui_select, :ui_combobox]
+  }
+
+  # Controls answer for themselves: one in a disabled list or accordion takes its clicks. So does
+  # anything with an event of its own.
+  @controls ~w(ui_button ui_checkbox ui_switch ui_input text_input text_surface ui_select
+               ui_combobox ui_slider ui_radio_group ui_tabs ui_accordion ui_virtual_list ui_data_table
+               ui_tree ui_code_viewer ui_popover ui_dialog ui_dropdown_menu ui_pan_zoom
+               ui_sidebar_item)a
+
+  # What is in these isn't disabled with them, though it is drawn in them.
+  @holders [:ui_accordion_item, :ui_popover_content, :ui_dialog_content]
+
   @doc false
   def build(layout, tree) do
-    nodes = index_tree(tree)
+    nodes = tree |> Hob.Theme.tree_in(Map.get(layout, :appearance, :light)) |> index_tree()
     viewport = {0.0, 0.0, layout.width / 1, layout.height / 1}
 
     {laid_out, nodes} = place_parts(layout.elements, nodes)
@@ -607,7 +634,7 @@ defmodule Hob.Inspector.Model do
     node = Map.get_lazy(nodes, element.index, fn -> tree_node(nil, %{}, [], "") end)
     attrs = node.attrs
     type = node.type || tag_atom(element.tag)
-    disabled = disabled?(attrs) or Enum.any?(node.ancestors, &disabled?(nodes[&1].attrs))
+    disabled = disabled?(node, nodes)
     clip = clip(element[:clip]) || viewport
     visible_rect = element |> rect() |> intersect(clip) |> intersect(viewport)
     role = role(element, attrs, type)
@@ -660,6 +687,13 @@ defmodule Hob.Inspector.Model do
 
   defp scroll(_element), do: nil
 
+  # As the native side names it, for one that isn't drawn.
+  defp label(%{tag: "ui_code_line", label: nil}, %{text: text, number: number})
+       when is_integer(number),
+       do: "Line #{number}: #{text}"
+
+  defp label(%{tag: "ui_code_line", label: nil}, %{text: text}), do: text
+
   defp label(element, attrs) do
     element[:label] || attrs[:accessibility_label] || attrs[:label] || attrs[:title] ||
       filled(attrs[:alt])
@@ -692,8 +726,30 @@ defmodule Hob.Inspector.Model do
 
   defp tag_atom(_tag), do: nil
 
-  defp disabled?(attrs),
+  # As a click finds it on the screen (`Hob.Window.Shown` has the same rule for `Hob.Test`). Text
+  # and boxes without an event are as disabled as what they are in.
+  defp disabled?(node, nodes) do
+    own_disabled?(node) or
+      case node.ancestors do
+        [up | _above] -> disabled_with?(node, nodes[up]) and disabled?(nodes[up], nodes)
+        [] -> false
+      end
+  end
+
+  defp own_disabled?(%{type: :ui_button, attrs: %{loading: true}}), do: true
+
+  defp own_disabled?(%{attrs: attrs}),
     do: flag(attrs[:disabled]) == true or flag(attrs[:accessibility_disabled]) == true
+
+  defp disabled_with?(%{type: type, attrs: attrs}, %{type: up}) do
+    cond do
+      up in List.wrap(@belongs_to[type]) -> true
+      type in @controls or up in @holders -> false
+      true -> not Enum.any?(attrs, &event?/1)
+    end
+  end
+
+  defp event?({name, value}), do: value != nil and match?("phx-" <> _, Atom.to_string(name))
 
   # Rendered attributes carry accessibility state as text ("true", "mixed"), component
   # attributes as booleans.

@@ -351,6 +351,7 @@ fn render_visible_items(
             item.index,
             &item.id,
             "ui_virtual_list_item",
+            None,
             !item_disabled,
             &runtime,
             window_id,

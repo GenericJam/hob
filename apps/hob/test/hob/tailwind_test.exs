@@ -307,6 +307,28 @@ defmodule Hob.TailwindTest do
     assert Hob.Tailwind.normalize("border-t-[0px] rounded-tl-[0px]").unknown == []
   end
 
+  test "in the dark a border, a corner or a margin for the whole replaces a part of the light one" do
+    dark = fn classes ->
+      Hob.Tailwind.normalize(classes).style |> Keyword.fetch!(:dark) |> Enum.sort()
+    end
+
+    for {both, alone} <- [
+          {"border-b-4 dark:border-2", "border-2"},
+          {"border-l-4 border-t dark:border-x-2", "border-t border-x-2"},
+          {"rounded-tl-lg rounded-b-sm dark:rounded", "rounded"},
+          {"rounded-tl-lg rounded-br-sm dark:rounded-t-none", "rounded-br-sm rounded-t-none"},
+          {"overflow-y-auto dark:overflow-hidden", "overflow-hidden"},
+          {"-mt-2 ml-auto dark:m-1", "m-1"},
+          {"col-span-full dark:col-span-2", "col-span-2"},
+          {"w-4 h-4 dark:w-auto", "h-4"},
+          {"dark:space-y-2", "space-y-2"},
+          {"space-y-2 dark:grid", "space-y-2 grid"}
+        ],
+        do: assert(dark.(both) == Enum.sort(Hob.Tailwind.normalize(alone).style), both)
+
+    assert Hob.Tailwind.normalize("w-4 dark:w-auto").unknown == []
+  end
+
   test "a margin may be auto, a part or negative" do
     for {class, key} <- [
           {"m", :margin},
@@ -456,6 +478,65 @@ defmodule Hob.TailwindTest do
 
     wrong = ~w(bg-mutd text-muted_foreground bg-danger bg-muted/101)
     assert %{style: [], unknown: ^wrong} = Hob.Tailwind.normalize(Enum.join(wrong, " "))
+  end
+
+  describe "dark:" do
+    defp modes(classes) do
+      assert %{style: style, unknown: []} = Hob.Tailwind.normalize(classes)
+      {dark, light} = Keyword.pop(style, :dark)
+      # What the native side relies on.
+      if dark, do: assert({:dark, _style} = List.last(style))
+      {light, dark}
+    end
+
+    test "has the whole style of a dark app beside the light one" do
+      assert modes("p-4 bg-white dark:bg-slate-900 dark:flex") ==
+               {[padding: {:px, 16.0}, background: {:rgb, 0xFFFFFF}],
+                [padding: {:px, 16.0}, background: {:rgb, 0x0F172A}, display: :flex]}
+
+      assert {[background: _white], nil} = modes("bg-white")
+      assert {[], [display: :none]} = modes("dark:hidden")
+    end
+
+    test "counts over a light class, wherever it stands" do
+      assert {_light, [width: {:px, 8.0}]} = modes("dark:w-2 w-4")
+      # And the whole over its parts, but not a part over another.
+      assert {_light, [padding: {:px, 8.0}]} = modes("px-4 pt-1 dark:p-2")
+      {_light, dark} = modes("pt-1 dark:px-2")
+      assert Enum.sort(dark) == [padding_top: {:px, 4.0}, padding_x: {:px, 8.0}]
+    end
+
+    test "takes a state before or after it, over the light one" do
+      for both <- ["dark:hover:bg-black", "hover:dark:bg-black"] do
+        {light, dark} = modes("hover:bg-white hover:opacity-50 " <> both)
+        assert light == [states: %{hover: %{background: {:rgb, 0xFFFFFF}, opacity: 0.5}}]
+        assert dark == [states: %{hover: %{background: {:rgb, 0}, opacity: 0.5}}]
+      end
+
+      {_light, dark} = modes("hover:bg-white dark:bg-black")
+      assert dark == [states: %{hover: %{background: {:rgb, 0xFFFFFF}}}, background: {:rgb, 0}]
+    end
+
+    test "takes every class but a group" do
+      for class <-
+            ~w(w-1/2 font-bold rounded-lg text-lg border shadow-none gap-x-2 truncate leading-tight
+                      visible text-muted-foreground bg-[#0f172acc]/80 min-w-0 flex-1 cursor-pointer) do
+        assert %{style: [_one | _] = style, unknown: []} = Hob.Tailwind.normalize(class)
+        assert modes("dark:" <> class) == {[], style}
+      end
+
+      for wrong <- [
+            "dark:group",
+            "dark:group/a",
+            "dark:bg-mutd",
+            "dark:hover:flex",
+            "dark:dark:flex",
+            "dark:"
+          ] do
+        assert %{style: style, unknown: [^wrong]} = Hob.Tailwind.normalize("flex " <> wrong)
+        assert Keyword.delete(style, :dark) == [display: :flex]
+      end
+    end
   end
 
   test "normalizes bounded arbitrary RGB and RGBA colors" do

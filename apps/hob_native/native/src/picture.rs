@@ -5,12 +5,13 @@
 //! of its texture with the next thing GPUI does after that.
 //!
 //! Beside the whole picture there are smaller ones, each half as large as the one before. A window
-//! draws the smallest that has a pixel for each of the screen's. The thread that draws has to
-//! upload what it draws, which takes 200 ms for a photo of 25 megapixels, and GPUI reads four
-//! pixels for one of the screen, so in a much larger picture it would miss most of them.
+//! draws the smallest that has a pixel for each of the screen's: GPUI reads four pixels for one of
+//! the screen, so in a much larger picture it would miss most of them. What is still large is drawn
+//! in tiles (`crate::picture_tiles`).
 
 use crate::element::points;
-use crate::stream::{render_image, to_bgra, FrameFormat, FrameLayout};
+use crate::picture_tiles::{self, Level};
+use crate::stream::{to_bgra, FrameFormat, FrameLayout};
 use crate::{atoms, gpui, image_error};
 use hob_core::image_decode;
 use rustler::{Binary, Encoder, Env, NifResult, ResourceArc, Term};
@@ -22,13 +23,16 @@ use std::sync::{
 /// The longest side a picture may have without a smaller one beside it.
 const SMALLEST: u32 = 128;
 
+/// What takes long enough to give back to have a thread of its own.
+const LARGE: u64 = 16 * 1_024 * 1_024;
+
 static COUNT: AtomicU64 = AtomicU64::new(0);
 static BYTES: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug)]
 pub(crate) struct Picture {
     /// The whole picture, then the smaller ones. Never empty.
-    sizes: Vec<Arc<gpui::RenderImage>>,
+    sizes: Vec<Level>,
 }
 
 impl Picture {
@@ -43,7 +47,7 @@ impl Picture {
         }
         let sizes = std::iter::once(((width, height), bgra))
             .chain(smaller)
-            .map(|((width, height), pixels)| render_image(width, height, pixels))
+            .map(|((width, height), pixels)| Level::new(width, height, pixels))
             .collect();
         let picture = Self { sizes };
         COUNT.fetch_add(1, Ordering::Relaxed);
@@ -51,41 +55,48 @@ impl Picture {
         Arc::new(picture)
     }
 
-    pub(crate) fn whole(&self) -> &Arc<gpui::RenderImage> {
-        &self.sizes[0]
+    fn size(&self) -> gpui::Size<gpui::DevicePixels> {
+        let whole = &self.sizes[0];
+        gpui::size(whole.width.into(), whole.height.into())
     }
 
-    /// What to draw where the picture is made to fit in `width` by `height` pixels of the screen.
+    /// What to draw where the picture is made to fit in `width` by `height` pixels of the screen:
+    /// one image, so the largest that needs no tiles if that is too much for one.
     pub(crate) fn fitting(&self, (width, height): (f32, f32)) -> &Arc<gpui::RenderImage> {
-        let size = self.whole().size(0);
+        let size = self.size();
         let (whole_width, whole_height) = (size.width.0 as f32, size.height.0 as f32);
         let ratio = (width / whole_width).min(height / whole_height);
-        &self.drawn_at(whole_width * ratio, whole_height * ratio)[0]
+        self.sizes[self.drawn_at(whole_width * ratio, whole_height * ratio)..]
+            .iter()
+            .find_map(Level::single)
+            .expect("the smallest size is one image")
     }
 
-    /// What to draw where the picture takes `width` by `height` pixels of the screen, and the
-    /// smaller ones after it.
-    fn drawn_at(&self, width: f32, height: f32) -> &[Arc<gpui::RenderImage>] {
+    /// Which of the sizes to draw where the picture takes `width` by `height` pixels of the screen.
+    fn drawn_at(&self, width: f32, height: f32) -> usize {
         // Places on the screen are rounded to its pixels.
-        let enough = |image: &Arc<gpui::RenderImage>| {
-            let size = image.size(0);
-            size.width.0 as f32 + 0.5 >= width && size.height.0 as f32 + 0.5 >= height
-        };
-        &self.sizes[self.sizes.iter().rposition(enough).unwrap_or(0)..]
+        let enough =
+            |size: &Level| size.width as f32 + 0.5 >= width && size.height as f32 + 0.5 >= height;
+        self.sizes.iter().rposition(enough).unwrap_or(0)
     }
 
     fn bytes(&self) -> u64 {
-        self.sizes
-            .iter()
-            .map(|image| image.as_bytes(0).map_or(0, <[u8]>::len) as u64)
-            .sum()
+        self.sizes.iter().map(Level::bytes).sum()
     }
 }
 
 impl Drop for Picture {
     fn drop(&mut self) {
         COUNT.fetch_sub(1, Ordering::Relaxed);
-        BYTES.fetch_sub(self.bytes(), Ordering::Relaxed);
+        let bytes = self.bytes();
+        BYTES.fetch_sub(bytes, Ordering::Relaxed);
+        // The last to let go is often the thread that draws. To give back the 250 MB of a large
+        // picture would hold it up for 30 ms. Its images end here all the same, as their textures
+        // go by that.
+        if bytes >= LARGE {
+            let images: Vec<_> = self.sizes.drain(..).flat_map(Level::into_images).collect();
+            std::thread::spawn(move || drop(images));
+        }
     }
 }
 
@@ -94,7 +105,7 @@ fn next_smaller((width, height): (u32, u32)) -> Option<(u32, u32)> {
     (width.max(height) > SMALLEST).then(|| (width.div_ceil(2), height.div_ceil(2)))
 }
 
-/// What a picture takes, with the smaller ones beside it.
+/// What a picture takes, with the smaller ones beside it. Tiles take a few percent more.
 fn bytes_with_smaller(width: u32, height: u32) -> u64 {
     std::iter::successors(Some((width, height)), |size| next_smaller(*size))
         .map(|(width, height)| image_decode::pixel_bytes(width, height))
@@ -148,23 +159,23 @@ pub(crate) fn element(
 ) -> gpui::AnyElement {
     use gpui::{px, IntoElement, Styled};
 
-    let size = picture.whole().size(0);
+    let size = picture.size();
     let (whole_width, whole_height) = (size.width.0 as f32, size.height.0 as f32);
     let canvas = gpui::canvas(
         |_bounds, _window, _cx| {},
         move |bounds, _prepaint, window, _cx| {
             let place = gpui::ObjectFit::Contain.get_bounds(bounds, size);
             let scale = window.scale_factor();
-            let images = picture.drawn_at(
+            let (larger, sizes) = picture.sizes.split_at(picture.drawn_at(
                 f32::from(place.size.width) * scale,
                 f32::from(place.size.height) * scale,
-            );
-            // It fails for one that is larger than this graphics card's textures can be.
-            let _drawn = images.iter().any(|image| {
-                window
-                    .paint_image(bounds, place, corners, image.clone(), 0, false)
-                    .is_ok()
-            });
+            ));
+            match sizes[0].single() {
+                Some(image) => {
+                    let _ = window.paint_image(bounds, place, corners, image.clone(), 0, false);
+                }
+                None => picture_tiles::paint(larger, sizes, place, corners, window),
+            }
         },
     );
     let sized = |scale: f32| (px(whole_width * scale), px(whole_height * scale));
@@ -258,7 +269,7 @@ mod tests {
     #[test]
     fn the_smallest_with_a_pixel_for_each_of_the_screens_is_drawn() {
         let picture = Picture::new(1_001, 1_001, vec![0; 1_001 * 1_001 * 4]);
-        let sizes: Vec<_> = picture.sizes.iter().map(|image| side(image)).collect();
+        let sizes: Vec<_> = picture.sizes.iter().map(|size| size.width).collect();
         assert_eq!(sizes, [1_001, 501, 251, 126]);
 
         for (drawn, expected) in [
@@ -269,14 +280,17 @@ mod tests {
             (20.0, 126),
         ] {
             assert_eq!(
-                side(&picture.drawn_at(drawn, drawn)[0]),
+                picture.sizes[picture.drawn_at(drawn, drawn)].width,
                 expected,
                 "at {drawn}"
             );
         }
-        assert_eq!(side(&picture.drawn_at(20.0, 400.0)[0]), 501);
+        assert_eq!(picture.sizes[picture.drawn_at(20.0, 400.0)].width, 501);
         // The preview of a drag, whose box isn't square.
         assert_eq!(side(picture.fitting((200.0, 300.0))), 251);
+        // In tiles at its full size, which a drag can't show.
+        let large = Picture::new(1_100, 10, vec![0; 1_100 * 10 * 4]);
+        assert_eq!(side(large.fitting((1_100.0, 10.0))), 550);
     }
 
     #[test]
@@ -302,7 +316,7 @@ mod tests {
         assert_eq!(held.bytes(), bytes_with_smaller(1_000, 1_000));
         drop(held);
         assert!(BYTES.load(Ordering::Relaxed) >= before + 5_000_000);
-        assert_eq!(side(shown.whole()), 1_000);
+        assert_eq!(shown.sizes[0].width, 1_000);
         drop(shown);
         assert!(BYTES.load(Ordering::Relaxed) < before + 5_000_000);
     }

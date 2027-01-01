@@ -51,17 +51,25 @@ defmodule Hob.Window.Tree do
   defp colour_borders(%{type: type, attrs: attrs, children: children} = element) do
     children = Enum.map(children, &colour_borders/1)
 
-    if colourless_border?(attrs[:style]) and not control?(type),
-      do: %{element | attrs: Map.update!(attrs, :style, &(@border ++ &1)), children: children},
-      else: %{element | children: children}
+    if attrs[:style] == nil or control?(type),
+      do: %{element | children: children},
+      else: %{element | attrs: Map.update!(attrs, :style, &colour_border/1), children: children}
   end
 
   defp colour_borders(text), do: text
 
-  defp colourless_border?(nil), do: false
+  # The style for a dark app stands in the other one, and is a whole one.
+  defp colour_border(style) do
+    style =
+      case List.last(style) do
+        {:dark, dark} -> List.keyreplace(style, :dark, 0, {:dark, colour_border(dark)})
+        _light_only -> style
+      end
 
-  defp colourless_border?(style),
-    do: Enum.any?(style, &border?/1) and not Keyword.has_key?(style, :border_color)
+    if Enum.any?(style, &border?/1) and not Keyword.has_key?(style, :border_color),
+      do: @border ++ style,
+      else: style
+  end
 
   defp control?(type), do: type |> Atom.to_string() |> String.starts_with?("ui_")
 

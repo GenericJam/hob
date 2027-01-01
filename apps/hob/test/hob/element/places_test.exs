@@ -77,6 +77,11 @@ defmodule Hob.Element.PlacesTest do
              "PlacesTest.maybe/1, line"
   end
 
+  test "one that scrolls only in the dark has a place too" do
+    assigns = %{}
+    assert [_place] = places(Element.to_payload(~HOB(<div class="dark:overflow-y-auto" />)))
+  end
+
   test "a class that only the caller knows leaves no place, and the log asks for an id" do
     assigns = %{class: "overflow-y-auto"}
 

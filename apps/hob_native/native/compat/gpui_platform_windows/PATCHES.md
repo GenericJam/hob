@@ -1,4 +1,4 @@
-# gpui_platform_windows (copy)
+# gpui_platform_windows (patched copy)
 
 The published crate `gpui_platform_windows` 0.3.0 from crates.io, substituted through
 `[patch.crates-io]`. Apache-2.0, as upstream. Every change carries a `HOB PATCH:` comment;
@@ -6,6 +6,9 @@ The published crate `gpui_platform_windows` 0.3.0 from crates.io, substituted th
 
 ## Patches
 
+- **`path_dialog`** (`src/platform.rs`): the dialogs for files, as the patch to `gpui` describes them.
+  Upstream's owner is the window that is active just then; here it is the one that asks. Tried by
+  hand on Windows 11.
 - **A window is created on its display** (`src/window.rs`, `opening_bounds`): at the place and in the
   size it opens with. Upstream creates it at `CW_USEDEFAULT`, mostly on the primary display, and moves
   it. If the two displays have different scales, Windows sends `WM_DPICHANGED` on the way with a size

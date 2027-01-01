@@ -51,9 +51,9 @@ defmodule Hob.Tailwind.UnknownClass do
   @doc "The message, a sentence or two."
   @spec message(String.t()) :: String.t()
   def message(class) do
-    case String.split(class, ":", parts: 2) do
-      [variant, inner] -> variant(class, variant, inner)
-      [_plain] -> say(class, hint(class))
+    case without(class, "disabled") do
+      nil -> say(class, reason(class))
+      plain -> disabled(class, plain)
     end
   end
 
@@ -61,21 +61,57 @@ defmodule Hob.Tailwind.UnknownClass do
   defp say(class, {:meant, nearest}), do: "hob has no class #{class}; did you mean #{nearest}?"
   defp say(class, hint), do: "hob has no class #{class}: #{hint}"
 
-  # ── States ────────────────────────────────────────────────────────────────
+  # The class without this variant, or nil if it has none. `dark:` stands before or after a state.
+  defp without(class, variant) do
+    {variants, plain} = class |> String.split(":") |> Enum.split(-1)
+    if variant in variants, do: Enum.join(List.delete(variants, variant) ++ plain, ":")
+  end
 
-  defp variant(class, "disabled", inner) do
+  defp reason(class) do
+    case {without(class, "dark"), String.split(class, ":", parts: 2)} do
+      {nil, [variant, inner]} -> state(variant, inner)
+      {nil, [_plain]} -> hint(class)
+      {plain, _parts} -> dark(plain)
+    end
+  end
+
+  # ── Variants ──────────────────────────────────────────────────────────────
+
+  defp disabled(class, inner) do
     if Tailwind.normalize(inner).unknown == [],
       do: say(class, ~s(write class={[@disabled && "#{inner}"]})),
       else: message(inner)
   end
 
-  defp variant(class, variant, inner) do
+  defp dark(""), do: nil
+
+  defp dark(plain) do
+    cond do
+      Tailwind.normalize(plain).unknown != [] ->
+        dark_reason(reason(plain))
+
+      plain =~ ~r/\Agroup(\/|\z)/ ->
+        ~s(an element is a group in both modes: write class="#{plain}")
+
+      # Known alone, so it is a second group for its state.
+      plain =~ ":" and without(plain, "dark") == nil ->
+        paints()
+
+      true ->
+        {:meant, plain}
+    end
+  end
+
+  defp dark_reason({:meant, nearest}), do: {:meant, "dark:" <> nearest}
+  defp dark_reason(hint), do: hint
+
+  defp state(variant, inner) do
     with %{unknown: [^inner]} <- Tailwind.normalize(inner),
          {:meant, nearest} <- hint(inner),
          %{unknown: []} <- Tailwind.normalize("#{variant}:#{nearest}") do
-      say(class, {:meant, "#{variant}:#{nearest}"})
+      {:meant, "#{variant}:#{nearest}"}
     else
-      _the_variant_itself -> say(class, paints())
+      _the_variant_itself -> paints()
     end
   end
 

@@ -42,6 +42,21 @@ defmodule Hob.Window.TreeTest do
     refute colour.(~HOB(<div />))
   end
 
+  test "in the light and in the dark each by itself, and `dark` stays the last" do
+    styles = fn class ->
+      assigns = %{class: class}
+      style = Tree.encode(~HOB(<div class={@class} />)).attrs.style
+      assert {:dark, dark} = List.last(style)
+      {style[:border_color], dark[:border_color]}
+    end
+
+    themed = [:theme, :border, 100]
+    assert styles.("border dark:bg-black") == {themed, themed}
+    assert styles.("dark:border") == {nil, themed}
+    assert {^themed, red} = styles.("border dark:border-red-500")
+    assert {^red, ^red} = styles.("border border-red-500 dark:p-2")
+  end
+
   test "an event no window hears of is refused, however deep it is" do
     refused = [
       {[type: :div, attrs: ["phx-hit-test": "moved"]],

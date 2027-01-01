@@ -167,19 +167,25 @@ defmodule Hob.Windows.ClassesE2ETest do
     tree = ~HOB"""
     <div class="flex items-start gap-4 w-full h-full p-4 bg-background">
       <div id="line"><div class="w-[40px] h-[40px] border-b-4" /></div>
+      <div id="both"><div class="w-[40px] h-[40px] border-b-4 dark:bg-red-500" /></div>
+      <div id="only"><div class="w-[40px] h-[40px] dark:border-b-4" /></div>
       <div id="named" class="w-[40px] h-[40px] bg-border" />
+      <div id="behind" class="w-[40px] h-[40px]" />
     </div>
     """
 
     :ok = Hob.Windows.set_appearance(windows, :light)
     {:ok, id, _process} = open(windows, :themed, Shows, %{tree: tree})
-    light = bottom(id, "line")
-    assert light == bottom(id, "named")
-    refute light == hd(hd(box(id, "line")))
+    light = bottom(id, "named")
+    assert {bottom(id, "line"), bottom(id, "both")} == {light, light}
+    assert bottom(id, "only") == bottom(id, "behind")
+    refute light == bottom(id, "behind")
 
     :ok = Hob.Windows.set_appearance(windows, :dark)
     assert eventually(fn -> bottom(id, "named") != light end)
-    assert bottom(id, "line") == bottom(id, "named")
+    dark = bottom(id, "named")
+    assert {bottom(id, "line"), bottom(id, "both"), bottom(id, "only")} == {dark, dark, dark}
+    refute dark == bottom(id, "behind")
   end
 
   # The pixel in the middle of the lowest row.
