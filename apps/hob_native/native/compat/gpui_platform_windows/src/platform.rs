@@ -871,6 +871,26 @@ impl Platform for WindowsPlatform {
         })
     }
 
+    // HOB PATCH: with an answer.
+    fn open_external(
+        &self,
+        target: gpui::ExternalTarget,
+        _parent: Option<AnyWindowHandle>,
+    ) -> Receiver<Result<()>> {
+        let (sender, receiver) = futures::channel::oneshot::channel();
+        self.background_executor()
+            .spawn(async move {
+                let answer = match target {
+                    gpui::ExternalTarget::Url(url) => open_target(&url),
+                    gpui::ExternalTarget::File(path) => open_target(&path),
+                    gpui::ExternalTarget::Show(path) => open_target_in_explorer(&path),
+                };
+                sender.send(answer).ok();
+            })
+            .detach();
+        receiver
+    }
+
     fn can_select_mixed_files_and_dirs(&self) -> bool {
         // The FOS_PICKFOLDERS flag toggles between "only files" and "only folders".
         false

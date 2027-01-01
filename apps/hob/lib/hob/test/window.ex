@@ -557,6 +557,21 @@ defmodule Hob.Test.Window do
   def announced(window), do: info!(window).announced
 
   @doc false
+  @spec opened(t()) :: [{Hob.Window.External.kind(), binary()}]
+  def opened(window) do
+    # A file is looked at beside the window.
+    await(window, "a file wasn't checked", &(&1.checking == 0), @timeout)
+    info!(window).opened
+  end
+
+  @doc false
+  @spec fail_open(t(), term(), String.t()) :: t()
+  def fail_open(window, tag, reason) do
+    perform!(window, {:fail_open, tag, reason})
+    window
+  end
+
+  @doc false
   @spec answer_dialog(t(), term(), term()) :: t()
   def answer_dialog(window, tag, answer) do
     %{dialogs: dialogs} = info!(window)
@@ -708,6 +723,7 @@ defmodule Hob.Test.Window do
   defp describe_input({:answer, {kind, tag, _options}, _answer}),
     do: "the answer to #{kind} #{inspect(tag)}"
 
+  defp describe_input({:fail_open, _tag, _reason}), do: "what it was doing before"
   defp describe_input({:message, message}), do: "the message #{inspect(message)}"
 
   defp event({:masked, {kind, tag, _typed}}), do: {kind, tag, "[masked]"}

@@ -964,6 +964,31 @@ impl Platform for LinuxPlatform {
         receiver
     }
 
+    // HOB PATCH: `open_external.rs`.
+    #[cfg(any(feature = "wayland", feature = "x11"))]
+    fn open_external(
+        &self,
+        target: gpui::ExternalTarget,
+        parent: Option<AnyWindowHandle>,
+    ) -> oneshot::Receiver<Result<()>> {
+        let (sender, receiver) = oneshot::channel();
+        let connection = self.connection.borrow();
+        let parent = parent.map(|parent| connection.window_identifier_of(parent));
+        let environment = connection.graphical_environment();
+        self.foreground_executor()
+            .spawn(async move {
+                let parent = match parent {
+                    Some(parent) => parent.await,
+                    None => None,
+                };
+                sender
+                    .send(super::open_external::open(target, parent, environment).await)
+                    .ok();
+            })
+            .detach();
+        receiver
+    }
+
     fn can_select_mixed_files_and_dirs(&self) -> bool {
         // org.freedesktop.portal.FileChooser only supports "pick files" and "pick directories".
         false

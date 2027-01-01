@@ -484,6 +484,23 @@ pub(crate) fn window_process_ask_for_paths_impl<'a>(
     Ok(atoms::ok().encode(env))
 }
 
+/// Has the system open a link or a file, or show one. The answer is an event.
+pub(crate) fn window_process_open_external_impl<'a>(
+    env: Env<'a>,
+    window_id: u64,
+    request: Term<'a>,
+) -> NifResult<Term<'a>> {
+    let asked = request.decode::<crate::external::Request>()?.asked()?;
+    let window = own(env, window_id)?;
+    window.command(WindowCommand::OpenExternal {
+        runtime_id: window.runtime.id,
+        window_id,
+        asker: env.pid(),
+        asked,
+    })?;
+    Ok(atoms::ok().encode(env))
+}
+
 /// Has screen readers say a text (`crate::announce`).
 pub(crate) fn window_process_announce_impl(
     env: Env,

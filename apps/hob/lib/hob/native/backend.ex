@@ -348,6 +348,11 @@ defmodule Hob.Native.Backend do
   def window_process_ask_for_paths(window_id, request),
     do: call(:window_process_ask_for_paths, [window_id, request])
 
+  @doc "Has the system open something, or show it, for a window that has a process."
+  @spec window_process_open_external(Hob.Native.window_id(), map()) :: :ok | {:error, term()}
+  def window_process_open_external(window_id, request),
+    do: call(:window_process_open_external, [window_id, request])
+
   @doc "Has screen readers say `text`, for the calling process's window."
   def window_process_announce(window_id, text, assertive),
     do: call(:window_process_announce, [window_id, text, assertive])

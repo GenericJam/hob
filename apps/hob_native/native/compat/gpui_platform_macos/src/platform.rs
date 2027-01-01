@@ -1096,6 +1096,40 @@ impl Platform for MacPlatform {
         done_rx
     }
 
+    // HOB PATCH: with an answer, and a file by NSWorkspace instead of the command `open`.
+    fn open_external(
+        &self,
+        target: gpui::ExternalTarget,
+        _parent: Option<AnyWindowHandle>,
+    ) -> oneshot::Receiver<Result<()>> {
+        let (sender, receiver) = oneshot::channel();
+        self.foreground_executor()
+            .spawn(async move {
+                let workspace = NSWorkspace::sharedWorkspace();
+                let (url, shows) = match &target {
+                    gpui::ExternalTarget::Url(url) => {
+                        (NSURL::URLWithString(&NSString::from_str(url)), false)
+                    }
+                    gpui::ExternalTarget::File(path) => (NSURL::from_file_path(path), false),
+                    gpui::ExternalTarget::Show(path) => (NSURL::from_file_path(path), true),
+                };
+                let answer = match url {
+                    None => Err(anyhow!("macOS can't make an address of it")),
+                    Some(url) if shows => {
+                        workspace.activateFileViewerSelectingURLs(&NSArray::from_retained_slice(&[
+                            url,
+                        ]));
+                        Ok(())
+                    }
+                    Some(url) if workspace.openURL(&url) => Ok(()),
+                    Some(_) => Err(anyhow!("macOS has no program that opens it")),
+                };
+                sender.send(answer).ok();
+            })
+            .detach();
+        receiver
+    }
+
     fn can_select_mixed_files_and_dirs(&self) -> bool {
         true
     }

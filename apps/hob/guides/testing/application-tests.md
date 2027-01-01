@@ -113,6 +113,8 @@ is missing. `Hob.Test.Native` stands there, so nothing native is built or loaded
 | `close_window(window)` | The close button: `:closed`, or `:open` if `handle_close/1` refused |
 | `focused(window)` | The element `focus/2` gave the focus |
 | `answer_dialog(window, tag, {:ok, paths})` | What the user does in the dialog of `open_files/3`, `open_folders/3` or `save_file/3`; also `:cancelled` |
+| `opened(window)` | What `open_url/3`, `open_file/3` and `show_file/3` handed to the system, as `{:open_url, url}`. In a test nothing opens |
+| `fail_open(window, tag, "no program")` | Has the system fail at the next one with that tag |
 | `announced(window)` | What `announce/3` had screen readers say |
 | `quit_app(window)` | Quit in the menus: `:quit`, or `:open` if a window refused; with `by: :system` the end of the session |
 | `window!(window, name)` | Another window of the app, such as one a click has opened |

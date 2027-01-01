@@ -24,14 +24,22 @@ pub(super) async fn show(
     dialog: PathDialog,
     parent: Option<WindowIdentifier>,
 ) -> Result<Option<Vec<PathBuf>>> {
+    match unless_portal_dies(ask(dialog, parent)).await {
+        Some(answer) => paths(answer),
+        None => bail!("the desktop's dialog has died"),
+    }
+}
+
+/// What the portal answers to `ask`, or `None` if it dies first: then no answer would ever come.
+pub(super) async fn unless_portal_dies<T>(ask: impl Future<Output = T>) -> Option<T> {
     // Before asking, so that a portal that dies at once isn't missed.
     let dies = pin!(portal_dies().await);
-    let asked = pin!(ask(dialog, parent));
+    let asked = pin!(ask);
     match select(asked, dies).await {
-        Either::Left((answer, _)) => paths(answer),
-        Either::Right((Ok(()), _)) => bail!("the desktop's dialog has died"),
+        Either::Left((answer, _)) => Some(answer),
+        Either::Right((Ok(()), _)) => None,
         // It can't be watched, so only the answer is left to wait for.
-        Either::Right((Err(_), asked)) => paths(asked.await),
+        Either::Right((Err(_), asked)) => Some(asked.await),
     }
 }
 

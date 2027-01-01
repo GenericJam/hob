@@ -46,6 +46,7 @@ defmodule Hob.Native.GPUI do
   require Logger
 
   alias Hob.Element.RefusedError
+  alias Hob.Event.Tag
   alias Hob.Native.AppIdentity
   alias Hob.Native.Backend
   alias Hob.Native.Controls
@@ -136,6 +137,12 @@ defmodule Hob.Native.GPUI do
   @impl Hob.Native
   def ask_for_paths(window_id, kind, tag, options),
     do: Backend.window_process_ask_for_paths(window_id, Paths.to_payload(kind, tag, options))
+
+  @impl Hob.Native
+  def open_external(window_id, kind, tag, target) do
+    request = %{kind: kind, tag: Tag.encode(kind, tag), target: target}
+    Backend.window_process_open_external(window_id, request)
+  end
 
   @impl Hob.Native
   def announce(window_id, text, politeness),

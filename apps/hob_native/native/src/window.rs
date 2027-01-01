@@ -636,6 +636,8 @@ pub(crate) struct ElixirRoot {
     /// tell.
     on_its_way: bool,
     observe_commands: bool,
+    /// Of a dialog's content: the root the dialog is in.
+    around: Option<gpui::WeakEntity<ElixirRoot>>,
     #[cfg(feature = "components")]
     dialog_focus: Option<gpui::FocusHandle>,
     #[cfg(feature = "components")]
@@ -689,6 +691,7 @@ impl ElixirRoot {
             theme_subscription: None,
             on_its_way,
             observe_commands: true,
+            around: None,
             #[cfg(feature = "components")]
             dialog_focus: None,
             #[cfg(feature = "components")]
@@ -892,6 +895,13 @@ impl ElixirRoot {
         root.dialog_focus = Some(focus);
         root.dialog_key_handler = Some(key_handler);
         root
+    }
+
+    /// Names the root a dialog is in.
+    #[cfg(feature = "components")]
+    pub(crate) fn inside(mut self, around: gpui::WeakEntity<ElixirRoot>) -> Self {
+        self.around = Some(around);
+        self
     }
 
     /// The inspector layer this root records into: `CONTENT_LAYER` (0) or its dialog layer.
@@ -1272,13 +1282,23 @@ impl ElixirRoot {
         }));
     }
 
-    /// Whether the app has asked for a key that is on its way to what has the focus (`asked_for`).
+    /// Whether the app has asked for a key that is on its way to what has the focus (`asked_for`). `root`:
+    /// in which that is.
     pub(crate) fn asks_for(
-        &self,
+        mut root: gpui::Entity<Self>,
         event: &gpui::KeyDownEvent,
         window: &mut gpui::Window,
         cx: &mut gpui::App,
     ) -> bool {
+        // What is in a dialog has a root of its own. The shortcuts are the window's.
+        while let Some(around) = root
+            .read(cx)
+            .around
+            .as_ref()
+            .and_then(|root| root.upgrade())
+        {
+            root = around;
+        }
         let event = gpui::KeystrokeEvent {
             keystroke: event.keystroke.clone(),
             input_preference: if event.prefer_character_input {
@@ -1291,8 +1311,9 @@ impl ElixirRoot {
             context_stack: window.context_stack(),
             is_held: event.is_held,
         };
-        let editing = self.editable_input_focused(window, cx);
-        asked_for(&self.window_state, &event, editing, window, cx).is_some()
+        let window_state = root.read(cx).window_state.clone();
+        let editing = root.read(cx).editable_input_focused(window, cx);
+        asked_for(&window_state, &event, editing, window, cx).is_some()
     }
 }
 
@@ -1928,6 +1949,13 @@ pub(crate) enum WindowCommand {
         window_id: u64,
         id: String,
     },
+    /// Has the system open something for a window that has a process (`crate::external`).
+    OpenExternal {
+        runtime_id: u64,
+        window_id: u64,
+        asker: rustler::LocalPid,
+        asked: crate::external::Asked,
+    },
     /// Shows a dialog for files for a window that has a process (`crate::file_dialogs`).
     AskForPaths {
         runtime_id: u64,
@@ -2507,6 +2535,18 @@ fn handle_window_command(
                 let _ = window.handle.update(cx, |_root, window, _cx| {
                     focus_once_drawn(window, runtime, window_id, id, FRAMES_FOR_FOCUS)
                 });
+            }
+        }
+        WindowCommand::OpenExternal {
+            runtime_id,
+            window_id,
+            asker,
+            asked,
+        } => {
+            if let Some(window) = windows.get(&(runtime_id, window_id)) {
+                let runtime = window.runtime.clone();
+                let parent = window.handle.into();
+                crate::external::open(asked, parent, window_id, asker, runtime, cx);
             }
         }
         WindowCommand::Question {

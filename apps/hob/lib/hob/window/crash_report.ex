@@ -53,6 +53,9 @@ defmodule Hob.Window.CrashReport do
                  :open_files,
                  :open_folders,
                  :save_file,
+                 :open_url,
+                 :open_file,
+                 :show_file,
                  :window,
                  :appearance,
                  :ui_scale

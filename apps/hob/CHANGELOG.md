@@ -4,6 +4,11 @@
 
 ### Added
 
+- `open_url/3`, `open_file/3` and `show_file/3` in a `Hob.Window` open a link or a file in the program the
+  system has for it, and show a file in the file manager. With `tag: :export` the answer comes as
+  `{:open_file, :export, :ok | {:error, reason}}`. Only `https`, `http` and `mailto` are opened unless the
+  app names more, and no programs without `programs: true`. `Hob.Test` has `opened/1` and `fail_open/3`.
+  (#169)
 - In a test an element is named by keywords, in every helper the same: `click(window, text: "Save")`,
   `change(window, [id: "name"], "Ada")`, `text(window, id: "status")`. `text:` is a part of what it says, or a
   regex. If several fit or none does, the message lists those there are. New is

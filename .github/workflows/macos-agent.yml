@@ -326,6 +326,48 @@ jobs:
           check "the name is heard after that ($(heard))" '[[ "$(heard)" == *save_file*:ok*taken.txt* ]]'
           check "hob writes nothing itself" '[ "$(cat "$DIALOG_DIR/taken.txt")" = kept ]'
           exit $failed
+      - name: Opening files
+        if: success() || failure()
+        run: |
+          set -uo pipefail
+          mkdir -p artifacts
+          export OPEN_DIR="$HOME/hob-open"
+          mkdir -p "$OPEN_DIR"
+          echo text > "$OPEN_DIR/hob note.txt"
+          echo text > "$OPEN_DIR/a.hobunknown"
+          printf '#!/bin/sh\ntouch "%s/ran"\n' "$OPEN_DIR" > "$OPEN_DIR/run.command"
+          chmod +x "$OPEN_DIR/run.command"
+          HOB_INSPECT=1 mix run --no-halt .github/scripts/macos_open.exs > artifacts/open.log 2>&1 &
+          app=$!
+          trap 'kill $app 2> /dev/null || true; cat artifacts/open.log' EXIT
+
+          press() { mix hob.inspect activate --window opens; sleep 2; osascript -e "tell application \"System Events\" to keystroke \"$1\" using command down"; sleep 6; }
+          picture() { screencapture -x "artifacts/$1.png" || echo "no picture $1"; }
+          heard() { mix hob.inspect aria_snapshot --window opens 2>&1 | grep -o 'Heard: .*' | head -1; }
+          names() { osascript -e "tell application \"System Events\" to get name of every window of process \"$1\"" 2>&1; }
+          failed=0
+          check() { if eval "$2"; then echo "OK   $1"; else echo "FAIL $1"; failed=1; fi; }
+
+          for _ in $(seq 1 90); do
+            if mix hob.inspect windows > /dev/null 2>&1; then break; fi
+            sleep 2
+          done
+
+          press r
+          check "a program is refused ($(heard))" '[[ "$(heard)" == *:error,*:program* ]]'
+          check "and doesn't run" '[ ! -e "$OPEN_DIR/ran" ]'
+          press o
+          picture open-file
+          check "the text is taken ($(heard))" '[[ "$(heard)" == *open_file*note.txt*:ok* ]]'
+          check "TextEdit has it ($(names TextEdit))" '[[ "$(names TextEdit)" == *"hob note"* ]]'
+          press e
+          picture open-show
+          check "showing is taken ($(heard))" '[[ "$(heard)" == *show_file*:ok* ]]'
+          check "the Finder has the folder ($(names Finder))" '[[ "$(names Finder)" == *hob-open* ]]'
+          press u
+          picture open-unknown
+          echo "a file no program opens: $(heard)"
+          exit $failed
       - name: What the app said
         if: always()
         run: cat artifacts/app.log || true
