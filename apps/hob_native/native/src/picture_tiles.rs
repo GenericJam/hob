@@ -213,12 +213,21 @@ impl Axis {
         // Both need one pixel beyond it, as GPUI mixes neighbours.
         (1..AROUND)
             .flat_map(|away| [pixel - away, pixel + away])
-            .fold(pixel, |best, pixel| if off(pixel) + 1e-6 < off(best) { pixel } else { best })
+            .fold(pixel, |best, pixel| {
+                if off(pixel) + 1e-6 < off(best) {
+                    pixel
+                } else {
+                    best
+                }
+            })
     }
 
     /// The pixels of the screen on which the tile of `span` is. Each is of one tile.
     fn shown(self, span: Span) -> Side {
-        Side { from: self.at(self.seam(span.from)), to: self.at(self.seam(span.to)) }
+        Side {
+            from: self.at(self.seam(span.from)),
+            to: self.at(self.seam(span.to)),
+        }
     }
 }
 
@@ -588,7 +597,10 @@ mod tests {
     fn tiles_meet_where_the_picture_is_on_a_whole_pixel_of_the_screen() {
         let length = 3_000;
         let seams = |wide: u32| {
-            let place = Side { from: -300.0, to: -300.0 + f64::from(wide) };
+            let place = Side {
+                from: -300.0,
+                to: -300.0 + f64::from(wide),
+            };
             let axis = Axis { place, length };
             assert_eq!((axis.seam(0), axis.seam(length)), (0, length));
             let inner = spans(length).into_iter().skip(1);

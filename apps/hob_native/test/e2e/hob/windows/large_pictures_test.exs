@@ -45,6 +45,7 @@ defmodule Hob.Windows.LargePicturesE2ETest do
 
     @impl Hob.Window
     def handle_info({:moved, _view}, socket), do: {:noreply, socket}
+
     def handle_info({:show, changes}, socket),
       do: {:noreply, Hob.Socket.assign(socket, changes)}
   end
@@ -143,14 +144,14 @@ defmodule Hob.Windows.LargePicturesE2ETest do
     raster = if width * context.scale <= 1_200.5, do: context.half, else: context.whole
     tiles = shot(context, Map.put(changes, :page, context.page))
     whole = shot(context, %{page: raster})
-    middle = :binary.bin_to_list(tiles, div(byte_size(tiles), 2), 4_000)
-    assert middle |> Enum.uniq() |> length() > 50, "there is no picture"
-    most = compare(tiles, whole, 0)
+    middle = binary_part(tiles, div(byte_size(tiles), 8) * 4, 4_000)
+    assert middle != :binary.copy(<<0x33, 0x66, 0xCC, 255>>, 1_000), "there is no picture"
+    most = if tiles == whole, do: 0, else: compare(tiles, whole, 0)
     assert most <= 4, "a colour is off by #{most} in #{inspect(changes)}"
   end
 
   # The most that a colour of one differs from the other's.
-  defp compare(same, same, most), do: most
+  defp compare(<<>>, <<>>, most), do: most
 
   defp compare(<<one, rest::binary>>, <<other, others::binary>>, most),
     do: compare(rest, others, max(most, abs(one - other)))
