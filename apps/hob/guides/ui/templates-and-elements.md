@@ -115,6 +115,8 @@ nested. That goes for every element, control and slot that takes a class:
   The attributes that name an id take either as well: `selected`, `reveal`, `expanded` of an accordion,
   `parent_id`, `scroll_to`, `drag_id`, `selected_column` and `sort_column`.
 - Attributes can't be spread (`<div {@rest}>`); it is a compile error.
+- Braces are counted in `{...}`, also those inside a string. A single one is written as `\x7B` or `\x7D`:
+  `title={"\x7B"}` for `{`. As an attribute in quotes it can stand as it is: `title="{"`.
 
 ## Text between the tags
 
@@ -216,8 +218,8 @@ instead of `{expr}`, a repeated directive, and any other `:`-attribute.
 
 ## Tags and components
 
-Lowercase tags are renderer primitives such as `div`, `text`, `input`, and
-`img`. Native components are always called through `Hob.UI` or
+Lowercase tags are renderer primitives such as `div`, `text`, `scroll`, and
+`img`. They aren't those of HTML: for `<p>`, `<h1>` or `<input>` the compile error says what to write. Native components are always called through `Hob.UI` or
 `Hob.UI.Overlay`; internal tags such as `<ui_button>` are rejected at template
 compile time instead of bypassing their public builder contracts. Duplicate
 attributes and unknown tags are also compile errors.
@@ -227,6 +229,17 @@ not, or an imported one. So `<.button>` works after `import Hob.UI`, and `<.dial
 `import Hob.UI.Overlay`. When there is no such function, the compile error says which module has
 one. If the module defines a function that it also imports, Elixir refuses the call; leave it out
 of the import (`import Hob.UI, except: [button: 1]`).
+
+A component gets its attributes as they are written, and hands them on where it wants to. A class can be
+added to its own, and an attribute that nobody has to give is read with `assigns[:class]`:
+
+```elixir
+def card(assigns) do
+  ~HOB"""
+  <div class={["rounded-md p-4", assigns[:class]]}>{@children}</div>
+  """
+end
+```
 
 A control that shows its label takes it from between the tags as well:
 `<UI.button id="add">Add {@count} rows</UI.button>` is `label={"Add #{@count} rows"}`, for screen

@@ -5157,7 +5157,8 @@ impl<M: InputModeKind> InputBaseState<M> {
         });
     }
 
-    pub(super) fn cancel_mouse_gesture(&mut self, cx: &mut Context<Self>) {
+    // HOB PATCH: public. A `<text_surface>` ends a drag when it gets another document.
+    pub fn cancel_mouse_gesture(&mut self, cx: &mut Context<Self>) {
         let was_dragging = self.selecting || self.column_select_start.is_some();
         self.selecting = false;
         self.column_select_start = None;

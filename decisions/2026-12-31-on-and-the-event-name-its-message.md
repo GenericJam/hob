@@ -39,4 +39,5 @@ Turned down:
 - A new kind of event is one line in `Hob.Event.Tag`, once the native side sends it. A test names those
   that are still missing.
 - An event's string is longer than a name, and can't be read. Tools have to decode it.
-- `phx-toggle="fold"` works in a window too, and arrives as `{:toggle, "fold", id}`.
+- `phx-toggle="fold"` worked in a window too, and arrived as `{:toggle, "fold", id}`. It is refused now: see
+  `2026-12-31-the-compiler-says-what-to-write.md`.

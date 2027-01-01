@@ -38,7 +38,8 @@
 - `Hob.Test` has `press_shortcut/2`, `focused/1` and `quit_app/2` for a `Hob.Window`, and `Hob.Inspector.menus/2` and
   `menu/3` take its menus. (#65)
 - `Hob.Picture`: a picture as a value, for `img` in a `Hob.Window`. Any process makes one, any window
-  shows it, and it is freed when nobody holds or shows it. (#64)
+  shows it, and it is freed when nobody holds or shows it. (#64) A large one is drawn in tiles, a few
+  each frame, so no window waits for it. (#107)
 - The windows of `Hob.Windows` are drawn at the text size the user has set for all apps, and follow it.
   `Hob.Windows.set_ui_scale/2` and the option `:ui_scale` give an app a setting of its own. (#64)
 - `Hob.Stream.open/2`: a stream for the windows of `Hob.Windows`. (#64)
@@ -79,6 +80,23 @@
   `children=` on a control (put `{@children}` between the tags), `text=` on a tooltip, and on a slot any name
   but `id`, `class`, `style`, and `value`, `disabled` and `checked` of a menu's `<:item>`.
 - A package with controls of its own gets the same: `Hob.Template.Control`. (#83)
+- **What an app may notice:** in a `Hob.Window` an event has one name, `on_click={tag}`. `phx-click="save"` is a
+  compile error there, on lowercase tags and controls, and so is `on_click` in a `Hob.View`. Both say what to
+  write. `phx-click` worked in a window, and arrived as `{:click, "save", info}`. A function component of
+  another module may be drawn by both, so there it is refused when it is drawn. If one stands in a window's
+  module and a view draws it, or the other way round, put it into a module of its own. (#83)
+- `<.card class="p-4" />` gives your component `@class`, as `class={"p-4"}` did, also on a slot. It was turned into
+  `@style`, so `@class` raised, or was lost if the component gave it a default. What a template writes now
+  reaches a function component as it is. `children=` on one is a compile error: what stands between the tags
+  always took its place. (#83)
+- A tag of HTML that hob doesn't have is refused with what to write in its place (`<p>`, `<h1>`, `<input>`,
+  `<a>`, `<form>` and others), and with the tags there are. (#83)
+- A class that stands in a template and that hob doesn't know is a warning of the compiler, at its line:
+  `hob has no class space-y-2: the parent sets the space between its children, with class="flex gap-2"`. Each text in a
+  list or a condition is looked at, on lowercase tags and controls. On your own component `class` may be
+  anything. A class that is only known when the window is drawn is logged as
+  before, in the same words. `config :hob, :unknown_classes` can be `:keep` or `:error` for both, and holds
+  for the packages you use too. (#83)
 - The README and the guide "Your first application" begin with a `Hob.Window`. `Hob.Application` and
   `Hob.View` are described after it. (#83)
 - The guides about templates, forms, collections, files and text show a `Hob.Window`. What is different in a
