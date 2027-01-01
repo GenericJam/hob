@@ -1,20 +1,16 @@
 defmodule Hob.TestSupport.FakeTool do
   @moduledoc "Stands in for a system tool (`objdump`, `dumpbin`) in a test, on every system."
 
-  import ExUnit.Callbacks, only: [on_exit: 1]
-
   @doc """
-  Writes a program called `name` and returns its path; it is removed after the test.
+  Writes a program called `name` into a folder of its own in `tmp`, the test's `:tmp_dir`, and returns
+  its path.
 
   It prints `output`, or, for a map, the text under its first argument.
   """
-  @spec create!(String.t(), String.t() | %{String.t() => String.t()}) :: Path.t()
-  def create!(name, output) do
-    directory =
-      Path.join(System.tmp_dir!(), "hob-fake-#{name}-#{System.unique_integer([:positive])}")
-
-    File.mkdir_p!(directory)
-    on_exit(fn -> File.rm_rf!(directory) end)
+  @spec create!(Path.t(), String.t(), String.t() | %{String.t() => String.t()}) :: Path.t()
+  def create!(tmp, name, output) do
+    directory = Path.join(tmp, "#{name}-#{System.unique_integer([:positive])}")
+    File.mkdir!(directory)
     write!(directory, name, output)
   end
 

@@ -8,9 +8,11 @@ defmodule Hob.Surface.OSProcessTest do
 
   # Never run on Windows: it runs `sleep` and signals processes.
   @moduletag :unix
+  @moduletag :tmp_dir
 
-  test "a program whose owner ends right after the start ends too, before it has a group as well" do
-    tmp = tmp_dir()
+  test "a program whose owner ends right after the start ends too, before it has a group as well",
+       %{tmp_dir: tmp} do
+    tmp = quoted_tmp_dir(tmp)
     # An argument nobody else has: these processes are ours.
     mark = "1000.#{System.os_time(:nanosecond)}"
 
@@ -31,8 +33,9 @@ defmodule Hob.Surface.OSProcessTest do
     assert left(fn -> File.ls!(tmp) end, 100) == []
   end
 
-  test "a directory that was there already isn't used, and what is in it stays" do
-    tmp = tmp_dir()
+  test "a directory that was there already isn't used, and what is in it stays",
+       %{tmp_dir: tmp} do
+    tmp = quoted_tmp_dir(tmp)
     # Whatever the name is, there is one: this `mkdir` makes it a moment earlier.
     bin = Path.join(tmp, "bin")
     File.mkdir!(bin)
@@ -51,10 +54,9 @@ defmodule Hob.Surface.OSProcessTest do
   end
 
   # With a name that a shell script has to quote.
-  defp tmp_dir do
-    dir = Path.join(System.tmp_dir!(), ~s(it's "$HOME" * #{System.unique_integer([:positive])}))
-    File.mkdir_p!(dir)
-    on_exit(fn -> File.rm_rf!(dir) end)
+  defp quoted_tmp_dir(tmp) do
+    dir = Path.join(tmp, ~s(it's "$HOME" *))
+    File.mkdir!(dir)
     put_env("TMPDIR", dir)
     dir
   end

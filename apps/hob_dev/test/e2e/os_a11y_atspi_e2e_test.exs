@@ -153,6 +153,7 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
   end
 
   defp with_atspi_bus(fun) do
+    # Not ExUnit's :tmp_dir: there are sockets in it, and a socket's path may have 107 bytes.
     tmp = Path.join(System.tmp_dir!(), "hob-atspi-e2e-#{System.unique_integer([:positive])}")
     on_exit(fn -> File.rm_rf(tmp) end)
 
