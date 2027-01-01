@@ -50,6 +50,9 @@ defmodule Hob.Window.CrashReport do
                [
                  :command,
                  :menu,
+                 :open_files,
+                 :open_folders,
+                 :save_file,
                  :window,
                  :appearance,
                  :ui_scale

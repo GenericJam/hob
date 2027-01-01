@@ -99,6 +99,15 @@ impl ElementRenderContext<'_, '_> {
     }
 }
 
+/// Runs `render` in a stack frame of its own. `render_node` is on the stack once for each level of a
+/// tree. If the compiler builds the components into it, each level has room for all of them: that was
+/// 40 KB instead of 8, and a tree within `MAX_TREE_DEPTH` overflowed the stack and ended the VM.
+#[cfg(feature = "real-gpui")]
+#[inline(never)]
+pub(crate) fn apart(render: impl FnOnce() -> gpui::AnyElement) -> gpui::AnyElement {
+    render()
+}
+
 #[cfg(feature = "real-gpui")]
 impl ElementNode {
     pub(crate) fn empty_root() -> Self {
@@ -218,21 +227,27 @@ impl ElementNode {
                     );
                     observe(meta)
                 });
-                render_image_primitive(
-                    node.image,
-                    node.style,
-                    node.label,
-                    format!("{}-image-{element_id}", context.id_namespace),
-                    context,
-                    observer,
-                )
+                apart(|| {
+                    render_image_primitive(
+                        node.image,
+                        node.style,
+                        node.label,
+                        format!("{}-image-{element_id}", context.id_namespace),
+                        context,
+                        observer,
+                    )
+                })
             }
-            Self::Input(input) => render_input_primitive(element_id, tree_index, input, context),
-            Self::AnchoredLayer(layer) => render_anchored_layer_primitive(layer, context),
+            Self::Input(input) => {
+                apart(|| render_input_primitive(element_id, tree_index, input, context))
+            }
+            Self::AnchoredLayer(layer) => apart(|| render_anchored_layer_primitive(layer, context)),
             Self::TextSurface(surface) => {
-                render_text_surface_primitive(element_id, surface, context)
+                apart(|| render_text_surface_primitive(element_id, surface, context))
             }
-            Self::Div(node) => render_container_primitive(element_id, tree_index, node, context),
+            Self::Div(node) => {
+                apart(|| render_container_primitive(element_id, tree_index, node, context))
+            }
             component => {
                 // A component takes exactly the tree positions of its nodes, however many
                 // elements it draws (a sidebar's items are gpui-component's, a virtual

@@ -4,6 +4,13 @@
 
 ### Added
 
+- `open_files/3`, `open_folders/3` and `save_file/3` in a `Hob.Window` show the system's dialog. The
+  answer comes as `{:open_files, tag, answer}` with `{:ok, paths}`, `:cancelled` or `{:error, reason}`,
+  and the window goes on meanwhile. `announce/3` has screen readers say a text. `Hob.Test` has
+  `answer_dialog/3` and `announced/1` for them. (#65)
+- Those dialogs take `types: [{"Pictures", ["png", "jpg"]}]` and `start: folder`. (#114)
+- The key of a menu item of a `Hob.Window` no longer repeats while it is held, unless the item has
+  `repeat: true`. (#65)
 - An app of `Hob.Windows` is light or dark as the system is, and changes with it. `appearance: :light` or
   `:dark` fixes it, and `Hob.Windows.set_appearance/2` changes it. `theme_colors:` has the app's own
   colours. A window with fixed light colours may need `appearance: :light`. (#109)
@@ -146,7 +153,8 @@
 - In a `Hob.Window`, a dialog, popover or menu with a trigger and without `on_change` raises
   `Hob.Element.RefusedError`. It never opened. (#66)
 - `use Hob.Test` imports new names: `open_window!`, `window!`, `close_window`, `text`, `await_window`,
-  `await_async`, `press_shortcut`, `focused` and `quit_app`. A test module with a function `text/1` of its own no longer compiles. Leave the
+  `await_async`, `press_shortcut`, `focused`, `quit_app`, `answer_dialog` and
+  `announced`. A test module with a function `text/1` of its own no longer compiles. Leave the
   helper out: `use Hob.Test, except: [text: 1]`. (#66)
 
 ### Fixed

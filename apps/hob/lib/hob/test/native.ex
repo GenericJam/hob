@@ -34,6 +34,8 @@ defmodule Hob.Test.Native do
              menus: [map()],
              shortcuts: [Hob.Window.Shortcuts.shortcut()],
              asked_focus: String.t() | nil,
+             dialogs: [{Hob.Native.paths_kind(), tag :: term(), Hob.Native.paths_options()}],
+             announced: [String.t()],
              async_count: non_neg_integer(),
              frames: non_neg_integer(),
              theme: {:light | :dark, Hob.Theme.t()},
@@ -58,7 +60,12 @@ defmodule Hob.Test.Native do
   @doc false
   # Queues native events, or sends an ordinary message, and waits until the window has handled it.
   # Also returns what went wrong in any window since this was last asked, oldest first.
-  @spec perform(pid(), Hob.Native.window_id(), {:events, list()} | {:message, term()}, timeout()) ::
+  @spec perform(
+          pid(),
+          Hob.Native.window_id(),
+          {:events, list()} | {:message, term()} | {:answer, tuple(), term()},
+          timeout()
+        ) ::
           {answer(), [tuple()]}
   def perform(screen, window_id, input, timeout),
     do: GenServer.call(screen, {:perform, window_id, input}, timeout)
@@ -124,6 +131,13 @@ defmodule Hob.Test.Native do
 
   @impl Hob.Native
   def focus_element(window_id, id), do: ask({{:focus_element, id}, window_id})
+
+  @impl Hob.Native
+  def ask_for_paths(window_id, kind, tag, options),
+    do: ask({{:ask_for_paths, {kind, tag, options}}, window_id})
+
+  @impl Hob.Native
+  def announce(window_id, text, _politeness), do: ask({{:announce, text}, window_id})
 
   # A window opens where the system likes.
   @impl Hob.Native
@@ -246,7 +260,10 @@ defmodule Hob.Test.Native do
           frames: 1,
           steps: 0,
           later: [],
-          asked_focus: nil
+          asked_focus: nil,
+          # The dialogs for files that are open, and what screen readers were given, oldest first.
+          dialogs: [],
+          announced: []
         }
 
         # The real one tells every new window. Here only what a test has changed is news.
@@ -284,13 +301,19 @@ defmodule Hob.Test.Native do
     do: {:reply, {:error, :unknown_window}, state}
 
   defp of_window(:keep, id, _caller, state),
-    do: {:reply, :ok, put(state, id, %{state.windows[id] | process: nil, queue: []})}
+    do: {:reply, :ok, put(state, id, %{state.windows[id] | process: nil, queue: [], dialogs: []})}
 
   defp of_window(:focus, id, _caller, state),
     do: {:reply, :ok, give_focus(state, [id | List.delete(state.focus, id)])}
 
   defp of_window({:focus_element, element}, id, _caller, state),
     do: {:reply, :ok, put(state, id, %{state.windows[id] | asked_focus: element})}
+
+  defp of_window({:ask_for_paths, dialog}, id, _caller, state),
+    do: {:reply, :ok, update_in(state.windows[id].dialogs, &(&1 ++ [dialog]))}
+
+  defp of_window({:announce, text}, id, _caller, state),
+    do: {:reply, :ok, update_in(state.windows[id].announced, &(&1 ++ [text]))}
 
   defp of_window(:close, id, _caller, state) do
     {window, windows} = Map.pop!(state.windows, id)
@@ -399,6 +422,11 @@ defmodule Hob.Test.Native do
     %{window | queue: window.queue ++ events}
   end
 
+  defp give(window, id, {:answer, {kind, tag, _options} = dialog, answer}) do
+    window = %{window | dialogs: List.delete(window.dialogs, dialog)}
+    give(window, id, {:events, [{kind, tag, answer}]})
+  end
+
   defp give(window, _id, {:message, message}) do
     send(window.process, message)
     window
@@ -417,7 +445,7 @@ defmodule Hob.Test.Native do
 
     {:ok,
      info
-     |> Map.merge(Map.take(window, [:frames, :steps, :asked_focus]))
+     |> Map.merge(Map.take(window, [:frames, :steps, :asked_focus, :dialogs, :announced]))
      |> Map.put(:theme, {drawn(state), colors})}
   end
 
