@@ -4031,7 +4031,9 @@ defmodule Hob.Inspector do
   A PNG of the window, or with `target:` (any element target, as for `click/3`; scrolled
   into view first) of just that element. The window renders its last frame again
   offscreen for it, so it works
-  the same on every platform and whether or not the window is covered by others.
+  the same on every platform and whether or not the window is covered by others. A large
+  `Hob.Picture` is drawn in tiles that arrive over a few frames; the PNG is made once those
+  in view are there, or after 5 seconds.
 
   With a `path` the PNG is written there and `%{path:, width:, height:}` returned; with
   `nil`, `%{png: bytes, mime: "image/png", width:, height:}`. Sizes are in pixels (points
@@ -4263,7 +4265,7 @@ defmodule Hob.Inspector do
     checks = if opts[:force], do: [], else: checks
     timeout = Keyword.get(opts, :timeout, @timeout)
     deadline = System.monotonic_time(:millisecond) + timeout
-    state = %{previous: nil, scrolls: 0, target: target, timeout: timeout}
+    state = %{previous: nil, scrolls: 0, area_scroll: nil, target: target, timeout: timeout}
     await_actionable(runtime, window_id, Locator.parse(target), checks, deadline, state)
   end
 
@@ -4276,8 +4278,28 @@ defmodule Hob.Inspector do
 
       {:scroll, area, element} when state.scrolls < @scroll_attempts ->
         scroll_step(runtime, window_id, model, area, element)
-        state = %{state | scrolls: state.scrolls + 1, previous: nil}
-        await_actionable(runtime, window_id, locator, checks, deadline, state)
+
+        # A turn that moved nothing proves nothing: what covers the area, as a select that is still
+        # closing, can have taken the wheel. It doesn't count, and the next may reach the area.
+        moved? = area.scroll != state.area_scroll
+        state = %{state | previous: nil, area_scroll: area.scroll}
+
+        if moved? do
+          state = %{state | scrolls: state.scrolls + 1}
+          await_actionable(runtime, window_id, locator, checks, deadline, state)
+        else
+          retry(
+            runtime,
+            window_id,
+            locator,
+            checks,
+            deadline,
+            state,
+            :visible,
+            "#{Model.describe(element)} won't scroll into view in #{Model.describe(area)}: the " <>
+              "wheel doesn't move it. Is something open over it?"
+          )
+        end
 
       {:scroll, area, element} ->
         retry(

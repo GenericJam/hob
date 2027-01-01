@@ -203,6 +203,27 @@ defmodule Hob.Test do
   end
 
   @doc """
+  Answers the dialog for files that a `Hob.Window` opened with `tag`, with `Hob.Socket.open_files/3`,
+  `open_folders/3` or `save_file/3`, and returns the window:
+
+      window |> click(:open) |> answer_dialog(:picture, {:ok, ["/tmp/a.png"]})
+      window |> click(:open) |> answer_dialog(:picture, :cancelled)
+
+  Raises if no such dialog is open, or for an answer it can't give.
+  """
+  @spec answer_dialog(
+          Window.t(),
+          term(),
+          {:ok, [binary()]} | :cancelled | {:error, String.t()}
+        ) :: Window.t()
+  def answer_dialog(%Window{} = window, tag, answer),
+    do: Window.answer_dialog(window, tag, answer)
+
+  @doc "What a `Hob.Window` had screen readers say with `Hob.Socket.announce/3`, the first first."
+  @spec announced(Window.t()) :: [String.t()]
+  def announced(%Window{} = window), do: Window.announced(window)
+
+  @doc """
   Presses a shortcut of a `Hob.Window`, one of `shortcuts/1` or of a menu item, and returns the window:
 
       press_shortcut(window, "primary-s")

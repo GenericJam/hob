@@ -13,6 +13,22 @@ defmodule Hob.Test.Native.TreeLimitsTest do
     end
   end
 
+  defmodule NestedComponentsView do
+    use Hob.View
+
+    alias Hob.UI
+
+    @impl Hob.View
+    def render(%{depth: depth, component: component}) do
+      Enum.reduce(1..depth, %Hob.Element{type: :div, attrs: [id: "innermost"]}, fn level, child ->
+        around(component, %{child: child, id: "level-#{level}"})
+      end)
+    end
+
+    defp around(:frost, assigns), do: ~HOB|<UI.frost id={@id}>{@child}</UI.frost>|
+    defp around(:edge_fade, assigns), do: ~HOB|<UI.edge_fade id={@id}>{@child}</UI.edge_fade>|
+  end
+
   defmodule ObserversView do
     use Hob.View
 
@@ -35,6 +51,14 @@ defmodule Hob.Test.Native.TreeLimitsTest do
     render(ui, NestedView, %{depth: 217})
 
     assert %{width: _} = bounds(ui, "innermost")
+  end
+
+  # An overflow ends the VM without naming a test. The harness has less stack than an app.
+  test "so do components in components", %{ui: ui} do
+    for component <- [:frost, :edge_fade] do
+      render(ui, NestedComponentsView, %{depth: 217, component: component})
+      assert %{width: _} = bounds(ui, "innermost")
+    end
   end
 
   test "a tree nested too deep is rejected with a clear error instead of crashing", %{ui: ui} do

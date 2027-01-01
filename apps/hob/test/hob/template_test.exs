@@ -630,9 +630,7 @@ defmodule Hob.TemplateTest do
 
   test "preserves unknown classes after style normalization" do
     assert %Hob.Element{attrs: attrs} =
-             ~HOB"""
-             <div class="flex unknown-class" />
-             """
+             compiled(~S|<div class="flex unknown-class" />|)
 
     assert attrs[:style] == [display: :flex]
     assert attrs[:class] == "unknown-class"
@@ -1104,7 +1102,7 @@ defmodule Hob.TemplateTest do
     test "errors in a heredoc template point at the line holding the mistake" do
       mistakes = [
         {~S|<text :for={items}>x</text>|, ~r/:for expects a generator/},
-        {~S|<bogus />|, ~r/unsupported Hob tag <bogus>/},
+        {~S|<bogus />|, ~r/hob has no <bogus>/},
         {~S|<text :for={a <- [1]} :key={a} :key={a}>x</text>|, ~r/duplicate Hob attribute/}
       ]
 
@@ -1358,6 +1356,14 @@ defmodule Hob.TemplateTest do
 
     assert %{attrs: %{style: [states: %{hover: %{background: {:rgb, 0xF1F5F9}}}]}} =
              Hob.Element.to_payload(dynamic)
+  end
+
+  # As the sigil does, but the compiler warns while the test runs, and it is no warning of the suite.
+  defp compiled(template) do
+    {element, _binding} =
+      template |> Hob.Template.compile(__ENV__) |> Code.eval_quoted([assigns: %{}], __ENV__)
+
+    element
   end
 
   defp compile_heredoc_probe(mistake) do

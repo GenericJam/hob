@@ -31,7 +31,7 @@ defmodule Hob.Codegen.Native.RendererDispatch.Definitions do
           {:enum_variant, [],
            [{:__aliases__, [], [:ElementNode]}, component.kind, Macro.var(:node, nil)]}
 
-        call = renderer_call(renderer, alias_name)
+        call = apart(renderer_call(renderer, alias_name))
         clause = {:->, [], [[pattern], call]}
         {clause, [declaration | declarations]}
       end)
@@ -55,6 +55,7 @@ defmodule Hob.Codegen.Native.RendererDispatch.Definitions do
 
     quote do
       unquote_splicing(module_declarations)
+      defrustmod(RendererFrame, as: [:element])
       unquote_splicing(allow_attrs)
 
       @spec render_generated_component_node(
@@ -65,6 +66,9 @@ defmodule Hob.Codegen.Native.RendererDispatch.Definitions do
       defrust(render_generated_component_node(node, element_id, context), do: unquote(body))
     end
   end
+
+  # Rendering goes through here once for each level of a tree (`element::apart`).
+  defp apart(call), do: quote(do: RendererFrame.apart(fn -> unquote(call) end))
 
   defp renderer_call(renderer, alias_name) do
     module = {:__aliases__, [], [alias_name]}

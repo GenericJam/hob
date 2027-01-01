@@ -504,7 +504,7 @@ impl WindowState {
     }
 
     /// Which of the processes it has had has the window (`next_owner`).
-    fn owner(&self) -> u64 {
+    pub(crate) fn owner(&self) -> u64 {
         self.owner.load(std::sync::atomic::Ordering::Acquire)
     }
 
@@ -581,6 +581,8 @@ pub(crate) struct ElixirRoot {
     pub(crate) window_id: u64,
     inspect_layer: u64,
     id_namespace: String,
+    /// The tiles of large pictures in this window, from its first draw.
+    picture_tiles: Option<crate::picture_tiles::TilesOf>,
     input_entities: HashMap<String, gpui::Entity<NativeTextInput>>,
     tracked_input_ids: HashSet<String>,
     #[cfg(feature = "components")]
@@ -637,6 +639,7 @@ impl ElixirRoot {
             window_id,
             inspect_layer: crate::inspect::CONTENT_LAYER,
             id_namespace: "root".to_string(),
+            picture_tiles: None,
             input_entities: HashMap::new(),
             tracked_input_ids: HashSet::new(),
             #[cfg(feature = "components")]
@@ -1312,6 +1315,9 @@ impl gpui::Render for ElixirRoot {
         let layer = self.inspect_layer();
         if !self.is_dialog() {
             crate::stream::window_draw_started(&self.runtime, self.window_id, _window);
+            self.picture_tiles
+                .get_or_insert_with(|| crate::picture_tiles::TilesOf::new(_window))
+                .draw_started();
         }
         let element = crate::inspect::in_layer(layer, generation, || {
             tree.render(&mut ElementRenderContext {
@@ -1503,7 +1509,7 @@ fn acknowledge_frame(
 
     // The window's latest one-off announcement, outside the app's tree.
     let announcement = content_root
-        .then(|| root.runtime.announcements.node(root.window_id))
+        .then(|| root.runtime.announcements.nodes(root.window_id))
         .flatten();
 
     root_div
@@ -1782,6 +1788,13 @@ pub(crate) enum WindowCommand {
         window_id: u64,
         id: String,
     },
+    /// Shows a dialog for files for a window that has a process (`crate::file_dialogs`).
+    AskForPaths {
+        runtime_id: u64,
+        window_id: u64,
+        owner: u64,
+        asked: crate::file_dialogs::Asked,
+    },
     /// Which displays there are, for a window that is about to open.
     Displays {
         reply: std::sync::mpsc::SyncSender<Vec<crate::window_place::Display>>,
@@ -1932,11 +1945,14 @@ pub(crate) enum WindowCommand {
         ready_after: Option<u64>,
         reply: std::sync::mpsc::SyncSender<Result<crate::os_accessibility::Step, String>>,
     },
-    /// Renders a window's last frame offscreen and reads its pixels (`Hob.Inspector`).
+    /// Renders a window's last frame offscreen and reads its pixels (`Hob.Inspector`), or
+    /// replies `None` while it still draws a picture less sharp than it will be and `soft`
+    /// is false.
     Capture {
         runtime_id: u64,
         window_id: u64,
-        reply: std::sync::mpsc::SyncSender<Result<crate::inspect::CapturedFrame, String>>,
+        soft: bool,
+        reply: std::sync::mpsc::SyncSender<Result<Option<crate::inspect::CapturedFrame>, String>>,
     },
     /// Pauses, steps, finishes or resumes the animation clock and redraws every window
     /// (`Hob.Inspector.clock`).
@@ -2347,6 +2363,20 @@ fn handle_window_command(
                 });
             }
         }
+        WindowCommand::AskForPaths {
+            runtime_id,
+            window_id,
+            owner,
+            asked,
+        } => {
+            if let Some(window) = windows.get(&(runtime_id, window_id)) {
+                let (state, runtime) = (window.state.clone(), window.runtime.clone());
+                let parent = window.handle.into();
+                crate::file_dialogs::ask_for_window(
+                    asked, parent, window_id, owner, state, runtime, cx,
+                );
+            }
+        }
         WindowCommand::FocusMoved { since } => follow_focus(windows, since, cx),
         WindowCommand::Close {
             runtime_id,
@@ -2665,6 +2695,7 @@ fn handle_window_command(
         WindowCommand::Capture {
             runtime_id,
             window_id,
+            soft,
             reply,
         } => {
             let result = windows
@@ -2674,7 +2705,10 @@ fn handle_window_command(
                     let handle: gpui::AnyWindowHandle = window.handle.into();
                     handle
                         .update(cx, |_root, native_window, _cx| {
-                            crate::inspect::capture_frame(native_window)
+                            if !soft && !crate::picture_tiles::is_sharp(native_window) {
+                                return Ok(None);
+                            }
+                            crate::inspect::capture_frame(native_window).map(Some)
                         })
                         .map_err(|error| error.to_string())?
                 });
@@ -3452,51 +3486,33 @@ fn prompt_path(
     request: PathRequest,
     cx: &mut gpui::App,
 ) -> Result<(), String> {
-    let runtime = windows
+    let window = windows
         .get(&key)
-        .ok_or_else(|| "unknown_window".to_string())?
-        .runtime
-        .clone();
+        .ok_or_else(|| "unknown_window".to_string())?;
+    let runtime = window.runtime.clone();
     let PathRequest {
         event,
         mode,
         directory,
         name,
     } = request;
-    let some = |text: String| (!text.is_empty()).then_some(text);
-
-    let chosen: futures::future::BoxFuture<
-        'static,
-        Result<Option<Vec<std::path::PathBuf>>, String>,
-    > = match mode.as_str() {
-        "save" => {
-            let receiver =
-                cx.prompt_for_new_path(std::path::Path::new(&directory), some(name).as_deref());
-            Box::pin(async move {
-                match receiver.await {
-                    Ok(Ok(path)) => Ok(path.map(|path| vec![path])),
-                    Ok(Err(error)) => Err(error.to_string()),
-                    Err(error) => Err(error.to_string()),
-                }
-            })
-        }
-        "open" | "open_many" | "folder" => {
-            let receiver = cx.prompt_for_paths(gpui::PathPromptOptions {
-                files: mode != "folder",
-                directories: mode == "folder",
-                multiple: mode == "open_many",
-                prompt: None,
-            });
-            Box::pin(async move {
-                match receiver.await {
-                    Ok(Ok(paths)) => Ok(paths),
-                    Ok(Err(error)) => Err(error.to_string()),
-                    Err(error) => Err(error.to_string()),
-                }
-            })
-        }
+    let kind = match mode.as_str() {
+        "save" => gpui::PathDialogKind::Save,
+        "folder" => gpui::PathDialogKind::Folders,
+        "open" | "open_many" => gpui::PathDialogKind::Files,
         other => return Err(format!("unknown_path_mode: {other}")),
     };
+    let saves = kind == gpui::PathDialogKind::Save;
+    let dialog = gpui::PathDialog {
+        parent: Some(window.handle.into()),
+        kind,
+        multiple: mode == "open_many",
+        button: None,
+        start: (saves && !directory.is_empty()).then(|| directory.into()),
+        name: (saves && !name.is_empty()).then_some(name),
+        types: Vec::new(),
+    };
+    let chosen = crate::file_dialogs::show(dialog, cx);
 
     let window_id = key.1;
     cx.foreground_executor()

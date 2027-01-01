@@ -1169,7 +1169,7 @@ What differs:
 - **`settle` waits for one window**, the one it is given.
 - **`close` asks the window**, which can refuse in `handle_close/1`.
 - **`runtime` in `eval`** is the app's `Hob.Windows`: `Hob.Windows.whereis(runtime, :settings)`.
-- **File dialogs** aren't there yet in these windows. Their commands fail and say so.
+- **File dialogs** of these windows can't be answered yet. Their commands fail and say so.
 
 ## Tracing
 

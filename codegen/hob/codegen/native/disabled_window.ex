@@ -238,6 +238,12 @@ defmodule Hob.Codegen.Native.DisabledWindow do
   @spec window_process_focus_element(R.u64(), String.t()) :: R.nif_result(term())
   defnif(window_process_focus_element(_window_id, _id), do: real_gpui_disabled())
 
+  @spec window_process_ask_for_paths(R.u64(), term()) :: R.nif_result(term())
+  defnif(window_process_ask_for_paths(_window_id, _request), do: real_gpui_disabled())
+
+  @spec window_process_announce(R.u64(), String.t(), boolean()) :: R.nif_result(term())
+  defnif(window_process_announce(_window_id, _text, _assertive), do: real_gpui_disabled())
+
   @nif schedule: :dirty_io
   @spec window_process_quit_answer(boolean()) :: R.nif_result(term())
   defnif(window_process_quit_answer(_yes), do: real_gpui_disabled())

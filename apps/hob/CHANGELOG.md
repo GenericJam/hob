@@ -4,6 +4,13 @@
 
 ### Added
 
+- `open_files/3`, `open_folders/3` and `save_file/3` in a `Hob.Window` show the system's dialog. The
+  answer comes as `{:open_files, tag, answer}` with `{:ok, paths}`, `:cancelled` or `{:error, reason}`,
+  and the window goes on meanwhile. `announce/3` has screen readers say a text. `Hob.Test` has
+  `answer_dialog/3` and `announced/1` for them. (#65)
+- Those dialogs take `types: [{"Pictures", ["png", "jpg"]}]` and `start: folder`. (#114)
+- The key of a menu item of a `Hob.Window` no longer repeats while it is held, unless the item has
+  `repeat: true`. (#65)
 - An app of `Hob.Windows` is light or dark as the system is, and changes with it. `appearance: :light` or
   `:dark` fixes it, and `Hob.Windows.set_appearance/2` changes it. `theme_colors:` has the app's own
   colours. A window with fixed light colours may need `appearance: :light`. (#109)
@@ -31,7 +38,8 @@
 - `Hob.Test` has `press_shortcut/2`, `focused/1` and `quit_app/2` for a `Hob.Window`, and `Hob.Inspector.menus/2` and
   `menu/3` take its menus. (#65)
 - `Hob.Picture`: a picture as a value, for `img` in a `Hob.Window`. Any process makes one, any window
-  shows it, and it is freed when nobody holds or shows it. (#64)
+  shows it, and it is freed when nobody holds or shows it. (#64) A large one is drawn in tiles, a few
+  each frame, so no window waits for it. (#107)
 - The windows of `Hob.Windows` are drawn at the text size the user has set for all apps, and follow it.
   `Hob.Windows.set_ui_scale/2` and the option `:ui_scale` give an app a setting of its own. (#64)
 - `Hob.Stream.open/2`: a stream for the windows of `Hob.Windows`. (#64)
@@ -72,6 +80,23 @@
   `children=` on a control (put `{@children}` between the tags), `text=` on a tooltip, and on a slot any name
   but `id`, `class`, `style`, and `value`, `disabled` and `checked` of a menu's `<:item>`.
 - A package with controls of its own gets the same: `Hob.Template.Control`. (#83)
+- **What an app may notice:** in a `Hob.Window` an event has one name, `on_click={tag}`. `phx-click="save"` is a
+  compile error there, on lowercase tags and controls, and so is `on_click` in a `Hob.View`. Both say what to
+  write. `phx-click` worked in a window, and arrived as `{:click, "save", info}`. A function component of
+  another module may be drawn by both, so there it is refused when it is drawn. If one stands in a window's
+  module and a view draws it, or the other way round, put it into a module of its own. (#83)
+- `<.card class="p-4" />` gives your component `@class`, as `class={"p-4"}` did, also on a slot. It was turned into
+  `@style`, so `@class` raised, or was lost if the component gave it a default. What a template writes now
+  reaches a function component as it is. `children=` on one is a compile error: what stands between the tags
+  always took its place. (#83)
+- A tag of HTML that hob doesn't have is refused with what to write in its place (`<p>`, `<h1>`, `<input>`,
+  `<a>`, `<form>` and others), and with the tags there are. (#83)
+- A class that stands in a template and that hob doesn't know is a warning of the compiler, at its line:
+  `hob has no class space-y-2: the parent sets the space between its children, with class="flex gap-2"`. Each text in a
+  list or a condition is looked at, on lowercase tags and controls. On your own component `class` may be
+  anything. A class that is only known when the window is drawn is logged as
+  before, in the same words. `config :hob, :unknown_classes` can be `:keep` or `:error` for both, and holds
+  for the packages you use too. (#83)
 - The README and the guide "Your first application" begin with a `Hob.Window`. `Hob.Application` and
   `Hob.View` are described after it. (#83)
 - The guides about templates, forms, collections, files and text show a `Hob.Window`. What is different in a
@@ -146,11 +171,26 @@
 - In a `Hob.Window`, a dialog, popover or menu with a trigger and without `on_change` raises
   `Hob.Element.RefusedError`. It never opened. (#66)
 - `use Hob.Test` imports new names: `open_window!`, `window!`, `close_window`, `text`, `await_window`,
-  `await_async`, `press_shortcut`, `focused` and `quit_app`. A test module with a function `text/1` of its own no longer compiles. Leave the
+  `await_async`, `press_shortcut`, `focused`, `quit_app`, `answer_dialog` and
+  `announced`. A test module with a function `text/1` of its own no longer compiles. Leave the
   helper out: `use Hob.Test, except: [text: 1]`. (#66)
 
 ### Fixed
 
+- On Linux, screen readers are told that a button, a tab, a tree, an item of a menu or the sidebar, the head
+  of an accordion or a row is disabled. AccessKit's adapter said it of some kinds of control only. And the
+  trigger of a disabled `UI.Overlay.dropdown_menu` and a `UI.button` with `loading` say it on all systems. (#124)
+- Screen readers aren't told of what is `hidden` or `invisible`, nor of what is in it. With `invisible
+  group-hover:visible` they are, since it can be clicked. (#125)
+- `Hob.Test` refuses a click on a control of `Hob.UI` with `invisible group-hover:visible`. Controls take no
+  state styles, so nobody ever sees it. (#125)
+- The inspector says of a control in a disabled list or accordion that it is enabled, since it takes its
+  clicks, and of a `UI.button` with `loading` that it isn't. An agent could not click the one and tried the
+  other. (#96)
+- `UI.code_viewer` and its lines are in the inspector's layout and found by their ids, as other lists. Tests
+  with `native:` find the viewer by its id. (#96)
+- A click of the inspector scrolls to its target once what covered the list is gone, as a select that was
+  closing. It gave up after twenty turns of the wheel, in less than half a second, and waited out its time. (#91)
 - On a Mac a disabled menu item is grey and can't be chosen, also in the menus of a `Hob.Runtime`. It looked
   like any other. (#65)
 - At a UI scale other than 1 the controls of `Hob.UI` take as much room as they are drawn with. Fields,
