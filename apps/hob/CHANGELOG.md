@@ -103,6 +103,13 @@
 
 ### Fixed
 
+- `disabled` on a `UI.virtual_list`, `UI.data_table`, `UI.tree` or `UI.code_viewer` stops the mouse too: no row is
+  chosen, opened or folded and no column sorted. It stopped the keys only. Such a list is drawn faint and
+  says to screen readers that it is disabled, and so does a disabled row. It still scrolls, now with the
+  keys too, and a control in a row works, unless it is disabled itself. (#96)
+- The inspector shows a button or another control that stands directly in a list, table or tree row, an
+  accordion item, a drop target, an edge fade, a frost or a status item, and finds it by its id.
+  Screen readers always had it. (#97)
 - `Hob.Storage` says `:busy` when another program has the database locked and it isn't in WAL mode yet.
   It said that the update didn't work with the person's data. If the connection fails for another
   reason, that is in the problem's `:detail`. (#90)
