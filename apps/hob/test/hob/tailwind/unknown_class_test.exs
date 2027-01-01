@@ -5,11 +5,11 @@ defmodule Hob.Tailwind.UnknownClassTest do
   alias Hob.Tailwind.UnknownClass
 
   @unknown ~w(
-    grid-cols-none col-span-0 col-start-2 z-10 fixed overflow-visible  divide-y    
-    self-auto aspect-wide place-items-center line-clamp-none inline    
-    w-screen h-screen   border-t-red-500 border-solid border-wide ring-2 shadow-inner  uppercase
-    p-large m-wide w-wide  size-wide top-wide gap-x-wide basis-wide  text-huge text-rde-500 text-red
-    bg-rde-500 rounded-huge rounded-t-huge  leading-loos opacity-200 itms-center flex-column
+    grid-cols-none col-span-0 col-start-2 z-10 fixed overflow-visible divide-y
+    self-auto aspect-wide place-items-center line-clamp-none inline
+    w-screen h-screen border-t-red-500 border-solid border-wide ring-2 shadow-inner uppercase
+    p-large m-wide w-wide size-wide top-wide gap-x-wide basis-wide text-huge text-rde-500 text-red
+    bg-rde-500 rounded-huge rounded-t-huge leading-loos opacity-200 itms-center flex-column
     hover:bg-rde-500 hover:p-2 disabled:opacity-50 dark:bg-black card
   )
 
