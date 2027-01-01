@@ -18,8 +18,9 @@ defmodule Hob.Windows.Running do
   def one! do
     running = if Process.whereis(__MODULE__), do: Registry.lookup(__MODULE__, :windows), else: []
 
-    case running do
-      [{pid, nil}] ->
+    # One that has just ended is forgotten a moment later.
+    case for {pid, nil} <- running, Process.alive?(pid), do: pid do
+      [pid] ->
         pid
 
       [] ->
@@ -28,7 +29,7 @@ defmodule Hob.Windows.Running do
       several ->
         raise ArgumentError,
               "several Hob.Windows run here, so say which: " <>
-                Enum.map_join(several, ", ", fn {pid, nil} -> shown(pid) end)
+                Enum.map_join(several, ", ", &shown/1)
     end
   end
 

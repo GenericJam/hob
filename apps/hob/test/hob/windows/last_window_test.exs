@@ -154,6 +154,49 @@ defmodule Hob.Windows.LastWindowTest do
       assert [%{name: :main, status: :ok}] = Windows.list(windows)
     end
 
+    test "while the first windows are still being opened, though one has closed already" do
+      test = self()
+
+      mount = fn _session, socket ->
+        send(test, {:mounting, self()})
+        receive do: (:go -> {:ok, socket})
+      end
+
+      starter =
+        spawn(fn ->
+          {:ok, windows} =
+            Windows.start_link(
+              native: Fake,
+              on_last_window_closed: :quit,
+              on_quit: fn -> send(test, :ended) end,
+              open: [{:splash, Scripted, %{mount: mount}}, {:main, Scripted}]
+            )
+
+          send(test, {:started, windows})
+          Process.sleep(:infinity)
+        end)
+
+      on_exit(fn -> kill(starter) end)
+      assert_receive {:mounting, splash}
+      # It can't ask for the second window now.
+      :erlang.suspend_process(starter)
+      send(splash, :go)
+      assert_receive {:hob_fake, :open, id, _frame, _drained}
+      monitor = Process.monitor(splash)
+      send(splash, {:run, &Socket.close_window/1})
+      assert_receive {:DOWN, ^monitor, :process, ^splash, _reason}
+      assert_receive {:hob_fake, :close, ^id, _dropped}
+      refute_end()
+
+      :erlang.resume_process(starter)
+      assert_receive {:started, windows}
+      Windows.observe(windows, self())
+      assert [%{name: :main}] = Windows.list(windows)
+      refute_end()
+      close_by_user(windows, :main)
+      assert_end_once()
+    end
+
     test "if no window was ever open, or one can't be opened" do
       windows = start(open: [])
       refute_end()
@@ -288,6 +331,14 @@ defmodule Hob.Windows.LastWindowTest do
 
     test "without an argument it says which there are if that isn't clear" do
       assert_raise ArgumentError, ~r/no Hob.Windows runs here/, fn -> Windows.reopen() end
+
+      start([])
+      # The screen has one. A test may have several.
+      start_supervised!({Windows, native: Hob.Test.Native, name: __MODULE__}, id: :second)
+
+      assert_raise ArgumentError, ~r/several .*: #PID.*Hob.Windows.LastWindowTest/, fn ->
+        Windows.reopen()
+      end
     end
   end
 
@@ -317,7 +368,7 @@ defmodule Hob.Windows.LastWindowTest do
     assert_receive {:mounting, pid}
     send(pid, :go)
     windows = Task.await(start_it)
-    on_exit(fn -> Process.exit(windows, :kill) end)
+    on_exit(fn -> kill(windows) end)
 
     Process.exit(pid, :kill)
     assert_receive {:mounting, next}
@@ -338,6 +389,12 @@ defmodule Hob.Windows.LastWindowTest do
       assert [%{name: :main, status: status}] = Task.await(list)
       assert status in [:restarting, :ok]
     end
+  end
+
+  defp kill(pid) do
+    monitor = Process.monitor(pid)
+    Process.exit(pid, :kill)
+    assert_receive {:DOWN, ^monitor, :process, ^pid, _reason}
   end
 
   defp wait_for_question(pid) do
