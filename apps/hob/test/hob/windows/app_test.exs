@@ -55,7 +55,7 @@ defmodule Hob.Windows.AppTest do
 
       ours =
         for {name, arity} <- Windows.__info__(:functions) -- (callbacks ++ hidden),
-            name not in others,
+            name not in others and arity > 0,
             do: {name, arity - 1}
 
       assert {:open, 4} in ours

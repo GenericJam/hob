@@ -672,6 +672,7 @@ fn render_visible_rows(
                     cx,
                     radio_group: None,
                     scroll_reveal: None,
+                    extents: None,
                     said: None,
                     item_clicks: Some(component.collection.clicks.clone()),
                 };

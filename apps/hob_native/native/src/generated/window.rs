@@ -24,6 +24,7 @@ pub struct Config<'a> {
     pub blur: bool,
     pub appearance: bool,
     pub state: bool,
+    pub overflow: bool,
     pub commands: Vec<(String, String, bool, bool)>,
     pub release_focus: bool,
     pub tree: Term<'a>,
@@ -59,6 +60,7 @@ pub enum Lifecycle {
     Blur,
     Appearance,
     State,
+    Overflow,
 }
 #[derive(Clone, Debug, rustler::NifMap)]
 pub struct Root<'a> {
@@ -531,8 +533,13 @@ fn normalize<'a>(decoded: Decoded<'a>) -> NifResult<Config<'a>> {
                 .any(|event| event == lifecycle_appearance());
             let state = decoded
                 .lifecycle
+                .clone()
                 .into_iter()
                 .any(|event| event == lifecycle_state());
+            let overflow = decoded
+                .lifecycle
+                .into_iter()
+                .any(|event| event == lifecycle_overflow());
             Ok(Config {
                 id: decoded.id,
                 title: decoded.title,
@@ -547,6 +554,7 @@ fn normalize<'a>(decoded: Decoded<'a>) -> NifResult<Config<'a>> {
                 blur,
                 appearance,
                 state,
+                overflow,
                 commands: decoded.commands,
                 release_focus: decoded.release_focus,
                 tree: decoded.root.tree,
