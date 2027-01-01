@@ -123,6 +123,7 @@ jobs:
           inspect() { echo "+ hob.inspect $*"; mix hob.inspect "$@" 2>&1 | head -60; echo; }
           front() { osascript -e "tell application \"System Events\" to tell (first process whose frontmost is true) to $1" 2>&1; }
           picture() { screencapture -x "artifacts/$1.png" || echo "no picture $1"; }
+          enabled() { front "get enabled of menu item \"$1\" of menu 1 of menu bar item \"File\" of menu bar 1"; }
           failed=0
           check() { if eval "$2"; then echo "OK   $1"; else echo "FAIL $1"; failed=1; fi; }
           heard() { mix hob.inspect aria_snapshot --window notes 2>&1 | grep -o 'Heard: [^"]*' | head -1; }
@@ -144,10 +145,25 @@ jobs:
           picture menus-file-open
           front 'key code 53'; sleep 1
 
+          check "a disabled item is grey" '[ "$(enabled Save)" = false ]'
+          check "a disabled submenu is grey" '[ "$(enabled Share)" = false ]'
+          check "an enabled item is not grey" '[ "$(enabled "Save Automatically")" = true ]'
+          front 'keystroke "s" using command down'; sleep 1
+          check "the key of a disabled item does nothing ($(heard))" '[[ "$(heard)" == *nothing* ]]'
+          front 'keystroke "d" using command down'; sleep 2
+          check "items rest behind a dialog" '[ "$(enabled "Save Automatically")" = false ]'
+          (front 'click menu bar item "File" of menu bar 1' &) ; sleep 2
+          picture menus-behind-dialog
+          front 'key code 53'; sleep 1
+          front 'key code 53'; sleep 1
+          check "and wake when it is closed" '[ "$(enabled "Save Automatically")" = true ]'
+
           front 'click menu item "PDF…" of menu 1 of menu item "Export" of menu 1 of menu bar item "File" of menu bar 1'; sleep 1
           check "a submenu's item is heard ($(heard))" '[[ "$(heard)" == *export* ]]'
 
+          inspect click text --window notes; sleep 1
           front 'keystroke "hello"'; sleep 1
+          check "typed text arrives" 'mix hob.inspect aria_snapshot --window notes 2>&1 | grep -q hello'
           echo "Save enabled, after typing: $(front 'get enabled of menu item "Save" of menu 1 of menu bar item "File" of menu bar 1')"
           front 'keystroke "a" using command down'; front 'keystroke "c" using command down'; sleep 1
           check "Command+C copies once ($(pbpaste))" '[ "$(pbpaste)" = hello ]'
@@ -161,6 +177,7 @@ jobs:
           front 'keystroke "s" using command down'; sleep 1
           check "Command+S is heard ($(heard))" '[[ "$(heard)" == *save* ]]'
 
+          check "both windows are there before the last Quit" '[ "$(mix hob.inspect windows 2> /dev/null | jq length)" = 2 ]'
           inspect activate --window plain; sleep 2
           picture menus-plain
           echo "bar of the other window: $(front 'get name of every menu bar item of menu bar 1')"

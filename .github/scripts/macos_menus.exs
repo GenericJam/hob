@@ -9,7 +9,9 @@ defmodule MacMenus.Notes do
 
   @impl true
   def mount(_args, _session, socket),
-    do: {:ok, assign(socket, text: "", dirty: false, auto_save: true, heard: "nothing")}
+    do:
+      {:ok,
+       assign(socket, text: "", dirty: false, auto_save: true, asking: false, heard: "nothing")}
 
   @impl true
   def menus(assigns) do
@@ -19,7 +21,9 @@ defmodule MacMenus.Notes do
          item("Save", :save, key: "primary-s", disabled: not assigns.dirty),
          item("Save Automatically", :auto_save, checked: assigns.auto_save),
          separator(),
-         submenu("Export", [item("PDF…", {:export, :pdf}), item("CSV…", {:export, :csv})])
+         submenu("Export", [item("PDF…", {:export, :pdf}), item("CSV…", {:export, :csv})]),
+         submenu("Share", [item("Nowhere", :nowhere)], disabled: true),
+         item("Ask", :ask, key: "primary-d")
        ]},
       :edit,
       :window,
@@ -33,6 +37,9 @@ defmodule MacMenus.Notes do
     <div class="flex flex-col gap-3 p-4">
       <.input id="text" label="Text" value={@text} on_change={:text} />
       <text id="heard">Heard: {@heard}</text>
+      <Hob.UI.Overlay.dialog id="sure" title="Really?" open={@asking} on_change={:asking}>
+        <:content><text>The menus rest</text></:content>
+      </Hob.UI.Overlay.dialog>
     </div>
     """
   end
@@ -40,6 +47,11 @@ defmodule MacMenus.Notes do
   @impl true
   def handle_info({:change, :text, text}, socket),
     do: {:noreply, assign(socket, text: text, dirty: text != "")}
+
+  def handle_info({:click, :ask, _info}, socket), do: {:noreply, assign(socket, asking: true)}
+
+  def handle_info({:change, :asking, open?}, socket),
+    do: {:noreply, assign(socket, asking: open?)}
 
   def handle_info({:click, :save, _info}, socket),
     do: {:noreply, assign(socket, dirty: false, heard: "save")}
