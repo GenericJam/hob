@@ -19,8 +19,9 @@ pub(crate) const MAX_TREE_DEPTH: usize = 220;
 /// tree `MAX_TREE_DEPTH` deep with a wide margin. The default 2 MiB of a spawned
 /// Rust thread overflows near 120 levels. Measured on macOS (release, 8 MiB): plain
 /// divs overflow at ~445 levels, frost/edge_fade components at ~580; the limit is about
-/// half the smallest. macOS runs gpui on the process's main
-/// thread, which has 8 MiB too.
+/// half the smallest. On Linux plain divs at the limit need about 3.5 MiB. Each part of a tree
+/// is drawn in a stack frame of its own for it (`element::apart`). macOS runs gpui on the
+/// process's main thread, which has 8 MiB too.
 pub(crate) const TREE_STACK_SIZE: usize = 8 * 1024 * 1024;
 
 pub(crate) fn decode_tree(tree: Term<'_>) -> NifResult<ElementNode> {

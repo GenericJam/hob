@@ -278,6 +278,21 @@ defmodule Hob.Codegen.Native.Window do
     capture_support_impl(nif_env())
   end
 
+  # What the app should look like: `appearance` is "system", "light" or "dark", and each mode's own
+  # colours and overlay opacity.
+  @nif schedule: :dirty_io
+  @spec app_theme(
+          String.t(),
+          {R.vec({String.t(), R.u32()}), R.option(R.f64())},
+          {R.vec({String.t(), R.u32()}), R.option(R.f64())}
+        ) :: R.nif_result(term())
+  defnif app_theme(appearance, light, dark) do
+    app_theme_impl(nif_env(), appearance, light, dark)
+  end
+
+  @spec app_theme_drawn() :: R.nif_result(term())
+  defnif(app_theme_drawn(), do: app_theme_drawn_impl(nif_env()))
+
   # The light or dark appearance the app's windows report: `mode` "" reads it, "light" or
   # "dark" simulates it, "system" follows the system's again. Returns `{mode, simulated}`.
   @nif schedule: :dirty_io
@@ -370,6 +385,16 @@ defmodule Hob.Codegen.Native.Window do
   @spec window_process_focus_element(R.u64(), String.t()) :: R.nif_result(term())
   defnif(window_process_focus_element(window_id, id),
     do: window_process_focus_element_impl(nif_env(), window_id, id)
+  )
+
+  @spec window_process_ask_for_paths(R.u64(), term()) :: R.nif_result(term())
+  defnif(window_process_ask_for_paths(window_id, request),
+    do: window_process_ask_for_paths_impl(nif_env(), window_id, request)
+  )
+
+  @spec window_process_announce(R.u64(), String.t(), boolean()) :: R.nif_result(term())
+  defnif(window_process_announce(window_id, text, assertive),
+    do: window_process_announce_impl(nif_env(), window_id, text, assertive)
   )
 
   @nif schedule: :dirty_io

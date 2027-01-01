@@ -792,6 +792,23 @@ impl Platform for WindowsPlatform {
         system_appearance().log_err().unwrap_or_default()
     }
 
+    // HOB PATCH: the title bars of an app that is light or dark whatever the system is. The app's
+    // windows go on hearing of the system.
+    fn set_window_appearance(&self, appearance: Option<WindowAppearance>) {
+        fix_title_bar_appearance(appearance);
+        let system = self.window_appearance();
+        // `DefWindowProcW` can call back into the window, so the lock isn't held meanwhile.
+        let windows = self
+            .raw_window_handles
+            .read()
+            .iter()
+            .map(|window| window.handle.as_raw())
+            .collect::<Vec<_>>();
+        for window in windows {
+            configure_dwm_dark_mode(window, system);
+        }
+    }
+
     fn open_url(&self, url: &str) {
         if url.is_empty() {
             return;
@@ -836,6 +853,21 @@ impl Platform for WindowsPlatform {
             .map(|window| window.dialog_owner.clone());
         crate::dialog::show_dialog(owner, &self.foreground_executor, move |window| {
             file_save_dialog(directory, suggested_name, Some(window))
+        })
+    }
+
+    // HOB PATCH: the owner is the window that asks, and not the one that is active now.
+    fn path_dialog(&self, dialog: PathDialog) -> Receiver<Result<Option<Vec<PathBuf>>>> {
+        let owner = dialog.parent.and_then(|parent| {
+            let handles = self.raw_window_handles.read();
+            handles
+                .iter()
+                .filter_map(|window| window_from_hwnd(window.as_raw()))
+                .find(|window| window.handle == parent)
+                .map(|window| window.dialog_owner.clone())
+        });
+        crate::dialog::show_dialog(owner, &self.foreground_executor, move |window| {
+            path_dialog(dialog, window)
         })
     }
 
@@ -1634,6 +1666,114 @@ fn open_target_in_explorer(target: &Path) -> Result<()> {
             Err(anyhow::anyhow!("Can not open target path: {}", err))
         }
     })
+}
+
+// HOB PATCH: for `Platform::path_dialog`. Both dialogs are an `IFileDialog`.
+fn path_dialog(options: PathDialog, window: HWND) -> Result<Option<Vec<PathBuf>>> {
+    let saves = options.kind == PathDialogKind::Save;
+    let opens: Option<IFileOpenDialog> = if saves {
+        None
+    } else {
+        Some(unsafe { CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL)? })
+    };
+    let dialog: IFileDialog = match &opens {
+        Some(dialog) => dialog.cast()?,
+        None => unsafe { CoCreateInstance(&FileSaveDialog, None, CLSCTX_ALL)? },
+    };
+
+    let mut flags = unsafe { dialog.GetOptions()? } | FOS_FORCEFILESYSTEM;
+    if !saves {
+        flags |= FOS_FILEMUSTEXIST;
+    }
+    if options.multiple && !saves {
+        flags |= FOS_ALLOWMULTISELECT;
+    }
+    if options.kind == PathDialogKind::Folders {
+        flags |= FOS_PICKFOLDERS;
+    }
+    // They have to outlive the call that is given pointers to them.
+    let types = options
+        .types
+        .iter()
+        .map(|(label, endings)| {
+            let patterns = endings.iter().map(|ending| format!("*.{ending}"));
+            (
+                HSTRING::from(label.as_str()),
+                HSTRING::from(patterns.collect::<Vec<_>>().join(";")),
+            )
+        })
+        .collect::<Vec<_>>();
+    let filters = types
+        .iter()
+        .map(|(label, patterns)| Common::COMDLG_FILTERSPEC {
+            pszName: PCWSTR(label.as_ptr()),
+            pszSpec: PCWSTR(patterns.as_ptr()),
+        })
+        .collect::<Vec<_>>();
+
+    unsafe {
+        dialog.SetOptions(flags)?;
+        if !filters.is_empty() && options.kind != PathDialogKind::Folders {
+            dialog.SetFileTypes(&filters)?;
+        } else if saves {
+            dialog.SetFileTypes(&[Common::COMDLG_FILTERSPEC {
+                pszName: w!("All files"),
+                pszSpec: w!("*.*"),
+            }])?;
+        }
+        // The ending of a name that is typed without one.
+        if saves && let Some(ending) = options.types.first().and_then(|(_, endings)| endings.first())
+        {
+            dialog.SetDefaultExtension(&HSTRING::from(ending.as_str()))?;
+        }
+        if let Some(name) = options.name {
+            dialog.SetFileName(&HSTRING::from(name))?;
+        }
+        if let Some(button) = options.button {
+            dialog.SetOkButtonLabel(&HSTRING::from(button.as_str()))?;
+        }
+        // A folder that isn't there any more is no reason to show no dialog.
+        if let Some(start) = options.start.and_then(|start| start.canonicalize().log_err()) {
+            let start = HSTRING::from(dunce::simplified(&start).as_os_str());
+            let folder: Option<IShellItem> = SHCreateItemFromParsingName(&start, None).log_err();
+            if let Some(folder) = folder {
+                dialog.SetFolder(&folder).log_err();
+            }
+        }
+        if let Err(error) = dialog.Show(Some(window)) {
+            if error.code() == HRESULT::from_win32(ERROR_CANCELLED.0) {
+                return Ok(None);
+            }
+            return Err(error.into());
+        }
+    }
+
+    let items = match &opens {
+        None => vec![unsafe { dialog.GetResult()? }],
+        Some(dialog) => {
+            let results = unsafe { dialog.GetResults()? };
+            (0..unsafe { results.GetCount()? })
+                .map(|index| unsafe { results.GetItemAt(index) })
+                .collect::<std::result::Result<Vec<_>, _>>()?
+        }
+    };
+    let chosen = items.len();
+    let paths = items
+        .iter()
+        .filter_map(|item| unsafe {
+            let name = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+            let path = PathBuf::from(OsString::from_wide(name.as_wide()));
+            CoTaskMemFree(Some(name.0 as _));
+            Some(path)
+        })
+        .collect::<Vec<_>>();
+    if paths.len() < chosen {
+        return Err(anyhow!(
+            "{} of {chosen} chosen files have no path on this computer",
+            chosen - paths.len()
+        ));
+    }
+    Ok(Some(paths))
 }
 
 fn file_open_dialog(

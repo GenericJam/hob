@@ -147,7 +147,7 @@ defmodule Hob.Display do
   `system: true` while it follows the system's text size), the system's text size
   (`%{text_scale:, simulated:}`; a number simulates a change of the setting, `:system`
   ends the simulation), the light or dark appearance its windows report
-  (`%{appearance:, simulated:}`; `:light` or `:dark` simulates it, `:system` follows the
+  (`%{appearance:, simulated:, drawn:}`, `drawn` the theme the app has now; `:light` or `:dark` simulates it, `:system` follows the
   system's again) and its clipboard (`%{text: text | nil}`). Simulations reach the app as
   the real changes do; they never change the operating system's settings.
   """

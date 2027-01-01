@@ -77,8 +77,14 @@ defmodule Hob.Native.BackendTest do
   test "rejects unsupported native component themes" do
     Process.flag(:trap_exit, true)
 
-    assert {:error, {:invalid_theme, :system}} =
-             Hob.Display.Native.start_link(theme: :system)
+    assert {:error, {:invalid_theme, :sepia}} = Hob.Display.Native.start_link(theme: :sepia)
+  end
+
+  test "a display given a wrong theme colour doesn't start and says which" do
+    Process.flag(:trap_exit, true)
+
+    assert {:error, {:invalid_theme_colors, "light: unknown colour :primry" <> _names}} =
+             Hob.Display.Native.start_link(theme_colors: %{light: %{primry: 0}})
   end
 
   test "keeps low-level native lifecycle operations behind the backend adapter" do

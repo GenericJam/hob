@@ -9,17 +9,21 @@
 use crate::gpui;
 use gpui::{Hsla, SharedString};
 use gpui_component::{Theme, ThemeConfig, ThemeConfigColors, ThemeMode, ThemeRegistry};
+use hob_core::theme::{Palette, ThemeColor};
 use std::rc::Rc;
 
 /// The selected row of a `UI.data_table` in an application that gives no colour for it.
 const TABLE_SELECTED: u32 = 0x1D4ED8;
 
 /// Given colours the component theme has no field for as they are drawn here:
-/// `UI.data_table`, the keyboard focus ring and `<scroll>`'s scrollbar are this crate's own.
+/// `UI.data_table`, the keyboard focus ring and `<scroll>`'s scrollbar are this crate's own, and a
+/// card is the template's (`bg-card`).
 /// None draws the default.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct AppColors {
     pub(crate) ring: Option<Hsla>,
+    pub(crate) card: Option<Hsla>,
+    pub(crate) card_foreground: Option<Hsla>,
     pub(crate) table_head: Option<Hsla>,
     pub(crate) table_head_foreground: Option<Hsla>,
     pub(crate) table_head_border: Option<Hsla>,
@@ -80,6 +84,49 @@ fn luminance(color: Hsla) -> f32 {
     0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
+/// The colours templates name, as the theme has them now.
+pub(crate) fn palette(cx: &gpui::App) -> Palette {
+    use gpui_component::ActiveTheme;
+    use ThemeColor::*;
+
+    let own = AppColors::of(cx);
+    let theme = cx.theme();
+    let mut palette = Palette::LIGHT;
+    for name in ThemeColor::ALL {
+        let color = match name {
+            Background => theme.background,
+            Foreground => theme.foreground,
+            Card => own.card.unwrap_or(theme.background),
+            CardForeground => own.card_foreground.unwrap_or(theme.foreground),
+            Popover => theme.popover,
+            PopoverForeground => theme.popover_foreground,
+            Primary => theme.primary,
+            PrimaryForeground => theme.primary_foreground,
+            Secondary => theme.secondary,
+            SecondaryForeground => theme.secondary_foreground,
+            Muted => theme.muted,
+            MutedForeground => theme.muted_foreground,
+            Accent => theme.accent,
+            AccentForeground => theme.accent_foreground,
+            Destructive => theme.danger,
+            DestructiveForeground => theme.danger_foreground,
+            Success => theme.success,
+            SuccessForeground => theme.success_foreground,
+            Warning => theme.warning,
+            WarningForeground => theme.warning_foreground,
+            Info => theme.info,
+            InfoForeground => theme.info_foreground,
+            Border => theme.border,
+            Input => theme.input,
+            Ring => theme.ring,
+        };
+        let gpui::Rgba { r, g, b, a } = color.into();
+        let [r, g, b, a] = [r, g, b, a].map(|channel| (channel * 255.0).round() as u8);
+        palette.set(*name, u32::from_be_bytes([r, g, b, a]));
+    }
+    palette
+}
+
 /// Makes `mode` the theme, with the `given` colours (name and 0xRRGGBB) and overlay
 /// opacity over its default ones. An error names the one at fault and changes nothing.
 pub(crate) fn apply(
@@ -127,13 +174,13 @@ fn configure(
     for (name, rgb) in given {
         set(&mut config.colors, &mut app_colors, name, *rgb)?;
     }
-    if given
-        .iter()
-        .any(|(name, _rgb)| name == "secondary" || name == "secondary_foreground")
-    {
+    let gives = |wanted: &str| given.iter().any(|(name, _rgb)| name == wanted);
+    if gives("secondary") || gives("secondary_foreground") {
         // What the pointer is over in a menu, select or sidebar is drawn in the secondary
         // colour, so its text is that colour's.
-        config.colors.accent_foreground = config.colors.secondary_foreground.clone();
+        if !gives("accent_foreground") {
+            config.colors.accent_foreground = config.colors.secondary_foreground.clone();
+        }
         config.colors.sidebar_accent_foreground = config.colors.secondary_foreground.clone();
     }
     if let Some(opacity) = overlay_opacity {
@@ -232,6 +279,10 @@ fn set(
             colors.tab_bar_segmented = Some(hex);
         }
         "muted_foreground" => colors.muted_foreground = Some(hex),
+        "accent" => colors.accent = Some(hex),
+        "accent_foreground" => colors.accent_foreground = Some(hex),
+        "card" => app_colors.card = color,
+        "card_foreground" => app_colors.card_foreground = color,
         "popover" => colors.popover = Some(hex),
         "popover_foreground" => colors.popover_foreground = Some(hex),
         "danger" => colors.danger = Some(hex),
@@ -277,7 +328,7 @@ fn hex_with_alpha(color: Hsla, alpha: f32) -> SharedString {
 
 #[cfg(test)]
 mod tests {
-    use super::{apply, contrast, AppColors};
+    use super::{apply, contrast, palette, AppColors, Palette, ThemeColor};
     use crate::gpui;
     use gpui::Hsla;
     use gpui_component::{ActiveTheme, Theme, ThemeMode};
@@ -507,6 +558,121 @@ mod tests {
                 }
             }
             assert!(faint.is_empty(), "\n{}", faint.join("\n"));
+        });
+    }
+
+    #[gpui::test]
+    fn the_colours_templates_name_are_the_default_themes(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            for (mode, default) in [
+                (ThemeMode::Light, Palette::LIGHT),
+                (ThemeMode::Dark, Palette::DARK),
+            ] {
+                apply(mode, &[], None, cx).unwrap();
+                for color in ThemeColor::ALL {
+                    let (drawn, default) = (palette(cx).get(*color), default.get(*color));
+                    let name = color.name();
+                    assert_eq!(
+                        drawn, default,
+                        "{mode:?} {name}: {drawn:08X}, not {default:08X}"
+                    );
+                }
+            }
+        });
+    }
+
+    // As `text_of_the_default_themes_is_readable`, for what a template puts together by name.
+    #[test]
+    fn named_text_is_readable_on_what_it_belongs_to() {
+        use ThemeColor::*;
+
+        let mut faint = Vec::new();
+        for (mode, palette) in [("light", Palette::LIGHT), ("dark", Palette::DARK)] {
+            for (text, backgrounds) in [
+                (
+                    Foreground,
+                    &[Background, Card, Popover, Muted, Accent, Secondary][..],
+                ),
+                (MutedForeground, &[Background, Card, Popover, Muted]),
+                (CardForeground, &[Card]),
+                (PopoverForeground, &[Popover]),
+                (PrimaryForeground, &[Primary]),
+                (SecondaryForeground, &[Secondary]),
+                (AccentForeground, &[Accent]),
+                (DestructiveForeground, &[Destructive]),
+                (SuccessForeground, &[Success]),
+                (WarningForeground, &[Warning]),
+                (InfoForeground, &[Info]),
+                (Primary, &[Background, Card]),
+                (Destructive, &[Background, Card]),
+                (Success, &[Background, Card]),
+                (Warning, &[Background, Card]),
+                (Info, &[Background, Card]),
+            ] {
+                for background in backgrounds {
+                    let color = |name| Hsla::from(gpui::rgba(palette.get(name)));
+                    let ratio = contrast(color(text), color(*background));
+                    if ratio < 4.5 {
+                        let (text, background) = (text.name(), background.name());
+                        faint.push(format!("{mode}: {text} on {background} {ratio:.2}"));
+                    }
+                }
+            }
+        }
+        assert!(faint.is_empty(), "\n{}", faint.join("\n"));
+    }
+
+    /// WCAG 1.4.11. The ring of a field is around it, that of the keyboard inside what has the focus.
+    #[test]
+    fn the_focus_is_seen_on_each_surface() {
+        use ThemeColor::*;
+
+        let mut faint = Vec::new();
+        let keyboard = crate::element::state_style::FOCUS_RING_COLORS;
+        for (palette, keyboard) in [Palette::LIGHT, Palette::DARK].into_iter().zip(keyboard) {
+            let color = |name| Hsla::from(gpui::rgba(palette.get(name)));
+            for surface in [Background, Card, Popover, Muted, Accent, Secondary, Primary] {
+                for (ring, drawn) in [
+                    ("field", color(Ring)),
+                    ("keyboard", gpui::rgb(keyboard).into()),
+                ] {
+                    let ratio = contrast(drawn, color(surface));
+                    if ratio < 3.0 {
+                        faint.push(format!("{ring} on {} {ratio:.2}", surface.name()));
+                    }
+                }
+            }
+        }
+        assert!(faint.is_empty(), "\n{}", faint.join("\n"));
+    }
+
+    #[gpui::test]
+    fn an_applications_colours_are_the_ones_templates_name(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            let drawn = |names: &[(&str, u32)], color, cx: &mut gpui::App| {
+                apply(ThemeMode::Dark, &given(names), None, cx).unwrap();
+                palette(cx).get(color)
+            };
+            let none = Palette::DARK;
+            for (name, color) in [
+                ("background", ThemeColor::Background),
+                ("danger", ThemeColor::Destructive),
+                ("muted_foreground", ThemeColor::MutedForeground),
+                ("accent", ThemeColor::Accent),
+                ("accent_foreground", ThemeColor::AccentForeground),
+                ("card", ThemeColor::Card),
+                ("card_foreground", ThemeColor::CardForeground),
+            ] {
+                assert_eq!(drawn(&[(name, 0x123456)], color, cx), 0x123456FF, "{name}");
+            }
+            // A card is drawn on the background unless it has a colour of its own.
+            assert_eq!(
+                drawn(&[("background", 0x123456)], ThemeColor::Card, cx),
+                0x123456FF
+            );
+            assert_eq!(drawn(&[], ThemeColor::Card, cx), none.get(ThemeColor::Card));
         });
     }
 

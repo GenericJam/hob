@@ -265,7 +265,7 @@ defmodule Hob.Template.ComponentsTest do
                    Hob.Template.compile(~s(<ui_button id="save" />), __ENV__)
                  end
 
-    assert_raise CompileError, ~r/unsupported Hob tag <canvas>/, fn ->
+    assert_raise CompileError, ~r/hob has no <canvas>: write <.paint> of Hob.UI/, fn ->
       Hob.Template.compile("<canvas />", __ENV__)
     end
 

@@ -46,7 +46,7 @@ Render the persistent resource directly:
   tab_size={2}
   phx-transaction="document-transaction"
   phx-selection-change="document-selection"
-  class="grow min-h-0 p-3 bg-slate-900 text-sm"
+  class="grow min-h-0 p-3 bg-muted text-sm"
 />
 ```
 
@@ -54,6 +54,16 @@ The stable component ID retains surface interaction state across ordinary
 rerenders. The buffer owns the current Rope text, revision, selections, and
 history independently of any one mounted surface. Multiple surfaces may refer
 to the same buffer.
+
+Another buffer under the same ID is another document, as when an editor opens another file. Its text and
+its own selection are shown, scrolled to its caret, with no undo history in the surface. The keyboard stays
+where it was. Text that an input method hasn't committed yet is dropped, and a selection somebody is dragging
+ends. If the text is the same, the caret
+and the scroll position stay. That is so when a window's process crashed and its successor makes the buffer
+anew. What wasn't saved by then is gone with the old buffer.
+
+Events of the last document can still arrive after the switch. So put into the tag what the document is, as in
+`on_transaction={{:edit, file}}` in a `Hob.Window`, and don't take it from the assigns.
 
 Native editing updates the buffer before emitting `phx-transaction`, so a
 keystroke does not wait for a BEAM round trip before repainting. The event's
@@ -128,6 +138,8 @@ A mounted surface observes successful external edits through the shared buffer
 revision. External transactions, undo, and redo are not echoed as local
 `phx-transaction` events.
 
+A letter that is typed before such an edit is drawn is lost. So don't edit a text while somebody types in it.
+
 ## Snapshots, undo, and redo
 
 A snapshot contains the current text, revision, selections, and history
@@ -168,7 +180,7 @@ A surface can act as a bounded multiline composer:
   submit_policy="submit"
   phx-transaction="draft-transaction"
   phx-submit="submit-draft"
-  class="w-full p-3 bg-slate-800 rounded-lg text-sm"
+  class="w-full p-3 bg-muted rounded-lg text-sm"
 />
 ```
 

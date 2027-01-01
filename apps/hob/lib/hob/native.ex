@@ -115,12 +115,21 @@ defmodule Hob.Native do
     * `{:file, tag, result}` - the file the user picked: `{:ok, %{name: name, data: data}}`,
       with the name as a binary like any path, `:cancelled` or `{:error, reason}`.
 
+  ### From a dialog for files
+
+    * `{:open_files, tag, answer}`, `{:open_folders, tag, answer}` and `{:save_file, tag, answer}` - the
+      answer to `c:ask_for_paths/4`: `{:ok, paths}`, `:cancelled` or `{:error, reason}`. Paths are
+      binaries and needn't be UTF-8. It is all that was chosen or an error, never a part without a word.
+      Every dialog gets one, unless the window closes first or another process has it by then.
+
   ### About the window
 
     * `{:window, :ui_scale, scale}` - the window is drawn at another UI scale from now on.
     * `{:window, :close_request}` - the user asked to close the window: its close button, the menu
       item Close or its shortcut, or the system's own way. The window stays until `c:close/1`.
-    * `{:window, :appearance, appearance}` - the system is `:light` or `:dark`.
+    * `{:window, :appearance, appearance}` - the app is drawn `:light` or `:dark`. With
+      `appearance: :system` of `Hob.Windows` that is as the system is set. What the app fixes stays, and
+      a change of the system isn't told then.
     * `{:window, :state, state}` - whether it is minimized, maximized or fullscreen, and the scale of
       its display, which has nothing to do with the UI scale.
     * `{:window, :place, placement}` - where it is and how large (`Hob.WindowPlacement`): the
@@ -306,7 +315,25 @@ defmodule Hob.Native do
 
   @type modifier :: :primary | :ctrl | :alt | :shift
 
-  @type event :: element_event() | window_event()
+  @type event :: element_event() | paths_event() | window_event()
+
+  @type paths_kind :: :open_files | :open_folders | :save_file
+  @type paths_event ::
+          {paths_kind(), tag :: term(),
+           {:ok, [binary()]} | :cancelled | {:error, reason :: String.t()}}
+
+  @typedoc """
+  `multiple` and `button`, the text of the button, are for opening, and `name`, which the dialog
+  suggests, for saving. It starts in the folder `start`. `types` are the types of file it offers, each
+  a label and endings without the dot, and all files for `[]`. `nil` leaves it to the native side.
+  """
+  @type paths_options :: %{
+          multiple: boolean(),
+          button: String.t() | nil,
+          start: binary() | nil,
+          name: String.t() | nil,
+          types: [{label :: String.t(), endings :: [String.t(), ...]}]
+        }
 
   @type element_event ::
           {:click, tag :: term(), %{:modifiers => [modifier()], optional(:repeat) => true}}
@@ -416,6 +443,18 @@ defmodule Hob.Native do
   @callback displays() :: {:ok, [Hob.WindowPlacement.display()]} | error()
 
   @doc """
+  What the app looks like from now on: as the system, or `:light` or `:dark`, with the app's own colours
+  for each. Every open window changes at once, without a new frame from its process, and is told
+  (`{:window, :appearance, appearance}`). A window that opens later has it in its first picture.
+
+  `Hob.Windows` calls it as it starts. It doesn't start what draws.
+  """
+  @callback set_theme(:system | :light | :dark, Hob.Theme.t()) :: :ok | error()
+
+  @doc "Whether the app is drawn light or dark now. `nil` while no window has been open."
+  @callback appearance() :: :light | :dark | nil
+
+  @doc """
   Keeps the window of a process that has died, for the next one to take over with `c:open/4`.
 
   From now on the calling process is told if the user asks to close it. Nothing else the user does
@@ -472,6 +511,18 @@ defmodule Hob.Native do
   `{:error, :already_followed}`, for the two would take the focus and the windows from each other.
   """
   @callback follow_focus(pid()) :: :ok | error()
+
+  @doc """
+  Shows the system's dialog to choose files or folders, or where to save one. It returns at once: the
+  dialog can be open for minutes. The answer is an event with `tag`. Several can be open.
+  """
+  @callback ask_for_paths(window_id(), paths_kind(), tag :: term(), paths_options()) ::
+              :ok | error()
+
+  @doc """
+  Has screen readers say `text`: when they have finished with `:polite`, at once with `:assertive`.
+  """
+  @callback announce(window_id(), text :: String.t(), :polite | :assertive) :: :ok | error()
 
   @doc """
   Answers `{:hob_quit, :system, within_ms}`: whether the app lets the session end. `:yes` can end the VM

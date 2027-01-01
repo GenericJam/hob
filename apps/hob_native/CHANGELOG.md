@@ -4,6 +4,11 @@
 
 ### Added
 
+- `Hob.Native.GPUI` draws an app light or dark as the system is, from its first picture, and looks up the
+  named colours of `Hob.Theme` as it draws. The title bar the system draws goes with it, on Windows also
+  against the system's mode and at once. (GenericJam/hob#109)
+- `Hob.Display.Native` takes `theme: :system`, also in `set_theme/2`, and `theme_colors` has `card`, `accent`
+  and, as another name for `danger`, `destructive`. (GenericJam/hob#109)
 - `Hob.Native.GPUI` shows the windows of `Hob.Windows`. Each has a native event queue of its own,
   and its process is told when events wait: hob polls nothing. Two idle windows need about a seventh
   of the processor time they need under `Hob.Runtime`. Its docs list what is still missing there.
@@ -22,6 +27,13 @@
 
 ### Fixed
 
+- On Linux a change between light and dark isn't lost that comes while the desktop still answers the app's first
+  questions. (GenericJam/hob#109)
+- The ring around what has the focus has a contrast of 3 to 1 or more in both modes. Around a checkbox, a
+  button or a slider it had under 2 to 1, and the keyboard's blue one 2.5 to 1 on white. Both are darker in the
+  light theme, the first isn't half clear any more, and the keyboard's is another blue in the dark.
+  Marked rich text has the theme's `selection`, and what hangs at the pointer while you drag an item its
+  `primary`. An app of `Hob.View` looks a little different too. (GenericJam/hob#109)
 - A `Hob.Window` with a control on a host without controls names the control and the setting.
   `Hob.Windows.open/5` returned `{:error, :invalid_tree}`. (#83)
 - On Linux (X11) all files of a drop arrive. Of a long list only the first 4 KB did, some 60 files, the
@@ -38,6 +50,11 @@
 - On Linux no text with a zero byte is handed to AT-SPI, where it ended accessibility for the whole app.
   In a `text_surface`, whose document stays as it is, a screen reader gets a space for it. Pasted into a field
   it becomes `\uFFFD`.
+- A `text_surface` that gets another `Hob.Text.Buffer` under the same ID shows it, and what is typed goes into
+  it. It could go on showing the old text, and every edit still went into the old buffer: so it did after a
+  crash of the window's process. With the same text the caret and the scroll position stay. (#128)
+- A `text_surface` shows what the app changes with `Hob.Text.Buffer.transact/2`, `undo/2` and `redo/2`. It
+  passed over that, and the next letter typed undid it. (#128)
 
 ## 0.1.0-rc.2 - 2026-12-31
 

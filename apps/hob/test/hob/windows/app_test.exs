@@ -40,8 +40,26 @@ defmodule Hob.Windows.AppTest do
       assert [%{id: ^id, name: :main, title: "One", assigns: %{count: 1}}] = Notes.list()
       assert Notes.focus(:main) == :ok
       assert Notes.set_ui_scale(2) == :ok
+      assert Notes.set_appearance(:dark) == :ok
+      assert Notes.appearance() == %{chosen: :dark, drawn: :dark}
       assert Notes.close(:main) == :ok
       assert Notes.list() == []
+    end
+
+    test "has every function of Hob.Windows that takes the windows" do
+      # `observe/2` is for tools, and the rest takes no windows.
+      others = [:__struct__, :child_spec, :observe, :record_restart, :start_link]
+      callbacks = GenServer.behaviour_info(:callbacks)
+      {:docs_v1, _, _, _, _, _, docs} = Code.fetch_docs(Windows)
+      hidden = for {{:function, name, arity}, _, _, :hidden, _} <- docs, do: {name, arity}
+
+      ours =
+        for {name, arity} <- Windows.__info__(:functions) -- (callbacks ++ hidden),
+            name not in others,
+            do: {name, arity - 1}
+
+      assert {:open, 4} in ours
+      assert ours -- Notes.__info__(:functions) == []
     end
 
     test "tells the native side who the app is before a window opens" do

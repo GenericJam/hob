@@ -1415,6 +1415,32 @@ impl MacWindow {
         }
     }
 
+    // HOB PATCH: for `Platform::path_dialog`.
+    /// The native window of `handle`, if a sheet can be shown on it: it is on the screen, not
+    /// minimized, and has no sheet yet.
+    pub(crate) fn for_sheet(handle: AnyWindowHandle) -> Option<Retained<AnyObject>> {
+        unsafe {
+            let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+            let windows: *mut AnyObject = msg_send![app, windows];
+            let count: NSUInteger = msg_send![windows, count];
+            for i in 0..count {
+                let window: *mut AnyObject = msg_send![windows, objectAtIndex: i];
+                if !msg_send![window, isKindOfClass: WINDOW_CLASS]
+                    || get_window_state(&*window).lock().handle != handle
+                {
+                    continue;
+                }
+                let visible: bool = msg_send![window, isVisible];
+                let minimized: bool = msg_send![window, isMiniaturized];
+                let sheet: *mut AnyObject = msg_send![window, attachedSheet];
+                return (visible && !minimized && sheet.is_null())
+                    .then(|| Retained::retain(window))
+                    .flatten();
+            }
+            None
+        }
+    }
+
     pub fn ordered_windows() -> Vec<AnyWindowHandle> {
         unsafe {
             let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];

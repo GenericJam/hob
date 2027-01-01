@@ -4,8 +4,12 @@ defmodule Hob.Tailwind do
 
   This intentionally starts with a constrained subset that maps cleanly to GPUI.
   Unknown classes are preserved under `:class` by callers and handled according
-  to the `:unknown_classes` application setting: `:warn` (the development
-  default), `:error`, or `:keep`.
+  to the `:unknown_classes` application setting: `:warn`, `:error`, or `:keep`.
+  Without it, one that stands in a template is a warning of the compiler, and one
+  that is known only when it is drawn is logged in development.
+
+  Colours are Tailwind's (`bg-slate-900`), any (`bg-[#0f172a]`), or those of `Hob.Theme`, which change
+  with the app's light or dark theme (`bg-background`, `text-muted-foreground`).
 
   State variants build the `states` style (`Hob.StateStyle`): `hover:`, `active:`,
   `focus:`, `focus-visible:`, `focus-within:`, `group-hover:` and `group-active:`, with
@@ -15,6 +19,7 @@ defmodule Hob.Tailwind do
   """
 
   alias Hob.StateStyle
+  alias Hob.Tailwind.UnknownClass
 
   require Logger
 
@@ -53,6 +58,77 @@ defmodule Hob.Tailwind do
     "focus-within" => :focus_within,
     "group-hover" => :group_hover,
     "group-active" => :group_active
+  }
+
+  # The classes that stand for one value. All others are a name with a value behind it.
+  @fixed %{
+    "group" => {:group, true},
+    "visible" => {:visibility, :visible},
+    "invisible" => {:visibility, :hidden},
+    "relative" => {:position, :relative},
+    "absolute" => {:position, :absolute},
+    "flex-1" => {:flex, :one},
+    "flex-auto" => {:flex, :auto},
+    "flex-initial" => {:flex, :initial},
+    "flex-none" => {:flex, :none},
+    "flex" => {:display, :flex},
+    "block" => {:display, :block},
+    "grid" => {:display, :grid},
+    "hidden" => {:display, :none},
+    "flex-col" => {:flex_direction, :column},
+    "flex-col-reverse" => {:flex_direction, :column_reverse},
+    "flex-row" => {:flex_direction, :row},
+    "flex-row-reverse" => {:flex_direction, :row_reverse},
+    "flex-wrap" => {:flex_wrap, :wrap},
+    "flex-wrap-reverse" => {:flex_wrap, :wrap_reverse},
+    "flex-nowrap" => {:flex_wrap, :nowrap},
+    "basis-auto" => {:flex_basis, :auto},
+    "grow" => {:flex_grow, 1.0},
+    "grow-0" => {:flex_grow, 0.0},
+    "shrink" => {:flex_shrink, 1.0},
+    "shrink-0" => {:flex_shrink, 0.0},
+    "items-center" => {:align_items, :center},
+    "items-start" => {:align_items, :start},
+    "items-end" => {:align_items, :end},
+    "items-baseline" => {:align_items, :baseline},
+    "items-stretch" => {:align_items, :stretch},
+    "justify-center" => {:justify_content, :center},
+    "justify-start" => {:justify_content, :start},
+    "justify-end" => {:justify_content, :end},
+    "justify-between" => {:justify_content, :between},
+    "justify-around" => {:justify_content, :around},
+    "justify-evenly" => {:justify_content, :evenly},
+    "overflow-hidden" => {:overflow, :hidden},
+    "whitespace-normal" => {:white_space, :normal},
+    "whitespace-nowrap" => {:white_space, :nowrap},
+    "text-ellipsis" => {:text_overflow, :ellipsis},
+    "text-left" => {:text_align, :left},
+    "text-center" => {:text_align, :center},
+    "text-right" => {:text_align, :right},
+    "truncate" => {:truncate, true},
+    "cursor-default" => {:cursor, :default},
+    "cursor-pointer" => {:cursor, :pointer},
+    "cursor-text" => {:cursor, :text},
+    "cursor-move" => {:cursor, :move},
+    "cursor-not-allowed" => {:cursor, :not_allowed},
+    "font-light" => {:font_weight, :light},
+    "font-normal" => {:font_weight, :normal},
+    "font-medium" => {:font_weight, :medium},
+    "font-semibold" => {:font_weight, :semibold},
+    "font-bold" => {:font_weight, :bold},
+    "font-extrabold" => {:font_weight, :extra_bold},
+    "font-black" => {:font_weight, :black},
+    "tabular-nums" => {:font_variant_numeric, :tabular_nums},
+    "normal-nums" => {:font_variant_numeric, :normal},
+    "shadow-none" => {:shadow, :none},
+    "border" => {:border_width, {:px, 1.0}},
+    "inset-auto" => {:inset, :auto},
+    "inset-x-auto" => {:inset_x, :auto},
+    "inset-y-auto" => {:inset_y, :auto},
+    "top-auto" => {:top, :auto},
+    "right-auto" => {:right, :auto},
+    "bottom-auto" => {:bottom, :auto},
+    "left-auto" => {:left, :auto}
   }
 
   @type result :: %{style: keyword(), unknown: [String.t()]}
@@ -98,20 +174,23 @@ defmodule Hob.Tailwind do
             ~s|class={["p-4", @on && "bg-red-500"]}; it has #{Hob.ValueKind.name(other)}|
   end
 
-  @doc "Applies the configured warning or error policy to unsupported classes."
-  @spec handle_unknown!([String.t()]) :: :ok
-  def handle_unknown!([]), do: :ok
+  @doc "The classes that stand for one value, as `flex-col`."
+  @spec fixed() :: [String.t()]
+  def fixed, do: Map.keys(@fixed)
 
-  def handle_unknown!(classes) when is_list(classes) do
-    case Application.get_env(:hob, :unknown_classes, default_unknown_class_policy()) do
-      :keep ->
-        :ok
+  @doc """
+  What to do with a class hob doesn't know: `config :hob, :unknown_classes`. Without it `:warn` in
+  development, and `:keep` elsewhere. `written?` is for a class that stands in a template, of which the
+  compiler warns everywhere.
+  """
+  @spec policy(boolean()) :: :keep | :warn | :error
+  def policy(written? \\ false) do
+    case Application.get_env(:hob, :unknown_classes) do
+      nil ->
+        if written?, do: :warn, else: default_unknown_class_policy()
 
-      :warn ->
-        Logger.warning(unknown_message(classes))
-
-      :error ->
-        raise ArgumentError, unknown_message(classes)
+      policy when policy in [:keep, :warn, :error] ->
+        policy
 
       policy ->
         raise ArgumentError,
@@ -119,28 +198,19 @@ defmodule Hob.Tailwind do
     end
   end
 
-  defp unknown_message(classes) do
-    message = ["unsupported Hob classes: ", Enum.intersperse(classes, ", ")]
+  @doc "Applies the configured warning or error policy to unsupported classes."
+  @spec handle_unknown!([String.t()]) :: :ok
+  def handle_unknown!([]), do: :ok
 
-    if Enum.any?(classes, &String.contains?(&1, ":")) do
-      IO.iodata_to_binary([message | state_variant_hint()])
-    else
-      IO.iodata_to_binary(message)
+  def handle_unknown!(classes) when is_list(classes) do
+    case policy() do
+      :keep -> :ok
+      :warn -> Logger.warning(unknown_message(classes))
+      :error -> raise ArgumentError, unknown_message(classes)
     end
   end
 
-  defp state_variant_hint do
-    variants = Enum.map(StateStyle.states(), &[StateStyle.variant(&1), ":"])
-
-    [
-      " (a state variant (",
-      Enum.intersperse(variants, ", "),
-      ") takes one class that only paints: bg-*, text-<colour>, border-<colour>, opacity-*, ",
-      "visible or invisible, setting ",
-      Enum.intersperse(Enum.map(StateStyle.properties(), &Atom.to_string/1), ", "),
-      "; an element follows one group per group state)"
-    ]
-  end
+  defp unknown_message(classes), do: Enum.map_join(classes, "\n", &UnknownClass.message/1)
 
   defp default_unknown_class_policy do
     if Code.ensure_loaded?(Mix) and Mix.env() == :dev, do: :warn, else: :keep
@@ -255,85 +325,25 @@ defmodule Hob.Tailwind do
   defp group_kind(kind) when kind in [:group_hover, :group_active], do: kind
   defp group_kind(_state), do: nil
 
-  defp normalize_class("group", acc), do: put_style(acc, :group, true)
+  defp normalize_class(class, acc) do
+    case @fixed do
+      %{^class => {key, value}} -> put_style(acc, key, value)
+      _valued_or_unknown -> valued_class(class, acc)
+    end
+  end
 
-  defp normalize_class("group/" <> name = class, acc) do
+  defp valued_class("group/" <> name = class, acc) do
     if StateStyle.group_name?(name), do: put_style(acc, :group, name), else: unknown(acc, class)
   end
 
-  defp normalize_class("visible", acc), do: put_style(acc, :visibility, :visible)
-  defp normalize_class("invisible", acc), do: put_style(acc, :visibility, :hidden)
-  defp normalize_class("relative", acc), do: put_style(acc, :position, :relative)
-  defp normalize_class("absolute", acc), do: put_style(acc, :position, :absolute)
-  defp normalize_class("flex-1", acc), do: put_style(acc, :flex, :one)
-  defp normalize_class("flex-auto", acc), do: put_style(acc, :flex, :auto)
-  defp normalize_class("flex-initial", acc), do: put_style(acc, :flex, :initial)
-  defp normalize_class("flex-none", acc), do: put_style(acc, :flex, :none)
-  defp normalize_class("flex", acc), do: put_style(acc, :display, :flex)
-  defp normalize_class("block", acc), do: put_style(acc, :display, :block)
-  defp normalize_class("grid", acc), do: put_style(acc, :display, :grid)
-  defp normalize_class("hidden", acc), do: put_style(acc, :display, :none)
-  defp normalize_class("flex-col", acc), do: put_style(acc, :flex_direction, :column)
+  defp valued_class("basis-" <> value, acc), do: length_value(acc, :flex_basis, value)
 
-  defp normalize_class("flex-col-reverse", acc),
-    do: put_style(acc, :flex_direction, :column_reverse)
-
-  defp normalize_class("flex-row", acc), do: put_style(acc, :flex_direction, :row)
-  defp normalize_class("flex-row-reverse", acc), do: put_style(acc, :flex_direction, :row_reverse)
-  defp normalize_class("flex-wrap", acc), do: put_style(acc, :flex_wrap, :wrap)
-  defp normalize_class("flex-wrap-reverse", acc), do: put_style(acc, :flex_wrap, :wrap_reverse)
-  defp normalize_class("flex-nowrap", acc), do: put_style(acc, :flex_wrap, :nowrap)
-  defp normalize_class("basis-auto", acc), do: put_style(acc, :flex_basis, :auto)
-  defp normalize_class("basis-" <> value, acc), do: length_value(acc, :flex_basis, value)
-  defp normalize_class("grow", acc), do: put_style(acc, :flex_grow, 1.0)
-  defp normalize_class("grow-0", acc), do: put_style(acc, :flex_grow, 0.0)
-  defp normalize_class("shrink", acc), do: put_style(acc, :flex_shrink, 1.0)
-  defp normalize_class("shrink-0", acc), do: put_style(acc, :flex_shrink, 0.0)
-  defp normalize_class("items-center", acc), do: put_style(acc, :align_items, :center)
-  defp normalize_class("items-start", acc), do: put_style(acc, :align_items, :start)
-  defp normalize_class("items-end", acc), do: put_style(acc, :align_items, :end)
-  defp normalize_class("items-baseline", acc), do: put_style(acc, :align_items, :baseline)
-  defp normalize_class("items-stretch", acc), do: put_style(acc, :align_items, :stretch)
-  defp normalize_class("justify-center", acc), do: put_style(acc, :justify_content, :center)
-  defp normalize_class("justify-start", acc), do: put_style(acc, :justify_content, :start)
-  defp normalize_class("justify-end", acc), do: put_style(acc, :justify_content, :end)
-  defp normalize_class("justify-between", acc), do: put_style(acc, :justify_content, :between)
-  defp normalize_class("justify-around", acc), do: put_style(acc, :justify_content, :around)
-  defp normalize_class("justify-evenly", acc), do: put_style(acc, :justify_content, :evenly)
-  defp normalize_class("overflow-hidden", acc), do: put_style(acc, :overflow, :hidden)
-  defp normalize_class("whitespace-normal", acc), do: put_style(acc, :white_space, :normal)
-  defp normalize_class("whitespace-nowrap", acc), do: put_style(acc, :white_space, :nowrap)
-  defp normalize_class("text-ellipsis", acc), do: put_style(acc, :text_overflow, :ellipsis)
-  defp normalize_class("text-left", acc), do: put_style(acc, :text_align, :left)
-  defp normalize_class("text-center", acc), do: put_style(acc, :text_align, :center)
-  defp normalize_class("text-right", acc), do: put_style(acc, :text_align, :right)
-  defp normalize_class("truncate", acc), do: put_style(acc, :truncate, true)
-  defp normalize_class("cursor-default", acc), do: put_style(acc, :cursor, :default)
-  defp normalize_class("cursor-pointer", acc), do: put_style(acc, :cursor, :pointer)
-  defp normalize_class("cursor-text", acc), do: put_style(acc, :cursor, :text)
-  defp normalize_class("cursor-move", acc), do: put_style(acc, :cursor, :move)
-  defp normalize_class("cursor-not-allowed", acc), do: put_style(acc, :cursor, :not_allowed)
-  defp normalize_class("font-light", acc), do: put_style(acc, :font_weight, :light)
-  defp normalize_class("font-normal", acc), do: put_style(acc, :font_weight, :normal)
-  defp normalize_class("font-medium", acc), do: put_style(acc, :font_weight, :medium)
-  defp normalize_class("font-semibold", acc), do: put_style(acc, :font_weight, :semibold)
-  defp normalize_class("font-bold", acc), do: put_style(acc, :font_weight, :bold)
-  defp normalize_class("font-extrabold", acc), do: put_style(acc, :font_weight, :extra_bold)
-  defp normalize_class("font-black", acc), do: put_style(acc, :font_weight, :black)
-
-  defp normalize_class("tabular-nums", acc),
-    do: put_style(acc, :font_variant_numeric, :tabular_nums)
-
-  defp normalize_class("normal-nums", acc), do: put_style(acc, :font_variant_numeric, :normal)
-  defp normalize_class("shadow-none", acc), do: put_style(acc, :shadow, :none)
-  defp normalize_class("border", acc), do: put_style(acc, :border_width, {:px, 1.0})
-
-  defp normalize_class("border-" <> width, acc) when width in ["0", "2", "4", "8"],
+  defp valued_class("border-" <> width, acc) when width in ["0", "2", "4", "8"],
     do: put_style(acc, :border_width, {:px, String.to_integer(width) / 1})
 
-  defp normalize_class("border-" <> color, acc), do: color(acc, :border_color, color, "border-")
+  defp valued_class("border-" <> color, acc), do: color(acc, :border_color, color, "border-")
 
-  defp normalize_class("rounded" <> suffix = class, acc) do
+  defp valued_class("rounded" <> suffix = class, acc) do
     radius =
       if suffix == "",
         do: {:ok, {:px, 4.0}},
@@ -345,78 +355,70 @@ defmodule Hob.Tailwind do
     end
   end
 
-  defp normalize_class("inset-auto", acc), do: put_style(acc, :inset, :auto)
-  defp normalize_class("inset-x-auto", acc), do: put_style(acc, :inset_x, :auto)
-  defp normalize_class("inset-y-auto", acc), do: put_style(acc, :inset_y, :auto)
-  defp normalize_class("top-auto", acc), do: put_style(acc, :top, :auto)
-  defp normalize_class("right-auto", acc), do: put_style(acc, :right, :auto)
-  defp normalize_class("bottom-auto", acc), do: put_style(acc, :bottom, :auto)
-  defp normalize_class("left-auto", acc), do: put_style(acc, :left, :auto)
-
-  defp normalize_class("-inset-x-" <> value, acc),
+  defp valued_class("-inset-x-" <> value, acc),
     do: negative_length(acc, :inset_x, value, "-" <> class_name(:inset_x, value))
 
-  defp normalize_class("-inset-y-" <> value, acc),
+  defp valued_class("-inset-y-" <> value, acc),
     do: negative_length(acc, :inset_y, value, "-" <> class_name(:inset_y, value))
 
-  defp normalize_class("-inset-" <> value, acc),
+  defp valued_class("-inset-" <> value, acc),
     do: negative_length(acc, :inset, value, "-" <> class_name(:inset, value))
 
-  defp normalize_class("-top-" <> value, acc),
+  defp valued_class("-top-" <> value, acc),
     do: negative_length(acc, :top, value, "-" <> class_name(:top, value))
 
-  defp normalize_class("-right-" <> value, acc),
+  defp valued_class("-right-" <> value, acc),
     do: negative_length(acc, :right, value, "-" <> class_name(:right, value))
 
-  defp normalize_class("-bottom-" <> value, acc),
+  defp valued_class("-bottom-" <> value, acc),
     do: negative_length(acc, :bottom, value, "-" <> class_name(:bottom, value))
 
-  defp normalize_class("-left-" <> value, acc),
+  defp valued_class("-left-" <> value, acc),
     do: negative_length(acc, :left, value, "-" <> class_name(:left, value))
 
-  defp normalize_class("inset-x-" <> value, acc), do: position_length(acc, :inset_x, value)
-  defp normalize_class("inset-y-" <> value, acc), do: position_length(acc, :inset_y, value)
-  defp normalize_class("inset-" <> value, acc), do: position_length(acc, :inset, value)
-  defp normalize_class("top-" <> value, acc), do: position_length(acc, :top, value)
-  defp normalize_class("right-" <> value, acc), do: position_length(acc, :right, value)
-  defp normalize_class("bottom-" <> value, acc), do: position_length(acc, :bottom, value)
-  defp normalize_class("left-" <> value, acc), do: position_length(acc, :left, value)
-  defp normalize_class("gap-x-" <> value, acc), do: spacing(acc, :gap_x, value)
-  defp normalize_class("gap-y-" <> value, acc), do: spacing(acc, :gap_y, value)
-  defp normalize_class("gap-" <> value, acc), do: spacing(acc, :gap, value)
-  defp normalize_class("p-" <> value, acc), do: spacing(acc, :padding, value)
-  defp normalize_class("px-" <> value, acc), do: spacing(acc, :padding_x, value)
-  defp normalize_class("py-" <> value, acc), do: spacing(acc, :padding_y, value)
-  defp normalize_class("pt-" <> value, acc), do: spacing(acc, :padding_top, value)
-  defp normalize_class("pr-" <> value, acc), do: spacing(acc, :padding_right, value)
-  defp normalize_class("pb-" <> value, acc), do: spacing(acc, :padding_bottom, value)
-  defp normalize_class("pl-" <> value, acc), do: spacing(acc, :padding_left, value)
-  defp normalize_class("m-" <> value, acc), do: spacing(acc, :margin, value)
-  defp normalize_class("mx-" <> value, acc), do: spacing(acc, :margin_x, value)
-  defp normalize_class("my-" <> value, acc), do: spacing(acc, :margin_y, value)
-  defp normalize_class("mt-" <> value, acc), do: spacing(acc, :margin_top, value)
-  defp normalize_class("mr-" <> value, acc), do: spacing(acc, :margin_right, value)
-  defp normalize_class("mb-" <> value, acc), do: spacing(acc, :margin_bottom, value)
-  defp normalize_class("ml-" <> value, acc), do: spacing(acc, :margin_left, value)
-  defp normalize_class("w-" <> value, acc), do: length_value(acc, :width, value)
-  defp normalize_class("h-" <> value, acc), do: length_value(acc, :height, value)
-  defp normalize_class("min-w-" <> value, acc), do: length_value(acc, :min_width, value)
-  defp normalize_class("max-w-" <> value, acc), do: length_value(acc, :max_width, value)
-  defp normalize_class("min-h-" <> value, acc), do: length_value(acc, :min_height, value)
-  defp normalize_class("max-h-" <> value, acc), do: length_value(acc, :max_height, value)
+  defp valued_class("inset-x-" <> value, acc), do: position_length(acc, :inset_x, value)
+  defp valued_class("inset-y-" <> value, acc), do: position_length(acc, :inset_y, value)
+  defp valued_class("inset-" <> value, acc), do: position_length(acc, :inset, value)
+  defp valued_class("top-" <> value, acc), do: position_length(acc, :top, value)
+  defp valued_class("right-" <> value, acc), do: position_length(acc, :right, value)
+  defp valued_class("bottom-" <> value, acc), do: position_length(acc, :bottom, value)
+  defp valued_class("left-" <> value, acc), do: position_length(acc, :left, value)
+  defp valued_class("gap-x-" <> value, acc), do: spacing(acc, :gap_x, value)
+  defp valued_class("gap-y-" <> value, acc), do: spacing(acc, :gap_y, value)
+  defp valued_class("gap-" <> value, acc), do: spacing(acc, :gap, value)
+  defp valued_class("p-" <> value, acc), do: spacing(acc, :padding, value)
+  defp valued_class("px-" <> value, acc), do: spacing(acc, :padding_x, value)
+  defp valued_class("py-" <> value, acc), do: spacing(acc, :padding_y, value)
+  defp valued_class("pt-" <> value, acc), do: spacing(acc, :padding_top, value)
+  defp valued_class("pr-" <> value, acc), do: spacing(acc, :padding_right, value)
+  defp valued_class("pb-" <> value, acc), do: spacing(acc, :padding_bottom, value)
+  defp valued_class("pl-" <> value, acc), do: spacing(acc, :padding_left, value)
+  defp valued_class("m-" <> value, acc), do: spacing(acc, :margin, value)
+  defp valued_class("mx-" <> value, acc), do: spacing(acc, :margin_x, value)
+  defp valued_class("my-" <> value, acc), do: spacing(acc, :margin_y, value)
+  defp valued_class("mt-" <> value, acc), do: spacing(acc, :margin_top, value)
+  defp valued_class("mr-" <> value, acc), do: spacing(acc, :margin_right, value)
+  defp valued_class("mb-" <> value, acc), do: spacing(acc, :margin_bottom, value)
+  defp valued_class("ml-" <> value, acc), do: spacing(acc, :margin_left, value)
+  defp valued_class("w-" <> value, acc), do: length_value(acc, :width, value)
+  defp valued_class("h-" <> value, acc), do: length_value(acc, :height, value)
+  defp valued_class("min-w-" <> value, acc), do: length_value(acc, :min_width, value)
+  defp valued_class("max-w-" <> value, acc), do: length_value(acc, :max_width, value)
+  defp valued_class("min-h-" <> value, acc), do: length_value(acc, :min_height, value)
+  defp valued_class("max-h-" <> value, acc), do: length_value(acc, :max_height, value)
 
-  defp normalize_class("size-" <> value, acc) do
+  defp valued_class("size-" <> value, acc) do
     case parse_length(value) do
       {:ok, length} -> acc |> put_style(:width, length) |> put_style(:height, length)
       :error -> unknown(acc, "size-#{value}")
     end
   end
 
-  defp normalize_class("bg-" <> color, acc), do: color(acc, :background, color, "bg-")
-  defp normalize_class("text-" <> size_or_color, acc), do: text(size_or_color, acc)
-  defp normalize_class("leading-" <> value, acc), do: line_height(value, acc)
-  defp normalize_class("opacity-" <> value, acc), do: opacity(value, acc)
-  defp normalize_class(class, acc), do: unknown(acc, class)
+  defp valued_class("bg-" <> color, acc), do: color(acc, :background, color, "bg-")
+  defp valued_class("text-" <> size_or_color, acc), do: text(size_or_color, acc)
+  defp valued_class("leading-" <> value, acc), do: line_height(value, acc)
+  defp valued_class("opacity-" <> value, acc), do: opacity(value, acc)
+  defp valued_class(class, acc), do: unknown(acc, class)
 
   defp text(value, acc) do
     cond do
@@ -482,10 +484,14 @@ defmodule Hob.Tailwind do
   end
 
   defp fetch_color(value) do
-    case Hob.Tailwind.Palette.fetch(value) do
-      {:ok, color} -> {:ok, color}
-      :error -> parse_arbitrary_color(value)
-    end
+    with :error <- Hob.Tailwind.Palette.fetch(value),
+         :error <- theme_color(value),
+         do: parse_arbitrary_color(value)
+  end
+
+  # The name stays one until it is drawn: its colour depends on the theme.
+  defp theme_color(value) do
+    with {:ok, color} <- Hob.Theme.fetch(value), do: {:ok, {:theme, color, 100}}
   end
 
   defp parse_arbitrary_color("[#" <> rest) do
@@ -513,6 +519,7 @@ defmodule Hob.Tailwind do
   end
 
   defp apply_color_alpha(color, nil), do: {:ok, color}
+  defp apply_color_alpha({:theme, color, 100}, percentage), do: {:ok, {:theme, color, percentage}}
 
   defp apply_color_alpha({:rgb, rgb}, percentage),
     do: {:ok, {:rgba, Bitwise.bsl(rgb, 8) + alpha_channel(percentage)}}

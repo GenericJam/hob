@@ -7,7 +7,8 @@ defmodule Hob.Display.Native do
 
   Options:
 
-    * `:theme` - `:light` or `:dark` component theme;
+    * `:theme` - `:light`, `:dark` or `:system`: whether components and the colours of `Hob.Theme` are
+      drawn light or dark. `:system` changes with the system;
     * `:theme_colors` - the application's own colours for the component theme, by mode:
       `%{light: %{primary: 0x0F766E}, dark: %{primary: 0x2DD4BF}}`. The display starts
       with those of `:theme` (`:light` without one) and `set_theme/2` applies the other
@@ -53,11 +54,11 @@ defmodule Hob.Display.Native do
   use GenServer
   require Logger
 
-  alias Hob.Display.Native.ThemeColors
   alias Hob.Inspector.NativeUI
   alias Hob.Native.AppIdentity
   alias Hob.Native.Environment
   alias Hob.Native.Tools
+  alias Hob.Theme
 
   @behaviour Hob.Display
 
@@ -251,10 +252,10 @@ defmodule Hob.Display.Native do
 
   @doc """
   Changes the process-global native component theme, with this display's `:theme_colors`
-  for that mode, and refreshes every window.
+  for that mode, and refreshes every window. `:system` follows the system from then on.
   """
-  @spec set_theme(GenServer.server(), :light | :dark) :: :ok | {:error, term()}
-  def set_theme(display, mode) when mode in [:light, :dark],
+  @spec set_theme(GenServer.server(), :light | :dark | :system) :: :ok | {:error, term()}
+  def set_theme(display, mode) when mode in [:light, :dark, :system],
     do: GenServer.call(display, {:set_theme, mode})
 
   @doc """
@@ -457,7 +458,7 @@ defmodule Hob.Display.Native do
     :ok = Environment.put()
 
     with :ok <- native_compiled(),
-         {:ok, theme_colors} <- ThemeColors.parse(Keyword.get(opts, :theme_colors)),
+         {:ok, theme_colors} <- Theme.parse(Keyword.get(opts, :theme_colors)),
          :ok <- initialize_identity(identity),
          :ok <- initialize_icon(identity, Keyword.get(opts, :application)),
          {:ok, runtime} <- Hob.Native.Backend.start_runtime(),
@@ -849,13 +850,15 @@ defmodule Hob.Display.Native do
 
   # Without a theme or colours the process keeps the theme it has.
   defp initialize_theme(runtime, nil, colors) do
-    if ThemeColors.none?(colors), do: :ok, else: apply_theme(runtime, :light, colors)
+    if Theme.none?(colors), do: :ok, else: apply_theme(runtime, :light, colors)
   end
 
-  defp initialize_theme(runtime, mode, colors) when mode in [:light, :dark],
+  defp initialize_theme(runtime, mode, colors) when mode in [:light, :dark, :system],
     do: apply_theme(runtime, mode, colors)
 
   defp initialize_theme(_runtime, mode, _colors), do: {:error, {:invalid_theme, mode}}
+
+  defp apply_theme(_runtime, :system, colors), do: Hob.Native.GPUI.set_theme(:system, colors)
 
   defp apply_theme(runtime, mode, colors) do
     %{colors: colors, overlay_opacity: opacity} = Map.fetch!(colors, mode)

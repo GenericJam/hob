@@ -164,7 +164,8 @@ fn apply(
 }
 
 /// The tooltip's colours: the app's theme (gpui-component's popover colours) or, without
-/// components, the window's light or dark appearance.
+/// components, the same colours once the app has a theme, and until then the window's light or dark
+/// appearance.
 fn colors(window: &gpui::Window, cx: &gpui::App) -> (gpui::Hsla, gpui::Hsla, gpui::Hsla) {
     #[cfg(feature = "components")]
     {
@@ -176,7 +177,16 @@ fn colors(window: &gpui::Window, cx: &gpui::App) -> (gpui::Hsla, gpui::Hsla, gpu
     }
     #[cfg(not(feature = "components"))]
     {
-        let _ = cx;
+        if cx.has_global::<crate::app_theme::Mode>() {
+            use hob_core::theme::{Palette, ThemeColor};
+            let palette = Palette::installed();
+            let color = |name| gpui::rgba(palette.get(name)).into();
+            return (
+                color(ThemeColor::Popover),
+                color(ThemeColor::PopoverForeground),
+                color(ThemeColor::Border),
+            );
+        }
         match window.appearance() {
             gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark => (
                 gpui::rgb(0x262626).into(),

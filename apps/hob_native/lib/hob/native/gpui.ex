@@ -9,7 +9,8 @@ defmodule Hob.Native.GPUI do
   A window's `c:Hob.Window.render/1` returns what `~HOB` makes, with `on_click={tag}`,
   `on_change={tag}` and the others of `t:Hob.Native.element_event/0`. GPUI starts with the first window that opens. It is one per
   VM, and `Hob.Display.Native` uses the same: started beside the windows, without a window of its
-  own, that sets the app's theme and fonts for these windows too.
+  own, that sets the app's fonts for these windows too. The theme is that of `Hob.Windows`: there is one for
+  the app, and who sets it last wins.
 
   `HOB_HEADLESS=1` works as `Hob.Display.Native.headless?/0` says.
 
@@ -27,13 +28,12 @@ defmodule Hob.Native.GPUI do
   ### Menus and dialogs
 
   A menu bar on Windows and Linux in a build without the component library; the shortcuts of its items
-  work. The icons of menu items. A warning says so once. There are no file dialogs, and no announcements to
-  screen readers.
+  work. The icons of menu items. A warning says so once.
 
   ### Tools
 
-  `Hob.Inspector` and `mix hob.inspect` see these windows, and drive them. They have no file dialogs to
-  work with.
+  `Hob.Inspector` and `mix hob.inspect` see these windows, and drive them. They can't answer a file
+  dialog.
 
   ### Quitting
 
@@ -55,6 +55,7 @@ defmodule Hob.Native.GPUI do
   alias Hob.Native.GPUI.Events
   alias Hob.Native.GPUI.Gaps
   alias Hob.Native.GPUI.Menus
+  alias Hob.Native.GPUI.Paths
   alias Hob.Native.GPUI.Places
   alias Hob.Native.GPUI.Shortcuts
   alias Hob.Native.Tools
@@ -90,6 +91,24 @@ defmodule Hob.Native.GPUI do
   def displays, do: Backend.window_process_displays()
 
   @impl Hob.Native
+  def set_theme(appearance, colors) do
+    given = fn mode -> {mode.colors, mode.overlay_opacity} end
+    appearance = Atom.to_string(appearance)
+
+    with {:ok, _done} <- Backend.app_theme(appearance, given.(colors.light), given.(colors.dark)),
+         do: :ok
+  end
+
+  @impl Hob.Native
+  def appearance do
+    case Backend.app_theme_drawn() do
+      {:ok, {"light", _colors}} -> :light
+      {:ok, {"dark", _colors}} -> :dark
+      {:ok, nil} -> nil
+    end
+  end
+
+  @impl Hob.Native
   def keep(window_id), do: Backend.window_process_keep(window_id)
 
   @impl Hob.Native
@@ -114,6 +133,14 @@ defmodule Hob.Native.GPUI do
 
   @impl Hob.Native
   def focus_element(window_id, id), do: Backend.window_process_focus_element(window_id, id)
+
+  @impl Hob.Native
+  def ask_for_paths(window_id, kind, tag, options),
+    do: Backend.window_process_ask_for_paths(window_id, Paths.to_payload(kind, tag, options))
+
+  @impl Hob.Native
+  def announce(window_id, text, politeness),
+    do: Backend.window_process_announce(window_id, text, politeness == :assertive)
 
   @impl Hob.Native
   def quit_answer(answer), do: Backend.window_process_quit_answer(answer == :yes)

@@ -230,6 +230,26 @@ defmodule Hob.TailwindTest do
            ]
   end
 
+  test "a colour of the theme keeps its name, with its opacity" do
+    classes = "bg-background text-muted-foreground/70 border-input hover:bg-accent/50"
+    assert %{style: style, unknown: []} = Hob.Tailwind.normalize(classes)
+
+    assert style == [
+             background: {:theme, :background, 100},
+             color: {:theme, :muted_foreground, 70},
+             border_color: {:theme, :input, 100},
+             states: %{hover: %{background: {:theme, :accent, 50}}}
+           ]
+
+    for color <- Hob.Theme.colors(), prefix <- ~w(bg text border) do
+      name = color |> Atom.to_string() |> String.replace("_", "-")
+      assert %{style: [_one], unknown: []} = Hob.Tailwind.normalize("#{prefix}-#{name}")
+    end
+
+    wrong = ~w(bg-mutd text-muted_foreground bg-danger bg-muted/101)
+    assert %{style: [], unknown: ^wrong} = Hob.Tailwind.normalize(Enum.join(wrong, " "))
+  end
+
   test "normalizes bounded arbitrary RGB and RGBA colors" do
     assert %{style: style, unknown: []} =
              Hob.Tailwind.normalize("bg-[#abc] text-[#abcd] border-[#0f172a] bg-[#0f172acc]/80")
@@ -368,7 +388,7 @@ defmodule Hob.TailwindTest do
       Application.put_env(:hob, :unknown_classes, :error)
 
       assert_raise ArgumentError,
-                   ~r/unsupported Hob classes: hover:p-2 .*takes one class that only paints.*background, color, border_color, opacity, visibility/,
+                   ~r/hob has no class hover:p-2: .*takes one class that only paints.*background, color, border_color, opacity, visibility/,
                    fn -> Hob.Tailwind.handle_unknown!(["hover:p-2"]) end
     end
   end

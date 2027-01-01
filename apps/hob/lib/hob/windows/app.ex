@@ -166,6 +166,17 @@ defmodule Hob.Windows.App do
       @spec set_ui_scale(number() | :system) :: :ok | {:error, term()}
       def set_ui_scale(scale), do: Hob.Windows.set_ui_scale(__MODULE__, scale)
 
+      @doc "See `Hob.Windows.set_appearance/2`."
+      @spec set_appearance(:system | :light | :dark) :: :ok | {:error, term()}
+      def set_appearance(appearance), do: Hob.Windows.set_appearance(__MODULE__, appearance)
+
+      @doc "See `Hob.Windows.appearance/1`."
+      @spec appearance() :: %{
+              chosen: :system | :light | :dark,
+              drawn: :light | :dark | nil
+            }
+      def appearance, do: Hob.Windows.appearance(__MODULE__)
+
       @doc "See `Hob.Windows.quit/1`."
       @spec quit() :: :ok
       def quit, do: Hob.Windows.quit(__MODULE__)

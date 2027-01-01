@@ -71,6 +71,13 @@ defmodule Hob.Native.TestDriver do
   )
 
   (
+    @doc "Draws a deterministic native-test session light or dark, with an app's own colours."
+    def theme(id, dark, colors, overlay_opacity) do
+      Hob.Native.Backend.native_test_theme(id, dark, colors, overlay_opacity)
+    end
+  )
+
+  (
     @doc "Returns target bounds from a deterministic native-test session."
     def bounds(id, target) do
       Hob.Native.Backend.native_test_bounds(id, target)

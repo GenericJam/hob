@@ -25,9 +25,16 @@ defmodule Hob.Codegen.Native.RendererDispatchTest do
   test "preserves renderer argument contracts discovered from Rust source" do
     source = RendererDispatch.item() |> Rust.render()
 
-    assert source =~ "render_input_component(element_id, node, context)"
-    assert source =~ "render_button_component(node, context)"
+    assert source =~ ~r/render_input_component\(\s*element_id,\s*node,\s*context,?\s*\)/
+    assert source =~ ~r/render_button_component\(\s*node,\s*context,?\s*\)/
     assert source =~ "context: &mut element::ElementRenderContext<'_, '_>"
+  end
+
+  test "each component is rendered in a stack frame of its own" do
+    source = RendererDispatch.item() |> Rust.render()
+    arms = source |> String.split("ElementNode::") |> Enum.count(&(&1 =~ "(node) =>"))
+    assert arms > 10
+    assert length(String.split(source, "element::apart(|| ")) - 1 == arms
   end
 
   test "generated renderer dispatch Rust is structurally valid" do
