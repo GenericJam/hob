@@ -229,7 +229,17 @@ defmodule Hob.Element do
 
   def merge_styles(class_style, style) do
     :ok = check_style!(style, "style")
-    Keyword.merge(class_style, Enum.to_list(style))
+    over_class(class_style, Enum.to_list(style))
+  end
+
+  @doc false
+  # Also of a style that is code yet. What `style=` says holds in the light and in the dark.
+  @spec over_class(keyword(), keyword()) :: keyword()
+  def over_class(class_style, style) do
+    case Keyword.pop(class_style, :dark) do
+      {nil, light} -> Keyword.merge(light, style)
+      {dark, light} -> Keyword.merge(light, style) ++ [dark: Keyword.merge(dark, style)]
+    end
   end
 
   @doc false

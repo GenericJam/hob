@@ -1553,6 +1553,11 @@ pub(crate) fn inspect_layout_impl<'a>(
         focus,
         generation,
         palette: crate::app_theme::named_colors(),
+        appearance: if crate::app_theme::drawn().is_some_and(|(dark, _palette)| dark) {
+            atoms::dark()
+        } else {
+            atoms::light()
+        },
     };
     Ok((atoms::ok(), layout).encode(env))
 }
@@ -1573,6 +1578,8 @@ struct InspectLayout {
     generation: u64,
     /// The colours a template names, as they are now: `(name, 0xRRGGBBAA)`.
     palette: Vec<(&'static str, u32)>,
+    /// "light" or "dark", as the app is drawn.
+    appearance: rustler::Atom,
 }
 
 /// `names` is `[kind, button, key, paths...]` (a file drag's paths follow the key) and

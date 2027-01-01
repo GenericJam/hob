@@ -189,6 +189,33 @@ defmodule Hob.Theme do
   end
 
   @doc """
+  A tree as it is drawn in a mode: each style with `dark:` classes is the one of that mode.
+
+  It takes what `Hob.Element.to_payload/1` makes, and leaves everything else alone.
+  """
+  @spec tree_in(term(), :light | :dark) :: term()
+  def tree_in(%{attrs: attrs, children: children} = node, mode)
+      when is_map(attrs) and is_list(children) do
+    attrs =
+      case attrs do
+        %{style: [_ | _] = style} -> %{attrs | style: style_in(style, mode)}
+        _none -> attrs
+      end
+
+    %{node | attrs: attrs, children: Enum.map(children, &tree_in(&1, mode))}
+  end
+
+  def tree_in(other, _mode), do: other
+
+  defp style_in(style, mode) do
+    case {Keyword.pop(style, :dark), mode} do
+      {{nil, style}, _mode} -> style
+      {{dark, _light}, :dark} -> dark
+      {{_dark, light}, :light} -> light
+    end
+  end
+
+  @doc """
   The named colours of a style, for a person or an agent to read: each with its name and what it is
   in `palette`, as in `%{background: "muted #f5f5f5"}`. `nil` if it has none.
   """

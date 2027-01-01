@@ -10,7 +10,8 @@ defmodule Hob.Tailwind.UnknownClassTest do
     w-screen h-screen w-auto w-px border-t border-3 ring-2 shadow-md -mt-2 uppercase
     p-large w-wide max-w-md size-wide top-wide gap-x-wide basis-wide text-4xl text-huge text-rde-500 text-red
     bg-rde-500 rounded-xl rounded-t-lg leading-6 leading-loos opacity-200 itms-center flex-column
-    hover:bg-rde-500 hover:p-2 disabled:opacity-50 dark:bg-black card
+    hover:bg-rde-500 hover:p-2 disabled:opacity-50 card
+    dark:bg-rde-500 dark:z-10 dark:group dark:group/a dark:hover:p-2 hover:dark:p-2 dark:dark:flex dark:disabled:flex
   )
 
   test "every class that a message says to write is one that hob knows" do
@@ -38,6 +39,20 @@ defmodule Hob.Tailwind.UnknownClassTest do
   test "disabled: has a way of its own, if hob knows the class behind it" do
     assert UnknownClass.message("disabled:flex") =~ ~s(write class={[@disabled && "flex"]})
     assert UnknownClass.message("disabled:foo") == "hob has no class foo"
+
+    for class <- ["disabled:dark:flex", "dark:disabled:flex"],
+        do: assert(UnknownClass.message(class) =~ ~s(write class={[@disabled && "dark:flex"]}))
+  end
+
+  test "dark: takes every class but group, which is written without it" do
+    assert UnknownClass.message("dark:group") =~ ~s(a group in both modes: write class="group")
+    assert UnknownClass.message("dark:group/row") =~ ~s(write class="group/row")
+    assert UnknownClass.message("dark:hover:flex") =~ "takes one class that only paints"
+    assert UnknownClass.message("dark:") == "hob has no class dark:"
+
+    two = Tailwind.normalize("group-hover/a:bg-black dark:group-hover/b:bg-black").unknown
+    assert two == ["dark:group-hover/b:bg-black"]
+    assert UnknownClass.message(hd(two)) =~ "one group per group state"
   end
 
   test "it says what was meant, if that is likely" do
@@ -45,7 +60,10 @@ defmodule Hob.Tailwind.UnknownClassTest do
           {"itms-center", "items-center"},
           {"text-rde-500", "text-red-500"},
           {"text-red", "text-red-500"},
-          {"hover:bg-rde-500", "hover:bg-red-500"}
+          {"hover:bg-rde-500", "hover:bg-red-500"},
+          {"dark:bg-rde-500", "dark:bg-red-500"},
+          {"dark:hover:bg-rde-500", "dark:hover:bg-red-500"},
+          {"dark:dark:flex", "dark:flex"}
         ],
         do:
           assert(
