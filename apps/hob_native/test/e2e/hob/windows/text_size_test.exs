@@ -48,6 +48,7 @@ defmodule Hob.Windows.TextSizeE2ETest do
     </div>
     """
 
+    :ok = Hob.Windows.set_ui_scale(windows, 1)
     {:ok, id, _process} = open(windows, :wide, Shows, %{tree: tree})
     assert %{height: height} = element(id, "next")
     assert height > 10 and height < 40
