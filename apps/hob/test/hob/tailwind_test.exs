@@ -320,7 +320,7 @@ defmodule Hob.TailwindTest do
           {"overflow-y-auto dark:overflow-hidden", "overflow-hidden"},
           {"-mt-2 ml-auto dark:m-1", "m-1"},
           {"col-span-full dark:col-span-2", "col-span-2"},
-          {"w-4 h-4 dark:w-auto", "h-4"},
+          {"w-4 h-4 dark:w-auto", "h-4 w-auto"},
           {"dark:space-y-2", "space-y-2"},
           {"space-y-2 dark:grid", "space-y-2 grid"}
         ],
@@ -361,9 +361,9 @@ defmodule Hob.TailwindTest do
           {"text-nowrap", [white_space: :nowrap]},
           {"flex-grow", [flex_grow: 1.0]},
           {"flex-shrink-0", [flex_shrink: 0.0]},
-          {"w-4 w-auto", []},
-          {"size-4 size-auto p-1", [padding: {:px, 4.0}]},
-          {"max-w-md max-w-none", []}
+          {"w-4 w-auto", [width: :auto]},
+          {"size-4 size-auto p-1", [width: :auto, height: :auto, padding: {:px, 4.0}]},
+          {"max-w-md max-w-none", [max_width: :none]}
         ],
         do: assert(Hob.Tailwind.normalize(class) == %{style: style, unknown: []}, class)
 

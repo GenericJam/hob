@@ -1508,37 +1508,43 @@ pub(crate) fn apply_generated_style_attr<'a>(
         }
         value if value == atoms::width() => {
             let value = length_value(term);
-            let valid = value.is_some();
+            let valid = value.is_some() || atom_eq(term, "auto")
+                || atom_eq(term, "none");
             attrs.width = value;
             valid
         }
         value if value == atoms::height() => {
             let value = length_value(term);
-            let valid = value.is_some();
+            let valid = value.is_some() || atom_eq(term, "auto")
+                || atom_eq(term, "none");
             attrs.height = value;
             valid
         }
         value if value == atoms::min_width() => {
             let value = length_value(term);
-            let valid = value.is_some();
+            let valid = value.is_some() || atom_eq(term, "auto")
+                || atom_eq(term, "none");
             attrs.min_width = value;
             valid
         }
         value if value == atoms::max_width() => {
             let value = length_value(term);
-            let valid = value.is_some();
+            let valid = value.is_some() || atom_eq(term, "auto")
+                || atom_eq(term, "none");
             attrs.max_width = value;
             valid
         }
         value if value == atoms::min_height() => {
             let value = length_value(term);
-            let valid = value.is_some();
+            let valid = value.is_some() || atom_eq(term, "auto")
+                || atom_eq(term, "none");
             attrs.min_height = value;
             valid
         }
         value if value == atoms::max_height() => {
             let value = length_value(term);
-            let valid = value.is_some();
+            let valid = value.is_some() || atom_eq(term, "auto")
+                || atom_eq(term, "none");
             attrs.max_height = value;
             valid
         }

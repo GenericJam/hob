@@ -37,7 +37,12 @@ impl Render for Desk {
             .absolute()
             .left(px(self.left / 2.0))
             .top(px(self.top / 2.0))
-            .child(element(self.picture.clone(), (side, side), None, 1.0));
+            .child(element(
+                self.picture.clone(),
+                (side, side),
+                Default::default(),
+                1.0,
+            ));
         div().relative().size_full().overflow_hidden().child(page)
     }
 }
@@ -232,7 +237,12 @@ fn corners_rounder_than_a_tile_are_drawn_in_one_piece(cx: &mut TestAppContext) {
             _window: &mut gpui::Window,
             _cx: &mut gpui::Context<Self>,
         ) -> impl IntoElement {
-            element(self.0.clone(), (None, None), Some(600.0), 1.0)
+            element(
+                self.0.clone(),
+                (None, None),
+                gpui::Corners::all(px(600.0)),
+                1.0,
+            )
         }
     }
     let (_round, cx) = cx.add_window_view(|_window, _cx| Round(picture));

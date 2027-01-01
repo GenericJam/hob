@@ -460,10 +460,6 @@ defmodule Hob.Tailwind do
           true -> dark_state(acc, style[:states], token)
         end
 
-      # `dark:w-auto` only takes something away.
-      %{style: [], unknown: []} when variants == [] ->
-        normalize_token(class, acc)
-
       _unknown ->
         unknown(acc, token)
     end
@@ -699,7 +695,8 @@ defmodule Hob.Tailwind do
   defp valued_class("min-h-" <> value, acc), do: length_value(acc, :min_height, value)
   defp valued_class("max-h-" <> value, acc), do: length_value(acc, :max_height, value)
 
-  defp valued_class("size-auto", acc), do: acc |> without(:width) |> without(:height)
+  defp valued_class("size-auto", acc),
+    do: acc |> put_style(:width, :auto) |> put_style(:height, :auto)
 
   defp valued_class("size-" <> value, acc) do
     case parse_length(value) do
@@ -889,11 +886,12 @@ defmodule Hob.Tailwind do
 
   defp parse_position_length(value), do: parse_length(value)
 
-  # As large as what is in it, which is what an element is without the class.
+  # What an element is without the class. It is a value, so that it wins over a class before it.
   defp length_value(acc, key, "auto") when key in [:width, :height, :min_width, :min_height],
-    do: without(acc, key)
+    do: put_style(acc, key, :auto)
 
-  defp length_value(acc, key, "none") when key in [:max_width, :max_height], do: without(acc, key)
+  defp length_value(acc, key, "none") when key in [:max_width, :max_height],
+    do: put_style(acc, key, :none)
 
   defp length_value(acc, key, name)
        when is_map_key(@widths, name) and key not in [:height, :min_height, :max_height],
@@ -1091,8 +1089,6 @@ defmodule Hob.Tailwind do
 
   defp put_style(acc, key, value),
     do: update_in(acc.style, &[{key, value} | Keyword.delete(&1, key)])
-
-  defp without(acc, key), do: update_in(acc.style, &Keyword.delete(&1, key))
 
   defp unknown(acc, class), do: update_in(acc.unknown, &[class | &1])
 end

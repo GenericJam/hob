@@ -99,6 +99,13 @@ defmodule Hob.Codegen.Native.Style.Definitions do
   end
 
   defp valid_style_value({:atom_eq, _expected}, value), do: value
+  # No size of its own, as without the class.
+  defp valid_style_value(:length, value) do
+    quote do
+      unquote(value).is_some() or atom_eq(term, "auto") or atom_eq(term, "none")
+    end
+  end
+
   defp valid_style_value(_type, value), do: quote(do: unquote(value).is_some())
 
   defp style_decode_call({:atom_eq, expected}),

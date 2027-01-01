@@ -112,13 +112,27 @@ defmodule Hob.Test.Native.ClassesTest do
     assert place(ui, "after") == {0, 140, 400, 10}
   end
 
+  test "auto and none take back what a class before them said", %{ui: ui} do
+    show(ui, ~HOB"""
+    <div class="flex flex-col items-start">
+      <div id="auto" class="w-[90px] h-[90px] size-auto"><div class="w-[30px] h-[20px]" /></div>
+      <div id="none" class="w-[60px] h-[10px] max-w-[20px] max-w-none" />
+      <div id="both" class="flex flex-col w-auto"><div class="w-[50px] h-[10px]" /></div>
+    </div>
+    """)
+
+    assert {0, 0, 30, 20} = place(ui, "auto")
+    assert {0, 20, 60, 10} = place(ui, "none")
+    assert {0, 30, 50, 10} = place(ui, "both")
+  end
+
   # A style the native side doesn't know, or a value of it, refuses the whole tree.
   test "every class without a number, and every style of the schema, is taken and drawn", %{
     ui: ui
   } do
     valued = ~w(
       basis-1/2 inset-1 inset-x-1 inset-y-1 top-1 right-1 bottom-1 left-1 gap-1 gap-x-1 gap-y-1 p-1 px-1 py-1
-      pt-1 pr-1 pb-1 pl-1 m-1 mx-1 my-1 -mt-1 mr-1/2 mb-1 ml-1 w-4 h-4 min-w-1 max-w-md min-h-1 max-h-4
+      pt-1 pr-1 pb-1 pl-1 m-1 mx-1 my-1 -mt-1 mr-1/2 mb-1 ml-1 w-4 h-4 size-auto min-w-auto max-h-none min-w-1 max-w-md min-h-1 max-h-4
       bg-red-500 text-red-500 border-red-500 text-4xl leading-6 opacity-50 rounded-xl rounded-t-sm rounded-r-sm
       rounded-b-sm rounded-l-sm rounded-tl-sm rounded-tr-sm rounded-br-sm rounded-bl-full grid-cols-3
       grid-rows-2 col-span-2 row-span-2 line-clamp-2 aspect-3/2 hover:underline
