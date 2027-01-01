@@ -159,6 +159,9 @@ corners before it gets there, the same on every system:
 - **`Platform::open_external`, `ExternalTarget`** (`src/platform.rs`, `src/app.rs`): opens a link or a
   file, or shows one, and answers whether the system took it. `open_url`, `open_with_system` and
   `reveal_path` only log that. A platform without it does as those do, and says that it worked.
+- **`Window::painted_focus_mark`, `Window::painted_tab_stop_since`** (`src/window.rs`, `src/tab_stop.rs`): whether Tab
+  stops at anything painted between two points of a frame. What scrolls is a stop if nothing in it is
+  (`hob_nif`'s `src/element/scroll.rs`, tested by `scroll_keys_test.exs`).
 
 **Bringing an element into view** (`src/reveal.rs`, new; `src/window.rs`, `src/elements/div.rs`).
 A `List` follows `Window::request_autoscroll`, and a scrolling `div` didn't follow anything, so Tab went

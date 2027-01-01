@@ -1444,7 +1444,8 @@ fn scale_rem_size(scale: f32, window: &mut gpui::Window, cx: &gpui::App) {
         let _ = cx;
         None
     };
-    window.set_rem_size(theme_size.unwrap_or(gpui::px(16.)) * scale);
+    let size = f32::from(theme_size.unwrap_or(gpui::px(16.)) * scale);
+    window.set_rem_size(gpui::px(crate::ui_scale::text_size(size)));
 }
 
 #[cfg(feature = "real-gpui")]
