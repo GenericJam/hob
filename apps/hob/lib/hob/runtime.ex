@@ -360,7 +360,7 @@ defmodule Hob.Runtime do
   def announce(runtime, window, text, politeness \\ :polite)
       when (is_binary(window) or (is_integer(window) and window > 0)) and is_binary(text) and
              text != "" and politeness in [:polite, :assertive],
-      do: GenServer.cast(runtime, {:announce, window, text, politeness})
+      do: GenServer.cast(runtime, {:announce, window, Hob.ShownText.new(text), politeness})
 
   @impl GenServer
   def init(opts) do

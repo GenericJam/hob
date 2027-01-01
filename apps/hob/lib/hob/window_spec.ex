@@ -111,7 +111,7 @@ defmodule Hob.WindowSpec do
 
   # The name of a file is in many a title, and needn't be UTF-8.
   defp shown_title!(title) when is_binary(title) do
-    title = String.replace_invalid(title)
+    title = Hob.ShownText.new(title)
 
     if byte_size(title) > @max_title_bytes,
       do: raise(ArgumentError, "window title must be at most #{@max_title_bytes} bytes")

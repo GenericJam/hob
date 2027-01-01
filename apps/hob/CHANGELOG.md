@@ -162,6 +162,10 @@
   blocks are now a compile error that says what to write. `<%!-- a comment --%>` draws nothing.
 - A syntax error in an expression of `~HOB` names the file. It said `nofile`.
 - An attribute without a value (`<UI.input multiline />`) is `true`. It crashed the compiler.
+- A zero byte in a shown text no longer ends accessibility on Linux. D-Bus can't carry one, so a screen
+  reader got nothing more from the app until it was restarted. A file's contents in a `<text>` were
+  enough. It is shown as `\uFFFD`, as what isn't UTF-8 is: in texts, labels, values and titles. An ID
+  with one raises. `clipboard_text` is copied as it is.
 
 ## 0.1.0-rc.2 - 2026-12-31
 

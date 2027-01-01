@@ -2124,6 +2124,8 @@ impl Window {
             if let Some(title) = &initial_window_title {
                 initial_root_node.set_label(title.to_string());
             }
+            // HOB PATCH: this tree isn't made by `A11yNodeBuilder`, which does it for the others.
+            a11y::replace_zero_bytes(&mut initial_root_node);
             let initial_tree = accesskit::TreeUpdate {
                 nodes: vec![(ROOT_NODE_ID, initial_root_node)],
                 tree: Some(accesskit::Tree::new(ROOT_NODE_ID)),

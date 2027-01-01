@@ -46,13 +46,16 @@ defmodule Hob.TestSupport.OtherCopy do
   @spec go(t()) :: true
   def go(%__MODULE__{port: port}), do: Port.command(port, "go\n")
 
-  @doc "Kills the other copy as a power cut would, and returns when it is gone."
+  @doc """
+  Kills the other copy as a power cut would, and returns when it is gone. It may have ended by itself
+  before: a test for which that matters has it stop at a known place first.
+  """
   @spec kill(t()) :: :ok
   def kill(%__MODULE__{port: port, os_pid: os_pid}) do
-    {_, 0} = System.cmd("kill", ["-9", os_pid])
+    _killed_or_gone = System.cmd("kill", ["-9", os_pid], stderr_to_stdout: true)
 
     receive do
-      {^port, {:exit_status, status}} when status != 0 -> :ok
+      {^port, {:exit_status, _status}} -> :ok
     after
       @timeout -> flunk("the other copy of the app is still running")
     end
