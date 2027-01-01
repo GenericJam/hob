@@ -2009,6 +2009,8 @@ impl Element for Div {
         self.interactivity
             .override_role
             .filter(|role| *role != accesskit::Role::GenericContainer)
+            // HOB PATCH: see `left_out_of_a11y`.
+            .filter(|_| !self.interactivity.left_out_of_a11y())
     }
 
     fn write_a11y_info(&self, node: &mut accesskit::Node) {
@@ -2501,9 +2503,18 @@ impl Interactivity {
 
                             let scroll_offset =
                                 self.clamp_scroll_position(bounds, &style, window, cx);
+                            // HOB PATCH: what is in an invisible element isn't told to
+                            // assistive technology, as it isn't painted.
+                            let left_out = self.left_out_of_a11y();
+                            if left_out {
+                                window.a11y.nodes.leave_out();
+                            }
                             let result = window.with_element_opacity(style.opacity, |window| {
                                 f(&style, scroll_offset, hitbox, window, cx)
                             });
+                            if left_out {
+                                window.a11y.nodes.leave_out_end();
+                            }
                             (result, element_state)
                         },
                     )
@@ -3687,6 +3698,22 @@ impl Interactivity {
         }
 
         style
+    }
+
+    /// HOB PATCH: whether nobody can see the element: it isn't displayed, or is invisible and its
+    /// group can't show it. With
+    /// `invisible group-hover:visible` it can be clicked, and who has no pointer to make it
+    /// appear needs it in the accessibility tree.
+    fn left_out_of_a11y(&self) -> bool {
+        let shows = |group: &Option<GroupStyle>| {
+            group
+                .as_ref()
+                .is_some_and(|group| group.style.visibility == Some(Visibility::Visible))
+        };
+        self.base_style.display == Some(Display::None)
+            || self.base_style.visibility == Some(Visibility::Hidden)
+                && !shows(&self.group_hover_style)
+                && !shows(&self.group_active_style)
     }
 
     pub(crate) fn write_a11y_info(&self, node: &mut accesskit::Node) {

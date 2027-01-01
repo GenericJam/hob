@@ -117,6 +117,13 @@
 
 ### Fixed
 
+- On Linux, screen readers are told that a button, a tab, a tree, an item of a menu or the sidebar, the head
+  of an accordion or a row is disabled. AccessKit's adapter said it of some kinds of control only. And the
+  trigger of a disabled `UI.Overlay.dropdown_menu` says it on all systems. (#124)
+- Screen readers aren't told of what is `hidden` or `invisible`, nor of what is in it. With `invisible
+  group-hover:visible` they are, since it can be clicked. (#125)
+- `Hob.Test` refuses a click on a control of `Hob.UI` with `invisible group-hover:visible`. Controls take no
+  state styles, so nobody ever sees it. (#125)
 - The inspector says of a control in a disabled list or accordion that it is enabled, since it takes its
   clicks, and of a `UI.button` with `loading` that it isn't. An agent could not click the one and tried the
   other. (#96)
@@ -128,8 +135,7 @@
   `hover:` look when the pointer leaves. It kept it until something else drew the window. (#111)
 - `disabled` on a `UI.virtual_list`, `UI.data_table`, `UI.tree` or `UI.code_viewer` stops the mouse too: no row is
   chosen, opened or folded and no column sorted. It stopped the keys only. Such a list is drawn faint and
-  says to screen readers that it is disabled, and so does a disabled row (on Linux only the list and the
-  code viewer themselves yet, #124). It still scrolls, now with the
+  says to screen readers that it is disabled, and so does a disabled row. It still scrolls, now with the
   keys too, and a control in a row works, unless it is disabled itself. (#96)
 - The inspector shows a button or another control that stands directly in a list, table or tree row, an
   accordion item, a drop target, an edge fade, a frost or a status item, and finds it by its id.

@@ -394,6 +394,8 @@ pub(crate) struct A11yNodeBuilder {
     /// pattern, which allows a focused container to act as if a descendant is
     /// focused.
     active_descendant: Option<NodeId>,
+    /// HOB PATCH: how many elements around the current one are invisible for good.
+    left_out: usize,
     #[cfg(debug_assertions)]
     node_info: FxHashMap<NodeId, debug::NodeDebugInfo>,
 }
@@ -407,6 +409,7 @@ impl A11yNodeBuilder {
             seen_ids: FxHashSet::default(),
             focus: None,
             active_descendant: None,
+            left_out: 0,
             #[cfg(debug_assertions)]
             node_info: FxHashMap::default(),
         }
@@ -418,9 +421,25 @@ impl A11yNodeBuilder {
         self.node_info.insert(id, info);
     }
 
+    /// HOB PATCH: until `leave_out_end`, no node is taken: what is drawn now is in an element
+    /// nobody can see.
+    pub(crate) fn leave_out(&mut self) {
+        self.left_out += 1;
+    }
+
+    /// HOB PATCH: see `leave_out`.
+    pub(crate) fn leave_out_end(&mut self) {
+        self.left_out -= 1;
+    }
+
     #[must_use]
     fn can_push(&mut self, id: NodeId) -> bool {
         debug_assert!(!self.ids_stack.is_empty(), "node pushed before push_root");
+
+        // HOB PATCH: see `leave_out`.
+        if self.left_out > 0 {
+            return false;
+        }
 
         if !self.seen_ids.insert(id) {
             debug_assert!(

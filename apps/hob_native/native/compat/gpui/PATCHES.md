@@ -54,6 +54,12 @@ painted with; upstream remembers only what a move of the pointer changed. One th
 a pointer that rests is painted hovered, and upstream's stays so after the pointer left, until
 something else draws the window. Tested in `resting_pointer_test.exs` (E2E).
 
+**What is invisible isn't told** (`src/window/a11y.rs`, `src/elements/div.rs`). An element with
+`visibility: hidden` or `display: none` and all that is in it have no accessibility nodes, as in a browser. Upstream
+writes them before it looks at `visibility`. If a state of its group can show it, as with `invisible
+group-hover:visible`, it keeps them. Tested in `hob_nif`'s `invisible_nodes_test.exs` and
+`os_a11y_atspi_e2e_test.exs` (E2E).
+
 **`HitboxBehavior::Cover`** (`src/window.rs`, `src/window/native_view.rs`), with
 `Window::insert_hitbox_mark`: takes the pointer, not the wheel, from the hitboxes between two
 marks only, and lets drags through. `BlockMouse` and `BlockMouseExceptScroll` take it from the

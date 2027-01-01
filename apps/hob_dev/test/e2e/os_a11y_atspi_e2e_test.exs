@@ -52,6 +52,7 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
   @root Path.expand("../../../..", __DIR__)
   @form "mix run --no-halt apps/hob/examples/with_views/controlled_form.exs"
   @things "mix run --no-halt apps/hob_native/test/support/desktop/things_to_click_app.exs"
+  @disabled "mix run --no-halt apps/hob_native/test/support/desktop/disabled_controls.exs"
   @dialog "mix run --no-halt apps/hob_native/test/support/desktop/dialog_app.exs"
 
   @controls "mix run --no-halt apps/hob_native/test/support/desktop/controls_app.exs"
@@ -318,38 +319,36 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
   end
 
   # `test_helpers_test.exs` clicks in the same windows and compares with the inspector: so what a
-  # screen reader says can be used is what hears a click. AccessKit's adapter for Linux says it of
-  # some roles only (#124): when this fails for the others, it has learned to.
-  @said ~w(checkbox listbox)
-  @never_said ~w(button option row tree treeitem)
-
-  test "a screen reader hears that something is disabled just where the inspector says so" do
+  # screen reader says can be used is what hears a click. What nobody can see isn't told (#125).
+  test "a screen reader hears of the same things as the inspector, and what is disabled" do
     with_atspi_bus(fn env ->
       with_app(@things, "things-atspi", env, fn endpoint ->
         windows =
-          for {args, number} <- Enum.with_index(ThingsToClick.all(), 1), not told_hidden?(args) do
+          for {args, number} <- Enum.with_index(ThingsToClick.all(), 1) do
             request = %{"window" => Integer.to_string(number), "format" => "tree"}
-            said = usable(request!(endpoint, "os_a11y", request)["nodes"])
-            seen = usable(request!(endpoint, "aria_snapshot", request)["nodes"])
+            said = things(request!(endpoint, "os_a11y", request)["nodes"])
+            seen = things(request!(endpoint, "aria_snapshot", request)["nodes"])
             %{args: args, said: said, seen: seen}
           end
 
-        assert for(
-                 %{said: said, seen: seen} = row <- windows,
-                 only(said, @said) != only(seen, @said),
-                 do: row
-               ) == []
+        # Told always. The inspector has it only while the pointer is over the group.
+        {shown_by_group, windows} =
+          Enum.split_with(windows, &(&1.args[:class] == "invisible group-hover:visible"))
 
-        said = Enum.flat_map(windows, & &1.said)
-        assert {"checkbox", "Box", :disabled} in said and {"listbox", "Code", :disabled} in said
-        assert Enum.filter(only(said, @never_said), &match?({_, _, :disabled}, &1)) == []
+        assert [%{said: [_button, _checkbox]}] = shown_by_group
+        assert for(%{said: said, seen: seen} = row <- windows, said != seen, do: row) == []
+        assert Enum.any?(windows, &(&1.said == []))
       end)
     end)
   end
 
-  # What is `invisible` is told to screen readers too (#125).
-  defp told_hidden?(args),
-    do: args.around == :group and args.class != "invisible group-hover:visible"
+  # A `<div>` with a click and no role isn't told, and a row by another name.
+  defp things(nodes) do
+    for {role, name, state} <- usable(nodes),
+        role in ~w(button checkbox listbox tree treeitem option listitem),
+        name != nil or role not in ["button"],
+        do: {if(role == "option", do: "listitem", else: role), name, state}
+  end
 
   # What can be used, by role and name, and whether it is disabled.
   defp usable(nodes) do
@@ -359,7 +358,36 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
     end)
   end
 
-  defp only(nodes, roles), do: Enum.filter(nodes, &(elem(&1, 0) in roles))
+  # AccessKit's own adapter says it of some roles only: ours is patched (#124).
+  @holds_others ~w(group heading text columnheader cell tablist)
+
+  test "whatever is disabled says so to a screen reader" do
+    with_atspi_bus(fn env ->
+      with_app(@disabled, "disabled-atspi", env, fn endpoint ->
+        said = fn window ->
+          request = %{"window" => window, "format" => "tree"}
+
+          for {role, name, state} <- usable(request!(endpoint, "os_a11y", request)["nodes"]),
+              role not in @holds_others,
+              do: {{role, name}, state}
+        end
+
+        enabled = said.("enabled")
+        assert length(enabled) >= 24
+        assert Enum.reject(enabled, &match?({_control, :enabled}, &1)) == []
+
+        # A table's head is a row, and isn't disabled.
+        disabled = said.("disabled")
+        assert Enum.map(disabled, &elem(&1, 0)) == Enum.map(enabled, &elem(&1, 0))
+        assert [{{"row", nil}, :enabled}] = Enum.reject(disabled, &match?({_, :disabled}, &1))
+
+        menu = said.("menu")
+
+        assert {{"menuitem", "One"}, :enabled} in menu and
+                 {{"menuitem", "Two"}, :disabled} in menu
+      end)
+    end)
+  end
 
   # Only a plain container and a popover recorded the controls directly in them (#97).
   test "a button is there for an agent and for a screen reader wherever it stands" do
