@@ -93,18 +93,26 @@ pub(crate) struct Scrolling {
 }
 
 impl Scrolling {
-    /// Whether the turn of the wheel that gpui has just added moved the content. It is added
-    /// past the ends too, and cut off in the next frame.
-    fn moved(&self, turn: gpui::Point<gpui::Pixels>) -> bool {
+    /// Whether the content has moved from where it was `before`. The wheel is added past the ends
+    /// too, and cut off in the next frame.
+    fn moved(&self, before: gpui::Point<gpui::Pixels>) -> bool {
         let (offset, max) = (self.handle.offset(), self.handle.max_offset());
         let within = |offset: gpui::Pixels, max: gpui::Pixels| offset.clamp(-max, gpui::px(0.));
-        let sideways = if self.scroll_y || turn.x != gpui::px(0.) {
-            turn.x
-        } else {
-            turn.y
-        };
-        (self.scroll_y && within(offset.y, max.y) != within(offset.y - turn.y, max.y))
-            || (self.scroll_x && within(offset.x, max.x) != within(offset.x - sideways, max.x))
+        (self.scroll_y && within(before.y, max.y) != within(offset.y, max.y))
+            || (self.scroll_x && within(before.x, max.x) != within(offset.x, max.x))
+    }
+
+    /// As in a browser, one in another keeps the wheel until it is at its end. gpui has added the
+    /// turn when this hears of it.
+    fn keep_wheel(
+        self,
+    ) -> impl Fn(&gpui::ScrollEvent, &mut gpui::Window, &mut gpui::App) + 'static {
+        let last = Cell::new(self.handle.offset());
+        move |_event, _window, cx| {
+            if self.moved(last.replace(self.handle.offset())) {
+                cx.stop_propagation();
+            }
+        }
     }
 
     /// A scroll container is a node of its own for a screen reader, unless the template gives it
@@ -124,15 +132,14 @@ impl Scrolling {
         if self.scroll_y {
             element = element.overflow_y_scroll();
         }
-        let scrolled = self.clone();
+        if self.scroll_x != self.scroll_y {
+            // A wheel that turns up and down never moves what only scrolls sideways, and the other
+            // way round: it is for what is around it. Shift makes a wheel turn sideways.
+            element = element.restrict_scroll_to_axis();
+        }
         let element = element
             .track_scroll(&self.handle)
-            .on_scroll(move |event, window, cx| {
-                // As in a browser, one in another keeps the wheel until it is at its end.
-                if scrolled.moved(event.delta.pixel_delta(window.line_height())) {
-                    cx.stop_propagation();
-                }
-            });
+            .on_scroll(self.keep_wheel());
         if !without_role {
             return element;
         }
@@ -150,16 +157,12 @@ impl Scrolling {
 pub(crate) fn keep_wheel(
     rows: &gpui::UniformListScrollHandle,
 ) -> impl Fn(&gpui::ScrollEvent, &mut gpui::Window, &mut gpui::App) + 'static {
-    let rows = Scrolling {
+    Scrolling {
         handle: rows.0.borrow().base_handle.clone(),
         scroll_x: false,
         scroll_y: true,
-    };
-    move |event, window, cx| {
-        if rows.moved(event.delta.pixel_delta(window.line_height())) {
-            cx.stop_propagation();
-        }
     }
+    .keep_wheel()
 }
 
 /// The same for a list whose rows have heights of their own. It stops at its ends at once, so what

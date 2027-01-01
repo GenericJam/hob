@@ -88,6 +88,8 @@
   `<scroll>`, which went back to the top. `overflow-x-hidden` and `overflow-y-hidden` cut off one way. (#83)
 - Of two scrolling elements, one in the other, the wheel moves the inner one until it is at its end. It moved
   both at once.
+- A wheel that turns sideways doesn't move a `<scroll>` up and down any more, as in a browser: with Shift held, or
+  on a touchpad.
 - `underline`, `line-through`, `no-underline`, `italic` and `not-italic`, and the first three in a state too:
   `hover:underline`. (#83)
 - More classes of Tailwind: a border on one side (`border-b`, `border-t-2`) and of any width, `border-dashed`, corners

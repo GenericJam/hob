@@ -15,17 +15,34 @@ defmodule Hob.Element.Places do
 
   require Logger
 
-  @typedoc "What `Hob.Template` gives an element, and the number of those with the same."
-  @type place :: non_neg_integer() | {non_neg_integer(), non_neg_integer()}
+  @typedoc "Where it is written, for the log: `MyApp.Main.list/1, line 12`. Only in development."
+  @type source :: String.t() | nil
+
+  @typedoc "What `Hob.Template` gives an element, and in a tree the number of those with the same."
+  @type place ::
+          {non_neg_integer(), source()}
+          | {non_neg_integer(), source(), number :: non_neg_integer()}
 
   # The native side takes a number of 32 bits. 0 is no place there.
   @numbers 4_294_967_295
 
   @scrolling [:overflow, :overflow_x, :overflow_y]
 
-  @doc "The place of the `number`th element that scrolls in a function. Nothing of the source is in it."
-  @spec new(term(), pos_integer()) :: non_neg_integer()
-  def new(function, number), do: :erlang.phash2({function, number}, @numbers)
+  @doc """
+  The place of the `number`th element that scrolls in a function. In a release nothing of the source is
+  in it.
+  """
+  @spec new(Macro.Env.t(), pos_integer(), pos_integer()) :: {non_neg_integer(), source()}
+  def new(caller, number, line) do
+    {:erlang.phash2({{caller.module, caller.function}, number}, @numbers),
+     if(development?(), do: source(caller, line))}
+  end
+
+  defp source(%{module: nil, file: file}, line), do: "#{Path.basename(file)}, line #{line}"
+  defp source(%{module: module, function: nil}, line), do: "#{inspect(module)}, line #{line}"
+
+  defp source(%{module: module, function: {name, arity}}, line),
+    do: "#{Exception.format_mfa(module, name, arity)}, line #{line}"
 
   @doc "Whether a style makes an element scroll."
   @spec scrolls?(Enumerable.t({atom(), term()}) | nil) :: boolean()
@@ -40,7 +57,7 @@ defmodule Hob.Element.Places do
     counts = count(root, nil, %{})
 
     if Enum.any?(counts, fn {_place, count} -> count > 1 end) do
-      for {{_scope, place}, count} when count > 1 <- counts, do: ask_once(place)
+      if development?(), do: ask_for_ids(root, counts)
       root |> numbered(nil, %{}) |> elem(0)
     else
       root
@@ -65,9 +82,10 @@ defmodule Hob.Element.Places do
 
     {element, seen} =
       if element.place && !id do
+        {hash, source} = element.place
         place = {scope, element.place}
         number = Map.get(seen, place, 0)
-        {%{element | place: {element.place, number}}, Map.put(seen, place, number + 1)}
+        {%{element | place: {hash, source, number}}, Map.put(seen, place, number + 1)}
       else
         {element, seen}
       end
@@ -89,29 +107,59 @@ defmodule Hob.Element.Places do
     attrs
   end
 
-  def put(attrs, %Element{place: {place, number}}, scope),
-    do: Map.put(attrs, :__place__, :erlang.phash2({place, number, scope}, @numbers) + 1)
+  def put(attrs, %Element{place: {hash, _source, number}}, scope),
+    do: Map.put(attrs, :__place__, :erlang.phash2({hash, number, scope}, @numbers) + 1)
 
-  def put(attrs, %Element{place: place} = element, scope),
-    do: put(attrs, %{element | place: {place, 0}}, scope)
+  def put(attrs, %Element{place: {hash, source}} = element, scope),
+    do: put(attrs, %{element | place: {hash, source, 0}}, scope)
+
+  # Only where two really scroll now: a class behind a condition gives a place too.
+  defp ask_for_ids(root, counts) do
+    asked = for {{_scope, place}, count} when count > 1 <- counts, not asked?(place), do: place
+
+    if asked != [] do
+      for {{_scope, place}, count} when count > 1 <- scrolling(root, nil, %{}),
+          do: ask_once(place)
+    end
+  end
+
+  defp scrolling(%Element{} = element, scope, counts) do
+    id = id(element)
+
+    counts =
+      if element.place && !id && scrolls_now?(element),
+        do: Map.update(counts, {scope, element.place}, 1, &(&1 + 1)),
+        else: counts
+
+    Enum.reduce(element.children, counts, &scrolling(&1, id || scope, &2))
+  end
+
+  defp scrolling(_text, _scope, counts), do: counts
+
+  defp scrolls_now?(%Element{type: :scroll}), do: true
+
+  defp scrolls_now?(%Element{type: type, attrs: attrs}) do
+    classes = Hob.Tailwind.join!(attrs[:class], "#{type} :class")
+    scrolls?(Element.merge_styles(Hob.Tailwind.normalize(classes).style, attrs[:style]))
+  end
 
   # A tree is made for every frame, and the same words would fill the log.
   defp ask_once(what) do
-    asked = {__MODULE__, what}
-
-    if development?() and not :persistent_term.get(asked, false) do
-      :persistent_term.put(asked, true)
+    if development?() and not asked?(what) do
+      :persistent_term.put({__MODULE__, what}, true)
       Logger.warning(ask(what))
     end
   end
+
+  defp asked?(what), do: :persistent_term.get({__MODULE__, what}, false)
 
   defp ask(type) when is_atom(type) do
     "a <#{type}> that scrolls has no id, and its class isn't written in its template. Give it an id: " <>
       "without one it can go back to the top when something before it comes or goes"
   end
 
-  defp ask(_place) do
-    "an element that scrolls is in the window several times, and has no id. Give each an id, or the " <>
+  defp ask({_hash, source}) do
+    "the element that scrolls in #{source} is in the window several times, and has no id. Give each an id, or the " <>
       "element around it: without one they can take each other's position when one of them goes"
   end
 

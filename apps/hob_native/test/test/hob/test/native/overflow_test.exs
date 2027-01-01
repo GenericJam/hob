@@ -265,25 +265,40 @@ defmodule Hob.Test.Native.OverflowTest do
 
   defmodule Sideways do
     @moduledoc false
+    # A page with a wide table in it.
     use Hob.View
 
     @impl Hob.View
-    def render(_assigns) do
+    def render(assigns) do
       ~HOB"""
-      <div class="flex w-[200px] h-[60px] overflow-x-auto">
-        <div :for={n <- 1..10} id={"cell-#{n}"} class="w-[50px] h-[40px] shrink-0" />
+      <div class="w-full h-full overflow-y-auto">
+        <div class="flex w-[200px] h-[60px] overflow-x-auto">
+          <div :for={n <- 1..10} id={"cell-#{n}"} class="w-[50px] h-[40px] shrink-0" />
+        </div>
+        <div id="below" class="h-[600px]" />
       </div>
       """
     end
   end
 
-  test "sideways it takes a wheel that only turns up and down", %{ui: ui} do
+  test "a wheel that turns up and down moves the page, not the strip under it", %{ui: ui} do
     show(ui, Sideways, [])
     wheel(ui, "cell-1", -30)
-    assert bounds(ui, "cell-1").x == -30.0
-    scroll(ui, "cell-2", delta: {-20, 0})
+    assert {bounds(ui, "cell-1").x, bounds(ui, "below").y} == {0.0, 30.0}
+
+    # What Shift and the wheel, and a touchpad, send.
+    sideways(ui, "cell-2", -20)
+    assert {bounds(ui, "cell-1").x, bounds(ui, "below").y} == {-20.0, 30.0}
+
+    # At the strip's end it doesn't become a turn up and down for the page.
+    sideways(ui, "cell-2", -5_000)
+    sideways(ui, "cell-9", -20)
+    assert {bounds(ui, "cell-10").x, bounds(ui, "below").y} == {150.0, 30.0}
+  end
+
+  defp sideways(ui, target, dx) do
+    scroll(ui, target, delta: {dx, 0})
     settle(ui)
-    assert bounds(ui, "cell-1").x == -50.0
   end
 
   defp show(ui, view, assigns) do

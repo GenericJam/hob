@@ -596,7 +596,7 @@ defmodule Hob.Template do
   end
 
   defp compile_element({:block, :tag, name, attrs, children, open_meta, _close_meta}, caller) do
-    place = place(name, attrs, caller)
+    place = place(name, attrs, open_meta, caller)
     attrs = compile_tag_attrs(name, open_meta, attrs, caller)
 
     quote do
@@ -610,7 +610,7 @@ defmodule Hob.Template do
   end
 
   defp compile_element({:self_close, :tag, name, attrs, meta}, caller) do
-    place = place(name, attrs, caller)
+    place = place(name, attrs, meta, caller)
     attrs = compile_tag_attrs(name, meta, attrs, caller)
 
     quote do
@@ -641,9 +641,9 @@ defmodule Hob.Template do
 
   # What an element that scrolls, or may, is known by without an ID (`Hob.Element.Places`): the function
   # it stands in, and its number there.
-  defp place(tag, attrs, caller) do
+  defp place(tag, attrs, meta, caller) do
     if tag == "scroll" or Classes.scrolls?(attrs),
-      do: Places.new({caller.module, caller.function}, next_place(caller))
+      do: Places.new(caller, next_place(caller), meta.line)
   end
 
   defp next_place(%Macro.Env{module: module, function: function} = caller) do

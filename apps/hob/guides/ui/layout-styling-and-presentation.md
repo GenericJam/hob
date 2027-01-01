@@ -188,9 +188,12 @@ takes the height that is left:
 - It works on a `div`, `button`, `span`, `list` and `item`. On a control it does nothing, and the compiler
   says so: a `UI.virtual_list` scrolls by itself, and in a dialog the element goes inside.
 - **It keeps its position without an `id`,** also when something before it comes or goes. Two from the same place
-  of a template need an `id` each, or an element with one around them. The log asks for it.
+  of a template need an `id` each, or an element with one around them. The log asks for it. So does an element that gets
+  the class from a caller (`<.panel class="overflow-y-auto">`, with `class={@class}` in the component).
 - A row with a height gives way when there is no room, as in a browser. `shrink-0` keeps it.
 - One in the other: the wheel moves the inner one until it is at its end.
+- A wheel that turns up and down doesn't move what only scrolls sideways: the page around it goes on. Shift and
+  the wheel do, or a touchpad.
 
 `<scroll>` is the element to use when the app steers the scrolling or hears of it: it has
 `on_scroll`, `scroll_request`, `scroll_to`, `scroll_top` and `scrollbar`. Its content scrolls

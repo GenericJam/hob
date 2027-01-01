@@ -653,7 +653,7 @@ defmodule Hob.Tailwind do
   defp parse_border(width) do
     case Integer.parse(width) do
       {px, ""} when px in 0..1000 -> {:ok, px / 1}
-      _no_number -> parse_arbitrary_px(width)
+      _no_number -> parse_size(width)
     end
   end
 
@@ -918,6 +918,11 @@ defmodule Hob.Tailwind do
     end
   end
 
+  # Of what can't be less than nothing: a border, a corner.
+  defp parse_size(value) do
+    with {:ok, px} when px < 0 <- parse_arbitrary_px(value), do: :error
+  end
+
   defp parse_arbitrary_number("[" <> rest) do
     with value when value != rest <- String.trim_trailing(rest, "]"),
          {number, ""} <- Float.parse(value) do
@@ -986,7 +991,7 @@ defmodule Hob.Tailwind do
   end
 
   defp rounded_radius("[" <> _rest = value) do
-    case parse_arbitrary_px(value) do
+    case parse_size(value) do
       {:ok, px} -> {:ok, {:px, px}}
       :error -> :error
     end

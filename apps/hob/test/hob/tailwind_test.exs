@@ -299,6 +299,14 @@ defmodule Hob.TailwindTest do
         do: assert(name in Hob.Schema.styles(), class)
   end
 
+  test "a border and a corner can't be less than nothing" do
+    for class <-
+          ~w(border-[-5px] border-t-[-5px] border-x-[-1px] border--2 rounded-[-5px] rounded-t-[-4px] rounded-tl-[-4px]),
+        do: assert(Hob.Tailwind.normalize(class) == %{style: [], unknown: [class]})
+
+    assert Hob.Tailwind.normalize("border-t-[0px] rounded-tl-[0px]").unknown == []
+  end
+
   test "a margin may be auto, a part or negative" do
     for {class, key} <- [
           {"m", :margin},

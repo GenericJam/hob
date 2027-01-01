@@ -22,6 +22,8 @@ tree: an element that appeared before it sent it back to the top.
   have one. What is there twice even so is numbered, and the log asks for an `id`, once, in development.
 - **A class behind a condition counts as one that scrolls**, so the element is the same one in both cases.
 - **The wheel belongs to the inner one** of two until it is at its end.
+- **A wheel turns up and down, or sideways.** What only scrolls the other way isn't moved by it, as in a browser, and
+  the page around a wide table goes on. gpui would turn the one into the other.
 - **Layout is left as it is.** A scrolling element needs no height of its own (as in CSS, its least height is 0), and
   a row with a height gives way.
 

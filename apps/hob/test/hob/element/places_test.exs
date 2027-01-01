@@ -56,8 +56,25 @@ defmodule Hob.Element.PlacesTest do
 
     {payload, log} = with_log(fn -> Element.to_payload(tree) end)
     assert payload |> places() |> Enum.uniq() |> length() == 3
-    assert log =~ "in the window several times, and has no id. Give each an id"
+
+    assert log =~
+             ~r/scrolls in Hob.Element.PlacesTest.list\/1, line \d+ is in the window several times, and has no id/
+
     refute capture_log(fn -> Element.to_payload(tree) end) =~ "scrolls"
+  end
+
+  def maybe(assigns),
+    do: ~HOB(<div><div :for={long <- @long} class={["p-2", long && "overflow-y-auto"]} /></div>)
+
+  test "it asks only when two of them scroll now, and each keeps its own place" do
+    for long <- [[false, false], [true, false]] do
+      {payload, log} = with_log(fn -> Element.to_payload(maybe(%{long: long})) end)
+      refute log =~ "scrolls"
+      assert payload |> places() |> Enum.uniq() |> length() == 2
+    end
+
+    assert capture_log(fn -> Element.to_payload(maybe(%{long: [true, true]})) end) =~
+             "PlacesTest.maybe/1, line"
   end
 
   test "a class that only the caller knows leaves no place, and the log asks for an id" do

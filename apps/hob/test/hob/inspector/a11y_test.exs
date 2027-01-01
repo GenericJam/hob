@@ -192,6 +192,24 @@ defmodule Hob.Inspector.A11yTest do
     assert %{name: "A note", description: nil} = Enum.find(model.elements, &(&1.id == "note"))
   end
 
+  test "what scrolls by a class is scrollable, as a <scroll> is, unless it is something else" do
+    tree =
+      tree([
+        node(:div, %{id: "list"}, [node(:div, %{id: "row"}, ["Row"])]),
+        node(:div, %{id: "nav", accessibility_role: "navigation"})
+      ])
+
+    model =
+      model(tree, [
+        element(1, "div", {0, 0, 100, 50}, 1, id: "list", features: ["scroll"]),
+        element(2, "div", {0, 0, 100, 20}, 2, id: "row"),
+        element(4, "div", {0, 50, 100, 50}, 4, id: "nav", features: ["scroll"])
+      ])
+
+    assert %{role: "scrollable"} = Enum.find(model.elements, &(&1.id == "list"))
+    assert %{role: "navigation"} = Enum.find(model.elements, &(&1.id == "nav"))
+  end
+
   test "OS comparison retains off-screen live regions, not hidden or unrendered content" do
     live = %{accessibility_role: "group", accessibility_live: "assertive"}
 
