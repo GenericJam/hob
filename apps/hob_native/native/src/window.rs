@@ -635,6 +635,8 @@ pub(crate) struct ElixirRoot {
     pub(crate) menu_bar: Option<gpui::Entity<gpui_component::menu::AppMenuBar>>,
     /// The menus of a window that has a process, as they were shown last.
     shown_menus: Arc<Vec<crate::menus::Menu>>,
+    /// The process doesn't answer the close button, and the user is asked what to do.
+    pub(crate) question: Option<crate::unanswered::Question>,
 }
 
 #[cfg(feature = "real-gpui")]
@@ -683,6 +685,7 @@ impl ElixirRoot {
             #[cfg(feature = "components")]
             menu_bar: None,
             shown_menus: Arc::default(),
+            question: None,
         }
     }
 
@@ -1020,7 +1023,8 @@ impl ElixirRoot {
         }));
     }
 
-    /// Before anything else sees a key: Esc with a `title` tooltip showing in the window
+    /// Before anything else sees a key: all keys are for the question about a window that
+    /// doesn't answer, while it is there (`crate::unanswered`). Then Esc with a `title` tooltip showing in the window
     /// only hides it (the WAI-ARIA tooltip pattern), so the focused control, the window's
     /// shortcuts and focus release see the next Esc. Then window commands with
     /// `priority: :window` run: a focused button, link or radio doesn't take Space / Enter
@@ -1038,6 +1042,13 @@ impl ElixirRoot {
         let window_id = self.window_id;
         self.priority_subscription = Some(cx.intercept_keystrokes(move |event, window, cx| {
             if window.window_handle() != expected_window {
+                return;
+            }
+            let for_question = root.upgrade().is_some_and(|root| {
+                root.update(cx, |root, cx| root.question_key(event, window, cx))
+            });
+            if for_question {
+                cx.stop_propagation();
                 return;
             }
             if event.keystroke.key == "escape"
@@ -1423,10 +1434,11 @@ impl gpui::Render for ElixirRoot {
                 .on_key_down(move |event, window, cx| key_handler(event, window, cx))
                 .child(element)
                 .into_any_element();
-            return acknowledge_frame(element, self, _window, frame_started, generation);
+            return acknowledge_frame(element, None, self, _window, frame_started, generation);
         }
 
-        acknowledge_frame(element, self, _window, frame_started, generation)
+        let question = self.question_element(_window, cx);
+        acknowledge_frame(element, question, self, _window, frame_started, generation)
     }
 }
 
@@ -1452,6 +1464,7 @@ fn scale_rem_size(scale: f32, window: &mut gpui::Window, cx: &gpui::App) {
 /// inspector's frame bracket around it, the frame barrier, focus release.
 fn acknowledge_frame(
     element: gpui::AnyElement,
+    question: Option<gpui::AnyElement>,
     root: &ElixirRoot,
     window: &gpui::Window,
     frame_started: std::time::Instant,
@@ -1544,6 +1557,7 @@ fn acknowledge_frame(
         .child(element)
         .children(timer)
         .children(announcement)
+        .children(question)
         .into_any_element()
 }
 
@@ -1905,6 +1919,12 @@ pub(crate) enum WindowCommand {
         text: String,
         assertive: bool,
         reply: WindowCommandReply,
+    },
+    /// Asks whether to close a window that doesn't answer, or no longer (`crate::unanswered`).
+    Question {
+        runtime_id: u64,
+        window_id: u64,
+        texts: Option<crate::unanswered::Texts>,
     },
     /// Shows the system open or save dialog for a window (`prompt_path`); the chosen paths
     /// come back later as a `:change` event named `event` (a list of paths, nil if cancelled).
@@ -2387,6 +2407,18 @@ fn handle_window_command(
                 let runtime = window.runtime.clone();
                 let _ = window.handle.update(cx, |_root, window, _cx| {
                     focus_once_drawn(window, runtime, window_id, id, FRAMES_FOR_FOCUS)
+                });
+            }
+        }
+        WindowCommand::Question {
+            runtime_id,
+            window_id,
+            texts,
+        } => {
+            if let Some(window) = windows.get(&(runtime_id, window_id)) {
+                let view = window.view.clone();
+                let _ = window.handle.update(cx, |_root, window, cx| {
+                    view.update(cx, |view, cx| view.ask_unanswered(texts, window, cx))
                 });
             }
         }

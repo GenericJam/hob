@@ -450,6 +450,15 @@ fn window_process_announce<'a>(
 ) -> NifResult<Term<'a>> {
     window_process_announce_impl(env, window_id, text, assertive)
 }
+#[rustler::nif]
+#[allow(unused_variables)]
+fn window_process_question<'a>(
+    env: Env<'a>,
+    window_id: u64,
+    texts: Term<'a>,
+) -> NifResult<Term<'a>> {
+    window_process_question_impl(env, window_id, texts)
+}
 #[rustler::nif(schedule = "DirtyIo")]
 #[allow(unused_variables)]
 fn window_process_quit_answer<'a>(env: Env<'a>, yes: bool) -> NifResult<Term<'a>> {
