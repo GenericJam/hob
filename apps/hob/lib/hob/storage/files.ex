@@ -545,6 +545,8 @@ defmodule Hob.Storage.Files do
     cond do
       kind = reason |> words() |> kind() -> kind
       no_room?(place.folder) -> :disk_full
+      # For one, a path that is too long for SQLite: over 260 characters on Windows.
+      reason |> words() |> String.contains?("unable to open database") -> :unreadable
       true -> otherwise
     end
   end

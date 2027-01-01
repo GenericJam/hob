@@ -430,6 +430,39 @@ defmodule Hob.StorageTest do
     refute File.exists?(killed_journal)
   end
 
+  describe "a folder" do
+    test "with spaces and letters that aren't English works, a choice too", %{tmp_dir: tmp_dir} do
+      context = home(Path.join(tmp_dir, "Jörg Müller's Dateien 日本"))
+      migration(context.migrations, 1, "create table(:notes)")
+      assert {:ok, %{migrated: [1]}} = migrate(context.migrations)
+      migration(context.migrations, 2, "create table(:tags)")
+      assert {:ok, %{migrated: [2], copy: copy}} = migrate(context.migrations)
+      before = contents(copy)
+      destroy(context.database)
+      assert {:error, %Problem{kind: :damaged} = problem} = migrate(context.migrations)
+      assert {:ok, %{migrated: [2]}} = solve(context.migrations, problem, :restore)
+      assert contents(context.database)["notes"] == before["notes"]
+    end
+
+    # The name of a copy is longer than that of the database and of the lock file.
+    test "where only the path of a copy is too long is no fault of the update", context do
+      longest = if match?({:win32, _}, :os.type()), do: 260, else: 512
+      folder = Path.dirname(context.database)
+      missing = longest - 32 - String.length(folder)
+      parts = for _ <- 1..div(missing, 60)//1, do: String.duplicate("x", 59)
+      rest = String.duplicate("y", rem(missing, 60))
+      context = home(Path.join([context.tmp_dir | parts] ++ [rest]))
+
+      migration(context.migrations, 1, "create table(:notes)")
+      assert {:ok, %{migrated: [1]}} = migrate(context.migrations)
+      before = contents(context.database)
+      migration(context.migrations, 2, "create table(:tags)")
+      assert {:error, %Problem{kind: :unreadable} = problem} = migrate(context.migrations)
+      assert problem.detail =~ "unable to open database"
+      assert contents(context.database) == before
+    end
+  end
+
   describe "a failed update" do
     setup context do
       migration(context.migrations, 1, "create table(:notes)")
@@ -1184,8 +1217,8 @@ defmodule Hob.StorageTest do
           {"what SQLite keeps beside it", "-wal", false},
           {"the new one", ".new", false}
         ] do
-      test "or nothing at all is there, a kill right before #{moved} is moved leaves the old one or the new",
-           context do
+      # SQLite on Windows opens no path over 260 characters, and this name is a part of it.
+      test "is killed right before #{moved} is moved, the old one or the new is there", context do
         sql!(context.database, "PRAGMA journal_mode = DELETE")
         file = context.database <> unquote(end_)
         app = OtherCopy.start(:restore, [context.migrations, file])
