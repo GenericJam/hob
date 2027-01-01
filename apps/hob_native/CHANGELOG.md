@@ -34,6 +34,8 @@
 
 ### Fixed
 
+- The inspector has the buttons that a `UI.input` draws itself: "Show password" and "Hide password" of one with
+  `masked`, and "Clear" of one with `cleanable`. Agents had to click them by position. (#51)
 - On macOS VoiceOver is told whether an accordion's section, a tree's branch, or what a button opens, such as
   a menu or a popover, is open, and when that changes. (#75)
 - On Linux a change between light and dark isn't lost that comes while the desktop still answers the app's first

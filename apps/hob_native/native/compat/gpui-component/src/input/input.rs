@@ -215,6 +215,9 @@ pub(crate) fn input_style(cx: &App) -> (Hsla, Hsla) {
     (cx.theme().input_background(), cx.theme().foreground)
 }
 
+// HOB PATCH: `Input::observe_buttons`.
+type ButtonObserver = Box<dyn Fn(SharedString) -> AnyElement>;
+
 /// A text input element bind to an [`InputState`].
 #[derive(IntoElement)]
 pub struct Input {
@@ -232,6 +235,8 @@ pub struct Input {
     appearance: bool,
     cleanable: bool,
     mask_toggle: bool,
+    // HOB PATCH: `Input::observe_buttons`.
+    observe_button: Option<ButtonObserver>,
     disabled: bool,
     readonly: bool,
     bordered: bool,
@@ -350,6 +355,7 @@ impl Input {
             appearance: true,
             cleanable: false,
             mask_toggle: false,
+            observe_button: None,
             disabled: false,
             readonly: false,
             bordered: true,
@@ -462,6 +468,13 @@ impl Input {
     /// Set whether to show the clear button when the input field is not empty, default is false.
     pub fn cleanable(mut self, cleanable: bool) -> Self {
         self.cleanable = cleanable;
+        self
+    }
+
+    // HOB PATCH: what the host draws over the buttons that the field adds itself, to show or hide a
+    // password and to clear the text, given their names (the inspector's observers).
+    pub fn observe_buttons(mut self, observer: impl Fn(SharedString) -> AnyElement + 'static) -> Self {
+        self.observe_button = Some(Box::new(observer));
         self
     }
 
@@ -628,19 +641,25 @@ impl Input {
         .into_elements(window, cx)
     }
 
-    fn render_toggle_mask_button(state: &TextInputState, cx: &App) -> impl IntoElement {
+    fn render_toggle_mask_button(
+        state: &TextInputState,
+        observer: Option<&ButtonObserver>,
+        cx: &App,
+    ) -> impl IntoElement {
         let masked = state.presentation(cx).is_masked();
+        let label: SharedString = if masked {
+            t!("Input.Show Password").into()
+        } else {
+            t!("Input.Hide Password").into()
+        };
         Button::new("toggle-mask")
             .icon(if masked {
                 IconName::Eye
             } else {
                 IconName::EyeOff
             })
-            .accessibility_label(if masked {
-                t!("Input.Show Password")
-            } else {
-                t!("Input.Hide Password")
-            })
+            .when_some(observer, |this, observer| this.observer(observer(label.clone())))
+            .accessibility_label(label)
             .xsmall()
             .text()
             .tab_stop(false)
@@ -1048,16 +1067,23 @@ impl RenderOnce for Input {
                             this.child(Spinner::new().color(cx.theme().muted_foreground))
                         })
                         .when(self.mask_toggle, |this| {
-                            this.child(Self::render_toggle_mask_button(&state, cx))
+                            this.child(Self::render_toggle_mask_button(&state, self.observe_button.as_ref(), cx))
                         })
                         .when(show_clear_button, |this| {
-                            this.child(clear_button(cx).on_click({
-                                let state = state.clone();
-                                move |_, window, cx| {
-                                    state.clean(window, cx);
-                                    state.focus(window, cx);
-                                }
-                            }))
+                            let observer = self.observe_button.as_ref();
+                            this.child(
+                                clear_button(cx)
+                                    .when_some(observer, |this, observer| {
+                                        this.observer(observer(t!("Input.Clear").into()))
+                                    })
+                                    .on_click({
+                                        let state = state.clone();
+                                        move |_, window, cx| {
+                                            state.clean(window, cx);
+                                            state.focus(window, cx);
+                                        }
+                                    }),
+                            )
                         })
                         .children(suffix),
                 )
