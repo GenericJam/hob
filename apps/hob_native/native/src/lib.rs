@@ -9,6 +9,8 @@ use futures::{channel::mpsc, StreamExt};
 #[cfg(feature = "real-gpui")]
 use gpui::Styled;
 #[cfg(feature = "real-gpui")]
+use hob_core::style::TextLines;
+#[cfg(feature = "real-gpui")]
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, Mutex},

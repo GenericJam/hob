@@ -8,7 +8,7 @@ defmodule Features.RichTranscript.View do
   def render(assigns) do
     ~HOB"""
     <div class="flex flex-col w-full h-full bg-slate-950 text-white">
-      <div class="flex items-center justify-between px-5 py-3 bg-slate-900">
+      <div class="flex items-center justify-between px-5 py-3 bg-slate-900 border-b border-slate-800">
         <div class="flex flex-col">
           <text class="font-semibold">Neutral rich transcript</text>
           <text class="text-xs text-slate-400">Elixir owns content and runs; native owns shaping, selection, and measurement</text>
@@ -33,7 +33,7 @@ defmodule Features.RichTranscript.View do
         {Enum.map(@messages, &message/1)}
       </UI.virtual_collection>
 
-      <div class="px-5 py-3 bg-slate-900">
+      <div class="px-5 py-3 bg-slate-900 border-t border-slate-800">
         <text_surface
           id="transcript-composer"
           buffer={@draft_buffer}
@@ -53,7 +53,7 @@ defmodule Features.RichTranscript.View do
         </div>
       </div>
 
-      <div class="flex items-center justify-between px-5 py-2 bg-slate-900">
+      <div class="flex items-center justify-between px-5 py-2 bg-slate-900 border-t border-slate-800">
         <text class="text-xs text-slate-400">{@visible}</text>
         <text class="text-xs text-slate-400">{@status}</text>
       </div>
@@ -192,7 +192,7 @@ defmodule Features.RichTranscript.View do
           text={@body}
           runs={@runs}
           phx-link="open-link"
-          class="w-full text-sm leading-[24px] text-slate-300"
+          class="w-full text-sm leading-6 text-slate-300"
         />
       </div>
     </UI.virtual_item>

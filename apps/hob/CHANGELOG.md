@@ -107,8 +107,27 @@
   always took its place. (#83)
 - A tag of HTML that hob doesn't have is refused with what to write in its place (`<p>`, `<h1>`, `<input>`,
   `<a>`, `<form>` and others), and with the tags there are. (#83)
+- `overflow-y-auto`, `overflow-x-auto`, `overflow-auto` and those with `-scroll` make an element scroll, as in a
+  browser. Without an `id` it keeps its position, also when something before it comes or goes, and so does a
+  `<scroll>`, which went back to the top. `overflow-x-hidden` and `overflow-y-hidden` cut off one way. (#83)
+- Of two scrolling elements, one in the other, the wheel moves the inner one until it is at its end. It moved
+  both at once.
+- A wheel that turns sideways doesn't move a `<scroll>` up and down any more, as in a browser: with Shift held, or
+  on a touchpad.
+- `underline`, `line-through`, `no-underline`, `italic` and `not-italic`, and the first three in a state too:
+  `hover:underline`. (#83)
+- More classes of Tailwind: a border on one side (`border-b`, `border-t-2`) and of any width, `border-dashed`, corners
+  by themselves (`rounded-t-lg`), `shadow-sm` to `shadow-2xl`, `mx-auto` and negative margins, `space-x` and `space-y`,
+  `grid-cols-3`, `col-span-2` and their like, `self-end`, `aspect-square`, `line-clamp-2`, `text-4xl`, `max-w-md`, `leading-6`,
+  lengths in `rem`, and more cursors. The guide "Layout, styling and presentation" has them all. (#83)
+- A border without a colour has the theme's in a `Hob.Window`, light and dark, and was invisible. It still is in a
+  `Hob.View`. (#83)
+- **What an app may notice:** `rounded-sm` is 4 pixels, as in Tailwind 4, and was 2. What was `rounded-sm` is
+  `rounded-xs`. (#83)
+- A component that `Hob.UI` doesn't have, as `<Hob.UI.row>` or `<UI.Button>`, is a compile error that says what to
+  write. Elixir only warned, and the window raised. (#83)
 - A class that stands in a template and that hob doesn't know is a warning of the compiler, at its line:
-  `hob has no class space-y-2: the parent sets the space between its children, with class="flex gap-2"`. Each text in a
+  `hob has no class uppercase: write String.upcase(...)`. Each text in a
   list or a condition is looked at, on lowercase tags and controls. On your own component `class` may be
   anything. A class that is only known when the window is drawn is logged as
   before, in the same words. `config :hob, :unknown_classes` can be `:keep` or `:error` for both, and holds

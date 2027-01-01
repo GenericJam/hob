@@ -130,6 +130,48 @@ pub fn apply(element: gpui::Div, style: Style) -> gpui::Div {
         }
         _ => {}
     };
+    match style.align_self.as_deref() {
+        Some("start") => {
+            element = element.self_start();
+        }
+        Some("end") => {
+            element = element.self_end();
+        }
+        Some("center") => {
+            element = element.self_center();
+        }
+        Some("baseline") => {
+            element = element.self_baseline();
+        }
+        Some("stretch") => {
+            element = element.self_stretch();
+        }
+        _ => {}
+    };
+    match style.align_content.as_deref() {
+        Some("start") => {
+            element = element.content_start();
+        }
+        Some("end") => {
+            element = element.content_end();
+        }
+        Some("center") => {
+            element = element.content_center();
+        }
+        Some("between") => {
+            element = element.content_between();
+        }
+        Some("around") => {
+            element = element.content_around();
+        }
+        Some("evenly") => {
+            element = element.content_evenly();
+        }
+        Some("stretch") => {
+            element = element.content_stretch();
+        }
+        _ => {}
+    };
     match style.justify_content.as_deref() {
         Some("center") => {
             element = element.justify_center();
@@ -151,6 +193,36 @@ pub fn apply(element: gpui::Div, style: Style) -> gpui::Div {
         }
         _ => {}
     };
+    match style.grid_columns {
+        Some(value) => {
+            element = element.grid_cols(value);
+        }
+        _ => {}
+    };
+    match style.grid_rows {
+        Some(value) => {
+            element = element.grid_rows(value);
+        }
+        _ => {}
+    };
+    match style.grid_column_span {
+        Some(value) => {
+            element = element.col_span(value);
+        }
+        _ => {}
+    };
+    if style.grid_column_span_full {
+        element = element.col_span_full();
+    }
+    match style.grid_row_span {
+        Some(value) => {
+            element = element.row_span(value);
+        }
+        _ => {}
+    };
+    if style.grid_row_span_full {
+        element = element.row_span_full();
+    }
     match style.flex_wrap.as_deref() {
         Some("wrap") => {
             element = element.flex_wrap();
@@ -178,6 +250,18 @@ pub fn apply(element: gpui::Div, style: Style) -> gpui::Div {
     match style.overflow.as_deref() {
         Some("hidden") => {
             element = element.overflow_hidden();
+        }
+        _ => {}
+    };
+    match style.overflow_x.as_deref() {
+        Some("hidden") => {
+            element = element.overflow_x_hidden();
+        }
+        _ => {}
+    };
+    match style.overflow_y.as_deref() {
+        Some("hidden") => {
+            element = element.overflow_y_hidden();
         }
         _ => {}
     };
@@ -227,6 +311,60 @@ pub fn apply(element: gpui::Div, style: Style) -> gpui::Div {
         Some("not_allowed") => {
             element = element.cursor_not_allowed();
         }
+        Some("grab") => {
+            element = element.cursor_grab();
+        }
+        Some("grabbing") => {
+            element = element.cursor_grabbing();
+        }
+        Some("crosshair") => {
+            element = element.cursor_crosshair();
+        }
+        Some("copy") => {
+            element = element.cursor_copy();
+        }
+        Some("alias") => {
+            element = element.cursor_alias();
+        }
+        Some("context_menu") => {
+            element = element.cursor_context_menu();
+        }
+        Some("no_drop") => {
+            element = element.cursor_no_drop();
+        }
+        Some("vertical_text") => {
+            element = element.cursor_vertical_text();
+        }
+        Some("col_resize") => {
+            element = element.cursor_col_resize();
+        }
+        Some("row_resize") => {
+            element = element.cursor_row_resize();
+        }
+        Some("n_resize") => {
+            element = element.cursor_n_resize();
+        }
+        Some("e_resize") => {
+            element = element.cursor_e_resize();
+        }
+        Some("s_resize") => {
+            element = element.cursor_s_resize();
+        }
+        Some("w_resize") => {
+            element = element.cursor_w_resize();
+        }
+        Some("ew_resize") => {
+            element = element.cursor_ew_resize();
+        }
+        Some("ns_resize") => {
+            element = element.cursor_ns_resize();
+        }
+        Some("nesw_resize") => {
+            element = element.cursor_nesw_resize();
+        }
+        Some("nwse_resize") => {
+            element = element.cursor_nwse_resize();
+        }
         _ => {}
     };
     match style.background {
@@ -248,6 +386,12 @@ pub fn apply(element: gpui::Div, style: Style) -> gpui::Div {
         _ => {}
     };
     match style.font_weight.as_deref() {
+        Some("thin") => {
+            element = element.font_weight(gpui::FontWeight::THIN);
+        }
+        Some("extra_light") => {
+            element = element.font_weight(gpui::FontWeight::EXTRA_LIGHT);
+        }
         Some("light") => {
             element = element.font_weight(gpui::FontWeight::LIGHT);
         }
@@ -280,9 +424,36 @@ pub fn apply(element: gpui::Div, style: Style) -> gpui::Div {
         }
         _ => {}
     };
+    match style.font_style.as_deref() {
+        Some("italic") => {
+            element = element.italic();
+        }
+        Some("normal") => {
+            element = element.not_italic();
+        }
+        _ => {}
+    };
+    match style.text_decoration.as_deref() {
+        Some("underline") => {
+            element = element.underlined();
+        }
+        Some("line_through") => {
+            element = element.struck_through();
+        }
+        Some("none") => {
+            element = element.without_lines();
+        }
+        _ => {}
+    };
     match style.line_height {
         Some(value) => {
             element = element.line_height(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.line_clamp {
+        Some(value) => {
+            element = element.clamped_lines(value);
         }
         _ => {}
     };
@@ -354,43 +525,43 @@ pub fn apply(element: gpui::Div, style: Style) -> gpui::Div {
     };
     match style.margin {
         Some(value) => {
-            element = element.m(gpui::px(value));
+            element = element.m(value);
         }
         _ => {}
     };
     match style.margin_x {
         Some(value) => {
-            element = element.mx(gpui::px(value));
+            element = element.mx(value);
         }
         _ => {}
     };
     match style.margin_y {
         Some(value) => {
-            element = element.my(gpui::px(value));
+            element = element.my(value);
         }
         _ => {}
     };
     match style.margin_top {
         Some(value) => {
-            element = element.mt(gpui::px(value));
+            element = element.mt(value);
         }
         _ => {}
     };
     match style.margin_right {
         Some(value) => {
-            element = element.mr(gpui::px(value));
+            element = element.mr(value);
         }
         _ => {}
     };
     match style.margin_bottom {
         Some(value) => {
-            element = element.mb(gpui::px(value));
+            element = element.mb(value);
         }
         _ => {}
     };
     match style.margin_left {
         Some(value) => {
-            element = element.ml(gpui::px(value));
+            element = element.ml(value);
         }
         _ => {}
     };
@@ -430,15 +601,111 @@ pub fn apply(element: gpui::Div, style: Style) -> gpui::Div {
         }
         _ => {}
     };
+    match style.aspect_ratio {
+        Some(value) => {
+            element = element.aspect_ratio(value);
+        }
+        _ => {}
+    };
     match style.border_radius {
         Some(value) => {
             element = element.rounded(gpui::px(value));
         }
         _ => {}
     };
+    match style.border_radius_top {
+        Some(value) => {
+            element = element.rounded_t(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_right {
+        Some(value) => {
+            element = element.rounded_r(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_bottom {
+        Some(value) => {
+            element = element.rounded_b(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_left {
+        Some(value) => {
+            element = element.rounded_l(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_top_left {
+        Some(value) => {
+            element = element.rounded_tl(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_top_right {
+        Some(value) => {
+            element = element.rounded_tr(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_bottom_right {
+        Some(value) => {
+            element = element.rounded_br(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_bottom_left {
+        Some(value) => {
+            element = element.rounded_bl(gpui::px(value));
+        }
+        _ => {}
+    };
     match style.border_width {
         Some(value) => {
             element = element.border(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_x_width {
+        Some(value) => {
+            element = element.border_x(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_y_width {
+        Some(value) => {
+            element = element.border_y(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_top_width {
+        Some(value) => {
+            element = element.border_t(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_right_width {
+        Some(value) => {
+            element = element.border_r(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_bottom_width {
+        Some(value) => {
+            element = element.border_b(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_left_width {
+        Some(value) => {
+            element = element.border_l(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_style.as_deref() {
+        Some("dashed") => {
+            element = element.border_dashed();
         }
         _ => {}
     };
@@ -451,6 +718,27 @@ pub fn apply(element: gpui::Div, style: Style) -> gpui::Div {
     match style.shadow.as_deref() {
         Some("none") => {
             element = element.shadow_none();
+        }
+        Some("2xs") => {
+            element = element.shadow_2xs();
+        }
+        Some("xs") => {
+            element = element.shadow_xs();
+        }
+        Some("sm") => {
+            element = element.shadow_sm();
+        }
+        Some("md") => {
+            element = element.shadow_md();
+        }
+        Some("lg") => {
+            element = element.shadow_lg();
+        }
+        Some("xl") => {
+            element = element.shadow_xl();
+        }
+        Some("2xl") => {
+            element = element.shadow_2xl();
         }
         _ => {}
     };
