@@ -83,6 +83,14 @@ defmodule Hob.Template.RootsTest do
     end
   end
 
+  test "one with h-full may get smaller than what is in it, in the dark too" do
+    body = ~s|<div>a</div><div class="h-full">b</div><div class="h-full min-h-8 dark:h-4">c</div>|
+    [a, b, c] = open_window!(shown(body)) |> tree() |> Map.get(:children)
+    assert a.attrs[:style] == nil
+    assert Enum.sort(b.attrs.style) == [height: :full, min_height: [:px, 0.0]]
+    assert c.attrs.style[:min_height] == [:rem, 2.0] or c.attrs.style[:min_height] == [:px, 32.0]
+  end
+
   test "in a view they stand in one element too" do
     module = shown(~s|<div id="a" phx-click="go">a</div><div id="b">b</div>|, "View")
     payload = Hob.Element.to_payload(module.render(%{}))

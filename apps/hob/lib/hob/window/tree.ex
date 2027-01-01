@@ -41,7 +41,12 @@ defmodule Hob.Window.Tree do
 
   def encode(roots) when is_list(roots) do
     tree = roots |> Element.around() |> encode()
-    %{tree | attrs: Map.put(tree.attrs, :__roots__, true)}
+
+    %{
+      tree
+      | attrs: Map.put(tree.attrs, :__roots__, true),
+        children: Enum.map(tree.children, &let_shrink/1)
+    }
   end
 
   def encode(text) when is_binary(text), do: encode([text])
@@ -71,19 +76,24 @@ defmodule Hob.Window.Tree do
 
     if attrs[:style] == nil or control?(type),
       do: %{element | children: children},
-      else: %{element | attrs: Map.update!(attrs, :style, &colour_border/1), children: children}
+      else: %{
+        element
+        | attrs: Map.update!(attrs, :style, &in_modes(&1, fn style -> colour_border(style) end)),
+          children: children
+      }
   end
 
   defp colour_borders(text), do: text
 
   # The style for a dark app stands in the other one, and is a whole one.
-  defp colour_border(style) do
-    style =
-      case List.last(style) do
-        {:dark, dark} -> List.keyreplace(style, :dark, 0, {:dark, colour_border(dark)})
-        _light_only -> style
-      end
+  defp in_modes(style, fun) do
+    case List.last(style) do
+      {:dark, dark} -> fun.(List.keyreplace(style, :dark, 0, {:dark, fun.(dark)}))
+      _light_only -> fun.(style)
+    end
+  end
 
+  defp colour_border(style) do
     if Enum.any?(style, &border?/1) and not Keyword.has_key?(style, :border_color),
       do: @border ++ style,
       else: style
@@ -100,20 +110,36 @@ defmodule Hob.Window.Tree do
   # `overflow-y-auto` in it have nothing to go by: it grows with what is in it, out of the window,
   # where a browser's page would scroll.
   defp fill(%{type: type, attrs: attrs} = root) when type in @containers,
-    do: %{root | attrs: Map.update(attrs, :style, fill_style([]), &fill_style/1)}
+    do: %{
+      root
+      | attrs:
+          Map.update(
+            attrs,
+            :style,
+            fill_style([]),
+            &in_modes(&1, fn style -> fill_style(style) end)
+          )
+    }
 
   defp fill(root), do: root
 
   defp fill_style(style) do
-    style =
-      case List.last(style) do
-        {:dark, dark} -> List.keyreplace(style, :dark, 0, {:dark, fill_style(dark)})
-        _light_only -> style
-      end
-
     if style[:position] == :absolute or style[:aspect_ratio] != nil,
       do: style,
       else: filled(for({side, own} <- @fills, not sized?(style, own), do: {side, :full}), style)
+  end
+
+  # Of several roots one with `h-full`, as below a menu bar, would be as high as the window all the same: it
+  # doesn't get smaller than what is in it unless it is told to.
+  defp let_shrink(%{type: type, attrs: %{style: style} = attrs} = root) when type in @containers,
+    do: %{root | attrs: %{attrs | style: in_modes(style, &shrinking/1)}}
+
+  defp let_shrink(root), do: root
+
+  defp shrinking(style) do
+    if style[:height] == :full and style[:min_height] == nil,
+      do: [min_height: [:px, 0.0]] ++ style,
+      else: style
   end
 
   # The lines of a grid, or of what wraps, would spread over the height nobody asked for.
