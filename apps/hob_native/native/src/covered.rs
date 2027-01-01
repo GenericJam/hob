@@ -17,7 +17,9 @@
 //! clock's frames), [`drive`] asks for its frames here as the system asks for one when the
 //! window must be displayed again (macOS: the view's `displayLayer:`; X11: what an Expose
 //! draws, `gpui_platform_linux::draw_if_obscured_x11`), at most once per frame interval, until no
-//! frame of it is waited for or the wait's deadline passes. Nothing else changes: a window
+//! frame of it is waited for or the wait's deadline passes. On macOS a frame also follows the
+//! input the inspector sends it ([`draw_after_input`]): a list that scrolled is in no new tree, so
+//! nobody would wait for it. Nothing else changes: a window
 //! nobody waits on stays as GPUI leaves it, a window that can be seen draws on its own, and
 //! a minimized or hidden window (macOS: `isMiniaturized` or not `isVisible`; X11: unmapped)
 //! is never drawn here, so a read of it still fails saying it doesn't draw. Headless
@@ -104,6 +106,61 @@ mod driven {
 
 #[cfg(any(target_os = "macos", all(target_os = "linux", feature = "desktop")))]
 pub(crate) use driven::drive;
+
+/// Calls `then` once `handle`'s window has drawn what input just changed, if macOS has stopped drawing
+/// it; else at once. GPUI skips a frame it is asked for too soon after the last one of an inactive
+/// window, and the system would ask again: here that is done until one is drawn.
+#[cfg(target_os = "macos")]
+pub(crate) fn draw_after_input(
+    handle: gpui::AnyWindowHandle,
+    state: &SharedWindow,
+    cx: &mut gpui::App,
+    then: impl FnOnce() + 'static,
+) {
+    use std::time::Duration;
+    const LONGEST: Duration = Duration::from_millis(500);
+
+    let stopped = handle.update(cx, |_root, window, _cx| {
+        let stopped = platform::stopped(window).is_some();
+        if stopped {
+            // So that there is a frame to wait for, whether the input changed something or not.
+            window.refresh();
+        }
+        stopped
+    });
+    if !matches!(stopped, Ok(true)) {
+        return then();
+    }
+
+    let state = state.clone();
+    let next = state.next_frame();
+    let until = Instant::now() + LONGEST;
+    // Later: a window can't be drawn during an update of the app.
+    cx.spawn(async move |cx| {
+        while !state.has_drawn(next) && Instant::now() < until {
+            // Looked up each time: the input may have closed the window, or uncovered it.
+            match handle.update(cx, |_root, window, _cx| platform::stopped(window)) {
+                Ok(Some(view)) => platform::draw(view),
+                Ok(None) | Err(_) => break,
+            }
+            cx.background_executor()
+                .timer(Duration::from_millis(4))
+                .await;
+        }
+        then();
+    })
+    .detach();
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn draw_after_input(
+    _handle: gpui::AnyWindowHandle,
+    _state: &SharedWindow,
+    _cx: &mut gpui::App,
+    then: impl FnOnce() + 'static,
+) {
+    then();
+}
 
 /// Other platforms draw covered windows themselves (or pace them, Wayland).
 #[cfg(not(any(target_os = "macos", all(target_os = "linux", feature = "desktop"))))]

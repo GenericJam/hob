@@ -32,17 +32,22 @@ defmodule Hob.TestSupport.Desktop.EventCase do
 
   @doc """
   Opens a window named `:live` that has the focus and is drawn. `state` are assigns; `handle` gives
-  those an event changes.
+  those an event changes. Without X11, what it returns is only good for `drag_files/5`.
   """
   def live(windows, state, view, handle \\ fn _event, _assigns -> %{} end) do
     args = Map.merge(%{view: view, handle: handle}, state)
     {:ok, id, _pid} = open(windows, :live, Live, args)
-    window = Linux.window_id!("live")
+    x11? = match?({:unix, :linux}, :os.type())
+    window = if x11?, do: Linux.window_id!("live")
     {:ok, runtime} = GPUI.runtime(id)
     # Only the frames after this say where things are, and the new size makes one.
     {:ok, _layout} = Backend.inspect_layout(runtime, id)
-    Linux.resize!(window, 420, 320)
-    Linux.move_window!(window, 0, 0)
+
+    if x11? do
+      Linux.resize!(window, 420, 320)
+      Linux.move_window!(window, 0, 0)
+    end
+
     :ok = Windows.focus(windows, :live)
     assert eventually(fn -> focused(windows) == [:live] end)
     drawn(windows, id)

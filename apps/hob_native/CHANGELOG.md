@@ -34,6 +34,11 @@
 
 ### Fixed
 
+- On macOS the inspector scrolls a window that others cover. It said that the list hadn't moved: the window had
+  scrolled, and nothing drew it. So an agent can go on while a person works in another program. (#194)
+- On macOS the key of a menu item that is disabled, or no longer there, does what it does without the menu: an
+  arrow key scrolls, and the window's own shortcut is heard. It did nothing, in every window, until the app was
+  started again. (#194)
 - On macOS a checked item of a menu that hob draws has the mark by which VoiceOver says that it is checked, as the items of
   the system's menus have. The inspector said of it that it wasn't checked. It also
   says which item the keyboard is on (`selected`). (#33)

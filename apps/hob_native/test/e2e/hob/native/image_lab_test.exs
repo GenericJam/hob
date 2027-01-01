@@ -10,10 +10,17 @@ defmodule Hob.Native.ImageLabE2ETest do
     Desktop.setup(context, [])
   end
 
-  alias Examples.ImageLab.App
   alias Examples.ImageLab.Coordinator
 
   @moduletag :e2e
+
+  defmodule WithoutIdentity do
+    @moduledoc "A VM has one identity, and the README's app has it (`Hob.Windows.ReadmeE2ETest`)."
+    use Hob.Application
+
+    @impl Hob.Application
+    defdelegate mount(args), to: Examples.ImageLab.App
+  end
 
   test "decodes, analyzes, installs, and exports an image through native GPUI", %{
     desktop: desktop
@@ -29,7 +36,11 @@ defmodule Hob.Native.ImageLabE2ETest do
       File.rm(export)
     end)
 
-    runtime = start_runtime!(desktop, app: App, args: %{path: fixture, export_path: export})
+    runtime =
+      start_runtime!(desktop,
+        app: WithoutIdentity,
+        args: %{path: fixture, export_path: export}
+      )
 
     task_supervisor = start_supervised!({Task.Supervisor, []})
 
