@@ -240,6 +240,30 @@ impl ElementNode {
                     )
                 })
             }
+            Self::Icon(node) => {
+                let observer = inspecting.then(|| {
+                    observe(crate::inspect::InspectMeta {
+                        id: node.id.clone(),
+                        ..crate::inspect::InspectMeta::leaf(
+                            tree_index,
+                            crate::inspect::ICON,
+                            node.label.clone(),
+                            None,
+                        )
+                    })
+                });
+                apart(|| {
+                    crate::icon::element(
+                        node.drawing,
+                        node.style,
+                        node.label,
+                        node.id,
+                        format!("{}-icon-{element_id}", context.id_namespace),
+                        context,
+                        observer,
+                    )
+                })
+            }
             Self::Input(input) => {
                 apart(|| render_input_primitive(element_id, tree_index, input, context))
             }
@@ -341,6 +365,7 @@ impl ElementNode {
             | Self::TabsComponent(_)
             | Self::SliderComponent(_)
             | Self::Image(_)
+            | Self::Icon(_)
             | Self::Text(_) => &[],
         }
     }
@@ -357,6 +382,7 @@ impl ElementNode {
             | Self::Input(_)
             | Self::PaintComponent(_)
             | Self::Image(_)
+            | Self::Icon(_)
             | Self::Text(_) => &[],
         }
     }

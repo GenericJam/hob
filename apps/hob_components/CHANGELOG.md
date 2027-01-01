@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- `UI.icon`, which is `Hob.Icon.icon/1`. An app with an `icon/1` of its own leaves it out of the import:
+  `import Hob.UI, except: [icon: 1]`. (#123)
+
 ### Changed
 
 - The attributes, events and slots of the controls are checked when a template is compiled. (#83)

@@ -867,11 +867,12 @@ In the versions hob is tested with; the app's own are in its `mix.lock`. `file_s
 
 ## In hob's Elixir code
 
-The colours that classes such as `bg-blue-500` name.
+The colours that classes such as `bg-blue-500` name, and the icons of `Hob.Icon`.
 
 | Name | Version | Licence | Used under | Source | Texts |
 | --- | --- | --- | --- | --- | --- |
 | Tailwind CSS | 3.4.17 | MIT | MIT | https://github.com/tailwindlabs/tailwindcss | [t85e2da595f](#t85e2da595f) |
+| Lucide | 1.43.0 | ISC AND MIT | MIT AND ISC | https://github.com/lucide-icons/lucide | [taa7719fbcd](#taa7719fbcd) |
 
 ## Texts
 
@@ -9819,7 +9820,7 @@ END OF TERMS AND CONDITIONS
 
 ### taa7719fbcd
 
-gpui-kit-assets 1.2.0
+gpui-kit-assets 1.2.0, Lucide 1.43.0
 
 ~~~~~~~~text
 ISC License
@@ -14104,4 +14105,4 @@ accesskit_unix 0.22.1
  the LICENSE-MIT file), at your option.
 ~~~~~~~~
 
-<!-- contents 91e3bbe1f564878dcbeed1030b36896b401c4dc67f59dc0b08f312a02a1a71e0 made from fb4f51ba24796ba3040c515d33b5be6e3d629931a44b2ce361fa48f785b2d076 -->
+<!-- contents dcaefd59f310cf4c914a0112e43df62ae7b9c2815a11b3bf5898bf10f00db77e made from b7b8f54b759185b644f7496e8a78dda77d74c407b93e5f126ce008f645081d6b -->

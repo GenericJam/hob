@@ -26,6 +26,7 @@ defmodule Hob.UI.UnknownTagTest do
     "<.slider>" => ~S|<.slider id="a" label="A" CHANGE />|,
     "<.select>" => ~S|<.select id="a" label="A" options={[{"a", "A"}]} CHANGE />|,
     "<.progress>" => ~S|<.progress id="a" label="A" value={1} />|,
+    ~S|<.icon file="...">| => ~S|<.icon file="../hob_native/test/support/fixtures/wide.svg" />|,
     "<.separator>" => ~S|<.separator id="a" />|,
     "<.paint>" => ~S|<.paint id="a" commands={[]} />|,
     "<.code_viewer>" =>
@@ -100,6 +101,7 @@ defmodule Hob.UI.UnknownTagTest do
   test "a mistyped tag is refused with the nearest, and another of HTML with the tags there are" do
     for {name, said} <- [
           {"buton", "hob has no <buton>; did you mean <button>? Its tags are"},
+          {"icon", ~s(hob has no <icon>: write <.icon name="..."> of Hob.UI. Its tags are)},
           {"bogus", "hob has no <bogus>. Its tags are"},
           {"time", "hob has no <time>. Its tags are"},
           {"col", "hob has no <col>. Its tags are"}
