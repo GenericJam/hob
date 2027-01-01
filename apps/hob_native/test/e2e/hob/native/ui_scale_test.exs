@@ -33,7 +33,7 @@ defmodule Hob.Native.UIScaleE2ETest do
     def render(assigns) do
       ~HOB"""
       <div class="flex flex-col w-full h-full p-[10px] gap-[10px] bg-slate-900 text-white">
-        <div id="box" class="w-[100px] h-[40px] rounded-[4px]" phx-bounds-change="box-bounds" />
+        <div id="box" class="w-[100px] h-[40px] rounded-[4px] border-[2px] border-white" phx-bounds-change="box-bounds" />
         <button id="press" class="flex items-center px-[8px] h-[30px] text-[16px] bg-slate-700" phx-click="pressed">
           <text id="label">Press</text>
         </button>
