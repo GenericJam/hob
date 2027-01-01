@@ -53,6 +53,7 @@ mod platform_scheduler;
 #[cfg(test)]
 mod hob_patch_tests;
 // HOB PATCH: rounded overflow clips (see PATCHES.md).
+mod reveal; // HOB PATCH
 mod rounded_clip;
 mod scene;
 mod shared_uri;

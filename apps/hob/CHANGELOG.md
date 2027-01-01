@@ -218,6 +218,13 @@
 
 ### Fixed
 
+- A very large text size, such as `text-[99999px]`, ended the program with all its windows. A text is drawn at 2,000
+  points at most now, with the UI scale counted in, and the first larger one is told on standard error. A very high `ui_scale` of a display did the same. (#155)
+- What gets the focus by Tab or another key, or by `Hob.Socket.focus/2`, is scrolled into view. The focus
+  could be where nobody saw it. (#156)
+- `Hob.Test.click/2` and `hover/2` on an element out of view scroll to it, or raise if nothing can
+  bring it into view. They did nothing and said nothing. (#156)
+- The inspector reaches a target in a list that is itself out of view in another list. (#156)
 - F5 and the other function keys reach their shortcut while a text field has the focus, also those of a
   `Hob.Command`. They did nothing there. (#152)
 - On Linux, screen readers are told that a button, a tab, a tree, an item of a menu or the sidebar, the head
