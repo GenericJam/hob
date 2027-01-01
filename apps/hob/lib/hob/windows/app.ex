@@ -17,7 +17,7 @@ defmodule Hob.Windows.App do
         }
 
   # The module itself says these.
-  @said_by_the_module [:name, :app, :app_name]
+  @said_by_the_module [:name, :app, :app_name, :tasks_of]
 
   @doc "Checks what follows `use Hob.Windows` in `module`."
   @spec new!(module(), term()) :: t()
@@ -94,7 +94,8 @@ defmodule Hob.Windows.App do
     [native: Hob.Native.GPUI]
     |> Keyword.merge(config)
     |> Keyword.merge(opts)
-    |> Keyword.merge(name: app.module, app: app.module)
+    # The tasks that outlive their window are the module's, so the next process after a crash knows them.
+    |> Keyword.merge(name: app.module, app: app.module, tasks_of: app.module)
   end
 
   @doc false

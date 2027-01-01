@@ -119,7 +119,7 @@ defmodule Hob.Windows do
     :theme_colors,
     :dev_warnings,
     # Not for apps (`child_spec/1`).
-    :app
+    :tasks_of
   ]
 
   # The longest `Process.send_after/3` takes.
@@ -137,7 +137,7 @@ defmodule Hob.Windows do
     :theme_colors,
     :dev_warnings,
     # Whose windows these are, for the tasks that outlive them (`Hob.Window.Finishing`).
-    app: nil,
+    tasks_of: nil,
     # Of which tasks the log has said that they were cut off.
     ended_tasks: MapSet.new(),
     # `nil`, or how far a quit is: `{:asking, asked}`, `{:closing, ids}`, or `{:finishing, tasks}` while
@@ -369,7 +369,7 @@ defmodule Hob.Windows do
       end
 
     # A restart uses the same specification, so the next one knows the tasks of this one.
-    opts = Keyword.put_new_lazy(opts, :app, &make_ref/0)
+    opts = Keyword.put_new_lazy(opts, :tasks_of, &make_ref/0)
     %{id: __MODULE__, start: {__MODULE__, :start_link, [opts]}, shutdown: shutdown}
   end
 
@@ -700,7 +700,7 @@ defmodule Hob.Windows do
       restart_window_ms: Keyword.get(opts, :restart_window_ms, @default_restart_window_ms),
       close_timeout: Keyword.get(opts, :close_timeout, @default_close_timeout_ms),
       on_quit: Keyword.get_lazy(opts, :on_quit, &default_on_quit/0),
-      app: Keyword.get_lazy(opts, :app, &make_ref/0),
+      tasks_of: Keyword.get_lazy(opts, :tasks_of, &make_ref/0),
       read_menus: Keyword.get(opts, :read_menus, menu_reader(opts)),
       appearance: Keyword.get(opts, :appearance, :system),
       theme_colors: theme_colors!(opts),
@@ -764,7 +764,7 @@ defmodule Hob.Windows do
     # What the tasks need, such as a repo, stops after this. If this is a crash, the next Hob.Windows
     # finds them.
     if CrashReport.stopped?(reason),
-      do: state.app |> Finishing.running() |> Finishing.await(answer_time(state))
+      do: state.tasks_of |> Finishing.running() |> Finishing.await(answer_time(state))
   catch
     kind, reason -> CrashReport.reraise(kind, reason, __STACKTRACE__)
   end
@@ -827,7 +827,7 @@ defmodule Hob.Windows do
   end
 
   defp answer_call({:unfinished, window}, _from, state),
-    do: {:reply, Finishing.running(state.app, window), state}
+    do: {:reply, Finishing.running(state.tasks_of, window), state}
 
   defp answer_call({:whereis, target}, _from, state) do
     entry = find(state, target)
@@ -1124,7 +1124,7 @@ defmodule Hob.Windows do
         session: state.session,
         native: state.native,
         coordinator: self(),
-        app: state.app,
+        app: state.tasks_of,
         read_menus: state.read_menus,
         dev_warnings: state.dev_warnings,
         follows_system?: state.appearance == :system,
@@ -1382,7 +1382,7 @@ defmodule Hob.Windows do
 
   defp stop_if_closed(%{quit: {:closing, []}} = state) do
     cancel_timer(state.quit_patience)
-    queues = Map.new(Finishing.running(state.app), &{Process.monitor(&1), &1})
+    queues = Map.new(Finishing.running(state.tasks_of), &{Process.monitor(&1), &1})
     tasks = %{queues: queues, ref: nil, timer: nil}
     wait_for_tasks(%{state | quit_patience: nil}, hurry(tasks, state))
   end
