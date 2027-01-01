@@ -16,7 +16,7 @@ defmodule Hob.Test.Native.IconTest do
         <div id="narrow" class="flex w-2"><.icon name="trash" /><div id="after" class="w-1 h-1" /></div>
         <div id="away" class="flex"><.icon name="trash" class="hidden" /></div>
         <div id="row" class="flex w-4" on_click={:row}><.icon name="pencil" /></div>
-        <.icon name="check" label="Done" />
+        <.icon name="check" label="Done" id="done" />
         <.icon name={@name} label="Later" />
       </div>
       """
@@ -46,15 +46,26 @@ defmodule Hob.Test.Native.IconTest do
     assert told =~ ~s("Done") and told =~ ~s("Later")
   end
 
+  test "an icon with an id is found by it", %{ui: ui} do
+    open_window!(ui, Icons, %{name: "star"})
+    assert %{width: 16.0, height: 16.0} = bounds(ui, "done")
+    assert %{name: "Done"} = accessible(ui, "done")
+  end
+
   test "a click on an icon is one on what it is in", %{ui: ui} do
     window = open_window!(ui, Icons, %{name: "star"})
     click(ui, "row")
     assert assigns(window).clicked == :row
   end
 
-  @tag :capture_log
-  test "a drawing that no icon has is refused", %{ui: ui} do
-    forged = %Hob.Icon{name: "x", drawing: "0 0 24 24\npath\td=M0 0\"/><image href=\"a"}
-    assert catch_error(open_window!(ui, Icons, %{name: forged}))
+  for {what, shape} <- [
+        {"ends its attribute", ~s(d=M0 0"/><image href="a)},
+        {"has a line the renderer can't draw", "d=M1 1h5v5z\tstroke-width=1e38"}
+      ] do
+    @tag :capture_log
+    test "a drawing that #{what} is refused", %{ui: ui} do
+      forged = %Hob.Icon{name: "x", drawing: "0 0 24 24\npath\t" <> unquote(shape)}
+      assert catch_error(open_window!(ui, Icons, %{name: forged}))
+    end
   end
 end

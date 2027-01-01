@@ -476,6 +476,7 @@ pub(crate) struct ContainerNode {
 #[derive(Clone, Debug)]
 #[cfg(feature = "real-gpui")]
 pub(crate) struct IconNode {
+    pub(crate) id: Option<String>,
     pub(crate) drawing: IconDrawing,
     pub(crate) style: StyleAttrs,
     pub(crate) label: Option<String>,
@@ -817,6 +818,7 @@ pub(crate) fn decode_icon_node<'a>(
 ) -> NifResult<ElementNode> {
     Ok(
         ElementNode::Icon(IconNode {
+            id: non_empty_string_attr(term, atoms::id()),
             drawing: decode_drawing_attr(term, atoms::drawing())?,
             style: decode_style(term)?,
             label: non_empty_string_attr(term, atoms::label()),

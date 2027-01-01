@@ -165,6 +165,23 @@ defmodule Hob.Icon do
 
   # ── Names that aren't there ───────────────────────────────────────────────
 
+  # Lucide has no logos.
+  @logos ~w(
+    android angular aws bitbucket discord docker dribbble elixir facebook figma gitea github gitlab google
+    instagram linkedin mastodon microsoft npm phoenix python react reddit rust slack spotify telegram tiktok
+    twitch twitter ubuntu whatsapp windows youtube
+  )
+  # What people call an icon, and neither its name nor Lucide's words for it say.
+  @meant %{
+    "danger" => "triangle-alert",
+    "error" => "circle-x",
+    "failure" => "circle-x",
+    "success" => "circle-check",
+    "warning" => "triangle-alert"
+  }
+  # The sets that names are often written with.
+  @sets ~r/\A(?:lucide|mdi|bi|tabler|ph|fa[srbl]?|material-symbols)[-:]/
+
   defp unknown("hero-" <> heroicon = name, icons, older) do
     plain = String.replace(heroicon, ~r/-(solid|outline|mini|micro)\z/, "")
     lucide = Heroicons.in_lucide(plain) || if(is_map_key(icons, plain), do: plain)
@@ -172,10 +189,17 @@ defmodule Hob.Icon do
     "#{inspect(name)} is a name of Heroicons, and hob has the icons of Lucide#{instead(hints)}"
   end
 
-  defp unknown(name, icons, older),
-    do: "there is no icon #{inspect(name)}#{instead(hints(name, icons, older))}"
+  defp unknown(name, icons, older) do
+    plain = String.replace(name, @sets, "")
 
-  defp instead([]), do: "; https://lucide.dev/icons has them all"
+    if plain in @logos,
+      do:
+        "there is no icon #{inspect(name)}: Lucide has no logos. Use an SVG of your own, " <>
+          ~s(<.icon file="priv/icons/#{plain}.svg" />),
+      else: "there is no icon #{inspect(name)}#{instead(hints(plain, icons, older))}"
+  end
+
+  defp instead([]), do: "; the names are at https://lucide.dev/icons"
   defp instead(hints), do: "; did you mean #{Enum.map_join(hints, " or ", &inspect/1)}?"
 
   # `Trash2` and `trash_2`, then what Lucide says an icon is for, then the spelling.
@@ -186,9 +210,11 @@ defmodule Hob.Icon do
       |> String.replace(~r/[_\s]+/, "-")
       |> String.replace(~r/(?<=[a-z])(?=\d)/, "-")
 
-    if is_map_key(icons, plain) or is_map_key(older, plain),
-      do: [plain],
-      else: by_tag(plain) ++ List.wrap(nearest(plain, icons, older))
+    cond do
+      is_map_key(icons, plain) or is_map_key(older, plain) -> [plain]
+      meant = @meant[plain] -> [meant]
+      true -> by_tag(plain) ++ List.wrap(nearest(plain, icons, older))
+    end
   end
 
   defp by_tag(word) do

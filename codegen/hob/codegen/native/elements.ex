@@ -86,6 +86,7 @@ defmodule Hob.Codegen.Native.Elements do
         }
 
   @type icon_node :: %{
+          required(:id) => R.option(String.t()),
           required(:drawing) => IconDrawing.t(),
           required(:style) => StyleAttrs.t(),
           required(:label) => R.option(String.t())
@@ -407,6 +408,7 @@ defmodule Hob.Codegen.Native.Elements do
        ElementNode,
        :icon,
        struct_literal(IconNode,
+         id: non_empty_string_attr(term, Atoms.id()),
          drawing: unwrap!(decode_drawing_attr(term, Atoms.drawing())),
          style: unwrap!(decode_style(term)),
          label: non_empty_string_attr(term, Atoms.label())

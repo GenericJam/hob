@@ -51,6 +51,101 @@ defmodule Hob.Icon.SVGTest do
            ]
   end
 
+  # Logos are often drawn like the first of these: a disc without a fill, and a white sign on it.
+  test "a shape without a fill is black, so no colour may stand beside it" do
+    black = ~s|<circle cx="12" cy="12" r="10"/>|
+
+    for inside <- [
+          black <> ~s|<path fill="#fff" d="M8 8h8v8H8z"/>|,
+          ~s|<path fill="#fff" d="M8 8h8v8H8z"/>| <> black,
+          ~s|<rect width="24" height="24" fill="white"/>| <> black,
+          black <> ~s|<path fill="none" stroke="#fff" d="M8 8h8"/>|,
+          ~s|<g fill="red"><path d="M0 0h1v1z"/></g>| <> black,
+          black <> ~s|<path style="fill:#fff" d="M8 8h8v8H8z"/>|,
+          ~s|<path stroke="red" d="M8 8h8v8H8z"/>|
+        ] do
+      assert refused(inside) =~ "a shape without a fill is black, and there is", inside
+    end
+
+    for inside <- [
+          black <> ~s|<path fill="#000" d="M8 8h8v8H8z"/>|,
+          black <> ~s|<path fill="currentColor" d="M8 8h8v8H8z"/>|,
+          ~s|<line x2="9" stroke="red"/><path fill="none" stroke="red" d="M8 8h8"/>|
+        ],
+        do: assert([_, _] = shapes(inside))
+
+    assert refused(~s|<path fill="currentColor" d="M0 0h1"/><path fill="#000" d="M0 0h1"/>|) =~
+             "a second colour, black beside currentcolor"
+  end
+
+  test "what is only defined is passed over, groups too" do
+    for defined <- [
+          ~s|<g id="a"><path d="M1 1h2" fill="red"/></g>|,
+          ~s|<g><g><text>a</text></g></g><path d="M1 1h2"/>|,
+          ~s|<linearGradient id="a"><stop/></linearGradient>|,
+          ~s|<title>a</title>|
+        ],
+        do:
+          assert(
+            shapes(~s|<defs>#{defined}</defs><path d="M4 4h9v9z"/>|) == [
+              "path\td=M4 4h9v9z\tfill=black\tstroke=none"
+            ]
+          )
+
+    assert [_] = shapes(~s|<path d="M4 4h9v9z"><title>a</title></path>|)
+  end
+
+  test "style is read as the attributes it stands for, and wins over them" do
+    # As Inkscape writes it, and Illustrator on the <svg>.
+    inkscape =
+      "fill:none;stroke:#000000;stroke-width:0.26458332px;stroke-linecap:butt;stroke-linejoin:miter;" <>
+        "stroke-opacity:1;paint-order:stroke fill markers;-inkscape-font-specification:Sans;" <>
+        "display:inline;marker:none;font-variant-ligatures:normal;opacity:1"
+
+    assert shapes(~s|<path fill="red" d="M0 0h9" style="#{inkscape}"/>|) ==
+             [
+               "path\td=M0 0h9\tstroke-linecap=butt\tstroke-linejoin=miter\tstroke-width=0.26458332"
+             ]
+
+    assert [shape] =
+             shapes(
+               ~s|<g style="fill: #FFF !important"><path d="M0 0h9v9z"/></g>|,
+               ~s|viewBox="0 0 9 9" style="enable-background:new 0 0 24 24;"|
+             )
+
+    assert shape =~ "fill=black"
+    assert refused(~s|<path d="M0 0h1" style="fill:url(#a)"/>|) =~ "an icon has one colour"
+  end
+
+  test "a layer that is switched off isn't drawn" do
+    for hidden <- [~s|display="none"|, ~s|style="display:none"|],
+        do: assert([_] = shapes(~s|<g #{hidden}><text>a</text></g><path d="M0 0h1"/>|))
+  end
+
+  # The renderer fails at some 2 billion pixels, in the app that is running.
+  test "a line can't be far wider than the icon, by its transforms either" do
+    wide = ~s|<path d="M1 1h5v5z" fill="none" stroke="#000" |
+
+    for more <- [
+          ~s|stroke-width="1000000"/>|,
+          ~s|stroke-width="1000000" transform="scale(1000)"/>|,
+          ~s|stroke-width="100" transform="matrix(0 1000 1000 0 0 0)"/>|,
+          ~s|transform="skewX(89.99999)"/>|,
+          ~s|transform="#{String.duplicate("scale(1000000)", 100)}"/>|
+        ],
+        do: assert(refused(wide <> more) =~ "the line is far wider than the icon")
+
+    assert [_] = shapes(wide <> ~s|stroke-width="100" transform="scale(.001) rotate(45)"/>|)
+    assert [_] = shapes(wide <> ~s|stroke-width="24"/>|)
+  end
+
+  test "an ellipse with one radius is a circle" do
+    for radius <- ~w(rx ry) do
+      assert [shape] = shapes(~s|<ellipse #{radius}="5"/>|)
+      assert shape =~ "rx=5" and shape =~ "ry=5"
+    end
+  end
+
   test "what isn't seen is left out, and its colour doesn't count" do
     inside = """
     <title>Logo</title>
@@ -113,9 +208,13 @@ defmodule Hob.Icon.SVGTest do
           {~s|<mask/>|, "<mask>: an icon takes"},
           {~s|<path d="M0 0h1" fill="url(#a)"/>|,
            ~s|fill="url(#a)" on <path>: an icon has one colour|},
-          {~s|<path d="M0 0h1" style="fill:red"/>|, "style on <path>: write what it says"},
+          {~s|<path d="M0 0h1" style="fill"/>|, ~s|style="fill" on <path>|},
+          {~s|<path d="M0 0h1" style="filter:url(#a)"/>|, "filter on <path>: an icon can't be"},
+          {~s|<path d="M0 0h1"><path d="M0 0h1"/></path>|, "<path>: it is inside a shape"},
+          {~s|<path d="M0 0h1"><g/></path>|, "<g>: it is inside a shape"},
           {~s|<path d="M0 0h1" onclick="x"/>|, "onclick on <path>: an icon runs nothing"},
-          {~s|<g clip-path="url(#a)"/>|, "clip-path on <g>: an icon can't be drawn with it"},
+          {~s|<g clip-path="url(#a)"/>|,
+           ~s|Figma writes this for a frame: take off its "Clip content"|},
           {~s|<g opacity=".5"/>|, "opacity on <g>: write it on each shape"},
           {~s|<path d="M0 0h1" fill="red"/><path d="M0 0h1" fill="#00f"/>|,
            "<path>: a second colour, #0000ff beside red; an icon has one"},
@@ -139,7 +238,7 @@ defmodule Hob.Icon.SVGTest do
     assert {:error, {1, "the file begins with <html>, not <svg>"}} = SVG.read("<html/>")
     assert {:error, {1, "the file isn't XML: " <> _}} = SVG.read(svg("<g>"))
 
-    assert {:error, {1, "the file isn't XML: Entities" <> _}} =
+    assert {:error, {1, "an icon takes no entities" <> _}} =
              SVG.read(~s(<!DOCTYPE svg [<!ENTITY a "b">]>) <> svg("&a;"))
   end
 

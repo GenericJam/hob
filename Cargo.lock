@@ -2801,6 +2801,7 @@ dependencies = [
  "rustler",
  "smallvec",
  "unicode-segmentation",
+ "usvg",
  "windows 0.62.2",
  "x11rb",
  "zbus 5.19.2",

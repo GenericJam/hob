@@ -21,6 +21,9 @@ mostly those of Lucide or Heroicons.
 - **An SVG is read by Elixir, by a list of what is kept.** Seven shapes, groups, and the attributes of fills and
   lines. Anything else is refused by name, because a part of the picture would be missing without a word. The
   native side takes only these too, so no SVG from elsewhere is ever parsed when an app runs.
+- **A line may be 1,000 times as wide as the view box**, with its transforms. GPUI's renderer panics when a line
+  gets some 2 billion pixels wide, and takes minutes for a curve before that, on the thread that draws every
+  window. Far coordinates, mitres and dashes do no harm. The reader and the native side both look.
 - **The colour is that of the text as it is painted.** GPUI keeps one mask for each icon and size.
   GPUI's own `svg` element doesn't inherit the colour.
 - **Without a label an icon is decoration.** Nearly every icon stands beside its text, and would be read twice.

@@ -12,6 +12,11 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 /// The side of an icon without a size, in template points.
 const SIDE: f32 = 16.0;
 
+/// How much wider than the view box a line may be. Some 200,000 times as wide, the renderer panics, on
+/// the thread that draws every window; before that, a curve takes it minutes. `Hob.Icon.SVG` has the
+/// same limit, so that a file fails while the app is compiled.
+const MAX_LINE: f32 = 1_000.0;
+
 const SHAPES: [&str; 7] = [
     "path", "circle", "ellipse", "rect", "line", "polyline", "polygon",
 ];
@@ -73,6 +78,7 @@ pub(crate) fn decode_drawing_attr(element: Term, name: Atom) -> NifResult<IconDr
     let (svg, width, height) = std::str::from_utf8(text.as_slice())
         .ok()
         .and_then(svg)
+        .filter(|(svg, width, height)| lines_fit(svg, width.max(*height)))
         .ok_or(rustler::Error::BadArg)?;
     let drawing = IconDrawing(Arc::new(Drawing {
         svg,
@@ -121,6 +127,28 @@ fn svg(drawing: &str) -> Option<(String, f32, f32)> {
     Some((svg, width, height))
 }
 
+/// Whether the SVG can be read, and no line in it is far wider than `side`, with its transforms.
+fn lines_fit(svg: &str, side: f32) -> bool {
+    fn fits(group: &usvg::Group, side: f32) -> bool {
+        group.children().iter().all(|node| match node {
+            usvg::Node::Group(group) => fits(group, side),
+            usvg::Node::Path(path) => path.stroke().is_none_or(|stroke| {
+                let to = path.abs_transform();
+                let scale = [to.sx, to.kx, to.ky, to.sy]
+                    .iter()
+                    .map(|part| part * part)
+                    .sum::<f32>()
+                    .sqrt();
+                // Not for one that is no number either.
+                stroke.width().get() * scale <= 2.0 * MAX_LINE * side
+            }),
+            usvg::Node::Image(_) | usvg::Node::Text(_) => false,
+        })
+    }
+
+    usvg::Tree::from_str(svg, &usvg::Options::default()).is_ok_and(|tree| fits(tree.root(), side))
+}
+
 /// Numbers, words and transformations. No such value can end its attribute or point to another thing.
 fn plain(value: &str) -> bool {
     value
@@ -158,6 +186,7 @@ pub(crate) fn element(
     drawing: IconDrawing,
     mut style: crate::StyleAttrs,
     label: Option<String>,
+    id: Option<String>,
     element_id: String,
     context: &crate::element::ElementRenderContext<'_, '_>,
     observer: Option<gpui::AnyElement>,
@@ -179,7 +208,10 @@ pub(crate) fn element(
     let element = apply_states(element, None, &states, false, context.cx)
         .child(drawn)
         .children(observer);
-    let element = apply_press_states(element.id(element_id), states.press());
+    let mut element = apply_press_states(element.id(element_id), states.press());
+    if let Some(id) = id {
+        element = element.accessibility_id(id.clone()).debug_selector(|| id);
+    }
     match label {
         // Without one it is decoration, of which nobody is told.
         None => element,
@@ -190,7 +222,28 @@ pub(crate) fn element(
 
 #[cfg(test)]
 mod tests {
-    use super::svg;
+    use super::{lines_fit, svg};
+
+    #[test]
+    fn a_line_far_wider_than_the_icon_is_refused() {
+        for (shape, fits) in [
+            ("path\td=M1 1h5v5z", true),
+            ("path\td=M1 1h5v5z\tstroke-width=24000", true),
+            ("path\td=M1 1h5v5z\tstroke-width=1e38", false),
+            (
+                "circle\tr=5\tstroke-width=1000000\ttransform=scale(1000)",
+                false,
+            ),
+            ("path\td=M1 1h5v5z\ttransform=scale(1e9) scale(1e9)", false),
+            (
+                "path\td=M1 1h5v5z\tfill=black\tstroke=none\ttransform=scale(1e9)",
+                true,
+            ),
+        ] {
+            let (svg, ..) = svg(&format!("0 0 24 24\n{shape}")).unwrap();
+            assert_eq!(lines_fit(&svg, 24.0), fits, "{shape}");
+        }
+    }
 
     #[test]
     fn a_drawing_becomes_an_svg() {
