@@ -89,6 +89,7 @@ defmodule Hob.Windows.LastWindowE2ETest do
   File.mkdir_p!(Path.dirname(database))
   File.write!(database, String.duplicate("not a database ", 500))
   storage = {Hob.Storage, repo: Tray.Repo, windows: Tray.Windows, migrations_path: "none"}
+  IO.puts("starts with damaged data")
   {:ok, _pid} = Supervisor.start_link([storage], strategy: :one_for_one)
   Process.sleep(:infinity)
   """
@@ -99,8 +100,8 @@ defmodule Hob.Windows.LastWindowE2ETest do
        %{tmp_dir: tmp_dir} do
     app = Task.async(fn -> OwnVM.run!(@tray, [{"HOB_HOME", tmp_dir}]) end)
     Linux.close_window!(Linux.window_id!("Problem with your data"))
-    # That it ends, and with status 0, is what this is about.
-    assert is_binary(Task.await(app, 60_000))
+    # It comes only if the app ends, and with status 0.
+    assert Task.await(app, 60_000) =~ "starts with damaged data"
   end
 
   @tag x11()
