@@ -344,6 +344,7 @@ fn render_variable_item(
             cx,
             radio_group: None,
             scroll_reveal: None,
+            extents: None,
             said: name.clone(),
             item_clicks: None,
         };

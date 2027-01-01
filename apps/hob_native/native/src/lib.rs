@@ -140,6 +140,8 @@ mod theme_colors;
 #[cfg(feature = "real-gpui")]
 use app_theme::{app_theme_drawn_impl, app_theme_impl};
 #[cfg(feature = "real-gpui")]
+mod overflow;
+#[cfg(feature = "real-gpui")]
 mod ui_scale;
 #[cfg(feature = "real-gpui")]
 mod window_codec;

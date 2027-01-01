@@ -74,7 +74,7 @@ defmodule Hob.Native.GPUI do
       min_size: options.min_size && Tuple.to_list(options.min_size),
       resizable: options.resizable,
       chrome: options.chrome,
-      lifecycle: [:close_request, :appearance, :state],
+      lifecycle: lifecycle(options),
       commands: Shortcuts.to_payload(frame),
       release_focus: true,
       root: %{tree: frame.tree}
@@ -84,6 +84,11 @@ defmodule Hob.Native.GPUI do
 
     with :ok <- name_controls(opened, frame.tree),
          do: Gaps.warn_of_icons(window_id, frame.menus)
+  end
+
+  defp lifecycle(options) do
+    told = [:close_request, :appearance, :state]
+    if options[:tells_overflow], do: [:overflow | told], else: told
   end
 
   @impl Hob.Native
