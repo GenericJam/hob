@@ -39,6 +39,7 @@ defmodule Hob.Maintainer.ControlCalls do
 
   defp written(pairs) do
     %{
+      drawn_by: nil,
       attributes: for({name, _value} <- pairs, name != :children, do: to_string(name)),
       fixed: [],
       slots: [],

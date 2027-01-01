@@ -11,7 +11,7 @@ defmodule Hob.Tailwind.PolicyTest do
         else: Application.delete_env(:hob, :unknown_classes)
     end)
 
-    assert_raise ArgumentError, ~r/unsupported Hob classes: misspelled-class/, fn ->
+    assert_raise ArgumentError, ~r/hob has no class misspelled-class/, fn ->
       Hob.Element.to_payload(%Hob.Element{type: :div, attrs: [class: "misspelled-class"]})
     end
   end
