@@ -38,6 +38,7 @@ use objc2_app_kit::{
     NSSavePanel, NSScroller, NSScrollerStyle, NSWorkspace, NSWorkspaceDidWakeNotification,
     NSWorkspaceWillSleepNotification,
 };
+use objc2_uniform_type_identifiers::UTType;
 use objc2_foundation::{
     NSActivityOptions, NSArray, NSBundle, NSError, NSInteger, NSProcessInfo, NSString, NSURL,
     NSUTF8StringEncoding,
@@ -475,6 +476,19 @@ impl MacPlatform {
         }
     }
 
+    // HOB PATCH: what `prompt_for_new_path` does about macOS Sequoia, which can make `a.sql.s` of
+    // `a.sql`.
+    fn without_doubled_ending(mut path: PathBuf) -> PathBuf {
+        let doubled = path.file_name().is_some_and(|name| {
+            let chunks = name.as_bytes().split(|&b| b == b'.').collect::<Vec<_>>();
+            matches!(chunks.as_slice(), [_, second, third] if second.starts_with(third))
+        });
+        if doubled && Self::os_version() >= Version::new(15, 0, 0) {
+            path.set_extension("");
+        }
+        path
+    }
+
     fn os_version() -> Version {
         let version = NSProcessInfo::processInfo().operatingSystemVersion();
         Version::new(
@@ -863,6 +877,112 @@ impl Platform for MacPlatform {
 
     fn on_open_urls(&self, callback: Box<dyn FnMut(Vec<String>)>) {
         self.0.lock().open_urls = Some(callback);
+    }
+
+    // HOB PATCH: the panel is a sheet on the window that asks, if that is on the screen.
+    fn path_dialog(
+        &self,
+        dialog: gpui::PathDialog,
+    ) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
+        let (done_tx, done_rx) = oneshot::channel();
+        self.foreground_executor()
+            .spawn(async move {
+                let saves = dialog.kind == gpui::PathDialogKind::Save;
+                // Either may be nil, as in `prompt_for_paths` below.
+                let (open, panel): (Option<Retained<NSOpenPanel>>, Option<Retained<NSSavePanel>>) =
+                    if saves {
+                        (None, unsafe { msg_send![class!(NSSavePanel), savePanel] })
+                    } else {
+                        let open: Option<Retained<NSOpenPanel>> =
+                            unsafe { msg_send![class!(NSOpenPanel), openPanel] };
+                        let panel = open.clone().map(Retained::into_super);
+                        (open, panel)
+                    };
+                let Some(panel) = panel else {
+                    _ = done_tx.send(Err(anyhow!("macOS could not create the dialog")));
+                    return;
+                };
+                if let Some(open) = &open {
+                    let folders = dialog.kind == gpui::PathDialogKind::Folders;
+                    open.setCanChooseDirectories(folders);
+                    open.setCanChooseFiles(!folders);
+                    open.setAllowsMultipleSelection(dialog.multiple);
+                    open.setResolvesAliases(false);
+                }
+                panel.setCanCreateDirectories(true);
+                if let Some(start) = &dialog.start {
+                    panel.setDirectoryURL(NSURL::from_directory_path(start).as_deref());
+                }
+                if let Some(name) = &dialog.name {
+                    panel.setNameFieldStringValue(&NSString::from_str(name));
+                }
+                if let Some(button) = &dialog.button {
+                    panel.setPrompt(Some(&NSString::from_str(button.as_str())));
+                }
+                // All types together: a panel has no list to choose one from.
+                let types = dialog
+                    .types
+                    .iter()
+                    .flat_map(|(_label, endings)| endings)
+                    .filter_map(|ending| {
+                        UTType::typeWithFilenameExtension(&NSString::from_str(ending))
+                    })
+                    .collect::<Vec<_>>();
+                if !types.is_empty() && dialog.kind != gpui::PathDialogKind::Folders {
+                    let types = NSArray::from_retained_slice(&types);
+                    unsafe {
+                        let _: () = msg_send![&*panel, setAllowedContentTypes: &*types];
+                    }
+                }
+
+                let done_tx = Cell::new(Some(done_tx));
+                let handler = RcBlock::new({
+                    let (open, panel) = (open.clone(), panel.clone());
+                    move |response: NSModalResponse| {
+                        let Some(done_tx) = done_tx.take() else {
+                            return;
+                        };
+                        if response != NSModalResponseOK {
+                            _ = done_tx.send(Ok(None));
+                            return;
+                        }
+                        let urls = match &open {
+                            Some(open) => open.URLs().iter().collect::<Vec<_>>(),
+                            None => panel.URL().into_iter().collect(),
+                        };
+                        let paths = urls
+                            .iter()
+                            .filter(|url| url.isFileURL())
+                            .filter_map(|url| url.to_file_path())
+                            .collect::<Vec<_>>();
+                        let missing = urls.len() - paths.len();
+                        _ = done_tx.send(if missing > 0 || paths.is_empty() {
+                            Err(anyhow!(
+                                "{missing} of {} chosen files have no path on this computer",
+                                urls.len()
+                            ))
+                        } else if open.is_none() {
+                            Ok(Some(paths.into_iter().map(Self::without_doubled_ending).collect()))
+                        } else {
+                            Ok(Some(paths))
+                        });
+                    }
+                });
+
+                let window = dialog.parent.and_then(MacWindow::for_sheet);
+                match window {
+                    Some(window) => unsafe {
+                        let _: () = msg_send![
+                            &*panel,
+                            beginSheetModalForWindow: &*window,
+                            completionHandler: &*handler
+                        ];
+                    },
+                    None => panel.beginWithCompletionHandler(&handler),
+                }
+            })
+            .detach();
+        done_rx
     }
 
     fn prompt_for_paths(
