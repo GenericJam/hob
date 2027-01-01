@@ -254,6 +254,10 @@ defmodule Hob.Native.Facade do
         ])
       end
 
+      def window_process_question(_window_id, _texts) do
+        apply(Hob.Native.Backend.module(), :window_process_question, [_window_id, _texts])
+      end
+
       def window_process_follow_focus(_process) do
         apply(Hob.Native.Backend.module(), :window_process_follow_focus, [_process])
       end

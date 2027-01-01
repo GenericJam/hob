@@ -64,6 +64,8 @@ defmodule Hob.Windows.UnansweredTest do
     # And nobody waits for it.
     assert [%{status: :not_responding, pid: ^pid, assigns: nil}] =
              Windows.list(windows, timeout: :infinity)
+
+    assert [%{name: :main, not_responding: true}] = Hob.Inspector.windows(windows)
   end
 
   test "without a name for the app it is the window's" do

@@ -131,7 +131,7 @@ defmodule Hob.Windows.UnansweredE2ETest do
     refute_received :terminated
   end
 
-  @script """
+  @script ~S"""
   defmodule Hangs do
     use Hob.Window
 
@@ -152,11 +152,21 @@ defmodule Hob.Windows.UnansweredE2ETest do
 
   await = fn await, tries ->
     {:ok, tree} = Hob.Native.Backend.os_accessibility(runtime, id)
-    found = inspect(tree, limit: :infinity, pretty: true)
-    if found =~ "responding" or tries == 0, do: found, else: Process.sleep(100) && await.(await, tries - 1)
+    question = Enum.find_index(tree.nodes, &(&1.role == "alert"))
+
+    cond do
+      question -> {question, tree.nodes}
+      tries == 0 -> raise "no question in " <> inspect(tree, limit: :infinity)
+      true -> Process.sleep(100) && await.(await, tries - 1)
+    end
   end
 
-  IO.puts(await.(await, 100))
+  {question, nodes} = await.(await, 100)
+  IO.puts("read: " <> Enum.at(nodes, question).name)
+
+  for %{role: "button", parent: ^question} = button <- nodes,
+      do: IO.puts("button: #{button.name} #{"focused" in button.states}")
+
   System.halt(0)
   """
 
@@ -164,7 +174,11 @@ defmodule Hob.Windows.UnansweredE2ETest do
   @tag screen_reader()
   test "a screen reader finds it, with the focus on Wait", %{tmp_dir: home} do
     said = OwnVM.run!(@script, OwnVM.screen_reader!(home))
-    assert said =~ "Notes isn't responding. If you close it, what you haven't saved is lost."
-    IO.puts(said)
+
+    assert said =~
+             "read: Notes isn't responding. If you close it, what you haven't saved is lost."
+
+    assert said =~ "button: Wait true"
+    assert said =~ "button: Close false"
   end
 end
