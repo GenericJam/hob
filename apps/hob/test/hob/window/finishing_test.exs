@@ -241,6 +241,8 @@ defmodule Hob.Window.FinishingTest do
       save(open!(in: window, name: :beside), :beside)
       save(open!(), :other_app)
       tasks = for label <- [:here, :beside, :other_app], do: began(label)
+      # All three run at once.
+      assert Enum.all?(tasks, &Process.alive?/1)
       Enum.each(tasks, &go/1)
     end
   end
