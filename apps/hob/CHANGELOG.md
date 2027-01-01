@@ -35,6 +35,8 @@
 
 ### Fixed
 
+- On Windows a window that the app brings to the front no longer presses Alt for it. That gave the keyboard
+  to a menu bar, also to the one of another program that was in front. (#65)
 - On Windows with two displays of different scales, a window could open smaller or larger than it was
   asked for, by the ratio of the two: two thirds of its size from 150 % to 100 %. (#65)
 - `Hob.Windows` starts in a script that can load Mix and doesn't run it. (#83)
