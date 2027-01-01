@@ -562,6 +562,20 @@ defmodule Hob.Schema.Core do
     },
     %{
       __struct__: Hob.Schema.Component,
+      attrs: [icon: :string, drawing: :string, label: :string],
+      children: false,
+      events: [],
+      extension: nil,
+      kind: :icon,
+      public_hidden_attrs: [],
+      public_required_attrs: [],
+      public_slots: [],
+      required_events: [],
+      stateful: false,
+      tag: :ui_icon
+    },
+    %{
+      __struct__: Hob.Schema.Component,
       attrs: [],
       children: false,
       events: [],

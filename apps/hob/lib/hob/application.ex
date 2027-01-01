@@ -55,9 +55,9 @@ defmodule Hob.Application do
   end
 
   @doc false
-  # The modules of the OTP application `otp_app` that use `Hob.Application`, or
-  # `:not_compiled` when it can't be loaded. `mix hob.doctor` and `mix hob.icon` find a
-  # project's application with it.
+  # The modules of the OTP application `otp_app` that say who it is: those that use
+  # `Hob.Application` or `Hob.Windows`. Or `:not_compiled` when it can't be loaded.
+  # `mix hob.doctor`, `mix hob.icon` and `mix hob.gen.flow_test` find a project's app with it.
   @spec modules(atom()) :: {:ok, [module()]} | :not_compiled
   def modules(otp_app) when is_atom(otp_app) do
     loaded = Application.load(otp_app)
@@ -71,7 +71,10 @@ defmodule Hob.Application do
 
   defp application?(module) do
     Code.ensure_loaded?(module) and
-      __MODULE__ in List.flatten(Keyword.get_values(module.module_info(:attributes), :behaviour))
+      (Hob.Windows.App.of(module) != nil or
+         __MODULE__ in List.flatten(
+           Keyword.get_values(module.module_info(:attributes), :behaviour)
+         ))
   end
 
   @doc "Builds a keyed window specification from a DSL block."

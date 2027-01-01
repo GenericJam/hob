@@ -211,6 +211,11 @@ last Tab stop takes focus. Activatable generic controls with a stable `id`
 register their focus handle under that id, so tests and the inspector can
 focus them and see their focus.
 
+What gets the focus by a key is scrolled into view, in every scrolling element around it. A click, a new
+frame and the wheel never move a list back to the focus. Tab doesn't reach the rows that
+`UI.virtual_list` and `UI.virtual_collection` don't draw: it goes from the last one in view to what
+comes after the list.
+
 ## Validation rules
 
 A future schema must reject misleading combinations instead of silently

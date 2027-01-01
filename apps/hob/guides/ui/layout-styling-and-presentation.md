@@ -482,12 +482,12 @@ Which to take:
   a surface or a stream draws, or a word like "Night". It costs a new `render/1`, and the change shows when that
   is done, a moment after the rest. The first picture is drawn before it, so `mount/3` gives `mode` a value.
 
-What changes by itself: everything with a named colour, the components with `UI.code_viewer` and
+What changes by itself: everything with a named colour, the icons of `<.icon>`, the components with `UI.code_viewer` and
 `UI.data_table`, tooltips, the keyboard focus ring, marked text, the scrollbar of `<scroll>`, and the
 edges of `UI.edge_fade`. What stays:
 
 - colours you write as such: `bg-white`, `bg-slate-900`, `bg-[#0f172a]`, `{:rgb, 0x0F172A}`;
-- pictures, icons among them, and what a surface or a stream draws;
+- pictures, and what a surface or a stream draws;
 - colours given as numbers: the runs of rich text and text surfaces, and what `UI.paint` paints.
 
 So write `bg-card` or `bg-background`, or a class for each mode (`bg-white dark:bg-slate-900`), not `bg-white`

@@ -76,8 +76,9 @@ defmodule Hob.Maintainer.Notices do
        "In the versions hob is tested with; the app's own are in its `mix.lock`. " <>
          "`file_system`, `req` and what `req` needs are there only when the app uses them.",
        elixir_packages()},
-      {"In hob's Elixir code", "The colours that classes such as `bg-blue-500` name.",
-       [tailwind()]}
+      {"In hob's Elixir code",
+       "The colours that classes such as `bg-blue-500` name, and the icons of `Hob.Icon`.",
+       [tailwind(), lucide()]}
     ]
     |> resolve_all!()
     |> render()
@@ -115,7 +116,7 @@ defmodule Hob.Maintainer.Notices do
           do: [Path.relative_to(file, root), 0, without_own_version(File.read!(file)), 0]
 
     packages =
-      for %{name: name, version: version} <- [tailwind() | elixir_packages()],
+      for %{name: name, version: version} <- [tailwind(), lucide() | elixir_packages()],
           do: [name, 0, version, 0]
 
     digest([files, packages])
@@ -286,6 +287,12 @@ defmodule Hob.Maintainer.Notices do
     source = "https://github.com/tailwindlabs/tailwindcss"
     version = Hob.Tailwind.Palette.tailwind_version()
     package({"Tailwind CSS", version}, "MIT", source, [our_text("tailwindcss.txt")])
+  end
+
+  # The older of its icons come from Feather, which is under MIT.
+  defp lucide do
+    source = "https://github.com/lucide-icons/lucide"
+    package({"Lucide", Hob.Icon.version()}, "ISC AND MIT", source, [our_text("lucide.txt")])
   end
 
   defp package({name, version}, license, source, texts, dir \\ nil),

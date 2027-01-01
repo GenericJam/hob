@@ -980,7 +980,7 @@ element named otherwise).
 | `focus_trap` | error | Tab stuck on an element or in a region |
 | `focus_hidden` | error | a Tab stop that isn't visible |
 | `focus_order` | warning | focus lost, an unidentified or double stop, Shift+Tab disagreeing |
-| `contrast` | error | text below WCAG AA: 4.5:1, or 3:1 for large text (24 points, or 18.66 bold) |
+| `contrast` | error | text below WCAG AA: 4.5:1, or 3:1 for large text (24 points, or 18.66 bold) and for an icon with a label |
 
 `rules` / `exclude` choose rules, `within` limits the findings to one element. The
 keyboard rules walk the Tab order. Contrast takes the text's color, size and weight and
@@ -991,7 +991,8 @@ measured in a capture of the window (`source: "pixels"`, development builds): th
 commonest color in the text's box is its background, the color contrasting most with it
 the text's. What neither can measure is listed under `contrast.unchecked`. A text run's
 own background (`<text class="bg-black text-white">`) counts as what it is drawn on.
-An empty input without a placeholder has no text and is left out.
+An empty input without a placeholder has no text and is left out. So is an icon without a label, which
+is decoration.
 Disabled controls and the text inside them are exempt, as WCAG exempts inactive
 components. Opacity applied to a whole element is not taken into account.
 

@@ -208,6 +208,9 @@ pub(crate) struct InspectMeta {
     pub(crate) scroll: Option<InspectScroll>,
 }
 
+/// The tag of an icon, which is painted in the colour of the text where it is.
+pub(crate) const ICON: &str = "ui_icon";
+
 /// What a record observed while the element was prepainted.
 struct Observed {
     focused: bool,
@@ -878,7 +881,7 @@ fn observe(
         f32::from(mask.size.height) as f64,
     ];
     // A text run is prepainted inside its own and its ancestors' text styles.
-    let text = meta.text.as_ref().map(|_text| {
+    let text = (meta.text.is_some() || meta.tag == ICON).then(|| {
         let style = window.text_style();
         TextLook {
             color: rgba(style.color),

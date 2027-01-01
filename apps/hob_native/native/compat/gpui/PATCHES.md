@@ -164,6 +164,15 @@ corners before it gets there, the same on every system:
   `clamp_scroll_position`: what a scrollbar takes counts as out of view. The last row was behind one at the
   bottom. Tested by `sideways_scrollbar_test.exs`.
 
+**Bringing an element into view** (`src/reveal.rs`, new; `src/window.rs`, `src/elements/div.rs`).
+A `List` follows `Window::request_autoscroll`, and a scrolling `div` didn't follow anything, so Tab went
+to elements nobody saw. A key that moves the focus, or `Window::reveal_focus`, now has the next frame
+bring the focused element into view in all scrolling elements around it, `uniform_list` included, each
+by the shortest way; one that is larger than the view shows its start. Only that frame: a click, a
+redraw or the wheel is never answered with scrolling. `Window::last_revealed` says what is then seen of
+it, and `Window::reveal_debug_selector` is for tests. Tested in
+`hob_native`'s `reveal_test.exs`, natively and E2E.
+
 ## Dropped in the move from Zed `1662f5f` to 0.3.0
 
 - `src/app/entity_map.rs`, leak reports only on request: `test-support` no longer turns on leak
