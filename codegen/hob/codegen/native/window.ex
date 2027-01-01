@@ -397,6 +397,11 @@ defmodule Hob.Codegen.Native.Window do
     do: window_process_announce_impl(nif_env(), window_id, text, assertive)
   )
 
+  @spec window_process_question(R.u64(), term()) :: R.nif_result(term())
+  defnif(window_process_question(window_id, texts),
+    do: window_process_question_impl(nif_env(), window_id, texts)
+  )
+
   @nif schedule: :dirty_io
   @spec window_process_quit_answer(boolean()) :: R.nif_result(term())
   defnif(window_process_quit_answer(yes),

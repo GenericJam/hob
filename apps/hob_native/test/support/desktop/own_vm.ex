@@ -1,6 +1,8 @@
 defmodule Hob.TestSupport.Desktop.OwnVM do
   @moduledoc "Runs a script with the app's code in a VM of its own: for what a VM does only once."
 
+  alias Hob.TestSupport.Desktop.Linux
+
   # Without a directory of services: else the bus starts the desktop's own portal when it is asked for one.
   @bus """
   <busconfig>
@@ -39,6 +41,46 @@ defmodule Hob.TestSupport.Desktop.OwnVM do
       10_000 -> raise "the session bus gave no address"
     end
   end
+
+  @doc "The program that lists the apps for screen readers, or nil if it isn't installed."
+  @spec registry() :: String.t() | nil
+  def registry do
+    Enum.find(
+      ~w(/usr/libexec/at-spi2-registryd /usr/lib/at-spi2-core/at-spi2-registryd
+         /usr/lib/at-spi2-registryd),
+      &File.exists?/1
+    )
+  end
+
+  @doc """
+  Starts a desktop on which a screen reader is on, for a VM of its own (`run!/3`), and returns the
+  environment for that. An app shows its accessibility tree only then. `home` is an empty directory.
+  """
+  @spec screen_reader!(Path.t()) :: [{String.t(), String.t()}]
+  def screen_reader!(home) do
+    bus = {"DBUS_SESSION_BUS_ADDRESS", session_bus!()}
+    driver = Linux.driver_port!("screen-reader", [], charlists([bus]))
+    kill_at_exit(driver)
+
+    receive do
+      {^driver, {:data, {:eol, "ready"}}} -> :ok
+    after
+      120_000 -> raise "the screen reader didn't start"
+    end
+
+    registry =
+      Port.open({:spawn_executable, registry()}, [
+        :binary,
+        :stderr_to_stdout,
+        env: charlists([bus, {"GSETTINGS_BACKEND", "memory"}, {"XDG_CONFIG_HOME", home}])
+      ])
+
+    kill_at_exit(registry)
+    [bus]
+  end
+
+  defp charlists(env),
+    do: for({name, value} <- env, do: {to_charlist(name), to_charlist(value)})
 
   @doc "Ends a port's program with the test. Closing the port alone would leave it running."
   @spec kill_at_exit(port()) :: :ok

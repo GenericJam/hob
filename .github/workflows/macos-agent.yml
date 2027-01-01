@@ -235,6 +235,39 @@ jobs:
           for _ in $(seq 1 15); do kill -0 $app 2> /dev/null || break; sleep 1; done
           check "Quit ends the app" '! kill -0 $app 2> /dev/null'
           exit $failed
+      - name: A window that hangs
+        if: success() || failure()
+        run: |
+          set -uo pipefail
+          mkdir -p artifacts
+          HOB_INSPECT=1 mix run --no-halt .github/scripts/hanging_window.exs > artifacts/hangs.log 2>&1 &
+          app=$!
+          trap 'kill $app 2> /dev/null || true; cat artifacts/hangs.log' EXIT
+
+          front() { osascript -e "tell application \"System Events\" to tell (first process whose frontmost is true) to $1" 2>&1; }
+          read_out() { mix hob.inspect eval '{:ok, r} = Hob.Native.GPUI.runtime(1); {:ok, tree} = Hob.Native.Backend.os_accessibility(r, 1); for node <- tree.nodes, do: node |> Map.take([:role, :control_type, :title, :name, :focused]) |> Map.values()' 2>&1; }
+          failed=0
+          check() { if eval "$2"; then echo "OK   $1"; else echo "FAIL $1"; failed=1; fi; }
+
+          for _ in $(seq 1 90); do
+            if mix hob.inspect windows > /dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          mix hob.inspect activate --window main; sleep 2
+          front 'keystroke "w" using command down'; sleep 1
+          check "nothing is asked at once" '! mix hob.inspect windows 2> /dev/null | grep -q not_responding'
+          for _ in $(seq 1 15); do mix hob.inspect windows 2> /dev/null | grep -q not_responding && break; sleep 1; done
+          check "the question is there" 'mix hob.inspect windows 2> /dev/null | grep -q not_responding'
+          screencapture -x artifacts/hangs.png || echo "no picture"
+          read_out > artifacts/hangs-accessibility.txt
+          check "VoiceOver finds it" 'grep -q "Notes isn.t responding" artifacts/hangs-accessibility.txt'
+          front 'key code 48'; sleep 1
+          screencapture -x artifacts/hangs-tab.png || echo "no picture"
+          front 'key code 36'
+          for _ in $(seq 1 15); do kill -0 $app 2> /dev/null || break; sleep 1; done
+          check "Tab and Return close it, and the app ends" '! kill -0 $app 2> /dev/null'
+          check "without terminate/2" '! grep -q "terminate/2 ran" artifacts/hangs.log'
+          exit $failed
       - name: Dialogs for files
         if: success() || failure()
         run: |

@@ -16,6 +16,8 @@ defmodule Hob.TestSupport.FakeNative do
   `{:hob_fake, :focus, window_id}` when a window is asked to take the focus, and
   `{:hob_fake, :refused, window_id}` when an update is refused, and
   `{:hob_fake, :take_over, window_id, frame, drained}` when a process takes over a kept window.
+  `{:hob_fake, :question, window_id, texts}` comes when a question about a window that doesn't answer is
+  shown, with `nil` when it is taken away.
   And `{:hob_fake, :identify, app}` when it is told who the app is.
   A frame is on the screen as soon as it is given.
 
@@ -44,6 +46,7 @@ defmodule Hob.TestSupport.FakeNative do
           | {:unheard, Hob.Native.event()}
           | {:take_over, term()}
           | {:close, [Hob.Native.event()], :window | :other}
+          | {:question, Hob.Native.unanswered() | nil}
 
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(opts \\ []) do
@@ -189,6 +192,14 @@ defmodule Hob.TestSupport.FakeNative do
     do: call(window_id, {:asked, {:announce, text, politeness}})
 
   @impl Hob.Native
+  def ask_unanswered(window_id, texts), do: call(window_id, {:ask_unanswered, texts})
+
+  @doc "Answers the question about a window that doesn't answer, as the user does."
+  @spec answer_question(Hob.Native.window_id(), :wait | :close) :: :ok
+  def answer_question(window_id, answer),
+    do: GenServer.call(__MODULE__, {:answer_question, window_id, answer})
+
+  @impl Hob.Native
   def quit_answer(answer), do: GenServer.call(__MODULE__, {:quit_answer, answer})
 
   @impl Hob.Native
@@ -286,6 +297,11 @@ defmodule Hob.TestSupport.FakeNative do
   def handle_call(:displays, _from, state), do: {:reply, {:ok, state.displays}, state}
 
   def handle_call(:focused, _from, state), do: {:reply, state.focused, state}
+
+  def handle_call({:answer_question, id, answer}, _from, state) do
+    send(state.follower, {:hob_question_answered, id, answer})
+    {:reply, :ok, state}
+  end
 
   def handle_call({:quit_answer, answer}, _from, state) do
     notify(state, {:hob_fake, :quit_answer, answer})
@@ -441,7 +457,17 @@ defmodule Hob.TestSupport.FakeNative do
   defp handle_request({:push, event}, %{keeper: keeper} = window, _state) when keeper != nil,
     do: {:ok, log(window, {:unheard, event})}
 
-  defp handle_request({:push, event}, window, _state), do: {:ok, enqueue(event, window)}
+  defp handle_request({:push, event}, window, state) do
+    if event == {:window, :close_request} and state.follower != nil,
+      do: send(state.follower, {:hob_close_clicked, window.id})
+
+    {:ok, enqueue(event, window)}
+  end
+
+  defp handle_request({:ask_unanswered, texts}, window, state) do
+    notify(state, {:hob_fake, :question, window.id, texts})
+    {:ok, log(window, {:question, texts})}
+  end
 
   defp handle_request({:keep, keeper}, window, _state) do
     if Process.alive?(window.notify),

@@ -66,6 +66,19 @@ defmodule Hob.Windows do
   When the system ends the session, a window that gives no answer in the short time there is counts as
   agreed: the app would be killed otherwise. One that stays still keeps the app, if the system lets it.
 
+  ## A window that doesn't answer
+
+  A window whose process is busy, or hangs, can't say whether it may close. If it gives no answer to its
+  close button within the `:close_timeout`, or 5 seconds if that is `:infinity`, the user is asked, in
+  that window: "Notes isn't responding", with Wait and Close. hob does nothing by itself, as busy and
+  hanging look the same from outside. The question goes away when the window answers after all.
+
+  Close kills the process, without its `terminate/2`, and what wasn't saved is lost; the question says so.
+  With Wait the window stays, and the next click on its close button starts the time again. Meanwhile
+  `list/2` gives the window the status `:not_responding`.
+
+  Work that takes long belongs in `Hob.Socket.start_async/4`. Then the window always answers.
+
   ## Light and dark
 
   The app is as the system is, and changes with it. Then the window's background, the components and
@@ -167,6 +180,8 @@ defmodule Hob.Windows do
     reopen: false,
     # 1 if the window that went last was given up on.
     exit_status: 0,
+    # What the app is called, if it says so.
+    app_name: nil,
     # Whose windows these are, for the tasks that outlive them (`Hob.Window.Finishing`).
     tasks_of: nil,
     # Of which tasks the log has said that they were cut off.
@@ -221,7 +236,7 @@ defmodule Hob.Windows do
           module: module(),
           pid: pid(),
           focused: boolean(),
-          status: :ok | :busy | :opening | :restarting,
+          status: :ok | :busy | :opening | :restarting | :not_responding,
           assigns: map() | nil,
           tree: term(),
           menus: term(),
@@ -608,8 +623,9 @@ defmodule Hob.Windows do
 
   The windows are asked from the calling process, all at once. One that doesn't answer
   within `:timeout` (5,000 ms by default, or `:infinity`) has the status `:busy` and no state, and so has the
-  window this is called in. One that is not open yet, or not again after a crash, has the
-  status `:opening`. `:focused` is whether it has the focus: none has while the user is in another
+  window this is called in. One that is not open yet has the
+  status `:opening`, one that isn't there again after a crash `:restarting`, and one the user is being asked
+  about, as it didn't answer its close button, `:not_responding`. `:focused` is whether it has the focus: none has while the user is in another
   app.
   """
   @spec list(GenServer.server(), keyword()) :: [window_info()]
@@ -646,7 +662,9 @@ defmodule Hob.Windows do
 
   defp still_there(window, _there), do: [window]
 
-  defp ask_state(%{status: status}) when status in [:opening, :restarting], do: nil
+  defp ask_state(%{status: status}) when status in [:opening, :restarting, :not_responding],
+    do: nil
+
   defp ask_state(%{pid: pid}) when pid == self(), do: :own_window
   defp ask_state(%{pid: pid}), do: Server.request_info(pid)
 
@@ -788,6 +806,7 @@ defmodule Hob.Windows do
       on_quit: Keyword.get_lazy(opts, :on_quit, &default_on_quit/0),
       on_last_window_closed: Keyword.get(opts, :on_last_window_closed, :system),
       app: opts[:app],
+      app_name: app_name(opts),
       first: opts[:open],
       starting: opts[:open] != [],
       tasks_of: Keyword.get_lazy(opts, :tasks_of, &make_ref/0),
@@ -799,9 +818,12 @@ defmodule Hob.Windows do
   end
 
   defp menu_reader(opts) do
-    app = if opts[:app], do: [app_name: App.of(opts[:app]).name], else: []
-    menu_opts = Keyword.merge(app, Keyword.take(opts, [:app_name]))
+    menu_opts = if name = app_name(opts), do: [app_name: name], else: []
     &Hob.Menu.normalize(&1, menu_opts)
+  end
+
+  defp app_name(opts) do
+    Keyword.get_lazy(opts, :app_name, fn -> if opts[:app], do: App.of(opts[:app]).name end)
   end
 
   # As in the window's process: a failure here is redacted before OTP logs it, because its
@@ -956,6 +978,7 @@ defmodule Hob.Windows do
     end
   end
 
+  defp listed_status(%{status: :open, unanswered: :asked}), do: :not_responding
   defp listed_status(%{status: :open}), do: :ok
   # Nobody waits for it to open: it was open before.
   defp listed_status(%{opener: nil}), do: :restarting
@@ -1037,6 +1060,34 @@ defmodule Hob.Windows do
 
   defp handle_message({:hob_close_refused, id, pid, ref}, state) do
     with_entry(state, id, pid, &refused(state, &1, ref))
+  end
+
+  # The window hears of it from its own queue, and answers as any time it is asked.
+  defp handle_message({:hob_close_clicked, id}, state) do
+    case state.windows do
+      %{^id => %{status: :open, unanswered: nil} = entry} ->
+        ref = make_ref()
+        timer = start_timer({:unanswered, id, ref}, answer_time(state))
+        put(state, %{entry | unanswered: {ref, timer}})
+
+      _asked_or_closing ->
+        state
+    end
+  end
+
+  defp handle_message({:unanswered, id, ref}, state) do
+    case state.windows do
+      %{^id => %{unanswered: {^ref, _timer}} = entry} -> ask_user(state, entry)
+      _answered -> state
+    end
+  end
+
+  defp handle_message({:hob_question_answered, id, answer}, state) do
+    case {state.windows, answer} do
+      {%{^id => %{unanswered: :asked} = entry}, :wait} -> put(state, %{entry | unanswered: nil})
+      {%{^id => %{unanswered: :asked} = entry}, :close} -> close_unanswered(state, entry)
+      _answered_meanwhile -> state
+    end
   end
 
   # From `start_link/1`, once the first windows are open.
@@ -1218,7 +1269,10 @@ defmodule Hob.Windows do
           waiting: [],
           restarts: [],
           kill_timer: nil,
-          crash: nil
+          crash: nil,
+          # Whether its close button waits for an answer: `nil`, `{ref, timer}`, or `:asked` once the
+          # user has been asked what to do.
+          unanswered: nil
         })
 
       # Dead, with its exit still in the mailbox: it is about to be restarted.
@@ -1385,6 +1439,8 @@ defmodule Hob.Windows do
 
   # Its process gets `timeout` from now to end, or less if it was given less before.
   defp ending(state, entry, status, timeout) do
+    entry = heard_from(state, entry)
+
     if sooner?(timeout, entry.kill_timer) do
       cancel_timer(entry.kill_timer)
       timer = start_timer({:kill, entry.id, entry.pid}, timeout)
@@ -1398,7 +1454,51 @@ defmodule Hob.Windows do
   defp sooner?(_timeout, nil), do: true
   defp sooner?(timeout, timer), do: timeout < (Process.read_timer(timer) || 0)
 
+  # ── A window that doesn't answer ──────────────────────────────────────────
+
+  defp ask_user(state, entry) do
+    name = state.app_name || entry.spec.options.title || "The window"
+
+    texts = %{
+      title: "#{name} isn't responding",
+      text: "If you close it, what you haven't saved is lost.",
+      wait: "Wait",
+      close: "Close"
+    }
+
+    case call_native(state.native, :ask_unanswered, entry.id, [texts]) do
+      :ok -> put(state, %{entry | unanswered: :asked})
+      _not_shown -> put(state, %{entry | unanswered: nil})
+    end
+  end
+
+  # It answered, or it has ended.
+  defp heard_from(state, %{unanswered: :asked} = entry) do
+    call_native(state.native, :ask_unanswered, entry.id, [nil])
+    %{entry | unanswered: nil}
+  end
+
+  defp heard_from(_state, %{unanswered: {_ref, timer}} = entry) do
+    cancel_timer(timer)
+    %{entry | unanswered: nil}
+  end
+
+  defp heard_from(_state, entry), do: entry
+
+  # Off the screen at once, as the user said so. The rest follows when the process has ended.
+  defp close_unanswered(state, entry) do
+    Logger.warning(
+      "[hob] window #{describe(entry)} didn't answer its close button, and the user closed it; " <>
+        "killing its process, without terminate/2"
+    )
+
+    Process.exit(entry.pid, :kill)
+    call_native(state.native, :close, entry.id)
+    put(state, %{entry | status: :closing, unanswered: nil})
+  end
+
   defp refused(state, entry, ref) do
+    entry = heard_from(state, entry)
     {{from, timer}, asks} = Map.pop!(entry.asks, ref)
     cancel_timer(timer)
     if from, do: GenServer.reply(from, {:error, :refused})
@@ -1695,6 +1795,8 @@ defmodule Hob.Windows do
   # ── Ending and restarting ─────────────────────────────────────────────────
 
   defp ended(state, entry, reason) do
+    entry = heard_from(state, entry)
+
     cond do
       entry.status == :closing or CrashReport.stopped?(reason) ->
         call_native(state.native, :close, entry.id)
@@ -1722,10 +1824,12 @@ defmodule Hob.Windows do
 
   # A window that is unknown was closed already, as by a process that stopped on purpose. Raising
   # here would end every other window too.
-  defp call_native(native, function, id) do
-    case apply(native, function, [id]) do
+  defp call_native(native, function, id, more \\ []) do
+    called = "#{function}/#{length(more) + 1}"
+
+    case apply(native, function, [id | more]) do
       {:error, reason} when reason != :unknown_window ->
-        native_failed(function, id, fn -> CrashReport.format(reason) end)
+        native_failed(called, id, fn -> CrashReport.format(reason) end)
 
       {:error, :unknown_window} ->
         :unknown_window
@@ -1736,14 +1840,17 @@ defmodule Hob.Windows do
   catch
     kind, reason ->
       stacktrace = __STACKTRACE__
-      native_failed(function, id, fn -> CrashReport.format_caught(kind, reason, stacktrace) end)
+
+      native_failed("#{function}/#{length(more) + 1}", id, fn ->
+        CrashReport.format_caught(kind, reason, stacktrace)
+      end)
   end
 
-  defp native_failed(function, id, failure) do
+  defp native_failed(called, id, failure) do
     {failure, metadata} = CrashReport.report(failure)
 
     Logger.error(
-      "[hob] Hob.Native.#{function}/1 failed for window #{id}: " <> failure,
+      "[hob] Hob.Native.#{called} failed for window #{id}: " <> failure,
       metadata
     )
 

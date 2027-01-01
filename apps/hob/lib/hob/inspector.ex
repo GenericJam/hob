@@ -154,13 +154,17 @@ defmodule Hob.Inspector do
   pixel sizes of the images showing one) and `app_id` (Windows: the process's
   AppUserModelID as Windows reports it; Linux: the X11 `WM_CLASS` / Wayland `app_id` its
   identity gave it; macOS: the bundle identifier, `nil` for an unbundled app).
+
+  A window of `Hob.Windows` whose process gave no answer has `busy: true`, and `not_responding: true` too
+  while the user is asked whether to close it. `press/3` answers that question, but what reads the
+  window's layout says that it is busy.
   """
   @spec windows(GenServer.server()) :: [map()]
   def windows(runtime) do
     for window <- snapshot!(runtime).windows do
       base =
         window
-        |> Map.take([:name, :busy])
+        |> Map.take([:name, :busy, :not_responding])
         |> Map.merge(%{id: window.id, title: window[:title], size: size(window[:size])})
 
       case Runtime.inspect_window(runtime, window.id) do

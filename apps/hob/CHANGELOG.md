@@ -50,6 +50,9 @@
   that runs the app. (#67)
 - `Hob.Windows.list/2` has the status `:restarting`, and a window whose process has just died is no longer
   missing from it, nor from the inspector. (#67)
+- A window whose process hangs can be closed. If it doesn't answer its close button within 5 seconds, the
+  user is asked whether to wait or to close it. (#67)
+- `Hob.Windows.list/2` has the status `:not_responding`, while the user is asked that. (#67)
 - `shortcuts/1`: a window's shortcuts described from its assigns. Each sends a click with its
   tag, and so does the shortcut of a menu item. (#62)
 - A window is told when the system goes dark, when it is minimized, maximized or fullscreen, and
