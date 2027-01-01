@@ -28,7 +28,7 @@ defmodule Hob.Test.Native.SidewaysScrollbarTest do
     defp content(assigns),
       do:
         ~HOB|<div id="content" class={["relative shrink-0 w-[#{@width}px]", @height && "h-[#{@height}px]"]}>
-      <div id="far" class="absolute left-[300px] top-[200px] w-[20px] h-[20px]" />
+      <button id="far" phx-click="far" class="absolute left-[300px] top-[200px] w-[20px] h-[20px]" />
     </div>|
   end
 
@@ -100,8 +100,7 @@ defmodule Hob.Test.Native.SidewaysScrollbarTest do
 
   test "a page by key is one of what the bar at the bottom leaves", %{ui: ui} do
     show(ui, class: "overflow-auto", width: 390, height: 280)
-    press(ui, "tab")
-    press(ui, "pagedown")
+    for key <- ["tab", "home", "pagedown"], do: press(ui, key)
     assert_in_delta elem(at(ui), 1), -0.875 * 90, 0.5
   end
 
@@ -120,6 +119,22 @@ defmodule Hob.Test.Native.SidewaysScrollbarTest do
     assert {_x, -180.0} = at(ui)
     show(ui, down ++ [width: 390, request: 1, to: "bottom"])
     assert {_x, -190.0} = at(ui)
+  end
+
+  test "what shows its right end still does when the bar at the side comes", %{ui: ui} do
+    wide = [class: "overflow-auto", width: 390]
+    show(ui, wide ++ [height: 50])
+    drag(ui, {20, 95}, {400, 95})
+    assert {-190.0, _y} = at(ui)
+    show(ui, wide ++ [height: 280])
+    assert {-200.0, _y} = at(ui)
+  end
+
+  test "what Tab reaches is beside both bars", %{ui: ui} do
+    show(ui, class: "overflow-auto", width: 390, height: 280)
+    press(ui, "tab")
+    settle(ui)
+    assert %{x: 170.0, y: 70.0} = bounds(ui, "far")
   end
 
   test "it can be left out", %{ui: ui} do

@@ -755,13 +755,19 @@ pub(crate) fn overlay(overlay: Overlay) -> gpui::AnyElement {
             // Overflow began or ended: lay the gutter out again.
             if let Scrollbar::Gutter(width) = scrollbar {
                 if (width > 0.0) != (max > 0.0) {
-                    if axis == gpui::Axis::Horizontal {
-                        // What was scrolled to its end is so with less room too.
-                        let handle = &state.borrow().handle;
-                        let (offset, max) = position(handle);
-                        if max > 0.0 && offset >= max {
-                            handle.scroll_to_bottom();
-                        }
+                    use gpui::Along;
+
+                    // What was scrolled to its end is so with less room too. The next frame cuts off
+                    // what is past it.
+                    let handle = &state.borrow().handle;
+                    let (offset, end) = position_along(handle, axis.invert());
+                    if end > 0.0 && offset >= end {
+                        let past = gpui::px(SCROLLBAR_WIDTH * ui_scale);
+                        handle.set_offset(
+                            handle
+                                .offset()
+                                .apply_along(axis.invert(), |offset| offset - past),
+                        );
                     }
                     redraw_after_frame(window, cx);
                 }

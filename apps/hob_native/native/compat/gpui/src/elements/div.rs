@@ -2529,6 +2529,23 @@ impl Interactivity {
         )
     }
 
+    /// HOB PATCH: the width that the scrollbar at the right takes of the view, and the height that the
+    /// one at the bottom takes.
+    fn scrollbar_space(style: &Style, window: &Window) -> Size<Pixels> {
+        let bar = window.pixel_snap(style.scrollbar_width.to_pixels(window.rem_size()));
+        let taken = |overflow, without: bool| {
+            if overflow == Overflow::Scroll && !without {
+                bar
+            } else {
+                px(0.)
+            }
+        };
+        size(
+            taken(style.overflow.y, style.no_scrollbar_y),
+            taken(style.overflow.x, style.no_scrollbar_x),
+        )
+    }
+
     // HOB PATCH: bringing an element into view (`src/reveal.rs`).
     /// Moves this element's content to show the one inside that is brought into view, or says
     /// that it is this one.
@@ -2546,13 +2563,21 @@ impl Interactivity {
             let Some(mask) = style.overflow_mask(bounds, window.rem_size()) else {
                 return;
             };
+            let bars = Self::scrollbar_space(style, window);
+            let view = Bounds::new(
+                mask.bounds.origin,
+                size(
+                    (mask.bounds.size.width - bars.width).max(px(0.)),
+                    (mask.bounds.size.height - bars.height).max(px(0.)),
+                ),
+            );
             if let Some(offset) = &self.scroll_offset
-                && inside.scroll(mask.bounds, style, &mut offset.borrow_mut())
+                && inside.scroll(view, style, &mut offset.borrow_mut())
             {
                 // A refresh while the window is drawn does nothing.
                 window.defer(cx, |window, _cx| window.refresh());
             }
-            inside.clip(mask.bounds);
+            inside.clip(view);
             window.revealed = Some(inside);
         } else if window.reveals(focus, selector) {
             window.revealed = Some(crate::reveal::Revealed::new(bounds));
@@ -2636,18 +2661,14 @@ impl Interactivity {
                 .to_pixels(bounds.size.into(), rem_size)
                 .map(|edge| window.pixel_snap(*edge));
             // HOB PATCH: what a scrollbar takes is out of view, as the padding is in the content.
-            let bar = style.scrollbar_width.to_pixels(rem_size);
-            let taken = |overflow, without: bool, across| {
-                let scroll = Overflow::Scroll;
-                if overflow == scroll && !without && across == scroll {
-                    window.pixel_snap(bar)
-                } else {
-                    px(0.)
-                }
+            let bars = Self::scrollbar_space(style, window);
+            let along = |overflow, bar| match overflow {
+                Overflow::Scroll => bar,
+                _ => px(0.),
             };
             let padding_size = size(
-                padding.left + padding.right + taken(style.overflow.y, style.no_scrollbar_y, style.overflow.x),
-                padding.top + padding.bottom + taken(style.overflow.x, style.no_scrollbar_x, style.overflow.y),
+                padding.left + padding.right + along(style.overflow.x, bars.width),
+                padding.top + padding.bottom + along(style.overflow.y, bars.height),
             );
             // The floating point values produced by Taffy and ours often vary
             // slightly after ~5 decimal places. This can lead to cases where after
