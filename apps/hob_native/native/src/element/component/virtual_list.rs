@@ -377,6 +377,7 @@ fn render_visible_items(
                 cx,
                 radio_group: None,
                 scroll_reveal: None,
+                extents: None,
                 said: name.clone(),
                 item_clicks: Some(item_clicks.clone()),
             };

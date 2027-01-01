@@ -395,6 +395,9 @@ pub(crate) struct WindowState {
     /// Esc nothing else handles, and a click where nothing takes the focus, let go of the
     /// keyboard focus (`release_focus` in the window's spec; on unless turned off).
     release_focus: bool,
+    /// Whether the window's process is told if the content is larger than the window
+    /// (`crate::overflow`).
+    tells_overflow: bool,
     /// Where the window opens, if it was somewhere before (`crate::window_place`).
     opens_at: Option<crate::window_place::OpensAt>,
 }
@@ -420,6 +423,7 @@ impl WindowState {
             decorations: Mutex::default(),
             fit_target: Arc::default(),
             release_focus: true,
+            tells_overflow: false,
             opens_at: None,
         }
     }
@@ -436,6 +440,11 @@ impl WindowState {
 
     pub(crate) fn with_release_focus(mut self, release_focus: bool) -> Self {
         self.release_focus = release_focus;
+        self
+    }
+
+    pub(crate) fn telling_overflow(mut self, tell: bool) -> Self {
+        self.tells_overflow = tell;
         self
     }
 
@@ -621,6 +630,7 @@ pub(crate) struct ElixirRoot {
     told_place: Option<crate::window_place::Place>,
     /// The mode its process was last told of.
     told_dark: Option<bool>,
+    told_overflow: std::rc::Rc<std::cell::Cell<bool>>,
     theme_subscription: Option<gpui::Subscription>,
     /// The window opens where it was before and isn't there yet: where it is now is nothing to
     /// tell.
@@ -673,6 +683,7 @@ impl ElixirRoot {
             told: None,
             told_place: None,
             told_dark: None,
+            told_overflow: std::rc::Rc::default(),
             theme_subscription: None,
             on_its_way,
             observe_commands: true,
@@ -782,6 +793,45 @@ impl ElixirRoot {
     ) -> crate::window_place::Place {
         let before = self.told_place.as_ref();
         crate::window_place::place(window, cx, state, before)
+    }
+
+    /// Once this frame is laid out, tells the process if the content is larger than the window.
+    fn tell_overflow_after_frame(
+        &self,
+        extents: crate::overflow::Extents,
+        window: &mut gpui::Window,
+    ) {
+        let (runtime, window_id) = (self.runtime.clone(), self.window_id);
+        let (window_state, told) = (self.window_state.clone(), self.told_overflow.clone());
+        let bounds = content_bounds(window);
+        window.on_next_frame(move |_window, _cx| {
+            // One that is still getting its size has another soon.
+            let sized = window_state
+                .fit_target
+                .lock()
+                .is_ok_and(|target| target.is_none());
+            let [across, down] = extents.excess(bounds);
+            if !sized || told.get() || (across.is_none() && down.is_none()) {
+                return;
+            }
+            let scale = f64::from(runtime.ui_scale());
+            let told_of = |excess: crate::overflow::Excess| {
+                (
+                    f64::from(excess.points) / scale,
+                    f64::from(excess.before) / scale,
+                    excess.index as u64,
+                )
+            };
+            told.set(true);
+            let _ = push_event(
+                &runtime,
+                NativeEvent::ContentOverflow {
+                    window_id,
+                    across: across.map(told_of),
+                    down: down.map(told_of),
+                },
+            );
+        });
     }
 
     /// Tells each process the window gets how the window is, once its first tree is drawn: before
@@ -1190,61 +1240,102 @@ impl ElixirRoot {
             if action.is_some_and(|action| action.as_any().is::<crate::menus::ChosenInMenu>()) {
                 return;
             }
-            if let Some(item) = crate::menus::by_key(&window_state.menus(), &event.keystroke) {
-                let field_did_it =
-                    root.editable_input_focused(window, cx) && field_keeps(event, window, cx);
-                if !field_did_it && !event.is_held {
+            let editing = root.editable_input_focused(window, cx);
+            match asked_for(&window_state, event, editing, window, cx) {
+                Some(AskedFor::Item(item)) if !event.is_held => {
                     let owner = root.menu_owner(cx);
                     crate::menus::choose_by_key(&item, owner, window, cx);
                 }
-                return;
-            }
-
-            let commands = window_state.commands();
-            let Some(command) = commands
-                .iter()
-                .find(|command| command.matches(&event.keystroke))
-            else {
-                return;
-            };
-
-            // Plain keys belong to whatever control handled them first: a focused
-            // editor types them and a focused menu or list binds them to actions.
-            // Enter and Space activate a focused button (it handles them on key down,
-            // which leaves no action behind). Escape leaves a text field's task, so it
-            // isn't the editor's to keep. Nor is a function key: it types nothing.
-            let key = event.keystroke.key.as_str();
-            let reserved = if command.plain_key && key == "escape" {
-                event.action.is_some()
-            } else if command.plain_key {
-                event.action.is_some()
-                    // A letter in an open menu chooses an item, or nothing.
-                    || in_context(event, "PopupMenu")
-                    || in_context(event, "AppMenuBar")
-                    || (!function_key(&event.keystroke)
-                        && (root.editable_input_focused(window, cx)
-                            || in_context(event, crate::element::TEXT_SURFACE_CONTEXT)))
-                    // Enter answers an open dialog, or nothing, never the page behind it.
-                    || (key == "enter" && dialog_open(window, cx))
-                    || (matches!(key, "enter" | "space")
-                        // Where the key went: opening a select moves the focus.
-                        && in_context(event, crate::element::ACTIVATABLE_CONTEXT))
-            } else {
-                root.editable_input_focused(window, cx) && field_keeps(event, window, cx)
-            };
-
-            if !reserved && (!event.is_held || command.repeat) {
-                let _ = push_event(
-                    &runtime,
-                    NativeEvent::Command {
-                        window_id,
-                        event: command.id.clone(),
-                        repeat: event.is_held,
-                    },
-                );
+                Some(AskedFor::Command(command)) if !event.is_held || command.repeat => {
+                    let _ = push_event(
+                        &runtime,
+                        NativeEvent::Command {
+                            window_id,
+                            event: command.id.clone(),
+                            repeat: event.is_held,
+                        },
+                    );
+                }
+                _ => {}
             }
         }));
     }
+
+    /// Whether the app has asked for a key that is on its way to what has the focus (`asked_for`).
+    pub(crate) fn asks_for(
+        &self,
+        event: &gpui::KeyDownEvent,
+        window: &mut gpui::Window,
+        cx: &mut gpui::App,
+    ) -> bool {
+        let event = gpui::KeystrokeEvent {
+            keystroke: event.keystroke.clone(),
+            input_preference: if event.prefer_character_input {
+                gpui::InputPreference::CharacterInput
+            } else {
+                gpui::InputPreference::KeyBindings
+            },
+            // An action that took the key would have kept it from who asks.
+            action: None,
+            context_stack: window.context_stack(),
+            is_held: event.is_held,
+        };
+        let editing = self.editable_input_focused(window, cx);
+        asked_for(&self.window_state, &event, editing, window, cx).is_some()
+    }
+}
+
+/// What an app has asked for with a key: a menu item that hob or the system carries out, or a command.
+#[cfg(feature = "real-gpui")]
+enum AskedFor {
+    Item(crate::menus::Item),
+    Command(CommandBinding),
+}
+
+/// What of the app's the key is for, if the control with the focus doesn't keep it. `editing`: that is a
+/// text field.
+#[cfg(feature = "real-gpui")]
+fn asked_for(
+    window_state: &WindowState,
+    event: &gpui::KeystrokeEvent,
+    editing: bool,
+    window: &mut gpui::Window,
+    cx: &mut gpui::App,
+) -> Option<AskedFor> {
+    if let Some(item) = crate::menus::by_key(&window_state.menus(), &event.keystroke) {
+        let field_did_it = editing && field_keeps(event, window, cx);
+        return (!field_did_it).then_some(AskedFor::Item(item));
+    }
+
+    let commands = window_state.commands();
+    let command = commands
+        .iter()
+        .find(|command| command.matches(&event.keystroke))?;
+
+    // Plain keys belong to whatever control handled them first: a focused
+    // editor types them and a focused menu or list binds them to actions.
+    // Enter and Space activate a focused button (it handles them on key down,
+    // which leaves no action behind). Escape leaves a text field's task, so it
+    // isn't the editor's to keep. Nor is a function key: it types nothing.
+    let key = event.keystroke.key.as_str();
+    let reserved = if command.plain_key && key == "escape" {
+        event.action.is_some()
+    } else if command.plain_key {
+        event.action.is_some()
+            // A letter in an open menu chooses an item, or nothing.
+            || in_context(event, "PopupMenu")
+            || in_context(event, "AppMenuBar")
+            || (!function_key(&event.keystroke)
+                && (editing || in_context(event, crate::element::TEXT_SURFACE_CONTEXT)))
+            // Enter answers an open dialog, or nothing, never the page behind it.
+            || (key == "enter" && dialog_open(window, cx))
+            || (matches!(key, "enter" | "space")
+                // Where the key went: opening a select moves the focus.
+                && in_context(event, crate::element::ACTIVATABLE_CONTEXT))
+    } else {
+        editing && field_keeps(event, window, cx)
+    };
+    (!reserved).then(|| AskedFor::Command(command.clone()))
 }
 
 /// F1 and the others. They neither type nor edit, so a text field has no use for them.
@@ -1340,6 +1431,9 @@ impl gpui::Render for ElixirRoot {
         #[cfg(feature = "components")]
         self.components.begin_render();
         let layer = self.inspect_layer();
+        let extents =
+            (self.window_state.tells_overflow && !self.is_dialog() && !self.told_overflow.get())
+                .then(crate::overflow::Extents::default);
         if !self.is_dialog() {
             crate::stream::window_draw_started(&self.runtime, self.window_id, _window);
             self.picture_tiles
@@ -1362,11 +1456,15 @@ impl gpui::Render for ElixirRoot {
                 cx,
                 radio_group: None,
                 scroll_reveal: None,
+                extents: extents.clone(),
                 said: None,
                 #[cfg(feature = "components")]
                 item_clicks: None,
             })
         });
+        if let Some(extents) = extents {
+            self.tell_overflow_after_frame(extents, _window);
+        }
         self.retain_inputs(&active_input_ids);
         #[cfg(feature = "components")]
         self.components.finish_render(_window, cx);
