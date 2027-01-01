@@ -82,6 +82,29 @@ defmodule Hob.Inspector.A11yTest do
     assert Model.out_of_view(model) == MapSet.new(["below"])
   end
 
+  test "a tree's branches are open or closed, and its leaves neither" do
+    items = [
+      %{id: "lib", branch: true, expanded: true},
+      %{id: "test", branch: true},
+      %{id: "mix.exs"}
+    ]
+
+    model =
+      model(
+        tree([
+          node(:ui_tree, %{id: "files"}, for(item <- items, do: node(:ui_tree_item, item, [])))
+        ]),
+        for {item, index} <- Enum.with_index(items) do
+          element(index + 2, "ui_tree_item", {0, 30 * index, 200, 24}, index + 1, id: item.id)
+        end
+      )
+
+    items = model |> Model.aria(0) |> Enum.flat_map(&[&1 | &1[:children] || []])
+
+    assert [{"lib", true}, {"test", false}, {"mix.exs", nil}] =
+             for(%{role: "treeitem"} = item <- items, do: {item.id, item[:expanded]})
+  end
+
   describe "an accordion" do
     @accordion [
       {:ui_accordion, %{id: "settings", expanded: ["account"]},
@@ -190,6 +213,24 @@ defmodule Hob.Inspector.A11yTest do
              Model.aria(model, 1)
 
     assert %{name: "A note", description: nil} = Enum.find(model.elements, &(&1.id == "note"))
+  end
+
+  test "what scrolls by a class is scrollable, as a <scroll> is, unless it is something else" do
+    tree =
+      tree([
+        node(:div, %{id: "list"}, [node(:div, %{id: "row"}, ["Row"])]),
+        node(:div, %{id: "nav", accessibility_role: "navigation"})
+      ])
+
+    model =
+      model(tree, [
+        element(1, "div", {0, 0, 100, 50}, 1, id: "list", features: ["scroll"]),
+        element(2, "div", {0, 0, 100, 20}, 2, id: "row"),
+        element(4, "div", {0, 50, 100, 50}, 4, id: "nav", features: ["scroll"])
+      ])
+
+    assert %{role: "scrollable"} = Enum.find(model.elements, &(&1.id == "list"))
+    assert %{role: "navigation"} = Enum.find(model.elements, &(&1.id == "nav"))
   end
 
   test "OS comparison retains off-screen live regions, not hidden or unrendered content" do

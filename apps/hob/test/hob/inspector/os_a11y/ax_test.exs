@@ -186,7 +186,7 @@ defmodule Hob.Inspector.OSA11y.AXTest do
              OSA11y.diff(expected, %{exposed | nodes: []}).differences
   end
 
-  test "reports the expanded state and live setting the macOS adapter doesn't expose" do
+  test "reports an expanded state and a live setting that macOS doesn't give" do
     inspector = [
       %{role: "button", name: "More", id: "more", expanded: true},
       %{role: "status", name: "Saved", id: "status", live: "polite"}

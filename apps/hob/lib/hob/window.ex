@@ -111,7 +111,7 @@ defmodule Hob.Window do
   """
   @callback handle_info(message :: term(), socket()) :: {:noreply, socket()}
 
-  @doc "Handles the end of a `Hob.Socket.start_async/3` task."
+  @doc "Handles the end of a `Hob.Socket.start_async/4` task."
   @callback handle_async(name :: term(), {:ok, term()} | {:exit, term()}, socket()) ::
               {:noreply, socket()}
 
@@ -212,6 +212,7 @@ defmodule Hob.Window do
           save_file: 2,
           save_file: 3,
           start_async: 3,
+          start_async: 4,
           update: 3
         ]
 

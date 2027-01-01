@@ -184,6 +184,31 @@ defmodule Hob.Windows.AppTest do
       refute_received {:hob_fake, :open, _id, _frame, _drained}
     end
 
+    test "after a crash Quit still waits for a task that outlives its window" do
+      test = self()
+
+      start_supervised!({Notes, on_quit: fn -> send(test, :quit) end, open: [{:main, Scripted}]})
+
+      save = fn ->
+        send(test, {:saving, self()})
+        receive do: (:saved -> :ok)
+      end
+
+      start = &Hob.Socket.start_async(&1, :save, save, on_close: :finish)
+      send(Notes.whereis(:main), {:run, start})
+      assert_receive {:saving, task}
+      forget_opens()
+
+      capture_log(fn ->
+        Process.exit(Process.whereis(Notes), :kill)
+        assert_receive {:hob_fake, :open, _id, _frame, _drained}, 2_000
+        :ok = Notes.quit()
+        refute_receive :quit, 100
+        send(task, :saved)
+        assert_receive :quit
+      end)
+    end
+
     test "the error of a window that can't open is that of the start, and nothing stays" do
       mount = fn _args, _socket -> raise "no database" end
 

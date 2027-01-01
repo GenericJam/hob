@@ -770,6 +770,8 @@ defmodule Hob.Inspector.Model do
       element.tag == "text" -> "text"
       # An element answering clicks without a role reads as the button it acts as.
       "click" in element.features -> "button"
+      # By a class, as `<scroll>` does by its tag. A control that scrolls goes by its own name.
+      "scroll" in element.features and not String.starts_with?(element.tag, "ui_") -> "scrollable"
       true -> nil
     end
   end
@@ -797,6 +799,10 @@ defmodule Hob.Inspector.Model do
 
   defp expanded(%{type: :ui_accordion_item, attrs: attrs, ancestors: [accordion | _]}, nodes),
     do: attrs[:id] in List.wrap(nodes[accordion].attrs[:expanded])
+
+  # A false attribute is left out of the rendered tree.
+  defp expanded(%{type: :ui_tree_item, attrs: %{branch: true} = attrs}, _nodes),
+    do: flag(attrs[:expanded]) || false
 
   defp expanded(node, _nodes), do: flag(node.attrs[:accessibility_expanded])
 

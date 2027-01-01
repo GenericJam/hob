@@ -241,6 +241,8 @@ struct WindowTiles {
     missing: Vec<(f64, gpui::ImageId)>,
     /// Those to upload in this frame.
     next: HashSet<gpui::ImageId>,
+    /// This frame uploads all it misses.
+    all: bool,
 }
 
 impl WindowTiles {
@@ -320,6 +322,24 @@ impl Drop for TilesOf {
     }
 }
 
+/// Draws the window again with all tiles that its last frame missed, for a capture. A window that
+/// is minimized draws no frames of its own, so to wait for them could take forever.
+pub(crate) fn draw_sharp(window: &mut gpui::Window, cx: &mut gpui::App) {
+    if is_sharp(window) {
+        return;
+    }
+    let id = window.window_handle().window_id();
+    let all = |all| {
+        WINDOWS.with_borrow_mut(|windows| windows.entry(id).or_default().all = all);
+    };
+    all(true);
+    window.refresh();
+    window.draw(cx).clear(cx);
+    all(false);
+    // That frame isn't on the screen. The next one is, and has the tiles.
+    window.refresh();
+}
+
 /// Whether all that the window's last frame showed of its pictures was there.
 pub(crate) fn is_sharp(window: &gpui::Window) -> bool {
     WINDOWS.with_borrow(|windows| {
@@ -335,18 +355,17 @@ pub(crate) fn paint(
     larger: &[Level],
     levels: &[Level],
     place: gpui::Bounds<gpui::Pixels>,
-    radius: gpui::Pixels,
+    corners: gpui::Corners<gpui::Pixels>,
     window: &mut gpui::Window,
 ) {
     let Some((level, smaller)) = levels.split_first() else {
         return;
     };
-    let screen = Screen::new(place, radius, window);
+    let screen = Screen::new(place, corners, window);
     if screen.across.is_empty() || screen.down.is_empty() {
         return;
     }
     if !screen.can_round(level, window) {
-        let corners = gpui::Corners::all(radius);
         let _ = window.paint_image(place, place, corners, level.joined().clone(), 0, false);
         return;
     }
@@ -371,10 +390,11 @@ pub(crate) fn paint(
             return;
         }
         let there = tiles.has(image);
-        if there || tiles.next.contains(&image.id) {
+        if there || tiles.all || tiles.next.contains(&image.id) {
             let start = Instant::now();
             let painted = screen.paint(level, (row, column), image, part, window);
-            if !there {
+            // A capture isn't a frame that could be late.
+            if !there && !tiles.all {
                 UPLOADS.with_borrow_mut(|budget| budget.took(start.elapsed()));
             }
             if painted {
@@ -402,7 +422,7 @@ pub(crate) fn paint(
 /// Where a picture is on the screen, in its pixels.
 struct Screen {
     scale: f64,
-    radius: gpui::Pixels,
+    corners: gpui::Corners<gpui::Pixels>,
     across: Side,
     down: Side,
     /// What is seen where the picture is, whether the picture reaches there or not.
@@ -411,7 +431,11 @@ struct Screen {
 }
 
 impl Screen {
-    fn new(place: gpui::Bounds<gpui::Pixels>, radius: gpui::Pixels, window: &gpui::Window) -> Self {
+    fn new(
+        place: gpui::Bounds<gpui::Pixels>,
+        corners: gpui::Corners<gpui::Pixels>,
+        window: &gpui::Window,
+    ) -> Self {
         let factor = window.scale_factor();
         // As GPUI rounds places.
         let whole = |at: gpui::Pixels| {
@@ -433,7 +457,7 @@ impl Screen {
         );
         Self {
             scale,
-            radius,
+            corners,
             across: Side {
                 from: whole(place.left()),
                 to: whole(place.right()),
@@ -464,7 +488,7 @@ impl Screen {
     /// rounds an image by half of its shorter side at most.
     fn can_round(&self, level: &Level, window: &gpui::Window) -> bool {
         let side = |side: Side| side.to - side.from;
-        let radius = f32::from(self.radius.max(window.largest_rounded_clip()));
+        let radius = f32::from(self.corners.max().max(window.largest_rounded_clip()));
         let most = side(self.across).min(side(self.down));
         let needed = (2.0 * f64::from(radius) * self.scale).min(most);
         let (across, down) = self.axes(level);
@@ -515,14 +539,14 @@ impl Screen {
         let mask = gpui::ContentMask {
             bounds: bounds(less(part.0), less(part.1)),
         };
-        let corner = |x: bool, y: bool| if x && y { self.radius } else { px(0.0) };
+        let corner = |x: bool, y: bool, radius| if x && y { radius } else { px(0.0) };
         let (first, last) = (left == 0, right == level.width);
         let (upper, lower) = (top == 0, bottom == level.height);
         let corners = gpui::Corners {
-            top_left: corner(first, upper),
-            top_right: corner(last, upper),
-            bottom_right: corner(last, lower),
-            bottom_left: corner(first, lower),
+            top_left: corner(first, upper, self.corners.top_left),
+            top_right: corner(last, upper, self.corners.top_right),
+            bottom_right: corner(last, lower, self.corners.bottom_right),
+            bottom_left: corner(first, lower, self.corners.bottom_left),
         };
         window.with_content_mask(Some(mask), |window| {
             window

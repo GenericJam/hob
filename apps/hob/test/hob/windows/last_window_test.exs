@@ -134,6 +134,46 @@ defmodule Hob.Windows.LastWindowTest do
     end
   end
 
+  describe "a task with on_close: :finish" do
+    test "outlives the last window, and the app ends once it is done" do
+      windows = start([])
+      task = save(windows)
+      close_by_user(windows, :main)
+      assert_receive :hob_last_window_closed
+      refute_receive :ended, 50
+      assert {:error, :closed} = Windows.open(windows, :late, Scripted)
+      send(task, :go)
+      assert_receive :ended
+      refute_end()
+    end
+
+    test "that hangs is ended when its time is up" do
+      windows = start(close_timeout: 30)
+      monitor = windows |> save() |> Process.monitor()
+      :ok = Windows.close(windows, :main)
+      assert_receive :ended
+      assert_received {:DOWN, ^monitor, :process, _task, :killed}
+    end
+  end
+
+  # Starts a task in the window that is done when it is told :go.
+  defp save(windows) do
+    test = self()
+
+    save = fn ->
+      send(test, {:saving, self()})
+      receive do: (:go -> :ok)
+    end
+
+    send(
+      Windows.whereis(windows, :main),
+      {:run, &Socket.start_async(&1, :save, save, on_close: :finish)}
+    )
+
+    assert_receive {:saving, task}
+    task
+  end
+
   describe "it goes on" do
     test "while a window that the last one opened is coming" do
       close = fn socket -> {:close, Socket.open_window(socket, :next, Scripted)} end
@@ -288,6 +328,18 @@ defmodule Hob.Windows.LastWindowTest do
       assert_receive :hob_last_window_closed
       refute_end()
       assert Process.alive?(windows)
+    end
+
+    test "reopening while something is still saved waits for it" do
+      windows = start([])
+      task = save(windows)
+      close_by_user(windows, :main)
+      assert_receive :hob_last_window_closed
+      :ok = Windows.reopen(windows)
+      assert [] = Windows.list(windows)
+      send(task, :go)
+      assert_receive {:hob_quit_ended, :quit}
+      assert [%{name: :main}] = opened(windows)
     end
 
     test "the windows are asked all the same" do

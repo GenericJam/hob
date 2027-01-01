@@ -13,7 +13,8 @@ defmodule Hob.OTPApplication do
 
     if is_atom(repo),
       do:
-        Supervisor.start_link([Hob.Settings, Hob.Windows.Running],
+        Supervisor.start_link(
+          [Hob.Settings, Hob.Windows.Running | Hob.Window.Finishing.children()],
           strategy: :one_for_one,
           name: Hob.Supervisor
         ),

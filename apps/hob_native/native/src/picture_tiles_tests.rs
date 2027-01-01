@@ -5,7 +5,7 @@ use crate::gpui::{
     TestAppContext, VisualTestContext,
 };
 use crate::picture::{element, Picture};
-use crate::picture_tiles::{is_sharp, TilesOf};
+use crate::picture_tiles::{draw_sharp, is_sharp, TilesOf};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -37,7 +37,12 @@ impl Render for Desk {
             .absolute()
             .left(px(self.left / 2.0))
             .top(px(self.top / 2.0))
-            .child(element(self.picture.clone(), (side, side), None, 1.0));
+            .child(element(
+                self.picture.clone(),
+                (side, side),
+                Default::default(),
+                1.0,
+            ));
         div().relative().size_full().overflow_hidden().child(page)
     }
 }
@@ -218,6 +223,23 @@ fn tiles_passed_over_quickly_are_not_uploaded(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_capture_of_a_window_that_draws_no_frames_is_sharp(cx: &mut TestAppContext) {
+    // The window shows the small size, and no frame comes after.
+    let (_desk, cx) = open(cx);
+    assert!(!sharp(cx));
+
+    cx.update(|window, cx| {
+        draw_sharp(window, cx);
+        assert!(is_sharp(window));
+    });
+    let captured = drawn(cx);
+    captured.assert_whole();
+    assert!(captured.all_at(1.0));
+    settle(cx);
+    assert!(drawn(cx).all_at(1.0));
+}
+
+#[gpui::test]
 fn corners_rounder_than_a_tile_are_drawn_in_one_piece(cx: &mut TestAppContext) {
     let (desk, cx) = open(cx);
     settle(cx);
@@ -232,7 +254,12 @@ fn corners_rounder_than_a_tile_are_drawn_in_one_piece(cx: &mut TestAppContext) {
             _window: &mut gpui::Window,
             _cx: &mut gpui::Context<Self>,
         ) -> impl IntoElement {
-            element(self.0.clone(), (None, None), Some(600.0), 1.0)
+            element(
+                self.0.clone(),
+                (None, None),
+                gpui::Corners::all(px(600.0)),
+                1.0,
+            )
         }
     }
     let (_round, cx) = cx.add_window_view(|_window, _cx| Round(picture));

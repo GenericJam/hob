@@ -1,6 +1,6 @@
 //! Quitting an app of windows with processes of their own (`Hob.Native`, "Quitting"), and the click on
-//! the Dock that brings its windows back. The native side only tells `Hob.Windows` that the user or the system wants the app to quit, and for the system it
-//! takes the answer.
+//! the Dock that brings its windows back. The native side only tells `Hob.Windows` that the user or the
+//! system wants the app to quit, and for the system it takes the answer.
 
 use crate::{atoms, window_process};
 use rustler::{Encoder, Env, LocalPid, NifResult, OwnedEnv, Term};

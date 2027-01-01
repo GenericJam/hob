@@ -14,6 +14,7 @@ defmodule Hob.Test.Window do
   alias Hob.Test.Native
   alias Hob.Test.NativeSession
   alias Hob.Test.UI
+  alias Hob.Window.Finishing
   alias Hob.Window.Server
   alias Hob.Window.Shown
   alias Hob.Window.Written
@@ -446,6 +447,30 @@ defmodule Hob.Test.Window do
     await_until(window, what, done?, timeout, System.monotonic_time(:millisecond) + timeout)
   end
 
+  @doc false
+  @spec await_async(t(), timeout()) :: t()
+  def await_async(window, timeout) do
+    if perform!(window, {:events, []}) == :closed do
+      unless window.windows |> Windows.unfinished(window.name) |> Finishing.late(timeout) == [],
+        do: raise(ExUnit.AssertionError, message: still_running(window, timeout))
+
+      window
+    else
+      await(window, "its tasks didn't end", &(&1.async_count == 0), timeout)
+    end
+  end
+
+  defp still_running(window, timeout),
+    do: "window #{inspect(window.name)}: its tasks didn't end within #{timeout} ms"
+
+  @doc false
+  @spec ended_tasks(t()) :: [term()]
+  def ended_tasks(window) do
+    # What the window tells comes before its end.
+    perform!(window, {:events, []})
+    Native.ended_tasks(screen!(window.windows), window.id)
+  end
+
   defp await_until(window, what, done?, timeout, deadline) do
     info = info!(window)
     left = max(deadline - System.monotonic_time(:millisecond), 0)
@@ -510,7 +535,7 @@ defmodule Hob.Test.Window do
     :exit, {:timeout, _call} ->
       raise "window #{inspect(window.name)} hasn't come back from #{describe_input(input)} " <>
               "within #{@timeout} ms: a callback of it still runs. Long work belongs into " <>
-              "Hob.Socket.start_async/3"
+              "Hob.Socket.start_async/4"
   end
 
   defp describe_input({:events, []}), do: "what it was doing before"

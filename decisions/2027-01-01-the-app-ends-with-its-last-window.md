@@ -16,6 +16,9 @@
 - **Every window counts,** a small one too. An option for windows that don't can come when an app needs it.
 - **It goes the way of Quit,** so `:on_quit` and what the app saves at its end are the same. Nobody is asked:
   there is no window.
+- **Tasks with `on_close: :finish` are waited for,** as with Quit, so what the last window saves as it closes is
+  saved. Meanwhile no window opens. If the app stays (`:stay_running`), a `reopen/0` from that time is done
+  after it.
 - **After a window that was given up on, the exit status is 1.** A program that watches the app can tell a
   crash from a user who is done.
 - **`:on_last_window_closed`** is `:quit`, `:stay` or a function, for an app with an icon in the tray. The function gets
