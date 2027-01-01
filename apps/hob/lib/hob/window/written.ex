@@ -7,6 +7,7 @@ defmodule Hob.Window.Written do
   the window hears both the same way. An image is the `Hob.Picture` or `Hob.ResourceRef` it was given.
   """
 
+  alias Hob.Element.Name
   alias Hob.Event.Tag
   alias Hob.Picture
   alias Hob.ResourceRef
@@ -16,7 +17,8 @@ defmodule Hob.Window.Written do
 
   @doc "Anything but an encoded element is left alone."
   @spec tree(term()) :: term()
-  def tree(%{type: _type, attrs: attrs, children: children} = node) when is_map(attrs) do
+  def tree(%{type: type, attrs: attrs, children: children} = node) when is_map(attrs) do
+    attrs = Name.take(attrs, type)
     %{node | attrs: Map.new(attrs, &attribute/1), children: Enum.map(children, &tree/1)}
   end
 

@@ -9,7 +9,8 @@ defmodule Hob.Native do
   ## Trees and events
 
   A tree is what `Hob.Element.to_payload/1` makes. What waits for a click or an edit has its tag in
-  it (`Hob.Event.Tag`): any term, which comes back as it was. Every text in it is UTF-8, whatever the app
+  it (`Hob.Event.Tag`): any term, which comes back as it was. `Hob.Element.Name.given/3` does the same for the
+  IDs an event brings. Every text in it is UTF-8, whatever the app
   gave.
 
   Each window has a queue of its own, and a count of the events drained from it. A frame given

@@ -8,6 +8,7 @@ defmodule Hob.Native.GPUI.Events do
 
   require Logger
 
+  alias Hob.Element.Name
   alias Hob.Event.Tag
   alias Hob.Event.Value
   alias Hob.Native.GPUI.Gaps
@@ -53,7 +54,7 @@ defmodule Hob.Native.GPUI.Events do
   # opened or a branch that is unfolded comes as a change, Enter in a dialog as a click.
   defp event(%{event: name} = native) do
     {kind, tag} = Tag.decode(name)
-    event = {kind, tag, value(kind, native)}
+    event = {kind, tag, Name.given(kind, name, value(kind, native))}
     [if(native[:masked] == true, do: {:masked, event}, else: event)]
   end
 
