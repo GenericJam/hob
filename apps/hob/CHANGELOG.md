@@ -103,6 +103,8 @@
 
 ### Fixed
 
+- What appears under a resting pointer, as a button in the place of the one that was clicked, loses its
+  `hover:` look when the pointer leaves. It kept it until something else drew the window. (#111)
 - `disabled` on a `UI.virtual_list`, `UI.data_table`, `UI.tree` or `UI.code_viewer` stops the mouse too: no row is
   chosen, opened or folded and no column sorted. It stopped the keys only. Such a list is drawn faint and
   says to screen readers that it is disabled, and so does a disabled row. It still scrolls, now with the
