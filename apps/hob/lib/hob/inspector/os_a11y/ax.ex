@@ -14,8 +14,8 @@ defmodule Hob.Inspector.OSA11y.AX do
   Scroll containers use an exposed group: the pinned adapter maps `ScrollView` to
   `AXUnknown`, so Hob uses that explicit fallback rather than losing the container.
 
-  AccessKit's adapter (0.26) exposes neither `AXExpanded` nor `AXARIALive`, so `expanded`
-  and `live` are never read here: VoiceOver hears live regions as announcements. AX gives
+  AccessKit's adapter (0.26) doesn't expose `AXARIALive`, so `live` is never read here: VoiceOver
+  hears live regions as announcements. It exposes `AXExpanded` in hob's patched copy only. AX gives
   some inspector roles the role of another: `equivalent_roles/0` lists them with the
   roles that stand in for each, so `Hob.Inspector.OSA11y.diff/3` doesn't report them.
   """

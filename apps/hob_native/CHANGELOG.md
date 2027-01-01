@@ -32,6 +32,8 @@
 
 ### Fixed
 
+- On macOS VoiceOver is told whether an accordion's section, a tree's branch, or what a button opens, such as
+  a menu or a popover, is open, and when that changes. (#75)
 - On Linux a change between light and dark isn't lost that comes while the desktop still answers the app's first
   questions. (GenericJam/hob#109)
 - The ring around what has the focus has a contrast of 3 to 1 or more in both modes. Around a checkbox, a
