@@ -75,10 +75,8 @@ defmodule Hob.Windows.UnansweredE2ETest do
     {:ok, %{png: png}} = Backend.capture_window(runtime, id, [0.0, 0.0, 400.0, 300.0])
     {:ok, width, _height, pixels} = Backend.decode_image(png)
 
-    with {at, 4} <- :binary.match(pixels, <<0xDC, 0x26, 0x26, 0xFF>>) do
-      pixel = div(at, 4)
-      {rem(pixel, width) + 3, div(pixel, width) + 3}
-    else
+    case :binary.match(pixels, <<0xDC, 0x26, 0x26, 0xFF>>) do
+      {at, 4} -> {rem(div(at, 4), width) + 3, div(div(at, 4), width) + 3}
       :nomatch -> nil
     end
   end
