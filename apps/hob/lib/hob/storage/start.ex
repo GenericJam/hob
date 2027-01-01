@@ -14,7 +14,12 @@ defmodule Hob.Storage.Start do
 
   require Logger
 
-  @names [:repo, :windows, :then, :texts, :migrations_path]
+  @names [:repo, :windows, :then, :texts, :migrations_path, :show_update_after]
+
+  # How long an update takes before it is shown, and how long it is shown at least: a window that flashes
+  # by tells nobody anything.
+  @show_after 1_000
+  @shown_for 500
 
   # How long a repo of the process before this one may take to end.
   @repo_ends 10_000
@@ -76,13 +81,17 @@ defmodule Hob.Storage.Start do
     unless is_function(Keyword.get(opts, :texts, & &1), 1),
       do: raise(ArgumentError, "texts: takes a function with one argument, a Hob.Storage.Problem")
 
-    opts
+    case Keyword.get(opts, :show_update_after, :infinity) do
+      :infinity -> opts
+      time when is_integer(time) and time >= 0 -> opts
+      _other -> raise ArgumentError, "show_update_after: takes milliseconds or :infinity"
+    end
   end
 
   # ── For the window ────────────────────────────────────────────────────────
 
   # Casts, because this process waits for the window while that one opens. The answer to each, and
-  # what comes later, is `{:hob_storage, %{problem: _, doing: _, failed: _}}`.
+  # what comes later, is `{:hob_storage, %{problem: _, doing: _, step: _, failed: _}}`.
 
   @spec watch(pid()) :: :ok
   def watch(server), do: GenServer.cast(server, {:watch, self()})
@@ -109,16 +118,57 @@ defmodule Hob.Storage.Start do
       stage: nil,
       problem: nil,
       task: nil,
+      step: nil,
       failed: false,
       quit: false,
-      window: nil
+      window: nil,
+      # Until when the window of an update stays, if there is one.
+      shown_until: nil
     }
 
     wait_for_the_last(state.repo)
+    show_after = Keyword.get_lazy(opts, :show_update_after, fn -> show_after(state.windows) end)
+    %{task: %{ref: ref}} = state = run(state, &Storage.migrate(state.repo, &1))
 
-    case state.repo |> Storage.migrate(state.storage) |> go_on(state) do
-      {:ok, state} -> {:ok, state}
-      {:error, reason} -> {:stop, reason}
+    result =
+      receive do
+        {^ref, result} ->
+          Process.demonitor(ref, [:flush])
+          go_on(result, %{state | task: nil})
+
+        {:DOWN, ^ref, :process, _pid, reason} ->
+          {:error, reason}
+      after
+        show_after -> show_update(state)
+      end
+
+    with {:error, reason} <- result, do: {:stop, reason}
+  end
+
+  # Without a screen nobody waits for a window, and a test wants the repo when the app has started.
+  defp show_after(windows) do
+    app = Hob.Windows.App.of(windows)
+
+    if app && Hob.Windows.App.start_options!(app, [])[:native] == Hob.Native.GPUI,
+      do: @show_after,
+      else: :infinity
+  end
+
+  # The update, or a choice, in a task that tells each step.
+  defp run(state, fun) do
+    server = self()
+    opts = [on_step: &send(server, {:step, {&1, &2}})] ++ state.storage
+    %{state | task: Task.async(fn -> fun.(opts) end), step: nil, failed: false}
+  end
+
+  defp show_update(state) do
+    database = state.repo.config()[:database]
+    backups = Path.join(Path.dirname(database), "backups")
+    facts = %{database: database, file: database, copy: nil, backups: backups}
+    problem = Problem.complete(state.texts.(Problem.new(:updating, "", facts)))
+
+    with {:ok, state} <- open_window(%{state | problem: problem}) do
+      {:ok, %{state | shown_until: System.monotonic_time(:millisecond) + @shown_for}}
     end
   end
 
@@ -144,9 +194,7 @@ defmodule Hob.Storage.Start do
   def handle_cast({:choose, problem, choice}, %{task: nil, problem: problem} = state)
       when problem != nil do
     if List.keymember?(problem.choices, choice, 0) do
-      %{repo: repo, storage: opts} = state
-      task = Task.async(fn -> Storage.solve(repo, problem, choice, opts) end)
-      {:noreply, tell(%{state | task: task, failed: false})}
+      {:noreply, tell(run(state, &Storage.solve(state.repo, problem, choice, &1)))}
     else
       {:noreply, state}
     end
@@ -160,8 +208,28 @@ defmodule Hob.Storage.Start do
   @impl GenServer
   def handle_info({ref, result}, %{task: %{ref: ref}} = state) do
     Process.demonitor(ref, [:flush])
-    done(result, %{state | task: nil})
+
+    case state.shown_until && state.shown_until - System.monotonic_time(:millisecond) do
+      left when is_integer(left) and left > 0 ->
+        Process.send_after(self(), {:shown, result}, left)
+        {:noreply, state}
+
+      _long_enough ->
+        done(result, %{state | task: nil})
+    end
   end
+
+  def handle_info({:shown, result}, state), do: done(result, %{state | task: nil})
+
+  def handle_info({:step, step}, %{task: %Task{}} = state),
+    do: {:noreply, tell(%{state | step: step})}
+
+  # That is no problem with the data, and the window has nothing to click.
+  def handle_info(
+        {:DOWN, ref, :process, _pid, reason},
+        %{task: %{ref: ref}, problem: %{kind: :updating}} = state
+      ),
+      do: {:stop, reason, %{state | task: nil}}
 
   def handle_info({:DOWN, ref, :process, _pid, reason}, %{task: %{ref: ref}} = state) do
     Logger.error("A choice about the data crashed")
@@ -210,7 +278,7 @@ defmodule Hob.Storage.Start do
 
     start_stage(
       [state.repo | last_settings(state.repo)] ++ state.then,
-      %{state | problem: nil, failed: false, window: nil}
+      %{state | problem: nil, failed: false, window: nil, shown_until: nil}
     )
   end
 
@@ -223,13 +291,18 @@ defmodule Hob.Storage.Start do
     same? = state.problem != nil and state.problem.kind == problem.kind
     state = %{state | problem: problem, failed: same?}
 
-    if state.stage do
-      {:ok, tell(state)}
-    else
-      args = %{storage: self(), problem: problem}
-      window = {:hob_storage_problem, Window, args, title: problem.words.window_title}
-      start_stage([{state.windows, open: [window]}], state)
+    cond do
+      # The window of the update: the title of a window can't change.
+      state.shown_until -> open_window(%{stop_stage(state) | window: nil, shown_until: nil})
+      state.stage -> {:ok, tell(state)}
+      true -> open_window(state)
     end
+  end
+
+  defp open_window(%{problem: problem} = state) do
+    args = %{storage: self(), problem: problem}
+    window = {:hob_storage_problem, Window, args, title: problem.words.window_title}
+    start_stage([{state.windows, open: [window]}], state)
   end
 
   # An app may keep its settings elsewhere, or not at all.
@@ -259,7 +332,8 @@ defmodule Hob.Storage.Start do
 
   defp tell(state) do
     if state.window do
-      news = %{problem: state.problem, doing: state.task != nil, failed: state.failed}
+      news = Map.take(state, [:problem, :step, :failed])
+      news = Map.put(news, :doing, state.task != nil)
       send(state.window, {:hob_storage, news})
     end
 

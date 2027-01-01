@@ -45,8 +45,10 @@ defmodule Hob.Windows.StorageE2ETest do
       System.delete_env("HOB_HOME")
     end)
 
-    File.write!(database, String.duplicate("not a database ", 500))
+    %{database: database, migrations: migrations}
+  end
 
+  defp start!(migrations) do
     children = [
       repo: Repo,
       windows: Notes,
@@ -55,11 +57,12 @@ defmodule Hob.Windows.StorageE2ETest do
     ]
 
     start_supervised!({Storage, children})
-    :ok
   end
 
   @tag x11()
-  test "the window says what is wrong, and a key later the app's own is there" do
+  test "the window says what is wrong, and a key later the app's own is there", context do
+    File.write!(context.database, String.duplicate("not a database ", 500))
+    start!(context.migrations)
     problem = Linux.window_id!("Problem with your data")
     [%{id: id}] = Notes.list()
     runtime = await_drawn(id)
@@ -74,6 +77,25 @@ defmodule Hob.Windows.StorageE2ETest do
     Linux.key!(problem, "space")
     assert Linux.window_id!("All my notes")
     assert eventually(fn -> gone?("Problem with your data") end)
+    assert [%{name: :main}] = Notes.list()
+  end
+
+  # With no option: on a screen it comes after a second.
+  @tag x11()
+  test "an update that takes longer than a second is shown until it is done", context do
+    File.write!(Path.join(context.migrations, "1_slow.exs"), """
+    defmodule Hob.Windows.StorageE2ETest.Slow do
+      use Ecto.Migration
+      def up, do: Process.sleep(4_000)
+    end
+    """)
+
+    start!(context.migrations)
+    assert Linux.window_id!("Updating your data")
+    [%{id: id}] = Notes.list()
+    picture(await_drawn(id), id, :update)
+    assert Linux.window_id!("All my notes")
+    assert eventually(fn -> gone?("Updating your data") end)
     assert [%{name: :main}] = Notes.list()
   end
 

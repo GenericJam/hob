@@ -128,7 +128,7 @@ defmodule Hob.Storage.StartTest do
   @notes ~s|execute("CREATE TABLE notes AS SELECT 'first' AS body")|
   @hold "Hob.Storage.StartTest.hold()"
 
-  defp child(migrations, opts \\ []) do
+  defp child(migrations, opts) do
     main = {:main, Main, Keyword.get(opts, :args, %{})}
 
     {Storage,
@@ -339,6 +339,7 @@ defmodule Hob.Storage.StartTest do
       words = %{
         window_title: "Ein Problem",
         working: "Einen Moment",
+        step: "Schritt {step} von {steps}",
         closing: "Gleich zu",
         failed: "Ging wieder nicht"
       }
@@ -357,9 +358,9 @@ defmodule Hob.Storage.StartTest do
       click(problem(), {:choose, :retry})
       assert_receive :held, 5_000
       waiting_for("Einen Moment")
-      assert text(problem()) == "Oje Kaputt Einen Moment"
+      assert text(problem()) == "Oje Kaputt Einen Moment Schritt 2 von 2"
       assert close_window(problem()) == :open
-      assert text(problem()) == "Oje Kaputt Gleich zu"
+      assert text(problem()) == "Oje Kaputt Gleich zu Schritt 2 von 2"
       once = ["Einen Moment", "Ging wieder nicht"]
       assert announced(problem()) == once ++ ["Einen Moment", "Gleich zu"]
       Gate.open_all(context.gate)
@@ -392,6 +393,114 @@ defmodule Hob.Storage.StartTest do
       start!(context.migrations)
       assert close_window(problem()) == :closed
       assert File.read!(context.database) == before
+    end
+  end
+
+  describe "an update that takes a while" do
+    setup context do
+      migration(context.migrations, 1, @notes)
+      migration(context.migrations, 2, @hold)
+    end
+
+    defp start_slow!(context, opts \\ []) do
+      server = start!(context.migrations, [show_update_after: 50] ++ opts)
+      assert_receive :held, 5_000
+      server
+    end
+
+    test "is shown, with its steps, and then the app's own windows open", context do
+      start_slow!(context)
+      assert [%{name: :hob_storage_problem, title: "Updating your data"}] = Notes.list()
+      waiting_for("Step 2 of 2")
+      assert text(problem()) =~ "Your data is being updated"
+      refute text(problem()) =~ "Try again"
+      # Once, and not each step.
+      assert announced(problem()) == ["Your data is being updated"]
+      refute Process.whereis(Witness)
+      refute_received {:witness, :started, _notes}
+
+      Gate.open_all(context.gate)
+      assert assigns(main()).notes == [["first"]]
+      assert_received {:witness, :started, [["first"]]}
+    end
+
+    test "stays for a moment, so that it doesn't flash by", context do
+      start_slow!(context)
+      shown = System.monotonic_time(:millisecond)
+      Gate.open_all(context.gate)
+      main()
+      assert System.monotonic_time(:millisecond) - shown >= 400
+    end
+
+    test "isn't shown without a screen, and the start waits for it", context do
+      # Longer than a window would take to come.
+      later =
+        Task.async(fn ->
+          Process.sleep(1_500)
+          shown = Process.whereis(Notes)
+          Gate.open_all(context.gate)
+          shown
+        end)
+
+      start!(context.migrations)
+      assert Task.await(later) == nil
+      assert names() == [:main]
+    end
+
+    test "isn't stopped when its window is closed: then the app ends", context do
+      start_slow!(context)
+      assert close_window(problem()) == :open
+      assert text(problem()) =~ "The app closes when this is done."
+      refute_received :app_quit
+      Gate.open_all(context.gate)
+      assert_receive :app_quit, 5_000
+      refute_received {:witness, :started, _notes}
+      assert sql!(context.database, "SELECT version FROM schema_migrations") == [[1], [2]]
+    end
+
+    test "that fails is followed by the window with the problem", context do
+      migration(context.migrations, 2, @hold <> ~s|\nraise "not with this data"|)
+      start_slow!(context)
+      Gate.open_all(context.gate)
+      waiting_for("The update didn't work with your data")
+      assert [%{title: "Problem with your data"}] = Notes.list()
+      refute text(problem()) =~ "That didn't work"
+      migration(context.migrations, 2, ":ok")
+      click(problem(), {:choose, :retry})
+      assert main()
+    end
+
+    test "goes on over a crash of the app's windows", context do
+      start_slow!(context)
+      pid = Process.whereis(Notes)
+      Process.exit(pid, :kill)
+      eventually(fn -> Process.whereis(Notes) not in [nil, pid] end)
+      waiting_for("Step 2 of 2")
+      Gate.open_all(context.gate)
+      assert assigns(main()).notes == [["first"]]
+    end
+
+    test "begins again if it crashes itself", context do
+      server = start_slow!(context)
+      Process.exit(:sys.get_state(server).task.pid, :kill)
+      Gate.open_all(context.gate)
+      assert assigns(main()).notes == [["first"]]
+      refute Process.alive?(server)
+    end
+
+    test "says all of it in the app's words", context do
+      german = fn %{kind: :updating} = update ->
+        words = %{window_title: "Daten", step: "{step}/{steps}", closing: "Gleich zu"}
+        %{update | title: "Wird umgebaut", text: "Moment", words: words}
+      end
+
+      start_slow!(context, texts: german)
+      waiting_for("2/2")
+      assert [%{title: "Daten"}] = Notes.list()
+      assert close_window(problem()) == :open
+      assert text(problem()) == "Wird umgebaut Moment Gleich zu 2/2"
+      Gate.open_all(context.gate)
+      assert_receive :app_quit, 5_000
     end
   end
 
@@ -475,7 +584,8 @@ defmodule Hob.Storage.StartTest do
           {[repo: TestRepo], ":windows"},
           {good ++ [open: []], ":open"},
           {good ++ [then: Notes], "then:"},
-          {good ++ [texts: "words"], "texts:"}
+          {good ++ [texts: "words"], "texts:"},
+          {good ++ [show_update_after: "1 s"], "show_update_after:"}
         ] do
       assert_raise ArgumentError, ~r/#{words}/, fn -> Storage.child_spec(opts) end
     end

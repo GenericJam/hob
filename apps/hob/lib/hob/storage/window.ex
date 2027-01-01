@@ -14,12 +14,14 @@ defmodule Hob.Storage.Window do
   def mount(%{storage: storage, problem: problem}, _session, socket) do
     # After a crash the arguments are old. The answer says where things stand.
     :ok = Start.watch(storage)
+    socket = if problem.kind == :updating, do: announce(socket, problem.title), else: socket
 
     {:ok,
      assign(socket,
        storage: storage,
        problem: problem,
-       doing: false,
+       doing: problem.kind == :updating,
+       step: nil,
        failed: false,
        closing: false,
        copied: false
@@ -35,6 +37,7 @@ defmodule Hob.Storage.Window do
         <text>{@problem.text}</text>
       </scroll>
       <text :if={status(assigns)} id="status" class="font-semibold">{status(assigns)}</text>
+      <text :if={@doing and @step != nil} id="step">{step(@problem, @step)}</text>
       <div class="flex flex-wrap items-center gap-2">
         <button
           :for={{choice, label} <- if(@doing, do: [], else: @problem.choices)}
@@ -52,6 +55,8 @@ defmodule Hob.Storage.Window do
 
   # hob itself has no clipboard, and can't depend on the controls, which depend on it. They are
   # there unless the app has chosen the library without them.
+  defp copy_button(%{problem: %{kind: :updating}}), do: nil
+
   defp copy_button(%{problem: %{words: words}} = assigns) do
     if Code.ensure_loaded?(Hob.UI) and host() != :vanilla do
       # credo:disable-for-next-line Credo.Check.Refactor.Apply
@@ -73,9 +78,17 @@ defmodule Hob.Storage.Window do
   defp host, do: Application.get_env(:hob_native, Hob.Native, [])[:host]
 
   defp status(%{doing: true, closing: true, problem: problem}), do: problem.words.closing
+  defp status(%{doing: true, problem: %{kind: :updating}}), do: nil
   defp status(%{doing: true, problem: problem}), do: problem.words.working
   defp status(%{failed: true, problem: problem}), do: problem.words.failed
   defp status(_assigns), do: nil
+
+  # Not announced: a screen reader would talk all the time.
+  defp step(problem, {step, steps}) do
+    problem.words.step
+    |> String.replace("{step}", "#{step}")
+    |> String.replace("{steps}", "#{steps}")
+  end
 
   @impl Hob.Window
   def handle_info({:click, {:choose, choice}, _info}, socket) do

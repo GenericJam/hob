@@ -292,6 +292,34 @@ defmodule Hob.StorageTest do
       assert migrate(context.migrations) == {:ok, %{migrated: [], copy: nil}}
     end
 
+    test "tells each step before it is done, those on the copy too", context do
+      test = self()
+      on_step = &send(test, {:step, &1, &2})
+
+      told = fn ->
+        for _ <- 1..10, do: receive(do: ({:step, _, _} = step -> step), after: (0 -> nil))
+      end
+
+      run = fn ->
+        ended()
+        Storage.migrate(TestRepo, migrations_path: context.migrations, on_step: on_step)
+      end
+
+      migration(context.migrations, 1, "send(:persistent_term.get(:hob_steps), :first)")
+      :persistent_term.put(:hob_steps, test)
+      on_exit(fn -> :persistent_term.erase(:hob_steps) end)
+      migration(context.migrations, 2, ":ok")
+      assert {:ok, %{migrated: [1, 2]}} = run.()
+      assert {:messages, [{:step, 1, 2}, :first, {:step, 2, 2}]} = Process.info(test, :messages)
+      assert Enum.reject(told.(), &is_nil/1) == [{:step, 1, 2}, {:step, 2, 2}]
+
+      migration(context.migrations, 3, ":ok")
+      assert {:ok, %{migrated: [3]}} = run.()
+      assert Enum.reject(told.(), &is_nil/1) == [{:step, 1, 2}, {:step, 2, 2}]
+      assert {:ok, %{migrated: []}} = run.()
+      assert Enum.reject(told.(), &is_nil/1) == []
+    end
+
     test "keeps hob's own table apart from the app's migrations", context do
       OwnSettings.stop_hobs()
       # A first version of the app without migrations, which has saved a setting.

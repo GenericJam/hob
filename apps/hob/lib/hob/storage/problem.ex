@@ -15,6 +15,8 @@ defmodule Hob.Storage.Problem do
       * `:disk_full` - there is no room, for the copy or for the update.
       * `:busy` - another copy of the app is updating the data or using it, or another program has the
         file locked.
+      * `:updating` - nothing is wrong. An update takes longer than a moment, and this is what the window
+        of `{Hob.Storage, ...}` says meanwhile. It has no choices, and `migrate/2` never returns it.
     * `database` - the path of the database.
     * `file` - the file that is in the way: the database, or `app.db.migrate.lock` beside it, by which
       copies of the app know of each other. For `:unreadable` and `:not_writable`.
@@ -28,8 +30,9 @@ defmodule Hob.Storage.Problem do
 
   `words` has what else the window of `{Hob.Storage, ...}` says, in English:
 
-    * `:window_title` - "Problem with your data"
+    * `:window_title` - "Problem with your data", or "Updating your data" for `:updating`
     * `:working` - "Working on it. This can take a while."
+    * `:step` - "Step {step} of {steps}", with the numbers in the place of `{step}` and `{steps}`
     * `:closing` - "The app closes when this is done."
     * `:failed` - "That didn't work. Try again."
     * `:copy` - "Copy the details"
@@ -41,6 +44,7 @@ defmodule Hob.Storage.Problem do
   @words %{
     window_title: "Problem with your data",
     working: "Working on it. This can take a while.",
+    step: "Step {step} of {steps}",
     closing: "The app closes when this is done.",
     failed: "That didn't work. Try again.",
     copy: "Copy the details",
@@ -58,6 +62,7 @@ defmodule Hob.Storage.Problem do
           | :not_writable
           | :disk_full
           | :busy
+          | :updating
   @type choice :: :retry | :restore | :start_empty
   @type copy :: %{path: String.t(), version: integer(), made_at: DateTime.t()}
 
@@ -73,13 +78,16 @@ defmodule Hob.Storage.Problem do
           detail: String.t(),
           words: %{optional(word()) => String.t()}
         }
-  @type word :: :window_title | :working | :closing | :failed | :copy | :copied
+  @type word :: :window_title | :working | :step | :closing | :failed | :copy | :copied
 
   # With every word there, whatever the app has given.
   @doc false
   @spec complete(t()) :: t()
   def complete(%__MODULE__{} = problem),
-    do: %{problem | words: Map.merge(@words, problem.words)}
+    do: %{problem | words: problem.kind |> words() |> Map.merge(problem.words)}
+
+  defp words(:updating), do: %{@words | window_title: "Updating your data"}
+  defp words(_kind), do: @words
 
   @doc false
   @spec new(kind(), String.t(), map()) :: t()
@@ -95,10 +103,12 @@ defmodule Hob.Storage.Problem do
       file: facts.file,
       copy: facts.copy,
       backups: facts.backups,
-      detail: detail
+      detail: detail,
+      words: words(kind)
     }
   end
 
+  defp choices(:updating, _copy), do: []
   defp choices(:newer_database, copy), do: [way_out(copy)]
   # The disk can have failed for a moment only.
   defp choices(:damaged, copy), do: [way_out(copy), retry: "Try again"]
@@ -106,6 +116,14 @@ defmodule Hob.Storage.Problem do
 
   defp way_out(nil), do: {:start_empty, "Start with no data"}
   defp way_out(copy), do: {:restore, "Open the copy from #{date(copy)}"}
+
+  defp words(:updating, _facts) do
+    {"Your data is being updated",
+     """
+     This version of the app stores your data in a new way. With a lot of data this can take a while. \
+     The app opens when it is done.\
+     """}
+  end
 
   defp words(:update_failed, _facts) do
     {"The update didn't work with your data",
