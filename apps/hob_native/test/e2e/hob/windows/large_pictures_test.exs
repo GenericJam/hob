@@ -114,6 +114,8 @@ defmodule Hob.Windows.LargePicturesE2ETest do
     end
   end
 
+  # Linux says what a program has in memory.
+  @tag x11()
   test "the graphics card has what is seen, and nothing once the picture is gone", context do
     before = resident_mb()
     side = 6_000
