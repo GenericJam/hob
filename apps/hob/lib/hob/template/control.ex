@@ -151,25 +151,32 @@ defmodule Hob.Template.Control do
 
   # Both of two things that are given once, or something that wouldn't be shown.
   defp too_much(control, called, written) do
+    twice(control, called, written) || both_names(called, written) ||
+      two_labels(control, called, written) || hidden(control, called, written)
+  end
+
+  defp twice(control, called, written) do
     once = for {name, %{once: true}} <- control.slots, do: Atom.to_string(name)
 
-    cond do
-      name = Enum.find(written.twice, &(&1 in once)) ->
-        {{:slot, name}, "a #{called} takes one <:#{name}>"}
+    if name = Enum.find(written.twice, &(&1 in once)),
+      do: {{:slot, name}, "a #{called} takes one <:#{name}>"}
+  end
 
-      both = Enum.find_value(written.fixed, &both(&1, written.fixed)) ->
-        {name, other} = both
-        {{:attribute, name}, "a #{called} has both #{name} and #{other}; give it one"}
+  defp both_names(called, %{fixed: fixed}) do
+    Enum.find_value(Tag.names(), fn {on, native} ->
+      if Atom.to_string(on) in fixed and Atom.to_string(native) in fixed,
+        do: {{:attribute, "#{on}"}, "a #{called} has both #{on} and #{native}; give it one"}
+    end)
+  end
 
-      control.label_between_tags and written.text? and "label" in written.fixed ->
-        {{:attribute, "label"}, "a #{called} has label= and text between its tags; give it one"}
+  defp two_labels(control, called, written) do
+    if control.label_between_tags and written.text? and "label" in written.fixed,
+      do: {{:attribute, "label"}, "a #{called} has label= and text between its tags; give it one"}
+  end
 
-      control.inside == :none and hidden?(control, written) ->
-        {nil, shows_nothing(called, slot_names(control))}
-
-      true ->
-        nil
-    end
+  defp hidden(control, called, written) do
+    if control.inside == :none and hidden?(control, written),
+      do: {nil, shows_nothing(called, slot_names(control))}
   end
 
   defp hidden?(%{label_between_tags: true}, _written), do: false
@@ -186,27 +193,16 @@ defmodule Hob.Template.Control do
   end
 
   # Each event under both of its names. `on_drop` has two in a `Hob.View`: if one is in the list, it is that.
-  defp spelled(attributes) do
-    Enum.flat_map(attributes, fn name ->
-      case {Tag.attribute(name), Keyword.get_values(Tag.names(), name)} do
-        {nil, []} ->
-          [name]
+  defp spelled(attributes), do: Enum.flat_map(attributes, &spellings(&1, attributes))
 
-        {nil, native} ->
-          if Enum.any?(native, &(&1 in attributes)), do: [name], else: [name | native]
+  defp spellings(name, attributes) do
+    native = Keyword.get_values(Tag.names(), name)
 
-        {on, []} ->
-          [on, name]
-      end
-    end)
-  end
-
-  # An event under both of its names.
-  defp both(name, fixed) do
-    Enum.find_value(Tag.names(), fn {on, native} ->
-      if name == Atom.to_string(on) and Atom.to_string(native) in fixed,
-        do: {name, Atom.to_string(native)}
-    end)
+    cond do
+      on = Tag.attribute(name) -> [on, name]
+      Enum.any?(native, &(&1 in attributes)) -> [name]
+      true -> [name | native]
+    end
   end
 
   defp slot_names(control), do: for({name, _slot} <- control.slots, do: Atom.to_string(name))
@@ -223,27 +219,34 @@ defmodule Hob.Template.Control do
   end
 
   defp missing(control, called, written) do
-    label = if written.inside? and control.label_between_tags, do: ["label"], else: []
-    given = label ++ written.attributes ++ written.slots
-    given? = &(Atom.to_string(&1) in given)
-
-    attributes =
-      for needed <- control.required,
-          either = needed |> List.wrap() |> spelled(),
-          not Enum.any?(either, given?),
-          do: Enum.join(either, " or ")
-
-    slots = for name <- control.required_slots, not given?.(name), do: "<:#{name}>"
-
-    inside =
-      if control.inside == :required and not written.inside?, do: ["something between its tags"]
-
-    case attributes ++ slots ++ List.wrap(inside) do
+    case missing_attributes(control, written) ++
+           missing_slots(control, written) ++
+           missing_inside(control, written) do
       [] -> nil
       [one] -> {nil, "a #{called} needs #{one}"}
       several -> {nil, "a #{called} needs #{in_words(several)}"}
     end
   end
+
+  defp missing_attributes(control, written) do
+    label = if written.inside? and control.label_between_tags, do: ["label"], else: []
+    given = label ++ written.attributes
+
+    for needed <- control.required,
+        either = needed |> List.wrap() |> spelled(),
+        not Enum.any?(either, &(Atom.to_string(&1) in given)),
+        do: Enum.join(either, " or ")
+  end
+
+  # A component hands its own slots on as attributes.
+  defp missing_slots(control, written) do
+    for name <- control.required_slots,
+        Atom.to_string(name) not in (written.slots ++ written.attributes),
+        do: "<:#{name}>"
+  end
+
+  defp missing_inside(%{inside: :required}, %{inside?: false}), do: ["something between its tags"]
+  defp missing_inside(_control, _written), do: []
 
   defp in_words(names),
     do: "#{names |> Enum.drop(-1) |> Enum.join(", ")} and #{List.last(names)}"
