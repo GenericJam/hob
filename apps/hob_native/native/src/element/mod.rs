@@ -1773,9 +1773,9 @@ pub(crate) fn render_container_primitive(
             focus,
         )
     });
-    let scroll_stops = scroll_state
+    let scroll_stops = keyboard_stop
         .as_ref()
-        .is_some_and(|state| state.borrow().tab_stop());
+        .is_some_and(|(stop, _focus)| stop.takes_focus(context.window));
     if let Some(refinement) = &states.focus_within {
         let registered = if focus_contract {
             stable_id
@@ -2031,7 +2031,7 @@ pub(crate) fn render_container_primitive(
     }
 
     if let Some((stop, _focus)) = keyboard_stop {
-        element = stop.apply(element, focus_contract, runtime.ui_scale());
+        element = stop.apply(element, scroll_stops && !focus_contract, runtime.ui_scale());
     }
 
     // Last, over the children: the pointer watcher and the tooltip it shows.

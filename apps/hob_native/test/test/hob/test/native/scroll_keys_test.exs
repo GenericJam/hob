@@ -156,7 +156,7 @@ defmodule Hob.Test.Native.ScrollKeysTest do
       ~HOB"""
       <div class="w-full h-full overflow-y-auto">
         <div id="inner" class="w-[300px] h-[100px] overflow-auto">
-          <div :for={n <- 1..5} id={"in-#{n}"} class="w-[500px] h-[30px]" />
+          <div :for={n <- 1..@rows} id={"in-#{n}"} class={["h-[30px]", @wide && "w-[500px]"]} />
         </div>
         <div :for={n <- 1..20} id={"out-#{n}"} class="h-[30px]" />
       </div>
@@ -167,8 +167,7 @@ defmodule Hob.Test.Native.ScrollKeysTest do
   test "one in another: the inner one is the stop, and the outer one goes on at its end", %{
     ui: ui
   } do
-    render(ui, Nested, [])
-    settle(ui)
+    nested(ui)
     at = fn -> {bounds(ui, "in-1").x, bounds(ui, "in-1").y, bounds(ui, "out-1").y} end
     move = fn key -> press(ui, key) && settle(ui) && at.() end
 
@@ -179,6 +178,29 @@ defmodule Hob.Test.Native.ScrollKeysTest do
     assert move.("up") == {-40.0, -50.0, 60.0}
     assert move.("home") == {-40.0, -40.0, 60.0}
     assert move.("home") == {-40.0, 0.0, 100.0}
+  end
+
+  test "one that has the focus and no more to scroll leaves the keys to the one around it", %{
+    ui: ui
+  } do
+    nested(ui)
+    press(ui, "tab")
+    nested(ui, rows: 1, wide: false)
+    press(ui, "down")
+    settle(ui)
+    assert bounds(ui, "out-1").y == 60.0
+  end
+
+  test "one that only scrolls sideways leaves the page to the one around it", %{ui: ui} do
+    nested(ui, rows: 1)
+    for key <- ["tab", "right", "pagedown"], do: press(ui, key)
+    settle(ui)
+    assert {bounds(ui, "in-1").x, bounds(ui, "out-1").y} == {-40.0, 100.0 - 210.0}
+  end
+
+  defp nested(ui, assigns \\ []) do
+    render(ui, Nested, Keyword.merge([rows: 5, wide: true], assigns))
+    settle(ui)
   end
 
   test "a screen reader knows that it has the focus", %{ui: ui} do

@@ -63,12 +63,6 @@ pub(crate) struct ScrollState {
     focus: Option<gpui::FocusHandle>,
 }
 
-impl ScrollState {
-    pub(crate) fn tab_stop(&self) -> bool {
-        self.tab_stop
-    }
-}
-
 #[derive(Default)]
 struct Report {
     sent: Reported<ScrollGeometry>,
@@ -267,12 +261,19 @@ impl KeyboardStop {
         })
     }
 
-    /// `tracked`: the container has the focus handle already.
-    pub(crate) fn apply(self, element: gpui::Div, tracked: bool, ui_scale: f32) -> gpui::Div {
+    /// Whether the container can have the focus. One that has it keeps it when it is a stop no more: else
+    /// neither it nor what is around it would hear of a key.
+    pub(crate) fn takes_focus(&self, window: &gpui::Window) -> bool {
+        self.state.borrow().tab_stop || self.focus.is_focused(window)
+    }
+
+    /// `track`: the element is given the focus handle.
+    pub(crate) fn apply(self, element: gpui::Div, track: bool, ui_scale: f32) -> gpui::Div {
         use gpui::InteractiveElement;
 
-        let element = if self.state.borrow().tab_stop && !tracked {
-            element.track_focus(&self.focus.clone().tab_stop(true))
+        let element = if track {
+            let stop = self.state.borrow().tab_stop;
+            element.track_focus(&self.focus.clone().tab_stop(stop))
         } else {
             element
         };
