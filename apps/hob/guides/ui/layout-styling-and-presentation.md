@@ -171,9 +171,30 @@ runtime `<layer>` coordinates while keeping static presentation in classes.
 
 ## Scrolling
 
-`<scroll>` is the scrolling container: its content scrolls vertically with the
-wheel or trackpad, and a scrollbar shows while the content is taller than the
-view. The scrollbar takes a 10-point gutter on the right (UI-scaled) only then;
+An element with `overflow-y-auto` scrolls what is in it, as in a browser. In a column it
+takes the height that is left:
+
+```elixir
+<div class="flex flex-col h-full">
+  <text>Tasks</text>
+  <div class="flex flex-col flex-1 gap-1 overflow-y-auto">
+    <div :for={task <- @tasks} id={task.id}>{task.title}</div>
+  </div>
+</div>
+```
+
+- `overflow-x-auto` scrolls sideways, and `overflow-auto` both ways. `-scroll` is the same as
+  `-auto`. hob has no scrollbar for sideways.
+- It works on a `div`, `button`, `span`, `list` and `item`. On a control it does nothing, and the compiler
+  says so: a `UI.virtual_list` scrolls by itself, and in a dialog the element goes inside.
+- **It keeps its position without an `id`,** also when something before it comes or goes. Two from the same place
+  of a template need an `id` each, or an element with one around them. The log asks for it.
+- A row with a height gives way when there is no room, as in a browser. `shrink-0` keeps it.
+- One in the other: the wheel moves the inner one until it is at its end.
+
+`<scroll>` is the element to use when the app steers the scrolling or hears of it: it has
+`on_scroll`, `scroll_request`, `scroll_to`, `scroll_top` and `scrollbar`. Its content scrolls
+vertically, and a scrollbar shows while the content is taller than the view. The scrollbar takes a 10-point gutter on the right (UI-scaled) only then;
 dragging its thumb scrolls, and a press above or below the thumb pages.
 `scrollbar={false}` leaves it out.
 
@@ -295,9 +316,7 @@ Supported groups include:
 `<list>` and `<item>` carry no hidden flex, gap, or padding policy; declare
 layout explicitly with classes. `<span>` is likewise a neutral container.
 
-Use the semantic `<scroll>` element for scrolling. An overflow utility is not
-accepted as a substitute because GPUI scrolling requires native scroll state and
-behavior. Unsupported variants and CSS expressions, such as `disabled:*`,
+Unsupported variants and CSS expressions, such as `disabled:*`,
 `mx-auto`, or `w-[calc(...)]`, are not silently reinterpreted. A class that hob
 doesn't know and that stands in a template is a warning of the compiler, which
 says what hob has in its place, if there is something. One that is only known

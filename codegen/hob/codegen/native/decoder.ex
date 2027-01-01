@@ -239,6 +239,16 @@ defmodule Hob.Codegen.Native.Decoder do
     end
   end
 
+  # Where an element that scrolls was written. 0 is nowhere.
+  @spec place_attr(term()) :: R.nif_result(R.u32())
+  defrust place_attr(term) do
+    case component_attr(term, Atoms.__place__()) do
+      {:ok, {:some, value}} -> {:ok, decode_as!(value, R.u32())}
+      {:ok, nil} -> {:ok, 0}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
   @spec component_positive_number_attr(term(), atom()) ::
           R.nif_result(R.option(R.f64()))
   defrust component_positive_number_attr(term, attr) do

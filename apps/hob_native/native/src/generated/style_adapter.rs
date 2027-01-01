@@ -23,6 +23,8 @@ pub(crate) fn style_to_core(wire: StyleAttrs) -> hob_core::Style {
     style.flex_grow = wire.flex_grow;
     style.flex_shrink = wire.flex_shrink;
     style.overflow = wire.overflow;
+    style.overflow_x = wire.overflow_x;
+    style.overflow_y = wire.overflow_y;
     style.white_space = wire.white_space;
     style.text_overflow = wire.text_overflow;
     style.text_align = wire.text_align;

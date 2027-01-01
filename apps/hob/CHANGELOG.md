@@ -83,6 +83,15 @@
   always took its place. (#83)
 - A tag of HTML that hob doesn't have is refused with what to write in its place (`<p>`, `<h1>`, `<input>`,
   `<a>`, `<form>` and others), and with the tags there are. (#83)
+- `overflow-y-auto`, `overflow-x-auto`, `overflow-auto` and those with `-scroll` make an element scroll, as in a
+  browser. Without an `id` it keeps its position, also when something before it comes or goes, and so does a
+  `<scroll>`, which went back to the top. `overflow-x-hidden` and `overflow-y-hidden` cut off one way. (#83)
+- Of two scrolling elements, one in the other, the wheel moves the inner one until it is at its end. It moved
+  both at once.
+- `underline`, `line-through`, `no-underline`, `italic` and `not-italic`, and the first three in a state too:
+  `hover:underline`. (#83)
+- A component that `Hob.UI` doesn't have, as `<Hob.UI.row>` or `<UI.Button>`, is a compile error that says what to
+  write. Elixir only warned, and the window raised. (#83)
 - A class that stands in a template and that hob doesn't know is a warning of the compiler, at its line:
   `hob has no class space-y-2: the parent sets the space between its children, with class="flex gap-2"`. Each text in a
   list or a condition is looked at, on lowercase tags and controls. On your own component `class` may be

@@ -217,6 +217,7 @@ pub(crate) fn render(
     .aria_label(node.label.unwrap_or_else(|| "Items".to_string()))
     .child(clicks.observer())
     .children(observer)
+    .on_scroll(crate::element::scroll::keep_wheel(&scroll_handle))
     .track_focus(&focus_handle.tab_stop(true))
     .on_key_down(move |event, window, cx| {
         // A control in an item keeps its keys.

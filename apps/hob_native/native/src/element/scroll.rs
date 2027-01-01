@@ -1,4 +1,4 @@
-//! `<scroll>` containers: the offset they keep between frames, the offset the view asks
+//! Containers that scroll, `<scroll>` and those with a class as `overflow-y-auto`: the offset they keep between frames, the offset the view asks
 //! for (`scroll_request` with `scroll_top` or `scroll_to`), throttled `phx-scroll`
 //! reports, and the scrollbar, which `UI.data_table` and `UI.virtual_list` draw too when
 //! asked to (`collection_scrollbar`).
@@ -82,6 +82,99 @@ pub(crate) fn state(id: &str, window: &mut gpui::Window) -> SharedScroll {
             (state.clone(), state)
         })
     })
+}
+
+/// What makes a container scroll, besides what is drawn over its content (`overlay`).
+#[derive(Clone)]
+pub(crate) struct Scrolling {
+    pub(crate) handle: gpui::ScrollHandle,
+    pub(crate) scroll_x: bool,
+    pub(crate) scroll_y: bool,
+}
+
+impl Scrolling {
+    /// Whether the turn of the wheel that gpui has just added moved the content. It is added
+    /// past the ends too, and cut off in the next frame.
+    fn moved(&self, turn: gpui::Point<gpui::Pixels>) -> bool {
+        let (offset, max) = (self.handle.offset(), self.handle.max_offset());
+        let within = |offset: gpui::Pixels, max: gpui::Pixels| offset.clamp(-max, gpui::px(0.));
+        let sideways = if self.scroll_y || turn.x != gpui::px(0.) {
+            turn.x
+        } else {
+            turn.y
+        };
+        (self.scroll_y && within(offset.y, max.y) != within(offset.y - turn.y, max.y))
+            || (self.scroll_x && within(offset.x, max.x) != within(offset.x - sideways, max.x))
+    }
+
+    /// A scroll container is a node of its own for a screen reader, unless the template gives it
+    /// another role. AccessKit's pinned macOS adapter (accesskit_macos 0.26.3) maps
+    /// `Role::ScrollView` to `AXUnknown`, which VoiceOver skips, so macOS gets `Role::Group`.
+    pub(crate) fn apply(
+        self,
+        element: gpui::Stateful<gpui::Div>,
+        without_role: bool,
+    ) -> gpui::Stateful<gpui::Div> {
+        use gpui::{InteractiveElement, StatefulInteractiveElement};
+
+        let mut element = element;
+        if self.scroll_x {
+            element = element.overflow_x_scroll();
+        }
+        if self.scroll_y {
+            element = element.overflow_y_scroll();
+        }
+        let scrolled = self.clone();
+        let element = element
+            .track_scroll(&self.handle)
+            .on_scroll(move |event, window, cx| {
+                // As in a browser, one in another keeps the wheel until it is at its end.
+                if scrolled.moved(event.delta.pixel_delta(window.line_height())) {
+                    cx.stop_propagation();
+                }
+            });
+        if !without_role {
+            return element;
+        }
+        element.role(if cfg!(target_os = "macos") {
+            gpui::Role::Group
+        } else {
+            gpui::Role::ScrollView
+        })
+    }
+}
+
+/// For a collection whose rows scroll by `rows`: what is around it gets the wheel only when they are at
+/// their end.
+#[cfg(feature = "components")]
+pub(crate) fn keep_wheel(
+    rows: &gpui::UniformListScrollHandle,
+) -> impl Fn(&gpui::ScrollEvent, &mut gpui::Window, &mut gpui::App) + 'static {
+    let rows = Scrolling {
+        handle: rows.0.borrow().base_handle.clone(),
+        scroll_x: false,
+        scroll_y: true,
+    };
+    move |event, window, cx| {
+        if rows.moved(event.delta.pixel_delta(window.line_height())) {
+            cx.stop_propagation();
+        }
+    }
+}
+
+/// The same for a list whose rows have heights of their own. It stops at its ends at once, so what
+/// counts is where it was before.
+#[cfg(feature = "components")]
+pub(crate) fn keep_list_wheel(
+    list: gpui::ListState,
+) -> impl Fn(&gpui::ScrollEvent, &mut gpui::Window, &mut gpui::App) + 'static {
+    let last = Cell::new(list.scroll_px_offset_for_scrollbar().y);
+    move |_event, _window, cx| {
+        let now = list.scroll_px_offset_for_scrollbar().y;
+        if last.replace(now) != now {
+            cx.stop_propagation();
+        }
+    }
 }
 
 /// Applies a new `scroll_request`: scroll to `scroll_to` (`"top"`, `"bottom"` or the id

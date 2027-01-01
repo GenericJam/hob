@@ -3,13 +3,20 @@ defmodule Hob.Element do
   Serializable element tree produced by `Hob.View` modules.
   """
 
+  alias Hob.Element.Places
   alias Hob.ShownText
 
   @type primitive :: String.t() | number() | atom()
   @type child :: t() | primitive()
-  @type t :: %__MODULE__{type: atom(), attrs: keyword(), children: [child()]}
+  @type t :: %__MODULE__{
+          type: atom(),
+          attrs: keyword(),
+          children: [child()],
+          place: Places.place() | nil
+        }
 
-  defstruct [:type, attrs: [], children: []]
+  # `place` is where in the templates an element that scrolls was written (`Hob.Element.Places`).
+  defstruct [:type, :place, attrs: [], children: []]
 
   @identified_tags MapSet.new(Hob.Schema.identified_tags())
   @item_drop_events [:"phx-item-drag-over", :"phx-item-drop"]
@@ -37,7 +44,7 @@ defmodule Hob.Element do
   @spec to_payload(t() | child()) :: map() | String.t()
   def to_payload(%__MODULE__{} = element) do
     validate_component_ids!(element)
-    payload(element)
+    element |> Places.number() |> payload(nil)
   end
 
   def to_payload(text) when is_binary(text), do: ShownText.new(text)
@@ -49,7 +56,8 @@ defmodule Hob.Element do
             "anything else into text, as with to_string/1; it is #{Hob.ValueKind.name(value)}"
   end
 
-  defp payload(%__MODULE__{} = element) do
+  # `scope` is the ID of the nearest element around it that has one.
+  defp payload(%__MODULE__{} = element, scope) do
     element = %{element | attrs: Hob.Schema.text_ids(element.attrs)}
     :ok = Hob.Schema.validate_primitive_attrs!(element.attrs, element.type)
 
@@ -62,16 +70,19 @@ defmodule Hob.Element do
       |> refuse_unreadable_names!(element.type)
       |> attrs_to_payload()
       |> put_extension_version(element.type)
+      |> Places.put(element, scope)
+
+    scope = attrs[:id] || scope
 
     %{
       type: element.type,
       attrs: attrs,
       # `nil` is nothing, as in HEEx: `{@note && @note.title}`.
-      children: for(child <- element.children, child != nil, do: payload(child))
+      children: for(child <- element.children, child != nil, do: payload(child, scope))
     }
   end
 
-  defp payload(value), do: to_payload(value)
+  defp payload(value, _scope), do: to_payload(value)
 
   # `Hob.Window.Tree` has named them by now. A `Hob.View` would get a click it can't read.
   defp refuse_tags!(%__MODULE__{type: type, attrs: attrs} = element) do

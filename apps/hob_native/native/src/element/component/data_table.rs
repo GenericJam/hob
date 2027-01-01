@@ -343,6 +343,7 @@ pub(crate) fn render(
         .aria_column_count(columns.len())
         .child(clicks.observer())
         .children(observer)
+        .on_scroll(crate::element::scroll::keep_wheel(&vertical_scroll))
         .track_focus(&focus_handle.tab_stop(true))
         .on_key_down(move |event, window, cx| {
             // A control in a row keeps its keys.

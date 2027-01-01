@@ -162,6 +162,19 @@ defmodule Hob.Schema do
       type: :atom_string,
       render: {:enum_methods, [{"hidden", :overflow_hidden}]}
     },
+    # `:scroll` of these three is the container's (`element::render_container_primitive`).
+    %Style{
+      name: :overflow_x,
+      field: :overflow_x,
+      type: :atom_string,
+      render: {:enum_methods, [{"hidden", :overflow_x_hidden}]}
+    },
+    %Style{
+      name: :overflow_y,
+      field: :overflow_y,
+      type: :atom_string,
+      render: {:enum_methods, [{"hidden", :overflow_y_hidden}]}
+    },
     %Style{
       name: :white_space,
       field: :white_space,

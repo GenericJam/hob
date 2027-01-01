@@ -287,6 +287,7 @@ pub(crate) fn render(
         .role(Role::List)
         .aria_label(node.label.unwrap_or_else(|| "Items".to_string()))
         .children(observer)
+        .on_scroll(crate::element::scroll::keep_list_wheel(list_state.clone()))
         .child(list(list_state, processor).size_full())
         .into_any_element()
 }

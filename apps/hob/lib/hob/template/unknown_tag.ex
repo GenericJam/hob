@@ -46,6 +46,36 @@ defmodule Hob.Template.UnknownTag do
              }
            )
 
+  @column ~s(write <div class="flex flex-col">)
+  @menus "a window's menus are what menus/1 returns, and one to open is <.dropdown_menu> of Hob.UI.Overlay"
+
+  # What people take for a tag or a control of hob, from other toolkits. Most of them are from answers of
+  # models that had read nothing about hob.
+  @invented Map.merge(
+              Map.new(~w(column stack vstack), &{&1, @column}),
+              Map.merge(
+                Map.new(~w(menu menubar menu_bar menu_item menu_separator), &{&1, @menus}),
+                %{
+                  "row" => ~s(write <div class="flex">),
+                  "hstack" => ~s(write <div class="flex">),
+                  "box" => "write <div>",
+                  "container" => "write <div>",
+                  "view" => "write <div>",
+                  "text" => "write <text>",
+                  "heading" => ~s(write <text class="text-2xl font-bold">),
+                  "text_field" => "write <.input> of Hob.UI",
+                  "text_input" => "write <.input> of Hob.UI",
+                  "spacer" => ~s(write <div class="flex-1" />),
+                  "scroll_view" => ~s(write <div class="overflow-y-auto">),
+                  "separator" => "write <.separator> of Hob.UI",
+                  "divider" => "write <.separator> of Hob.UI",
+                  "modal" => "write <.dialog> of Hob.UI.Overlay",
+                  "image" => "write <img raster={...}>",
+                  "for" => "write :for={item <- ...} on the element that repeats"
+                }
+              )
+            )
+
   # Tags of HTML that nothing stands for. A tag of hob with a name like theirs isn't what was meant.
   @nothing ~w(
     abbr address area audio base bdi bdo blockquote caption cite col colgroup data datalist dd dfn
@@ -62,16 +92,21 @@ defmodule Hob.Template.UnknownTag do
   end
 
   defp hint(name, known, drawn_by) do
-    case @instead do
-      %{^name => {text, events}} ->
-        ": #{text}#{Enum.map_join(events, " and ", &Events.written(&1, drawn_by))}."
+    nearest = if name not in @nothing, do: Hob.Nearest.find(name, known)
 
-      %{^name => text} ->
-        ": #{text}."
+    cond do
+      instead = instead(name, drawn_by) -> ": #{instead}."
+      nearest -> "; did you mean <#{nearest}>?"
+      true -> "."
+    end
+  end
 
-      _another ->
-        nearest = if name not in @nothing, do: Hob.Nearest.find(name, known)
-        if nearest, do: "; did you mean <#{nearest}>?", else: "."
+  @doc "What to write in place of a tag or a component that hob doesn't have, if that is known."
+  @spec instead(String.t(), Events.drawn_by()) :: String.t() | nil
+  def instead(name, drawn_by) do
+    case @instead[name] || @invented[name] do
+      {text, events} -> text <> Enum.map_join(events, " and ", &Events.written(&1, drawn_by))
+      text -> text
     end
   end
 end

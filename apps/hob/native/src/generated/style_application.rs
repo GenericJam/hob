@@ -181,6 +181,18 @@ pub fn apply(element: gpui::Div, style: Style) -> gpui::Div {
         }
         _ => {}
     };
+    match style.overflow_x.as_deref() {
+        Some("hidden") => {
+            element = element.overflow_x_hidden();
+        }
+        _ => {}
+    };
+    match style.overflow_y.as_deref() {
+        Some("hidden") => {
+            element = element.overflow_y_hidden();
+        }
+        _ => {}
+    };
     match style.white_space.as_deref() {
         Some("normal") => {
             element = element.whitespace_normal();

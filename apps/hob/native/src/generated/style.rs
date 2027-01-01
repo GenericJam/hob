@@ -27,6 +27,8 @@ pub struct Style {
     pub flex_grow: Option<f32>,
     pub flex_shrink: Option<f32>,
     pub overflow: Option<String>,
+    pub overflow_x: Option<String>,
+    pub overflow_y: Option<String>,
     pub white_space: Option<String>,
     pub text_overflow: Option<String>,
     pub text_align: Option<String>,

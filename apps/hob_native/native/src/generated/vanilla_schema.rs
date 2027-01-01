@@ -218,6 +218,14 @@ pub(crate) fn component_number_attr<'a>(
     }
 }
 #[cfg(feature = "real-gpui")]
+pub(crate) fn place_attr<'a>(term: Term<'a>) -> NifResult<u32> {
+    match component_attr(term, atoms::__place__()) {
+        Ok(Some(value)) => Ok(value.decode::<u32>()?),
+        Ok(None) => Ok(0),
+        Err(reason) => Err(reason),
+    }
+}
+#[cfg(feature = "real-gpui")]
 pub(crate) fn component_positive_number_attr<'a>(
     term: Term<'a>,
     attr: Atom,
@@ -396,6 +404,7 @@ pub(crate) struct ContainerNode {
     pub(crate) tag: GeneratedElementTag,
     pub(crate) style: StyleAttrs,
     pub(crate) id: Option<String>,
+    pub(crate) place: u32,
     pub(crate) accessibility: AccessibilitySemantics,
     pub(crate) children: Vec<ElementNode>,
     pub(crate) click: Option<String>,
@@ -652,6 +661,7 @@ pub(crate) fn decode_container_node<'a>(
             tag: element_tag,
             style: decode_style(term)?,
             id: non_empty_string_attr(term, atoms::id()),
+            place: place_attr(term)?,
             accessibility: decode_accessibility(term)?,
             children: decode_children(term)?,
             click: string_attr(term, atoms::phx_click()),
@@ -989,6 +999,8 @@ pub(crate) struct StyleAttrs {
     pub(crate) flex_grow: Option<f32>,
     pub(crate) flex_shrink: Option<f32>,
     pub(crate) overflow: Option<String>,
+    pub(crate) overflow_x: Option<String>,
+    pub(crate) overflow_y: Option<String>,
     pub(crate) white_space: Option<String>,
     pub(crate) text_overflow: Option<String>,
     pub(crate) text_align: Option<String>,
@@ -1167,6 +1179,18 @@ pub(crate) fn apply_generated_style_attr<'a>(
             let value = atom_string(term);
             let valid = value.is_some();
             attrs.overflow = value;
+            valid
+        }
+        value if value == atoms::overflow_x() => {
+            let value = atom_string(term);
+            let valid = value.is_some();
+            attrs.overflow_x = value;
+            valid
+        }
+        value if value == atoms::overflow_y() => {
+            let value = atom_string(term);
+            let valid = value.is_some();
+            attrs.overflow_y = value;
             valid
         }
         value if value == atoms::white_space() => {
@@ -1617,6 +1641,18 @@ pub(crate) fn apply_generated_render_styles(
     match style.overflow.as_deref() {
         Some("hidden") => {
             element = element.overflow_hidden();
+        }
+        _ => {}
+    };
+    match style.overflow_x.as_deref() {
+        Some("hidden") => {
+            element = element.overflow_x_hidden();
+        }
+        _ => {}
+    };
+    match style.overflow_y.as_deref() {
+        Some("hidden") => {
+            element = element.overflow_y_hidden();
         }
         _ => {}
     };
