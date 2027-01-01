@@ -49,7 +49,7 @@ defmodule Hob.Window.Options do
   end
 
   defp shown_title(%{title: title} = options) when is_binary(title),
-    do: %{options | title: String.replace_invalid(title)}
+    do: %{options | title: Hob.ShownText.new(title)}
 
   defp shown_title(options), do: options
 

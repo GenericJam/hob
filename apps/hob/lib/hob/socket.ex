@@ -221,8 +221,7 @@ defmodule Hob.Socket do
       raise ArgumentError, "expected a text to announce that isn't empty"
     end
 
-    # As a text on the screen: what can't be shown becomes a sign that can.
-    request(socket, {:announce, Hob.Element.to_payload(text), politeness})
+    request(socket, {:announce, Hob.ShownText.new(text), politeness})
   end
 
   @doc "Asks for the window with this name or ID, or `:self`, to be focused."

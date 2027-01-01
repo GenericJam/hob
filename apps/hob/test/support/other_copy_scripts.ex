@@ -35,13 +35,34 @@ defmodule Hob.TestSupport.OtherCopy.Scripts do
     say(Storage.migrate(TestRepo, migrations_path: migrations))
   end
 
-  @doc "Goes back to the copy at the word go, as the older version of the app."
-  @spec restore(String.t()) :: :ok
-  def restore(migrations) do
+  @doc "Goes back to the copy, as the older version of the app. Stops for good before it moves `file`."
+  @spec restore(String.t(), String.t()) :: :ok
+  def restore(migrations, file) do
     {:error, problem} = Storage.migrate(TestRepo, migrations_path: migrations)
-    say(:ready)
-    wait()
+    stop_before_moving(file)
     say(Storage.solve(TestRepo, problem, :restore, migrations_path: migrations))
+  end
+
+  # `File.rename/2` asks the process with this name. From now on that is one that passes everything
+  # on to it, but for this file.
+  defp stop_before_moving(file) do
+    files = Process.whereis(:file_server_2)
+    Process.unregister(:file_server_2)
+    Process.register(spawn(fn -> pass_on(files, file) end), :file_server_2)
+  end
+
+  defp pass_on(files, file) do
+    receive do
+      {:"$gen_call", _from, {:rename, from, _to}} = request ->
+        if IO.chardata_to_string(from) == file,
+          do: say({:stopped_before, file}),
+          else: send(files, request)
+
+      request ->
+        send(files, request)
+    end
+
+    pass_on(files, file)
   end
 
   @doc "Stays between the update and the start of the repo until it is killed."

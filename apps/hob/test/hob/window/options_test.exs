@@ -36,6 +36,7 @@ defmodule Hob.Window.OptionsTest do
 
   test "a title may have a file's name in it, whatever bytes that has" do
     assert Options.new!(title: <<"caf", 233, ".jpg">>).title == "caf\uFFFD.jpg"
+    assert Options.new!(title: <<"a", 0, "b">>).title == "a\uFFFDb"
   end
 
   defmodule Odd do

@@ -89,6 +89,11 @@ defmodule Hob.SocketTest do
     end
   end
 
+  test "what can't be read aloud in an announcement is replaced, as in a shown text" do
+    socket = Socket.announce(Socket.new(Scripted), <<"caf", 233, 0, "!">>)
+    assert {[{:announce, "caf\uFFFD\uFFFD!", :polite}], _socket} = Socket.take_requests(socket)
+  end
+
   test "a dialog or an announcement that can't be is refused where it is asked for" do
     socket = Socket.new(Scripted)
 
