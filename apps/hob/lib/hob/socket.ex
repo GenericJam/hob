@@ -196,6 +196,9 @@ defmodule Hob.Socket do
   `{:save_file, tag, answer}`, as for `open_files/3`, with one path in the list. The system has asked
   already whether to replace a file that is there. Nothing is written: that is for the app.
 
+  If your app adds an ending to the name itself, it has to look whether that file is there: the system
+  asked about the name it gave you.
+
   Options: `:name`, the name it suggests, and `:types` and `:start` as for `open_files/3`. The first
   ending is the one a name gets that is typed without one, where the system does that.
   """

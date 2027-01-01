@@ -485,19 +485,6 @@ impl MacPlatform {
         }
     }
 
-    // HOB PATCH: what `prompt_for_new_path` does about macOS Sequoia, which can make `a.sql.s` of
-    // `a.sql`.
-    fn without_doubled_ending(mut path: PathBuf) -> PathBuf {
-        let doubled = path.file_name().is_some_and(|name| {
-            let chunks = name.as_bytes().split(|&b| b == b'.').collect::<Vec<_>>();
-            matches!(chunks.as_slice(), [_, second, third] if second.starts_with(third))
-        });
-        if doubled && Self::os_version() >= Version::new(15, 0, 0) {
-            path.set_extension("");
-        }
-        path
-    }
-
     fn os_version() -> Version {
         let version = NSProcessInfo::processInfo().operatingSystemVersion();
         Version::new(
@@ -965,13 +952,13 @@ impl Platform for MacPlatform {
                             .filter_map(|url| url.to_file_path())
                             .collect::<Vec<_>>();
                         let missing = urls.len() - paths.len();
-                        _ = done_tx.send(if missing > 0 || paths.is_empty() {
+                        _ = done_tx.send(if urls.is_empty() {
+                            Err(anyhow!("the dialog gave no file"))
+                        } else if missing > 0 {
                             Err(anyhow!(
                                 "{missing} of {} chosen files have no path on this computer",
                                 urls.len()
                             ))
-                        } else if open.is_none() {
-                            Ok(Some(paths.into_iter().map(Self::without_doubled_ending).collect()))
                         } else {
                             Ok(Some(paths))
                         });
@@ -1091,31 +1078,9 @@ impl Platform for MacPlatform {
                                 .URL()
                                 .filter(|url| url.isFileURL())
                                 .and_then(|url| url.to_file_path())
-                                .map(|mut path| {
-                                    let Some(filename) = path.file_name() else {
-                                        return path;
-                                    };
-                                    let chunks = filename
-                                        .as_bytes()
-                                        .split(|&b| b == b'.')
-                                        .collect::<Vec<_>>();
-
-                                    // https://github.com/zed-industries/zed/issues/16969
-                                    // Workaround a bug in macOS Sequoia that adds an extra file-extension
-                                    // sometimes. e.g. `a.sql` becomes `a.sql.s` or `a.txtx` becomes `a.txtx.txt`
-                                    //
-                                    // This is conditional on OS version because I'd like to get rid of it, so that
-                                    // you can manually create a file called `a.sql.s`. That said it seems better
-                                    // to break that use-case than breaking `a.sql`.
-                                    if let &[_, second, third] = chunks.as_slice()
-                                        && second.starts_with(third)
-                                        && Self::os_version() >= Version::new(15, 0, 0)
-                                    {
-                                        path.set_extension("");
-                                    }
-
-                                    path
-                                })
+                                // HOB PATCH: as the panel gives it. Upstream cuts `report.10.1` to
+                                // `report.10`, for a fault of an early macOS 15
+                                // (https://github.com/zed-industries/zed/issues/16969).
                         } else {
                             None
                         };
