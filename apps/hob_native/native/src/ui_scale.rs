@@ -76,6 +76,28 @@ pub(crate) fn points(value: f32) -> f32 {
     value * DECODING.get()
 }
 
+/// The largest text, in window points, so with the UI scale in it. A display has up to 4 pixels for a
+/// point; over 16,384 pixels a glyph has no place on the graphics card, and over some 30,000 the
+/// rasterizer counts wrong and panics.
+#[cfg(feature = "real-gpui")]
+pub(crate) const LARGEST_TEXT: f32 = 2000.0;
+
+/// A text's size in window points, the scale in it. What is larger is drawn at the limit, which is
+/// said once.
+#[cfg(feature = "real-gpui")]
+pub(crate) fn text_size(points: f32) -> f32 {
+    static SAID: std::sync::Once = std::sync::Once::new();
+
+    if points > LARGEST_TEXT {
+        SAID.call_once(|| {
+            eprintln!(
+                "hob: a text of {points} points, with the UI scale, is drawn at {LARGEST_TEXT}, the largest there is"
+            );
+        });
+    }
+    points.min(LARGEST_TEXT)
+}
+
 /// A rectangle on screen in one platform's units, y growing downwards.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Rect {

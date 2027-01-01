@@ -35,7 +35,8 @@ pub(crate) use hob_core::theme::StyleColor;
 #[cfg(feature = "real-gpui")]
 pub(crate) use hob_core::word::Word;
 pub(crate) use state_style::{
-    color_value, group_value, states_value, word_value, InteractionProbe, StateStyles,
+    color_value, group_value, states_value, text_size_value, word_value, InteractionProbe,
+    StateStyles,
 };
 
 #[cfg(feature = "real-gpui")]
@@ -1931,20 +1932,49 @@ pub(crate) fn render_container_primitive(
     let probed = keyboard_control || group.is_some() || states != StateStyles::default();
     element = state_style::apply_states(element, group, &states, keyboard_control, context.cx);
     let mut probe = InteractionProbe::default();
+    let registered_focus = |id: &String, fresh: gpui::FocusHandle| {
+        runtime
+            .focus_handles
+            .lock()
+            .map(|mut handles| {
+                handles
+                    .entry((window_id, id.clone()))
+                    .or_insert(fresh.clone())
+                    .clone()
+            })
+            .unwrap_or(fresh)
+    };
+    let keyboard_stop = scroll_state.as_ref().map(|state| {
+        let fresh = scroll::focus(state, context.cx);
+        let focus = match &stable_id {
+            Some(id) => registered_focus(id, fresh),
+            None => fresh,
+        };
+        let scrolling = scroll::Scrolling {
+            handle: state.borrow().handle.clone(),
+            scroll_x,
+            scroll_y,
+        };
+        let ring = states.focus_visible.is_none() && !keyboard_control;
+        (
+            scroll::KeyboardStop::new(state.clone(), scrolling, focus.clone(), ring),
+            focus,
+        )
+    });
+    let scroll_stops = keyboard_stop
+        .as_ref()
+        .is_some_and(|(stop, _focus)| stop.takes_focus(context.window));
     if let Some(refinement) = &states.focus_within {
-        let registered = stable_id.as_ref().filter(|_| focus_contract).map(|id| {
-            let fresh = context.cx.focus_handle();
-            runtime
-                .focus_handles
-                .lock()
-                .map(|mut handles| {
-                    handles
-                        .entry((window_id, id.clone()))
-                        .or_insert(fresh.clone())
-                        .clone()
-                })
-                .unwrap_or(fresh)
-        });
+        let registered = if focus_contract {
+            stable_id
+                .as_ref()
+                .map(|id| registered_focus(id, context.cx.focus_handle()))
+        } else {
+            keyboard_stop
+                .as_ref()
+                .filter(|_| scroll_stops)
+                .map(|(_stop, focus)| focus.clone())
+        };
         let key = stable_id.clone().unwrap_or_else(|| anonymous_id.clone());
         let tracked = registered.is_none();
         let (styled, handle) = state_style::apply_focus_within(
@@ -2020,7 +2050,11 @@ pub(crate) fn render_container_primitive(
             ),
             (pointer.is_some(), "pointer"),
             (
-                focus_request > 0 || focus.is_some() || blur.is_some() || keyboard_control,
+                focus_request > 0
+                    || focus.is_some()
+                    || blur.is_some()
+                    || keyboard_control
+                    || scroll_stops,
                 "focus",
             ),
             (scroll_id.is_some(), "scroll"),
@@ -2098,6 +2132,10 @@ pub(crate) fn render_container_primitive(
         element = element.child(content.before());
         children_before += 1;
     }
+    if let Some((stop, _focus)) = &keyboard_stop {
+        element = element.child(stop.before());
+        children_before += 1;
+    }
     if let Some(in_flow) = in_flow {
         *in_flow.borrow_mut() = children
             .iter()
@@ -2110,6 +2148,9 @@ pub(crate) fn render_container_primitive(
         element = element.child(child.render(context));
     }
     context.extents = extents;
+    if let Some((stop, _focus)) = &keyboard_stop {
+        element = element.child(stop.after());
+    }
     if let Some(content) = &covered {
         element = element.child(content.after());
     }
@@ -2188,6 +2229,10 @@ pub(crate) fn render_container_primitive(
         if let Some(radio) = radio.filter(|_| keyboard_control) {
             element = radio.arrow_keys(element, runtime.clone(), window_id);
         }
+    }
+
+    if let Some((stop, _focus)) = keyboard_stop {
+        element = stop.apply(element, scroll_stops && !focus_contract, runtime.ui_scale());
     }
 
     // Last, over the children: the pointer watcher and the tooltip it shows.

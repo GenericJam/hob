@@ -4,6 +4,9 @@
 
 ### Added
 
+- What scrolls, `<scroll>` or an element with `overflow-y-auto`, can be scrolled with the keyboard: arrows, Page Up
+  and Down, Home, End, and Space once it has the focus. Tab stops at it if it has more than it shows and nothing in it
+  takes the focus. (#140)
 - `Hob.Native.GPUI` draws an app light or dark as the system is, from its first picture, and looks up the
   named colours of `Hob.Theme` as it draws. The title bar the system draws goes with it, on Windows also
   against the system's mode and at once. (GenericJam/hob#109)

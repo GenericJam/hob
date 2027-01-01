@@ -196,6 +196,9 @@ takes the height that is left:
 - In development the log of a `Hob.Window` says once if what is in the window is larger than it and nothing
   scrolls: by how much, and which element to give `overflow-y-auto`.
 - One in the other: the wheel moves the inner one until it is at its end.
+- **It answers the keyboard too:** the arrows, Page Up and Down, Home and End, unless what has the focus in it uses
+  them itself. If Tab stops at nothing in it, it is a stop of its own, and Space scrolls it then. The focus
+  ring is the one of `focus-visible:`, if it has a style for that.
 - A wheel that turns up and down doesn't move what only scrolls sideways: the page around it goes on. Shift and
   the wheel do, or a touchpad.
 
@@ -297,7 +300,8 @@ Supported groups include:
   form, such as `bg-[#abc]`, `text-[#abcd]`, and `border-[#101828]`; arbitrary
   colors also accept percentage alpha modifiers;
 - typography, weight, line height, alignment, whitespace, ellipsis/truncation,
-  and opacity, including safe arbitrary pixel and numeric values;
+  and opacity, including safe arbitrary pixel and numeric values. The largest text is 2,000 points, with the UI
+  scale counted in; what is larger is drawn at that size;
 - padding, margin, and gaps (`gap-*`, and `gap-x-*` / `gap-y-*` for the column
   or row gap alone) using Tailwind's numeric spacing convention where one unit
   is four pixels, including decimal values such as `gap-1.5`, or arbitrary
