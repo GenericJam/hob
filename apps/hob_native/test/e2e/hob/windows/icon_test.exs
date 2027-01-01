@@ -44,7 +44,7 @@ defmodule Hob.Windows.IconE2ETest do
     @impl Hob.Window
     def render(assigns) do
       ~HOB"""
-      <div id="page" class="flex w-full h-full gap-2 p-2">
+      <div id="page" class="flex items-start w-full h-full gap-2 p-2">
         <.button :for={{id, variant, off?} <- buttons()} id={id} variant={variant} disabled={off?} size="icon" label={id} icon={bar()} on_click={:a} />
         <.tabs id="tabs" value="a" options={[%{label: ".", value: "a", icon: bar()}]} on_change={:a} />
       </div>
