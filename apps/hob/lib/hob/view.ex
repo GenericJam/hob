@@ -19,7 +19,7 @@ defmodule Hob.View do
           | {:open_window, Hob.WindowSpec.t(), map()}
           | {:close_window, Hob.WindowSpec.key() | pos_integer(), map()}
 
-  @callback render(map()) :: Element.t()
+  @callback render(map()) :: Element.t() | [Element.child()]
   @callback handle_event(String.t(), Hob.Event.payload(), map()) :: callback_result()
   @callback handle_window_event(window_event(), Hob.Event.payload(), map()) ::
               {:noreply, map()} | {:close, map()}

@@ -168,8 +168,16 @@ defmodule Hob.Test.Window do
   def appearance(window), do: Windows.appearance(window.windows).drawn
 
   @doc false
-  @spec text(t() | Hob.Tree.element_node()) :: String.t()
+  @spec text(t() | Hob.Tree.element_node() | [Hob.Tree.element_node() | String.t()]) :: String.t()
   def text(%__MODULE__{} = window), do: window |> tree() |> text()
+
+  def text(roots) when is_list(roots),
+    do:
+      roots
+      |> Hob.Tree.entries()
+      |> Enum.filter(&(&1.depth == 0))
+      |> Enum.map_join(" ", &Shown.said/1)
+
   def text(%{type: _type, attrs: attrs} = tree), do: Shown.text(%{tree | attrs: Map.new(attrs)})
 
   @doc false

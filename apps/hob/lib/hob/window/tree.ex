@@ -31,13 +31,20 @@ defmodule Hob.Window.Tree do
   @native_names Keyword.values(Tag.names())
 
   @doc """
-  Anything but a `Hob.Element` is left alone. Raises for an element the native side can't show, or
+  Several elements, or a text, are put into one (`Hob.Element.around/1`), and that has the attribute
+  `__roots__`: nobody wrote it, so no message should name it. Anything else is left alone. Raises for an element the native side can't show, or
   one that waits for an event that would never come.
   """
   @spec encode(term()) :: term()
   def encode(%Element{} = root),
     do: root |> name_events() |> Element.to_payload() |> colour_borders() |> fill()
 
+  def encode(roots) when is_list(roots) do
+    tree = roots |> Element.around() |> encode()
+    %{tree | attrs: Map.put(tree.attrs, :__roots__, true)}
+  end
+
+  def encode(text) when is_binary(text), do: encode([text])
   def encode(tree), do: tree
 
   defp name_events(%Element{type: type, attrs: attrs, children: children} = element) do

@@ -896,7 +896,7 @@ defmodule Hob.Test do
 
   defp place!(ui, [{name, _value} | _more] = selector, around?) when is_atom(name) do
     entries = ui |> NativeSession.tree() |> Hob.Tree.entries()
-    entry = Hob.Tree.one!(entries, selector)
+    entry = Hob.Tree.one_of!(entries, selector)
     whole!(entry, selector)
 
     case with_id(Enum.reverse(Hob.Tree.to(entries, entry)), around?) do

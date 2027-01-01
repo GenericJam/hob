@@ -49,4 +49,49 @@ defmodule Hob.Test.Native.RootFillsTest do
     assert y >= top and y + button <= top + height
     assert bounds(ui, "row-1").y < top
   end
+
+  defmodule BelowABar do
+    @moduledoc false
+    use Hob.Window
+
+    @impl Hob.Window
+    def render(assigns) do
+      ~HOB"""
+      <div id="bar" class="h-[24px]">File</div>
+      <div id="page" class={["flex flex-col", @class]}>
+        <div id="list" class="flex-1 overflow-y-auto">
+          <div :for={n <- 1..50} id={"row-#{n}"} class="h-[40px]">{n}</div>
+        </div>
+        <div id="foot" class="h-[20px]">Foot</div>
+      </div>
+      <Hob.UI.Overlay.dialog id="ask" title="Sure?" open={@asking} on_change={:asking}>
+        <:content><text>All?</text></:content>
+      </Hob.UI.Overlay.dialog>
+      """
+    end
+
+    @impl Hob.Window
+    def handle_info({:change, name, value}, socket), do: {:noreply, assign(socket, name, value)}
+  end
+
+  test "below another element at the root, one with h-full or flex-1 takes what is left", %{
+    ui: ui
+  } do
+    window = open_window!(ui, BelowABar, %{class: "h-full", asking: false})
+
+    for class <- ["h-full", "flex-1 min-h-0"] do
+      send_view(window, {:change, :class, class})
+      assert {class, bounds(ui, "bar")} == {class, %{x: 0.0, y: 0.0, width: 400.0, height: 24.0}}
+
+      assert {class, bounds(ui, "page")} ==
+               {class, %{x: 0.0, y: 24.0, width: 400.0, height: 276.0}}
+
+      assert bounds(ui, "list").height == 256.0
+      assert bounds(ui, "foot").y == 280.0
+    end
+
+    # The dialog takes no place among them, closed or open.
+    send_view(window, {:change, :asking, true})
+    assert bounds(ui, "page").height == 276.0
+  end
 end

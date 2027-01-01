@@ -37,6 +37,10 @@ defmodule Hob.Window.Overflow do
   defp advice(nil, _way, words, _before),
     do: ~s(Give the element that is too large class="#{words.class}")
 
+  # Nobody wrote the element around several roots, so it can't be given a class.
+  defp advice([%{attrs: %{__roots__: true}}], _way, words, _before),
+    do: ~s(Put everything in render/1 into one <div class="#{words.class}">)
+
   # Nothing scrolls to what is above an element or left of it, so the class alone wouldn't do.
   defp advice([element | around], way, words, before) when before > 0 do
     pushed =
@@ -144,6 +148,7 @@ defmodule Hob.Window.Overflow do
   defp within([%{attrs: %{id: id}, type: type} | _around]) when is_binary(id),
     do: " in <#{type} id=#{inspect(id)}>"
 
+  defp within([%{attrs: %{__roots__: true}}]), do: " of render/1"
   defp within([%{type: type}]), do: " in the outermost <#{type}>"
   defp within([parent | around]), do: " in #{name(parent, around)}"
 

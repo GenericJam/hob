@@ -567,7 +567,7 @@ defmodule Hob.Window.ServerTest do
       Fake.click(id, &Socket.open_window(&1, :dropped_too, Minimal))
       send(pid, :go)
 
-      assert_receive {:hob_fake, :update, ^id, %{tree: "typed"}, 5}
+      assert_receive {:hob_fake, :update, ^id, %{tree: %{children: ["typed"]}}, 5}
       assert_receive {:hob_fake, :open, _id, %{tree: {:minimal, _assigns}}, 0}
       assert Enum.map(Windows.list(windows), & &1.name) == [:main, :kept]
     end
@@ -580,7 +580,7 @@ defmodule Hob.Window.ServerTest do
       Fake.push(id, {:window, :close_request})
       Fake.push(id, {:change, :text, "typed on"})
       send(pid, :go)
-      assert_receive {:hob_fake, :update, ^id, %{tree: "typed on"}, 4}
+      assert_receive {:hob_fake, :update, ^id, %{tree: %{children: ["typed on"]}}, 4}
     end
 
     test "is not what a window closes on", %{windows: windows} do

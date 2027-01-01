@@ -214,6 +214,21 @@ defmodule Hob.Windows do
   end
 
   @typedoc "A window in `:open` of `start_link/1`, as the arguments of `open/5`."
+  @no_such_open "it opens nothing. The first windows are named where the app starts: " <>
+                  "{MyApp.Windows, open: [{:main, MyApp.Main}]}, with `use Hob.Windows` in MyApp.Windows"
+
+  # What to write for the first window, in a message.
+  @first """
+  An app says once who it is, and which windows it opens first:
+
+      defmodule MyApp.Windows do
+        use Hob.Windows, otp_app: :my_app, name: "My App", id: "com.example.my_app"
+      end
+
+      # among the children of MyApp.Application
+      {MyApp.Windows, open: [{:main, MyApp.Main}]}
+  """
+
   @type first_window ::
           {Socket.window_name(), module()}
           | {Socket.window_name(), module(), args :: map()}
@@ -316,7 +331,8 @@ defmodule Hob.Windows do
     :ok
   end
 
-  defp check_native!(nil), do: raise(ArgumentError, "the option :native is required")
+  defp check_native!(nil),
+    do: raise(ArgumentError, "the option :native is required: what draws the windows. " <> @first)
 
   defp check_native!(native) do
     unless is_atom(native) and Code.ensure_loaded?(native) do
@@ -457,6 +473,30 @@ defmodule Hob.Windows do
 
   defp timeout!(option, _other) do
     raise ArgumentError, "the option #{inspect(option)} must be milliseconds or :infinity"
+  end
+
+  @doc false
+  # There is no window without a name and no server to guess. Who writes this looks for how an app opens its
+  # first window. `@deprecated` is what says so while it compiles.
+  @deprecated @no_such_open
+  @spec open(term()) :: no_return()
+  def open(_module), do: not_so!(1)
+
+  @doc false
+  @deprecated @no_such_open
+  @spec open(term(), term()) :: no_return()
+  def open(_module, _opts), do: not_so!(2)
+
+  @spec not_so!(arity()) :: no_return()
+  defp not_so!(arity) do
+    raise ArgumentError,
+          "there is no Hob.Windows.open/#{arity}. " <>
+            @first <>
+            """
+
+            Later, a window opens another with open_window(socket, :details, MyApp.Details, %{id: id}), and
+            any other code with MyApp.Windows.open(:details, MyApp.Details, %{id: id}).
+            """
   end
 
   @doc """

@@ -135,7 +135,7 @@ defmodule Hob.WindowTest do
 
     {:ok, id, pid} = Windows.open(windows, :main, module, %{to: self()})
     Fake.push(id, {:change, :draft, "Milk"})
-    assert_receive {:hob_fake, :update, ^id, %{tree: "Milk"}, _count}
+    assert_receive {:hob_fake, :update, ^id, %{tree: %{children: ["Milk"]}}, _count}
     send(pid, :rest)
     assert_receive {:exported, :written, assigns}
     assert %{draft: "Milk", filter: "all", next_id: 2, status: :new} = assigns

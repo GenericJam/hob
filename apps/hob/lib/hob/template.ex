@@ -34,9 +34,10 @@ defmodule Hob.Template do
   `<template :for={crumb <- crumbs}>` repeats a separator and a button per crumb
   inside one flex row.
 
-  A template whose root carries `:if` or `:for`, or is a `<template>`, returns a
-  list of elements (possibly empty) rather than one element; place it inside a
-  parent element or splice it in with `{...}`.
+  A template may have several elements beside each other at its root, and text. It returns them as a
+  list then, as one whose root carries `:for` or is a `<template>` does. Of a function component they
+  come into the element around it, as if written there. What `render/1` returns is put into one
+  `<div class="flex flex-col">`: one below the other, and in a `Hob.Window` it fills the window.
 
   Each template records, in the module it is compiled in, the `phx-*` events it binds
   by name (`phx-click="save"`, on an element, a component or a slot entry, in a branch
@@ -65,6 +66,8 @@ defmodule Hob.Template do
   # Those that lay out what is in them, and can scroll it.
   @containers ~w(div button span scroll list item)
 
+  @empty "a ~HOB with nothing in it shows nothing. Where that is meant, write an empty <div />"
+
   # The caller's variable `assigns`.
   @assigns Macro.var(:assigns, nil)
 
@@ -90,8 +93,9 @@ defmodule Hob.Template do
     ast =
       case nodes do
         [node] -> compile_root(node, caller)
-        [] -> raise ArgumentError, "Hob templates require one root element"
-        _nodes -> raise ArgumentError, "Hob templates require exactly one root element"
+        [] -> directive_error!(%{line: source_line(meta, caller)}, caller, @empty)
+        # A list also where an `:if` among them gives nothing: what is around them doesn't come and go.
+        nodes -> flat_children(nodes, :nothing, caller)
       end
 
     record_bindings(nodes, caller)

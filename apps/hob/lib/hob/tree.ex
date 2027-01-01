@@ -35,7 +35,7 @@ defmodule Hob.Tree do
 
   @type element_node :: Element.t() | map()
   @type selector :: keyword()
-  @type source :: Test.Window.t() | element_node()
+  @type source :: Test.Window.t() | element_node() | [element_node() | String.t()]
 
   @doc "Returns all nodes in depth-first order."
   @spec walk(element_node()) :: [element_node()]
@@ -96,9 +96,15 @@ defmodule Hob.Tree do
 
   @doc false
   # The one entry of `Hob.Window.Shown` that is meant, with the `:node` it is for.
-  @spec one!(source() | [map()], selector()) :: map()
+  @spec one!(source(), selector()) :: map()
   def one!(source, selector) do
-    entries = if is_list(source), do: source, else: entries(source)
+    source |> entries() |> one_of!(selector)
+  end
+
+  @doc false
+  # The same of `entries/1`.
+  @spec one_of!([map()], selector()) :: map()
+  def one_of!(entries, selector) do
     selector = Selector.check!(selector, entries)
 
     case entries |> Selector.choose(selector) |> Selector.exact(selector) do
@@ -141,15 +147,26 @@ defmodule Hob.Tree do
   @spec entries(source()) :: [map()]
   def entries(%Test.Window{} = window), do: window |> Test.Window.tree() |> entries()
 
-  def entries(%{type: _type} = tree) do
-    [walk(tree), tree |> plain() |> Shown.entries()]
+  def entries(%{type: _type} = tree), do: entries([tree])
+
+  # What a component with several elements at its root returns.
+  def entries([_root | _roots] = roots) do
+    unless Enum.all?(roots, &(is_struct(&1, Element) or match?(%{type: _}, &1) or text?(&1))),
+      do: not_searched!(roots)
+
+    [Enum.flat_map(roots, &walk/1), Enum.flat_map(roots, &(&1 |> plain() |> Shown.entries()))]
     |> Enum.zip()
     |> Enum.with_index(fn {node, entry}, place ->
       Map.merge(entry, %{node: node, place: place})
     end)
   end
 
-  def entries(other) do
+  def entries(other), do: not_searched!(other)
+
+  defp text?(text), do: is_binary(text) or is_number(text)
+
+  @spec not_searched!(term()) :: no_return()
+  defp not_searched!(other) do
     raise ArgumentError,
           "elements are looked for in a window or a tree, not in #{Hob.ValueKind.name(other)}"
   end

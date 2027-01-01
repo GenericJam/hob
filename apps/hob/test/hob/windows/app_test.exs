@@ -259,4 +259,33 @@ defmodule Hob.Windows.AppTest do
       0 -> :ok
     end
   end
+
+  describe "what people write for the first window" do
+    test "Hob.Windows.open/1 and /2 say how it is opened, while compiling and when called" do
+      for arguments <- ["Hob.Main", "Hob.Main, title: 1"] do
+        {error, told} =
+          Code.with_diagnostics(fn ->
+            assert_raise ArgumentError, fn ->
+              Code.eval_string(
+                "defmodule Hob.ZZOpens do\ndef go, do: Hob.Windows.open(#{arguments})\nend"
+              )
+
+              apply(Hob.ZZOpens, :go, [])
+            end
+          end)
+
+        :code.purge(Hob.ZZOpens)
+        :code.delete(Hob.ZZOpens)
+        assert error.message =~ "{MyApp.Windows, open: [{:main, MyApp.Main}]}"
+        assert error.message =~ "use Hob.Windows, otp_app: :my_app"
+        assert Enum.any?(told, &(&1.message =~ "open: [{:main, MyApp.Main}]"))
+      end
+    end
+
+    test "start_link/1 without :native does too" do
+      error = assert_raise ArgumentError, fn -> Hob.Windows.start_link([]) end
+      assert error.message =~ "the option :native is required"
+      assert error.message =~ "{MyApp.Windows, open: [{:main, MyApp.Main}]}"
+    end
+  end
 end

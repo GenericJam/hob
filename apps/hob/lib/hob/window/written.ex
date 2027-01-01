@@ -18,7 +18,7 @@ defmodule Hob.Window.Written do
   @doc "Anything but an encoded element is left alone."
   @spec tree(term()) :: term()
   def tree(%{type: type, attrs: attrs, children: children} = node) when is_map(attrs) do
-    attrs = attrs |> Map.drop([:drawing, :drawings]) |> Name.take(type)
+    attrs = attrs |> Map.drop([:drawing, :drawings, :__roots__]) |> Name.take(type)
     %{node | attrs: Map.new(attrs, &attribute/1), children: Enum.map(children, &tree/1)}
   end
 

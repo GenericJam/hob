@@ -42,7 +42,9 @@ defmodule Hob.Element do
   `\uFFFD`. An ID may not, and raises `Hob.Element.RefusedError`: it would come back as another one. In a
   `Hob.Window` it may (`Hob.Element.Name`).
   """
-  @spec to_payload(t() | child()) :: map() | String.t()
+  @spec to_payload(t() | child() | [child()]) :: map() | String.t()
+  def to_payload(roots) when is_list(roots), do: roots |> around() |> to_payload()
+
   def to_payload(%__MODULE__{} = element) do
     validate_component_ids!(element)
     element |> Places.number() |> payload(nil)
@@ -51,11 +53,19 @@ defmodule Hob.Element do
   def to_payload(text) when is_binary(text), do: ShownText.new(text)
   def to_payload(value) when is_number(value) or is_atom(value), do: to_string(value)
 
-  def to_payload(value) do
+  def to_payload(value), do: not_shown!(value)
+
+  @spec not_shown!(term()) :: no_return()
+  defp not_shown!(value) do
     raise ArgumentError,
           "what stands between the tags must be an element, text, a number or an atom; turn " <>
             "anything else into text, as with to_string/1; it is #{Hob.ValueKind.name(value)}"
   end
+
+  @doc "One element with these in it, one below the other: what a template with several at its root draws."
+  @spec around([child()]) :: t()
+  def around(roots) when is_list(roots),
+    do: %__MODULE__{type: :div, attrs: [class: "flex flex-col"], children: List.flatten(roots)}
 
   # `scope` is the ID of the nearest element around it that has one.
   defp payload(%__MODULE__{} = element, scope) do
@@ -83,6 +93,8 @@ defmodule Hob.Element do
     }
   end
 
+  # Between tags a list has been flattened by now. One that is still there is a mistake.
+  defp payload(value, _scope) when is_list(value), do: not_shown!(value)
   defp payload(value, _scope), do: to_payload(value)
 
   # `Hob.Window.Tree` has named them by now. A `Hob.View` would get a click it can't read.
