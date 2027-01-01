@@ -42,10 +42,7 @@ impl WindowsDisplay {
         let monitor_size = info.monitorInfo.rcMonitor;
         let work_area = info.monitorInfo.rcWork;
         // HOB PATCH: of the monitor, not of `szDevice`. See `display_name`.
-        let uuid = generate_uuid(display_name(
-            &monitors_of(&info.szDevice),
-            &info.szDevice,
-        ));
+        let uuid = generate_uuid(display_name(&monitors_of(&info.szDevice), &info.szDevice));
         let scale_factor = get_scale_factor_for_monitor(handle).log_err()?;
         let physical_size = size(
             (monitor_size.right - monitor_size.left).into(),
@@ -329,6 +326,19 @@ mod tests {
         );
     }
 
+    // Says something only where there is a monitor, which a server may not have.
+    #[test]
+    fn the_displays_there_are_have_the_uuid_of_their_monitor() {
+        for handle in available_monitors() {
+            let device_name = get_monitor_info(handle).unwrap().szDevice;
+            let display = WindowsDisplay::new(WindowsDisplay::display_id_for_monitor(handle));
+            assert_eq!(
+                display.unwrap().uuid,
+                generate_uuid(display_name(&monitors_of(&device_name), &device_name))
+            );
+        }
+    }
+
     #[test]
     fn a_monitor_that_is_switched_off_does_not_name_the_display() {
         let inactive = DISPLAY_DEVICE_STATE_FLAGS(0);
@@ -340,10 +350,7 @@ mod tests {
                 ],
                 r"\\.\DISPLAY1"
             ),
-            uuid(
-                &[monitor(SAMSUNG, DISPLAY_DEVICE_ACTIVE)],
-                r"\\.\DISPLAY1"
-            )
+            uuid(&[monitor(SAMSUNG, DISPLAY_DEVICE_ACTIVE)], r"\\.\DISPLAY1")
         );
     }
 
