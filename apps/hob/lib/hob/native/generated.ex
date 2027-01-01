@@ -174,11 +174,15 @@ defmodule Hob.Native.Generated do
         :erlang.nif_error(:nif_not_loaded)
       end
 
-      def window_process_open(_window) do
+      def window_process_open(_window, _place, _menus) do
         :erlang.nif_error(:nif_not_loaded)
       end
 
-      def window_process_update(_window_id, _tree) do
+      def window_process_displays do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
+      def window_process_update(_window_id, _tree, _commands, _menus) do
         :erlang.nif_error(:nif_not_loaded)
       end
 
@@ -187,6 +191,14 @@ defmodule Hob.Native.Generated do
       end
 
       def window_process_focus(_window_id) do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
+      def window_process_focus_element(_window_id, _id) do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
+      def window_process_quit_answer(_yes) do
         :erlang.nif_error(:nif_not_loaded)
       end
 

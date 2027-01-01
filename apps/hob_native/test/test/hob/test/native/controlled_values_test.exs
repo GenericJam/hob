@@ -116,7 +116,9 @@ defmodule Hob.Test.Native.ControlledValuesTest do
         # A combobox takes a value that is none of its options, a select doesn't.
         value: one_of([nil, member_of(~w(a b c)), choice()]),
         selected: integer(-1..3),
-        options: uniq_list_of(one_of([member_of(~w(a b c)), option()]), max_length: 4),
+        # `uniq_list_of/2` gives up when the same few values are drawn ten times in a row.
+        options:
+          map(list_of(one_of([member_of(~w(a b c)), option()]), max_length: 4), &Enum.uniq/1),
         number: float(min: -2000.0, max: 2000.0)
       })
 

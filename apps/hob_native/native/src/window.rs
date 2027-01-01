@@ -26,9 +26,14 @@ impl CommandBinding {
         if !hob_core::window_codec::valid_command(&id, &shortcut) {
             return Err("invalid_command");
         }
+        Self::tagged(id, &shortcut)
+    }
 
-        let plain_key = hob_core::window_codec::plain_key_shortcut(&shortcut);
-        let shortcut = crate::input::keystroke(&gpui_keystrokes(&shortcut))
+    /// A shortcut of a window that has a process (`Hob.Native`). Two may have the same tag, and
+    /// which keys can be asked for is checked in Elixir (`Hob.Menu.Shortcut`).
+    pub(crate) fn tagged(id: String, shortcut: &str) -> Result<Self, &'static str> {
+        let plain_key = hob_core::window_codec::plain_key_shortcut(shortcut);
+        let shortcut = crate::input::keystroke(&gpui_keystrokes(shortcut))
             .map_err(|_error| "invalid_command")?;
 
         Ok(Self {
@@ -50,7 +55,7 @@ impl CommandBinding {
         self
     }
 
-    fn matches(&self, keystroke: &gpui::Keystroke) -> bool {
+    pub(crate) fn matches(&self, keystroke: &gpui::Keystroke) -> bool {
         keystroke.should_match(&self.shortcut)
     }
 }
@@ -172,6 +177,56 @@ mod menu_tests {
     }
 }
 
+/// Whether the text field that has the focus uses this key, so no shortcut may have it.
+#[cfg(feature = "real-gpui")]
+fn field_keeps(event: &gpui::KeystrokeEvent, window: &gpui::Window, cx: &gpui::App) -> bool {
+    // AltGr is Ctrl+Alt on Windows: with Q it types the @ of a German keyboard.
+    if event.input_preference == gpui::InputPreference::CharacterInput
+        || native_editing_shortcut(&event.keystroke)
+    {
+        return true;
+    }
+    let keymap = cx.key_bindings();
+    let (bindings, _pending) = keymap
+        .borrow()
+        .bindings_for_input(std::slice::from_ref(&event.keystroke), &event.context_stack);
+    bindings.iter().any(|binding| {
+        let action = binding.action();
+        edits(action.name()) && window.is_action_available(action, cx)
+    })
+}
+
+/// Whether an action of the text fields moves the caret, selects or changes text. The others, such as
+/// `Search`, leave their key to the window's shortcuts.
+#[cfg(feature = "real-gpui")]
+fn edits(action: &str) -> bool {
+    let Some((namespace, name)) = action.split_once("::") else {
+        return false;
+    };
+    match namespace {
+        "hob_input" => true,
+        "input" => [
+            "AddCursor",
+            "Backspace",
+            "Copy",
+            "Cut",
+            "Delete",
+            "Indent",
+            "Move",
+            "Outdent",
+            "Paste",
+            "Redo",
+            "Select",
+            "ShowCharacterPalette",
+            "Undo",
+        ]
+        .iter()
+        .any(|start| name.starts_with(start)),
+        _ => false,
+    }
+}
+
+/// The editing keys of every text field, those of a field that ignores some of them too.
 #[cfg(feature = "real-gpui")]
 fn native_editing_shortcut(keystroke: &gpui::Keystroke) -> bool {
     (keystroke.modifiers.platform || keystroke.modifiers.control)
@@ -181,7 +236,8 @@ fn native_editing_shortcut(keystroke: &gpui::Keystroke) -> bool {
 
 #[cfg(all(test, feature = "real-gpui"))]
 mod command_tests {
-    use super::{native_editing_shortcut, CommandBinding};
+    use super::{native_editing_shortcut, CommandBinding, WindowState};
+    use crate::ElementNode;
 
     #[test]
     fn primary_shortcuts_use_gpui_platform_matching() {
@@ -210,6 +266,79 @@ mod command_tests {
     }
 
     #[test]
+    fn a_tagged_shortcut_takes_any_tag_and_a_sign_for_its_key() {
+        let tag = "\0".repeat(200);
+        assert!(CommandBinding::new(tag.clone(), "primary-r".to_string()).is_err());
+
+        for (shortcut, typed) in [("primary-!", "secondary-!"), ("primary--", "secondary--")] {
+            let command = CommandBinding::tagged(tag.clone(), shortcut).expect("a shortcut");
+            assert!(command.matches(&crate::input::keystroke(typed).unwrap()));
+            assert!(!command.plain_key);
+        }
+        assert!(CommandBinding::tagged(tag, "?").unwrap().plain_key);
+        assert!(CommandBinding::tagged("a".into(), "primary-r-s").is_err());
+    }
+
+    #[test]
+    fn a_frame_brings_its_commands_unless_the_window_is_another_process_s() {
+        let bind = |id: &str| CommandBinding::tagged(id.into(), "primary-r").unwrap();
+        let state = WindowState::new(ElementNode::empty_root(), vec![bind("first")]);
+        let ids = || {
+            let commands = state.commands();
+            commands
+                .iter()
+                .map(|command| command.id.clone())
+                .collect::<Vec<_>>()
+        };
+        let frame = |owner, commands: Option<Vec<_>>| {
+            let described = commands.map(|commands| (commands, Vec::new()));
+            state.replace_frame(owner, ElementNode::empty_root(), described, 0)
+        };
+
+        assert!(frame(0, Some(vec![bind("second")])).is_some());
+        assert_eq!(ids(), ["second"]);
+        assert!(frame(0, None).is_some());
+        assert_eq!(ids(), ["second"]);
+
+        let owner = state.next_owner();
+        assert!(frame(0, Some(vec![bind("late")])).is_none());
+        assert_eq!(ids(), ["second"]);
+        assert!(frame(owner, Some(Vec::new())).is_some());
+        assert_eq!(ids(), [""; 0]);
+    }
+
+    /// A key a new version of the text fields brings has to be decided on: this names it.
+    #[cfg(feature = "components")]
+    #[gpui::test]
+    fn every_action_of_a_text_field_edits_or_is_known_not_to(cx: &mut gpui::TestAppContext) {
+        let left = cx.update(|cx| {
+            gpui_component::init(cx);
+            crate::input::bind_input_keys(cx);
+            let keymap = cx.key_bindings();
+            let keymap = keymap.borrow();
+            keymap
+                .bindings()
+                .map(|binding| binding.action().name())
+                .filter(|name| name.starts_with("input::") || name.starts_with("hob_input::"))
+                .filter(|name| !super::edits(name))
+                .collect::<std::collections::BTreeSet<_>>()
+        });
+        assert_eq!(
+            left.into_iter().collect::<Vec<_>>(),
+            [
+                "input::Enter",
+                "input::Escape",
+                "input::Replace",
+                "input::Search",
+                "input::SignatureHelpNext",
+                "input::SignatureHelpPrevious",
+                "input::ToggleCodeActions",
+                "input::ToggleSearchRegex",
+            ]
+        );
+    }
+
+    #[test]
     fn native_editing_shortcuts_are_reserved_while_an_input_is_focused() {
         let select_all = gpui::Keystroke::parse("ctrl-a").expect("valid keystroke");
         let refresh = gpui::Keystroke::parse("ctrl-r").expect("valid keystroke");
@@ -230,7 +359,11 @@ pub(crate) struct WindowState {
     /// Absolute pre-order tree position of `tree`'s root (0 for a window root, or the
     /// `:ui_dialog_content` node's position for a dialog root), written with `tree`.
     tree_base: std::sync::atomic::AtomicUsize,
-    commands: Vec<CommandBinding>,
+    /// Written with `tree` under its lock if the window has a process, whose frames bring new
+    /// ones. Else they stay as they were when it opened.
+    commands: Mutex<Arc<[CommandBinding]>>,
+    /// The menus of a window that has a process, written as the commands are.
+    menus: Mutex<Arc<Vec<crate::menus::Menu>>>,
     requested_generation: std::sync::atomic::AtomicU64,
     /// A `Redraw` is on its way: a process that updates its window faster than it is drawn
     /// asks once, so commands don't pile up.
@@ -251,6 +384,8 @@ pub(crate) struct WindowState {
     /// Esc nothing else handles, and a click where nothing takes the focus, let go of the
     /// keyboard focus (`release_focus` in the window's spec; on unless turned off).
     release_focus: bool,
+    /// Where the window opens, if it was somewhere before (`crate::window_place`).
+    opens_at: Option<crate::window_place::OpensAt>,
 }
 
 #[cfg(feature = "real-gpui")]
@@ -261,7 +396,8 @@ impl WindowState {
             acknowledged_events: std::sync::atomic::AtomicU64::new(0),
             tree_generation: std::sync::atomic::AtomicU64::new(1),
             tree_base: std::sync::atomic::AtomicUsize::new(0),
-            commands,
+            commands: Mutex::new(commands.into()),
+            menus: Mutex::default(),
             requested_generation: std::sync::atomic::AtomicU64::new(1),
             redraw_asked: std::sync::atomic::AtomicBool::new(false),
             owner: std::sync::atomic::AtomicU64::new(0),
@@ -273,7 +409,18 @@ impl WindowState {
             decorations: Mutex::default(),
             fit_target: Arc::default(),
             release_focus: true,
+            opens_at: None,
         }
+    }
+
+    pub(crate) fn with_menus(mut self, menus: Vec<crate::menus::Menu>) -> Self {
+        self.menus = Mutex::new(Arc::new(menus));
+        self
+    }
+
+    pub(crate) fn opening_at(mut self, place: Option<crate::window_place::OpensAt>) -> Self {
+        self.opens_at = place;
+        self
     }
 
     pub(crate) fn with_release_focus(mut self, release_focus: bool) -> Self {
@@ -295,14 +442,16 @@ impl WindowState {
     /// tree's lock is poisoned).
     pub(crate) fn replace_tree(&self, tree: ElementNode, acknowledged_events: u64) -> Option<u64> {
         let owner = self.owner.load(std::sync::atomic::Ordering::Acquire);
-        self.replace_tree_of(owner, tree, acknowledged_events)
+        self.replace_frame(owner, tree, None, acknowledged_events)
     }
 
-    /// The same for a window that has a process: None as well once it is no longer `owner`'s.
-    pub(crate) fn replace_tree_of(
+    /// The same for a window that has a process, with the frame's commands: None as well once it
+    /// is no longer `owner`'s.
+    pub(crate) fn replace_frame(
         &self,
         owner: u64,
         tree: ElementNode,
+        described: Option<(Vec<CommandBinding>, Vec<crate::menus::Menu>)>,
         acknowledged_events: u64,
     ) -> Option<u64> {
         use std::sync::atomic::Ordering;
@@ -313,15 +462,50 @@ impl WindowState {
         }
         let generation = self.requested_generation.fetch_add(1, Ordering::AcqRel) + 1;
         *current = tree;
+        if let Some((commands, menus)) = described {
+            *self
+                .commands
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = commands.into();
+            let mut current = self
+                .menus
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            // The same menus stay the same `Arc`: the bar is only made anew for others.
+            if **current != menus {
+                *current = Arc::new(menus);
+            }
+        }
         self.acknowledged_events
             .store(acknowledged_events, Ordering::Release);
         self.tree_generation.store(generation, Ordering::Release);
         Some(generation)
     }
 
+    /// The commands the window has now.
+    fn commands(&self) -> Arc<[CommandBinding]> {
+        self.commands
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// The menus the window has now.
+    fn menus(&self) -> Arc<Vec<crate::menus::Menu>> {
+        self.menus
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
     /// Takes the window from the process that has it. Returns who has it from now on.
     pub(crate) fn next_owner(&self) -> u64 {
         self.owner.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1
+    }
+
+    /// Which of the processes it has had has the window (`next_owner`).
+    fn owner(&self) -> u64 {
+        self.owner.load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// Whether a `Redraw` has to be sent for the tree just replaced: not while one is waiting,
@@ -416,6 +600,13 @@ pub(crate) struct ElixirRoot {
     state_window: bool,
     /// The window's state as last reported (or seen first).
     reported_state: Option<crate::window_state::WindowState>,
+    /// For a window with a process: which of its processes was told about the window, and the
+    /// place it was told last.
+    told: Option<u64>,
+    told_place: Option<crate::window_place::Place>,
+    /// The window opens where it was before and isn't there yet: where it is now is nothing to
+    /// tell.
+    on_its_way: bool,
     observe_commands: bool,
     #[cfg(feature = "components")]
     dialog_focus: Option<gpui::FocusHandle>,
@@ -424,6 +615,8 @@ pub(crate) struct ElixirRoot {
     /// The in-window menu bar (Windows and Linux; macOS uses the system menu bar).
     #[cfg(feature = "components")]
     pub(crate) menu_bar: Option<gpui::Entity<gpui_component::menu::AppMenuBar>>,
+    /// The menus of a window that has a process, as they were shown last.
+    shown_menus: Arc<Vec<crate::menus::Menu>>,
 }
 
 #[cfg(feature = "real-gpui")]
@@ -436,6 +629,7 @@ impl ElixirRoot {
         blur_window: bool,
         appearance_window: bool,
     ) -> Self {
+        let on_its_way = window_state.opens_at.is_some();
         Self {
             window_state,
             runtime,
@@ -458,6 +652,9 @@ impl ElixirRoot {
             appearance_window,
             state_window: false,
             reported_state: None,
+            told: None,
+            told_place: None,
+            on_its_way,
             observe_commands: true,
             #[cfg(feature = "components")]
             dialog_focus: None,
@@ -465,6 +662,7 @@ impl ElixirRoot {
             dialog_key_handler: None,
             #[cfg(feature = "components")]
             menu_bar: None,
+            shown_menus: Arc::default(),
         }
     }
 
@@ -485,23 +683,40 @@ impl ElixirRoot {
         self.reported_state = Some(crate::window_state::state(window, cx));
         self.state_subscriptions = vec![
             cx.observe_window_bounds(window, |root, window, cx| {
-                root.report_window_state(window, cx)
+                if let Some(state) = root.report_window_state(window, cx) {
+                    root.report_place(&state, window, cx);
+                }
             }),
             cx.observe_window_activation(window, |root, window, cx| {
-                root.report_window_state(window, cx)
+                root.report_window_state(window, cx);
+                if cfg!(target_os = "macos")
+                    && root.runtime.own_window.is_some()
+                    && window.is_window_active()
+                {
+                    crate::menus::show_in_system(&root.window_state.menus(), cx);
+                }
             }),
         ];
     }
 
     /// Tells the root view the window's state when it changed since it was last told.
-    pub(crate) fn report_window_state(&mut self, window: &gpui::Window, cx: &gpui::App) {
+    /// Returns it: asking for it is not free. `None` if the root view doesn't want it.
+    pub(crate) fn report_window_state(
+        &mut self,
+        window: &gpui::Window,
+        cx: &gpui::App,
+    ) -> Option<crate::window_state::WindowState> {
         if !self.state_window {
-            return;
+            return None;
         }
         let state = crate::window_state::state(window, cx);
-        if self.reported_state.replace(state) == Some(state) {
-            return;
+        if self.reported_state.replace(state) != Some(state) {
+            self.tell_state(state);
         }
+        Some(state)
+    }
+
+    fn tell_state(&self, state: crate::window_state::WindowState) {
         let _ = push_event(
             &self.runtime,
             NativeEvent::WindowState {
@@ -511,6 +726,80 @@ impl ElixirRoot {
                 fullscreen: state.fullscreen,
                 display: state.display,
                 scale: state.scale as f64,
+            },
+        );
+    }
+
+    /// Tells the window's process where the window is, when that changed since it was told.
+    fn report_place(
+        &mut self,
+        state: &crate::window_state::WindowState,
+        window: &gpui::Window,
+        cx: &gpui::App,
+    ) {
+        // Before the first telling nothing is a change.
+        if self.told.is_none() || self.on_its_way {
+            return;
+        }
+        let place = self.place(state, window, cx);
+        if self.told_place.as_ref() != Some(&place) {
+            self.told_place = Some(place.clone());
+            let _ = push_event(
+                &self.runtime,
+                NativeEvent::WindowPlace {
+                    window_id: self.window_id,
+                    value: place,
+                },
+            );
+        }
+    }
+
+    fn place(
+        &self,
+        state: &crate::window_state::WindowState,
+        window: &gpui::Window,
+        cx: &gpui::App,
+    ) -> crate::window_place::Place {
+        let before = self.told_place.as_ref();
+        crate::window_place::place(window, cx, state, before)
+    }
+
+    /// Tells each process the window gets how the window is, once its first tree is drawn: before
+    /// that it hears of nothing.
+    fn tell_new_process(&mut self, window: &gpui::Window, cx: &gpui::App) {
+        let owner = self.window_state.owner();
+        if self.runtime.own_window.is_none() || self.told == Some(owner) {
+            return;
+        }
+        let window_id = self.window_id;
+        let dark = matches!(
+            window.appearance(),
+            gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
+        );
+        // Refused while the window waits for its next process.
+        if push_event(
+            &self.runtime,
+            NativeEvent::WindowAppearance { dark, window_id },
+        )
+        .is_err()
+        {
+            return;
+        }
+        let state = crate::window_state::state(window, cx);
+        let opens_at = self.window_state.opens_at.as_ref();
+        let place = match opens_at.filter(|_| self.told.is_none()) {
+            Some(at) => crate::window_place::opening(window, cx, &state, at),
+            None => self.place(&state, window, cx),
+        };
+        self.told = Some(owner);
+        self.reported_state = Some(state);
+        self.tell_state(state);
+        self.told_place = Some(place.clone());
+        let _ = push_event(
+            &self.runtime,
+            NativeEvent::WindowPlace {
+                window_id,
+                value: place,
             },
         );
     }
@@ -616,7 +905,10 @@ impl ElixirRoot {
             );
             let _ = push_event(&runtime, NativeEvent::WindowAppearance { dark, window_id });
         };
-        report(window);
+        // A window with a process is told once it has something on the screen (`tell_new_process`).
+        if self.runtime.own_window.is_none() {
+            report(window);
+        }
         self.appearance_subscription =
             Some(cx.observe_window_appearance(window, move |_root, window, _cx| report(window)));
     }
@@ -647,20 +939,22 @@ impl ElixirRoot {
         }
 
         let expected_window = window.window_handle();
-        let release_focus = self.window_state.release_focus;
-        let commands = self.window_state.commands.clone();
+        let window_state = self.window_state.clone();
         self.tab_subscription = Some(cx.observe_keystrokes(move |_root, event, window, cx| {
             let keystroke = &event.keystroke;
             let modifiers = &keystroke.modifiers;
             if window.window_handle() != expected_window {
                 return;
             }
-            if release_focus
+            if window_state.release_focus
                 && keystroke.key == "escape"
                 && !modifiers.modified()
                 && event.action.is_none()
                 && window.focused(cx).is_some()
-                && !commands.iter().any(|command| command.matches(keystroke))
+                && !window_state
+                    .commands()
+                    .iter()
+                    .any(|command| command.matches(keystroke))
             {
                 window.blur(cx);
                 return;
@@ -692,14 +986,8 @@ impl ElixirRoot {
         if !self.observe_commands || self.priority_subscription.is_some() {
             return;
         }
-        let commands = self
-            .window_state
-            .commands
-            .iter()
-            .filter(|command| command.window_priority)
-            .cloned()
-            .collect::<Vec<_>>();
 
+        let window_state = self.window_state.clone();
         let expected_window = window.window_handle();
         let root = cx.weak_entity();
         let runtime = self.runtime.clone();
@@ -716,9 +1004,20 @@ impl ElixirRoot {
                 cx.stop_propagation();
                 return;
             }
+            #[cfg(feature = "components")]
+            {
+                let bar = root
+                    .upgrade()
+                    .and_then(|root| root.read(cx).menu_bar.clone());
+                if Self::opens_menu(bar.as_ref(), &event.keystroke, window, cx) {
+                    cx.stop_propagation();
+                    return;
+                }
+            }
+            let commands = window_state.commands();
             let Some(command) = commands
                 .iter()
-                .find(|command| command.matches(&event.keystroke))
+                .find(|command| command.window_priority && command.matches(&event.keystroke))
             else {
                 return;
             };
@@ -728,7 +1027,7 @@ impl ElixirRoot {
             let typed = if command.plain_key {
                 editing || in_context(event, crate::element::TEXT_SURFACE_CONTEXT)
             } else {
-                editing && native_editing_shortcut(&event.keystroke)
+                editing && field_keeps(event, window, cx)
             };
             if typed || dialog_open(window, cx) {
                 return;
@@ -749,16 +1048,80 @@ impl ElixirRoot {
         }));
     }
 
+    /// The menus of the newest frame.
+    #[cfg(feature = "components")]
+    pub(crate) fn menus(&self) -> Arc<Vec<crate::menus::Menu>> {
+        self.window_state.menus()
+    }
+
+    fn menu_owner(&self, cx: &gpui::Context<Self>) -> crate::menus::Owner {
+        crate::menus::Owner {
+            root: cx.weak_entity(),
+            runtime: self.runtime.clone(),
+            window_id: self.window_id,
+        }
+    }
+
+    /// Shows the menus of the frame that is drawn, if they are others than before.
+    fn show_menus(&mut self, window: &gpui::Window, cx: &mut gpui::Context<Self>) {
+        let menus = self.window_state.menus();
+        if Arc::ptr_eq(&menus, &self.shown_menus) {
+            return;
+        }
+        if cfg!(target_os = "macos") {
+            if window.is_window_active() {
+                crate::menus::show_in_system(&menus, cx);
+            }
+        } else {
+            #[cfg(feature = "components")]
+            let owner = self.menu_owner(cx);
+            #[cfg(feature = "components")]
+            crate::menus::show_in_window(&mut self.menu_bar, &menus, &owner, cx);
+            #[cfg(not(feature = "components"))]
+            if !menus.is_empty() {
+                static SAID: std::sync::Once = std::sync::Once::new();
+                SAID.call_once(|| {
+                    eprintln!(
+                        "hob: this build has no component library, so no menu bar is drawn; the \
+                         shortcuts of its items work"
+                    );
+                });
+            }
+        }
+        self.shown_menus = menus;
+    }
+
+    /// Alt with a letter opens the menu of the window's bar that has it, and the letter alone does
+    /// while the bar has the keyboard. Whether the key was for that.
+    #[cfg(feature = "components")]
+    fn opens_menu(
+        bar: Option<&gpui::Entity<gpui_component::menu::AppMenuBar>>,
+        keystroke: &gpui::Keystroke,
+        window: &mut gpui::Window,
+        cx: &mut gpui::App,
+    ) -> bool {
+        let Some(bar) = bar else {
+            return false;
+        };
+        let held = keystroke.modifiers;
+        let other = held.control || held.platform || held.function || held.shift;
+        let asked = !other && (held.alt || bar.read(cx).is_on_titles(window));
+        asked
+            && !dialog_open(window, cx)
+            && bar.update(cx, |bar, cx| bar.open_by_letter(&keystroke.key, window, cx))
+    }
+
     fn observe_commands(&mut self, window: &gpui::Window, cx: &mut gpui::Context<Self>) {
+        let no_menus = self.window_state.menus().is_empty();
         if !self.observe_commands
             || self.command_subscription.is_some()
-            || self.window_state.commands.is_empty()
+            || (self.window_state.commands().is_empty() && no_menus)
         {
             return;
         }
 
         let expected_window = window.window_handle();
-        let commands = self.window_state.commands.clone();
+        let window_state = self.window_state.clone();
         let runtime = self.runtime.clone();
         let window_id = self.window_id;
         self.command_subscription = Some(cx.observe_keystrokes(move |root, event, window, cx| {
@@ -777,7 +1140,22 @@ impl ElixirRoot {
             {
                 return;
             }
+            // The menu bar of macOS has seen to it.
+            let action = event.action.as_ref();
+            if action.is_some_and(|action| action.as_any().is::<crate::menus::ChosenInMenu>()) {
+                return;
+            }
+            if let Some(item) = crate::menus::by_key(&window_state.menus(), &event.keystroke) {
+                let field_did_it =
+                    root.editable_input_focused(window, cx) && field_keeps(event, window, cx);
+                if !field_did_it && !event.is_held {
+                    let owner = root.menu_owner(cx);
+                    crate::menus::choose_by_key(&item, owner, window, cx);
+                }
+                return;
+            }
 
+            let commands = window_state.commands();
             let Some(command) = commands
                 .iter()
                 .find(|command| command.matches(&event.keystroke))
@@ -795,6 +1173,9 @@ impl ElixirRoot {
                 event.action.is_some()
             } else if command.plain_key {
                 event.action.is_some()
+                    // A letter in an open menu chooses an item, or nothing.
+                    || in_context(event, "PopupMenu")
+                    || in_context(event, "AppMenuBar")
                     || root.editable_input_focused(window, cx)
                     || in_context(event, crate::element::TEXT_SURFACE_CONTEXT)
                     // Enter answers an open dialog, or nothing, never the page behind it.
@@ -803,7 +1184,7 @@ impl ElixirRoot {
                         // Where the key went: opening a select moves the focus.
                         && in_context(event, crate::element::ACTIVATABLE_CONTEXT))
             } else {
-                native_editing_shortcut(&event.keystroke) && root.editable_input_focused(window, cx)
+                root.editable_input_focused(window, cx) && field_keeps(event, window, cx)
             };
 
             if !reserved && (!event.is_held || command.repeat) {
@@ -892,6 +1273,8 @@ impl gpui::Render for ElixirRoot {
         if !self.is_dialog() {
             if self.runtime.own_window.is_some() {
                 self.runtime.events.drawn(generation);
+                self.tell_new_process(_window, cx);
+                self.show_menus(_window, cx);
             }
             if let Ok(mut bounds) = self.runtime.element_bounds.lock() {
                 bounds.begin_frame(self.window_id);
@@ -1360,6 +1743,16 @@ pub(crate) enum WindowCommand {
         runtime_id: u64,
         window_id: u64,
     },
+    /// Gives the element `id` the focus once the window's newest tree is drawn.
+    FocusElement {
+        runtime_id: u64,
+        window_id: u64,
+        id: String,
+    },
+    /// Which displays there are, for a window that is about to open.
+    Displays {
+        reply: std::sync::mpsc::SyncSender<Vec<crate::window_place::Display>>,
+    },
     /// A window that has a process got or lost the focus, or closed. `since`: it was looked at
     /// a moment ago, after that move, when none had it.
     FocusMoved {
@@ -1465,6 +1858,8 @@ pub(crate) enum WindowCommand {
     MenuAction {
         id: String,
     },
+    /// An item of the menu bar of macOS was chosen, for the window that has the focus.
+    ChosenInMenu(crate::menus::ChosenInMenu),
     /// Frees the GPU texture of an image that is no longer installed as a resource.
     DropImage {
         image: std::sync::Arc<gpui::RenderImage>,
@@ -1659,6 +2054,11 @@ pub(crate) fn run_gpui(
             });
         });
 
+        let chosen_tx = command_tx.clone();
+        cx.on_action(move |chosen: &crate::menus::ChosenInMenu, _cx| {
+            let _ = chosen_tx.unbounded_send(WindowCommand::ChosenInMenu(chosen.clone()));
+        });
+
         let window_closed_subscription = cx.on_window_closed(move |_cx, platform_id| {
             let _ = command_tx.unbounded_send(WindowCommand::PlatformClosed { platform_id });
         });
@@ -1669,7 +2069,11 @@ pub(crate) fn run_gpui(
             let mut identity: Option<(String, String)> = None;
             let app_icon = crate::app_icon::SharedIcon::default();
 
+            let mut first = true;
             while let Some(command) = commands.next().await {
+                if matches!(command, WindowCommand::Open { .. }) && std::mem::take(&mut first) {
+                    desktop_appearance(cx).await;
+                }
                 let quit = matches!(command, WindowCommand::Quit);
                 let opening = cx.update(|cx| {
                     handle_window_command(command, &mut windows, &mut identity, &app_icon, cx)
@@ -1692,6 +2096,22 @@ pub(crate) fn run_gpui(
         let _ = ready.send(Ok(()));
     });
 }
+
+/// Waits until the desktop has said whether it is dark, so the first window doesn't open light and
+/// then turn dark. Not for long: a portal can be slow to start, or stuck.
+#[cfg(all(feature = "real-gpui", target_os = "linux"))]
+async fn desktop_appearance(cx: &gpui::AsyncApp) {
+    const LONGEST: std::time::Duration = std::time::Duration::from_millis(200);
+    let started = std::time::Instant::now();
+    while gpui_platform_linux::appearance_pending() && started.elapsed() < LONGEST {
+        let pause = std::time::Duration::from_millis(2);
+        cx.background_executor().timer(pause).await;
+    }
+}
+
+/// macOS and Windows say at once.
+#[cfg(all(feature = "real-gpui", not(target_os = "linux")))]
+async fn desktop_appearance(_cx: &gpui::AsyncApp) {}
 
 #[cfg(feature = "real-gpui")]
 type OpenTask = gpui::Task<gpui::Result<gpui::WindowHandle<NativeWindowRoot>>>;
@@ -1721,6 +2141,22 @@ impl OpeningWindow {
     ) {
         let result = opened.map_err(|error| error.to_string()).map(|handle| {
             crate::app_icon::attach(&handle, app_icon, cx);
+            if let Some(place) = &self.state.opens_at {
+                let _ = handle.update(cx, |_root, window, cx| {
+                    crate::window_place::put(window, cx, place)
+                });
+                let maximized = place.maximized;
+                let view = self.view.downgrade();
+                cx.spawn(async move |cx| {
+                    if maximized {
+                        let _ = handle.update(cx, |_root, window, cx| {
+                            crate::window_place::maximize(window, cx)
+                        });
+                    }
+                    let _ = view.update(cx, |root, _cx| root.on_its_way = false);
+                })
+                .detach();
+            }
             if self.runtime.own_window.is_some() {
                 // It may have got the focus before it could be heard of.
                 focus_moved(None);
@@ -1782,6 +2218,13 @@ fn handle_window_command(
 
             // The template's sizes are template points, as its lengths are.
             let scale = runtime.ui_scale();
+            let scaled_min = min_size.map(|(width, height)| (width * scale, height * scale));
+            let (width, height) = opening_size(
+                (width, height),
+                scale,
+                scaled_min,
+                window_state.opens_at.is_some(),
+            );
             // Read before the window opens: `attach` below borrows the icon again.
             let icon = app_icon
                 .borrow()
@@ -1791,9 +2234,9 @@ fn handle_window_command(
                 WindowOpenConfig {
                     title: title.clone(),
                     window_id,
-                    width: width * scale,
-                    height: height * scale,
-                    min_size: min_size.map(|(width, height)| (width * scale, height * scale)),
+                    width,
+                    height,
+                    min_size: scaled_min,
                     resizable,
                     content_chrome,
                     close_request,
@@ -1839,6 +2282,9 @@ fn handle_window_command(
             );
             let _ = reply.send(result);
         }
+        WindowCommand::Displays { reply } => {
+            let _ = reply.try_send(crate::window_place::displays(cx));
+        }
         WindowCommand::Redraw {
             runtime_id,
             window_id,
@@ -1850,6 +2296,18 @@ fn handle_window_command(
                     .redraw_asked
                     .store(false, std::sync::atomic::Ordering::Release);
                 let _ = redraw_gpui_window(window, false, cx);
+            }
+        }
+        WindowCommand::FocusElement {
+            runtime_id,
+            window_id,
+            id,
+        } => {
+            if let Some(window) = windows.get(&(runtime_id, window_id)) {
+                let runtime = window.runtime.clone();
+                let _ = window.handle.update(cx, |_root, window, _cx| {
+                    focus_once_drawn(window, runtime, window_id, id, FRAMES_FOR_FOCUS)
+                });
             }
         }
         WindowCommand::FocusMoved { since } => follow_focus(windows, since, cx),
@@ -2049,6 +2507,25 @@ fn handle_window_command(
             }
         }
         WindowCommand::MenuAction { .. } => {}
+        WindowCommand::ChosenInMenu(chosen) => {
+            let active = cx.active_window().map(|window| window.window_id());
+            let window = windows
+                .values()
+                .find(|window| window.has_process() && Some(window.handle.window_id()) == active);
+            match window {
+                Some(window) => {
+                    if let Some(item) = chosen.find(&window.state.menus()) {
+                        let owner = window.view.update(cx, |root, cx| root.menu_owner(cx));
+                        let _ = window.handle.update(cx, |_root, window, cx| {
+                            crate::menus::choose(&item, Vec::new(), &owner, window, cx)
+                        });
+                    }
+                }
+                // An app without a window can still be quit.
+                None if chosen.quits() => crate::quitting::tell(crate::quitting::Quit::User),
+                None => {}
+            }
+        }
         WindowCommand::DropImage { image } => {
             cx.drop_image(image, None);
             // GPUI can present the last scene again without drawing, and that scene may
@@ -2261,6 +2738,40 @@ fn redraw_stream(
     }
 }
 
+/// How many frames an element has to appear in: a dialog draws its contents a frame or two late.
+#[cfg(feature = "real-gpui")]
+const FRAMES_FOR_FOCUS: u8 = 4;
+
+/// Gives the element `id` the focus after one of the next `frames` frames, or tells the window that it
+/// isn't there. The frame that may be on its way now is not one of them: it can be of an older tree.
+#[cfg(feature = "real-gpui")]
+fn focus_once_drawn(
+    window: &mut gpui::Window,
+    runtime: SharedRuntime,
+    window_id: u64,
+    id: String,
+    frames: u8,
+) {
+    window.refresh();
+    window.on_next_frame(move |window, cx| {
+        let handle = runtime
+            .focus_handles
+            .lock()
+            .ok()
+            .and_then(|handles| handles.get(&(window_id, id.clone())).cloned())
+            // An element that is gone leaves its handle behind. GPUI finds an action from it only
+            // if it was drawn, and this one the app handles everywhere.
+            .filter(|handle| window.is_action_available_in(&MenuCommand::default(), handle, cx));
+        match handle {
+            Some(handle) if frames < FRAMES_FOR_FOCUS => handle.focus(window, cx),
+            _ if frames > 0 => focus_once_drawn(window, runtime, window_id, id, frames - 1),
+            _ => {
+                let _ = push_event(&runtime, NativeEvent::FocusMissed { window_id, id });
+            }
+        }
+    });
+}
+
 #[cfg(feature = "real-gpui")]
 fn set_application_menus(
     runtime_id: u64,
@@ -2415,7 +2926,7 @@ fn uninstall_menus(windows: &mut HashMap<WindowKey, ManagedWindow>, cx: &mut gpu
     cx.set_menus(Vec::new());
 
     #[cfg(all(feature = "components", not(target_os = "macos")))]
-    for window in windows.values() {
+    for window in windows.values().filter(|window| !window.has_process()) {
         window.view.update(cx, |root, cx| {
             if root.menu_bar.take().is_some() {
                 cx.notify();
@@ -2791,7 +3302,7 @@ fn activate_gpui_window(
         .get(&key)
         .ok_or_else(|| "unknown_window".to_string())?;
     if focus {
-        // Takes focus. On Windows gpui's activate presses a synthetic Alt (SendInput) so
+        // Takes focus. On Windows gpui's activate sends a synthetic input (SendInput) so that
         // SetForegroundWindow is allowed from the background.
         cx.activate(true);
     }
@@ -3039,6 +3550,24 @@ fn close_managed_window(window: ManagedWindow, cx: &mut gpui::App) -> Result<(),
         .map_err(|error| error.to_string())
 }
 
+/// The size a window opens with, in points. That of a place is in points already
+/// (`crate::window_place`), but may be less than the minimum has become since. `fit_to_work_area` has the
+/// last word.
+#[cfg(feature = "real-gpui")]
+fn opening_size(
+    (width, height): (f32, f32),
+    scale: f32,
+    min_size: Option<(f32, f32)>,
+    placed: bool,
+) -> (f32, f32) {
+    if placed {
+        let (min_width, min_height) = min_size.unwrap_or_default();
+        (width.max(min_width), height.max(min_height))
+    } else {
+        (width * scale, height * scale)
+    }
+}
+
 #[cfg(feature = "real-gpui")]
 struct WindowOpenConfig {
     title: String,
@@ -3089,12 +3618,16 @@ fn open_gpui_window(
         app_id,
         icon,
     } = config;
-    // Fit the requested size into the primary display's work area (minus the taskbar,
+    // Fit the requested size into the work area of its display, the primary one for a window that
+    // has no place yet (minus the taskbar,
     // dock or panels, a margin, and room for a title bar the system draws) and center its
     // frame there, so all of a 1440x900 window, or a 1280x800 one at a UI scale of 1.5,
     // can be reached on a 1280x800 screen.
     let allowance = Allowance::new(content_chrome);
-    let display = crate::ui_scale::chosen_display(cx);
+    let display = crate::ui_scale::chosen_display(cx).or_else(|| {
+        let at = window_state.opens_at.as_ref()?;
+        crate::window_place::other_display(cx, at)
+    });
     let opening = crate::ui_scale::opening_area(cx, display.as_ref(), allowance.title_bar);
     let (width, height, min_size) = fit_to_work_area(
         width,
@@ -3275,6 +3808,25 @@ pub(crate) fn fit_to_work_area(
             (width.min(max_width), height.min(max_height), min_size)
         }
         _ => (width, height, min_size),
+    }
+}
+
+#[cfg(all(test, feature = "real-gpui"))]
+mod opening_size_tests {
+    use super::opening_size;
+
+    #[test]
+    fn a_place_is_not_scaled_and_the_minimum_is() {
+        let min = Some((600.0, 200.0));
+        assert_eq!(
+            opening_size((400.0, 300.0), 1.5, None, false),
+            (600.0, 450.0)
+        );
+        assert_eq!(
+            opening_size((400.0, 300.0), 1.5, None, true),
+            (400.0, 300.0)
+        );
+        assert_eq!(opening_size((400.0, 300.0), 1.5, min, true), (600.0, 300.0));
     }
 }
 

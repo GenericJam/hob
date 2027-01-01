@@ -2,7 +2,7 @@
 
 A window is a module that says what is in it and what a click does. This guide makes a list of tasks
 with one, `Hob.Window`. That is hob's new way to make windows. It is tried on Linux (X11) only, and has
-no menus or file dialogs yet: `Hob.Native.GPUI` lists what is missing. The other way is
+no file dialogs yet: `Hob.Native.GPUI` lists what is missing. The other way is
 [further down](#an-application-with-views).
 
 ## Prerequisites

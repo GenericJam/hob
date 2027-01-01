@@ -302,19 +302,36 @@ defmodule Hob.Native.Backend do
 
   @doc """
   Opens a window for the calling process, which gets `{:hob_events, id}` when events wait
-  (`Hob.Native.GPUI`). `window` is what `open_window/2` takes.
+  (`Hob.Native.GPUI`). `window` is what `open_window/2` takes, and `place` where it was before,
+  `%{x:, y:, maximized:, display:}` with the display's ID, or nil.
   """
-  def window_process_open(window), do: call(:window_process_open, [window])
+  def window_process_open(window, place, menus),
+    do: call(:window_process_open, [window, place, menus])
 
-  @doc "Gives the calling process's window a new tree, without waiting until it is drawn."
-  def window_process_update(window_id, tree),
-    do: call(:window_process_update, [window_id, tree])
+  @doc "The displays there are, the primary one first. Starts the native application."
+  def window_process_displays, do: call(:window_process_displays, [])
+
+  @doc """
+  Gives the calling process's window a new tree, without waiting until it is drawn, and the
+  commands that go with it: `{tag, shortcut, window_priority?, repeat?}`, and its menus
+  (`Hob.Native.GPUI.Menus`).
+  """
+  def window_process_update(window_id, tree, commands, menus),
+    do: call(:window_process_update, [window_id, tree, commands, menus])
 
   @doc "Takes the events of the calling process's window."
   def window_process_drain(window_id), do: call(:window_process_drain, [window_id])
 
   @doc "Asks for the focus for a window that has a process."
   def window_process_focus(window_id), do: call(:window_process_focus, [window_id])
+
+  @doc "Gives an element the focus once its window's newest tree is drawn."
+  @spec window_process_focus_element(pos_integer(), String.t()) :: :ok | {:error, term()}
+  def window_process_focus_element(window_id, id),
+    do: call(:window_process_focus_element, [window_id, id])
+
+  @doc "Tells the system whether the app lets the session end, if it waits for that."
+  def window_process_quit_answer(yes), do: call(:window_process_quit_answer, [yes])
 
   @doc "Has `pid` told which window that has a process gets the focus."
   def window_process_follow_focus(pid), do: call(:window_process_follow_focus, [pid])

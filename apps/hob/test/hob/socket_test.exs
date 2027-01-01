@@ -55,6 +55,8 @@ defmodule Hob.SocketTest do
     assert_raise ArgumentError, fn -> Socket.open_window(socket, :a, Scripted, %{}, [:no]) end
     assert_raise ArgumentError, fn -> Socket.open_window(socket, :a, Scripted, %{}, size: 1) end
     assert_raise ArgumentError, fn -> Socket.focus_window(socket, 0) end
+    assert_raise ArgumentError, fn -> Socket.focus(socket, "") end
+    assert_raise ArgumentError, fn -> Socket.focus(socket, :field) end
     assert_raise ArgumentError, fn -> Socket.close_window(socket, "") end
   end
 
@@ -93,6 +95,7 @@ defmodule Hob.SocketTest do
     request =
       one_of([
         tuple({constant(:open_window), WindowGenerators.window_name()}),
+        tuple({constant(:focus), string(:printable, min_length: 1)}),
         tuple({constant(:focus_window), WindowGenerators.window_name()}),
         tuple({constant(:close_window), WindowGenerators.window_name()}),
         tuple({constant(:start_async), resize(term(), 10)}),

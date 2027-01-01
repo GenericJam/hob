@@ -14,7 +14,9 @@ defmodule Hob.Inspector.Windows do
   use GenServer
 
   alias Hob.Display.Support
+  alias Hob.Event.Tag
   alias Hob.Inspector
+  alias Hob.Inspector.WindowMenus
   alias Hob.Runtime.Subscriptions
   alias Hob.Window.CrashReport
   alias Hob.Window.Server
@@ -98,7 +100,7 @@ defmodule Hob.Inspector.Windows do
        native: native,
        app: app,
        endpoint?: false,
-       # What each window was after its last step: `%{pid:, assigns:, tree:}`, by ID.
+       # What each window was after its last step: `%{pid:, assigns:, tree:, menus:}`, by ID.
        steps: %{},
        # The last trees each window has sent, newest first, as `{number, tree, since}`, by ID.
        frames: %{},
@@ -284,6 +286,27 @@ defmodule Hob.Inspector.Windows do
     end)
   end
 
+  # From the last step, so a busy window holds nothing up.
+  def handle_call({:display_call, :native_ui, [{:menus, id}]}, _from, state) do
+    reply =
+      case state.steps[id] do
+        nil -> {:error, :window_not_found}
+        step -> {:ok, %{menus: WindowMenus.describe(step.menus)}}
+      end
+
+    {:reply, reply, state}
+  end
+
+  # What choosing an item does, for `Hob.Inspector.menu/3` to do.
+  def handle_call({:display_call, :native_ui, [{:menu_item, id, path}]}, _from, state) do
+    reply =
+      with %{menus: menus} <- state.steps[id] || {:error, :window_not_found},
+           {:ok, item} <- WindowMenus.find(menus, path),
+           do: {:ok, %{does: item.os_action, command: Tag.encode(:click, item.tag)}}
+
+    {:reply, reply, state}
+  end
+
   def handle_call({:display_call, _request, _args}, _from, state),
     do: {:reply, {:error, :unsupported}, state}
 
@@ -424,7 +447,13 @@ defmodule Hob.Inspector.Windows do
     before = state.steps[id]
     if before == nil or before.pid != pid, do: Process.monitor(pid)
 
-    now = %{pid: pid, assigns: step.assigns, tree: Written.tags(step.tree)}
+    now = %{
+      pid: pid,
+      assigns: step.assigns,
+      tree: Written.tags(step.tree),
+      menus: step.menus
+    }
+
     {failed, all_failed} = Map.pop(state.failed, id, [])
     events = Enum.map(step.events, &event(&1, id, failed))
 

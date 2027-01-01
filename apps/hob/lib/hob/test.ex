@@ -186,6 +186,43 @@ defmodule Hob.Test do
   def close_window(%Window{} = window), do: Window.close(window)
 
   @doc """
+  Asks every window whether the app may quit, as Quit in the menus does (`Hob.Windows.quit/1`).
+  `:open` means that one refused in its `handle_close/1`: then all are as before. After `:quit` they
+  are closed and their `terminate/2` has run. The app itself never stops in a test; an `:on_quit`
+  function given to `open_window!/3` runs.
+
+  `by: :system` asks as the system does when its session ends. There is little time then, so a window
+  that gives no answer counts as agreed.
+  """
+  @spec quit_app(Window.t(), by: :user | :system) :: :quit | :open
+  def quit_app(%Window{} = window, opts \\ []) do
+    case Keyword.validate!(opts, by: :user)[:by] do
+      by when by in [:user, :system] -> Window.quit(window, by)
+      other -> raise ArgumentError, "by: must be :user or :system, got #{inspect(other)}"
+    end
+  end
+
+  @doc """
+  Presses a shortcut of a `Hob.Window`, one of `shortcuts/1` or of a menu item, and returns the window:
+
+      press_shortcut(window, "primary-s")
+
+  It is written as there, and `primary` is the key of the system the test runs on. It raises if nothing
+  has it now, as while a dialog is open or if the item is disabled. That a text field with the focus
+  keeps the keys that edit isn't known here.
+  """
+  @spec press_shortcut(Window.t(), String.t()) :: Window.t()
+  def press_shortcut(%Window{} = window, key) when is_binary(key),
+    do: Window.press_shortcut(window, key)
+
+  @doc """
+  The `id` of the element a `Hob.Window` last gave the focus with `Hob.Socket.focus/2`, if that is on
+  the screen, or `nil`. Where a person has clicked since isn't known here.
+  """
+  @spec focused(Window.t()) :: String.t() | nil
+  def focused(%Window{} = window), do: Window.focused(window)
+
+  @doc """
   Waits until `fun`, given the window's assigns, returns something true, and returns the window.
   For what comes from another process. It looks each time the window has handled something.
   """
@@ -443,7 +480,7 @@ defmodule Hob.Test do
   Pass `modifiers: [:shift]` (any of `:primary`, `:ctrl`, `:alt`, `:shift`, in
   that order) to dispatch a pointer click made while those modifiers are held.
 
-  For a `Hob.Window`, takes the tag of `on_click` or of a menu item, or an element of its tree that
+  For a `Hob.Window`, takes the tag of `on_click`, of a menu item or of a shortcut, or an element of its tree that
   has one, and returns the window:
 
       click(window, {:remove, 3})

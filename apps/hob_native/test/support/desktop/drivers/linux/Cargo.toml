@@ -7,4 +7,5 @@ publish = false
 [workspace]
 
 [dependencies]
+zbus = "5.5"
 x11rb = { version = "0.13.2", features = ["xinput", "xtest"] }
