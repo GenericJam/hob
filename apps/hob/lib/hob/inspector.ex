@@ -4031,7 +4031,9 @@ defmodule Hob.Inspector do
   A PNG of the window, or with `target:` (any element target, as for `click/3`; scrolled
   into view first) of just that element. The window renders its last frame again
   offscreen for it, so it works
-  the same on every platform and whether or not the window is covered by others.
+  the same on every platform and whether or not the window is covered by others. A large
+  `Hob.Picture` is drawn in tiles that arrive over a few frames; the PNG is made once those
+  in view are there, or after 5 seconds.
 
   With a `path` the PNG is written there and `%{path:, width:, height:}` returned; with
   `nil`, `%{png: bytes, mime: "image/png", width:, height:}`. Sizes are in pixels (points

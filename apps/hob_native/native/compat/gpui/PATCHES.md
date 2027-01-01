@@ -138,6 +138,8 @@ corners before it gets there, the same on every system:
   path away from the corners costs one look at its bounds. Gradients stay where the uncut path
   had them.
 - A cached view has the clips around it in its cache key.
+- `Window::largest_rounded_clip` is for a picture drawn in tiles (`hob_nif`'s
+  `src/picture_tiles.rs`): a corner has to fit in one tile.
 - Not clipped to the arc, only to the rectangle: text, SVGs, shadows, and a quad or image
   reaching more than half a pixel past the clip's edge. Overlays are outside every clip.
 - `Window::rendered_scene`, `bench-support` upstream, is there with `test-support` too, and

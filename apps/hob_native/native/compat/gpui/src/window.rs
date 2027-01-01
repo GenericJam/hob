@@ -5245,6 +5245,16 @@ impl Window {
     }
 
     // HOB PATCH: rounded overflow clips.
+    /// The largest radius of the rounded overflow clips around what is painted now. An image
+    /// painted in parts can only be clipped to a corner that fits in one part.
+    pub fn largest_rounded_clip(&self) -> Pixels {
+        self.rounded_clip_stack
+            .iter()
+            .map(|clip| clip.largest_radius())
+            .fold(px(0.), Pixels::max)
+    }
+
+    // HOB PATCH: rounded overflow clips.
     /// `corner_radii` of a primitive painted at `bounds`, each corner rounded at least as
     /// much as the rounded overflow clips around it round that place.
     fn clipped_corner_radii(
