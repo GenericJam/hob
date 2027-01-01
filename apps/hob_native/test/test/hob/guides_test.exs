@@ -10,7 +10,7 @@ defmodule Hob.GuidesTest do
 
   @guides Path.expand("../../../../hob/guides/ui", __DIR__)
   @names ~w(templates-and-elements forms-and-controls collections-and-data-views
-            resources-and-display-actions text-and-editing)
+            overlays-and-menus resources-and-display-actions text-and-editing)
 
   for name <- @names do
     path = Path.join(@guides, name <> ".md")
@@ -89,6 +89,27 @@ defmodule Hob.GuidesTest do
     window = open("Message")
     dispatch(window, {:link, :open, "message://details"})
     assert text(window) =~ "message://details"
+  end
+
+  test "overlays and menus: a picture is deleted once the dialog was answered" do
+    window = open("Pictures")
+
+    window
+    |> change({:menu, "cat.jpg"}, true)
+    |> dispatch({:select, {:picture, "cat.jpg"}, "delete"})
+
+    assert %{asking: "cat.jpg", menu: nil} = assigns(window)
+    assert text(window) =~ "cat.jpg can't be brought back"
+
+    click(window, id: "no")
+    assert %{asking: nil, pictures: ["beach.jpg", "cat.jpg"]} = assigns(window)
+
+    window
+    |> change({:menu, "cat.jpg"}, true)
+    |> dispatch({:select, {:picture, "cat.jpg"}, "delete"})
+
+    dispatch(window, {:confirm, :delete, %{}})
+    assert %{asking: nil, pictures: ["beach.jpg"]} = assigns(window)
   end
 
   test "a snippet says what is wrong with it" do

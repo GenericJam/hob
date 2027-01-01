@@ -30,7 +30,7 @@ defmodule MyApp.MainWindow do
       <text :if={@notes == []} class="text-muted-foreground">No notes yet</text>
       <div class="flex flex-col flex-1 gap-2 overflow-y-auto">
         <div :for={note <- @notes} class="flex items-center justify-between gap-2">
-          <text id={"title-#{note.id}"}>{note.title}</text>
+          <text id={"title-#{note.id}"} class="flex-1 min-w-0 truncate">{note.title}</text>
           <.button id={"delete-#{note.id}"} icon="trash" size="icon" label="Delete" on_click={{:delete, note.id}} />
         </div>
       </div>
@@ -93,10 +93,11 @@ end
 
 - Standard controls are in `Hob.UI`, and dialogs, menus and tooltips in `Hob.UI.Overlay`. Each but `<.field>`
   and `<.icon>` needs an `id` that is unique in the window, and nearly all a `label`, which screen readers
-  read out. That of an input or a select isn't drawn: put `<.field label="Name">` around it. See
-  `ui/forms-and-controls.md`.
+  read out. That of an input or a select isn't drawn: put `<.field label="Name">` around it. That of a button,
+  a checkbox or a switch is. See `ui/forms-and-controls.md`.
 - Elements are `<div>`, `<text>`, `<button>`, `<img>`, `<scroll>` and a few more, not HTML. A `<text>` takes no
-  `on_click`: put a `<div>` around it. See `ui/templates-and-elements.md`.
+  `on_click`: put a `<div>` around it. A `<button>` has padding and round corners of its own; `p-0` takes the
+  padding away. See `ui/templates-and-elements.md`.
 - The `value` of an input is a string. That of `<.select options={[{"All", "all"}]}>` is one of its options'
   strings, or `nil`.
 - Classes are Tailwind's names for a part of Tailwind. One hob doesn't know is a warning as you compile:
@@ -104,6 +105,8 @@ end
 - The outermost element fills the window. Nothing scrolls by itself: give the long part
   `flex-1 overflow-y-auto`, the element around it `flex flex-col`, and each `flex-1` column in between also
   `min-h-0`. In development the log says so if something doesn't fit.
+- A long `<text>` beside a button pushes it out of the window. Give the text `flex-1 min-w-0 truncate`, and try
+  a long one.
 - Take colours that have a name, such as `bg-card`, `bg-muted`, `text-muted-foreground`, `text-destructive`.
   They follow light and dark by themselves. `bg-white` stays white, and in the dark the text on it turns
   light.
@@ -143,8 +146,9 @@ end
   arrives in `handle_async(name, {:ok, result} | {:exit, reason}, socket)`.
 - **A task ends when its window closes,** and when another starts under the same name. One that writes something
   gets `start_async(socket, name, fun, on_close: :finish)`: it runs to its end, and the app waits for it, up
-  to 5 seconds. Those with one name then run one after the other. Once the window is gone nobody hears the
-  outcome.
+  to 5 seconds. `{MyApp.Windows, open: [...], close_timeout: 60_000}` makes that a minute, and as long a window
+  that hangs isn't reported. Those with one name run one after the other. Once the window is gone nobody
+  hears the outcome.
 - **A short write, such as one row, belongs straight into `handle_info/2`.** The window can't close in the
   middle of it, and can show a failure. Rescue that: what a callback raises is only logged, and the assigns
   are as before it.
