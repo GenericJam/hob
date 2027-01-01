@@ -600,7 +600,8 @@ defmodule Hob.Inspector.Model do
         %{tag: "popup_menu_item"} = item, {nodes, index} ->
           # Its menu wasn't recorded (cut off): an item of no menu.
           node = tree_node(:popup_menu_item, %{}, root, item.label)
-          {%{item | index: index, owner: nil}, {Map.put(nodes, index, node), index + 1}}
+          item = %{item | index: index, owner: nil, features: item.features -- ["selected"]}
+          {item, {Map.put(nodes, index, node), index + 1}}
 
         # A dialog's close button, which the dialog draws itself: a part of the dialog.
         %{tag: "dialog_close", owner: owner} = close, {nodes, index}
