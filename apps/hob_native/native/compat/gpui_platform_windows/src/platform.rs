@@ -792,6 +792,23 @@ impl Platform for WindowsPlatform {
         system_appearance().log_err().unwrap_or_default()
     }
 
+    // HOB PATCH: the title bars of an app that is light or dark whatever the system is. The app's
+    // windows go on hearing of the system.
+    fn set_window_appearance(&self, appearance: Option<WindowAppearance>) {
+        fix_title_bar_appearance(appearance);
+        let system = self.window_appearance();
+        // `DefWindowProcW` can call back into the window, so the lock isn't held meanwhile.
+        let windows = self
+            .raw_window_handles
+            .read()
+            .iter()
+            .map(|window| window.handle.as_raw())
+            .collect::<Vec<_>>();
+        for window in windows {
+            configure_dwm_dark_mode(window, system);
+        }
+    }
+
     fn open_url(&self, url: &str) {
         if url.is_empty() {
             return;

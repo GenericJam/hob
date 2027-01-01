@@ -117,6 +117,17 @@ fn native_test_resize<'a>(
 }
 #[rustler::nif(schedule = "DirtyIo")]
 #[allow(unused_variables)]
+fn native_test_theme<'a>(
+    env: Env<'a>,
+    session: ResourceArc<native_test::NativeTestSessionResource>,
+    dark: bool,
+    colors: Vec<(String, u32)>,
+    overlay_opacity: Option<f64>,
+) -> NifResult<Term<'a>> {
+    native_test_theme_impl(env, session, dark, colors, overlay_opacity)
+}
+#[rustler::nif(schedule = "DirtyIo")]
+#[allow(unused_variables)]
 fn native_test_bounds<'a>(
     env: Env<'a>,
     session: ResourceArc<native_test::NativeTestSessionResource>,

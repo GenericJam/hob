@@ -17,3 +17,7 @@ The published crate `gpui_platform_windows` 0.3.0 from crates.io, substituted th
 - **The UUID of a display is its monitor's** (`src/display.rs`, `display_name`): made from the device
   path of the monitor. Upstream makes it from `\\.\DISPLAY1`, a number that Windows gives out anew, so
   two displays could change places, and a remembered window opened on the other one.
+- **The title bar's mode** (`src/util.rs`, `src/platform.rs`): it is painted at once when the system turns
+  light or dark. Windows 10 and Server 2022 kept the old one until the window was activated. And
+  `App::set_window_appearance` fixes it against the system, which upstream does on macOS only. With a
+  high contrast theme the title bar has that theme's colours.

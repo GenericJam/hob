@@ -90,6 +90,14 @@ defmodule Hob.Native.Generated do
         :erlang.nif_error(:nif_not_loaded)
       end
 
+      def app_theme(_appearance, _light, _dark) do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
+      def app_theme_drawn do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
       def set_fonts(_runtime, _paths, _family) do
         :erlang.nif_error(:nif_not_loaded)
       end
@@ -291,6 +299,10 @@ defmodule Hob.Native.Generated do
       end
 
       def native_test_resize(_session, _width, _height) do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
+      def native_test_theme(_session, _dark, _colors, _overlay_opacity) do
         :erlang.nif_error(:nif_not_loaded)
       end
 
