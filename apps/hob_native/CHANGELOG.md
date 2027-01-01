@@ -4,6 +4,10 @@
 
 ### Added
 
+- `Hob.Native.GPUI` draws an app light or dark as the system is, from its first picture, and looks up the
+  named colours of `Hob.Theme` as it draws. (GenericJam/hob#109)
+- `Hob.Display.Native` takes `theme: :system`, also in `set_theme/2`, and `theme_colors` has `card`, `accent`
+  and, as another name for `danger`, `destructive`. (GenericJam/hob#109)
 - `Hob.Native.GPUI` shows the windows of `Hob.Windows`. Each has a native event queue of its own,
   and its process is told when events wait: hob polls nothing. Two idle windows need about a seventh
   of the processor time they need under `Hob.Runtime`. Its docs list what is still missing there.

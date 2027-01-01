@@ -848,12 +848,17 @@ window is quiet and drawn.
   display in the app that follows the system sees it; end it when you are done.
 - **`appearance`** makes every window report light or dark: views exporting
   `handle_window_event/3` hear `:appearance` with the new value, as for a change of the
-  system's setting, and whatever they derive from it (their theme) follows. The window
+  system's setting, and whatever they derive from it (their theme) follows. So do the theme and the
+  named colours of an app that follows the system. `drawn` in the answer is how the app is drawn: one
+  with a fixed appearance stays as it is, and its windows aren't told. The window
   frame the operating system draws keeps the system's look. It is the application's,
   for every window; `appearance system` follows the system again.
 - **`clipboard`** is the app's: headless, the process's own (nothing else sees it);
   otherwise the system's, which other apps share. Set it before the app pastes (its
   Cmd/Ctrl+V), read it after the app copies.
+
+An element with colours of `Hob.Theme` has them in `colors`, by name and as they are now
+(`%{background: "muted #262626"}`), and so have its `states`.
 
 The operating system's settings are never changed. `capabilities` says `environment:
 true` where the display supports these; others answer `{:error, :unsupported}`.

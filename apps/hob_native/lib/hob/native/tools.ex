@@ -143,8 +143,14 @@ defmodule Hob.Native.Tools do
   end
 
   defp appearance(runtime, mode) do
-    with {:ok, {name, simulated}} <- Backend.appearance(runtime, mode),
-         do: {:ok, %{appearance: String.to_existing_atom(name), simulated: simulated}}
+    with {:ok, {name, simulated, drawn}} <- Backend.appearance(runtime, mode),
+         do:
+           {:ok,
+            %{
+              appearance: String.to_existing_atom(name),
+              simulated: simulated,
+              drawn: String.to_existing_atom(drawn)
+            }}
   end
 
   defp clipboard(runtime, action, text) do

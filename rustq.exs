@@ -273,6 +273,8 @@ generate "native-stubs", "apps/hob/lib/hob/native/generated.ex" do
           frame_token: MetaAST.function!(Hob.Codegen.Native.Window, :frame_token),
           await_frame_after: MetaAST.function!(Hob.Codegen.Native.Window, :await_frame_after),
           set_theme: MetaAST.function!(Hob.Codegen.Native.Window, :set_theme),
+          app_theme: MetaAST.function!(Hob.Codegen.Native.Window, :app_theme),
+          app_theme_drawn: MetaAST.function!(Hob.Codegen.Native.Window, :app_theme_drawn),
           set_fonts: MetaAST.function!(Hob.Codegen.Native.Window, :set_fonts),
           set_ui_scale: MetaAST.function!(Hob.Codegen.Native.Window, :set_ui_scale),
           set_menus: MetaAST.function!(Hob.Codegen.Native.Window, :set_menus),
@@ -334,6 +336,8 @@ generate "native-stubs", "apps/hob/lib/hob/native/generated.ex" do
             MetaAST.function!(Hob.Codegen.Native.TestBoundary, :native_test_render),
           native_test_resize:
             MetaAST.function!(Hob.Codegen.Native.TestBoundary, :native_test_resize),
+          native_test_theme:
+            MetaAST.function!(Hob.Codegen.Native.TestBoundary, :native_test_theme),
           native_test_bounds:
             MetaAST.function!(Hob.Codegen.Native.TestBoundary, :native_test_bounds),
           native_test_focus:

@@ -1476,11 +1476,13 @@ pub(crate) fn inspect_layout_impl<'a>(
         elements,
         focus,
         generation,
+        palette: crate::app_theme::named_colors(),
     };
     Ok((atoms::ok(), layout).encode(env))
 }
 
 #[derive(NifMap)]
+#[rustler(encode)]
 struct InspectLayout {
     window_id: u64,
     frame: u64,
@@ -1493,6 +1495,8 @@ struct InspectLayout {
     /// The generation of the window tree the frame drew (`update_window`'s reply); 0 when
     /// unknown (an open dialog's content was drawn from another one).
     generation: u64,
+    /// The colours a template names, as they are now: `(name, 0xRRGGBBAA)`.
+    palette: Vec<(&'static str, u32)>,
 }
 
 /// `names` is `[kind, button, key, paths...]` (a file drag's paths follow the key) and

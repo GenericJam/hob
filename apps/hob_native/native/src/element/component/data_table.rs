@@ -614,7 +614,11 @@ fn render_visible_rows(
         let border = table
             .selected_border
             .filter(|_color| selected)
-            .or_else(|| row.style.border_color.map(|color| gpui::rgba(color).into()))
+            .or_else(|| {
+                row.style
+                    .border_color
+                    .map(|color| gpui::rgba(color.drawn()).into())
+            })
             .unwrap_or(table.border);
         let mut row_element = apply_generated_render_styles(gpui::div(), row.style)
             .id(format!("hob-table-row-{window_id}-{}-{row_id}", table.id))

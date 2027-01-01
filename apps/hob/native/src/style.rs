@@ -71,10 +71,10 @@ pub fn apply_layout(mut element: gpui::Div, style: &Style) -> gpui::Div {
         element = element.opacity(value);
     }
     if let Some(value) = style.background {
-        element = element.bg(gpui::rgba(value));
+        element = element.bg(gpui::rgba(value.drawn()));
     }
     if let Some(value) = style.color {
-        element = element.text_color(gpui::rgba(value));
+        element = element.text_color(gpui::rgba(value.drawn()));
     }
     if let Some(value) = style.gap {
         element = element.gap(gpui::px(value));
@@ -89,7 +89,7 @@ pub fn apply_layout(mut element: gpui::Div, style: &Style) -> gpui::Div {
         element = element.border(gpui::px(value));
     }
     if let Some(value) = style.border_color {
-        element = element.border_color(gpui::rgba(value));
+        element = element.border_color(gpui::rgba(value.drawn()));
     }
     if let Some(value) = style.border_radius {
         element = element.rounded(gpui::px(value));

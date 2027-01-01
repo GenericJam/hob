@@ -179,6 +179,16 @@ defmodule Hob.Codegen.Native.DisabledWindow do
   @spec capture_support() :: R.nif_result(term())
   defnif(capture_support(), do: real_gpui_disabled())
 
+  @spec app_theme(
+          String.t(),
+          {R.vec({String.t(), R.u32()}), R.option(R.f64())},
+          {R.vec({String.t(), R.u32()}), R.option(R.f64())}
+        ) :: R.nif_result(term())
+  defnif(app_theme(_appearance, _light, _dark), do: real_gpui_disabled())
+
+  @spec app_theme_drawn() :: R.nif_result(term())
+  defnif(app_theme_drawn(), do: real_gpui_disabled())
+
   @nif schedule: :dirty_io
   @spec appearance(R.resource(RuntimeResource.t()), String.t()) :: R.nif_result(term())
   defnif(appearance(_runtime, _mode), do: real_gpui_disabled())

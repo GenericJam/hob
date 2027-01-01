@@ -41,6 +41,17 @@ defmodule Hob.Windows do
   When the system ends the session, a window that gives no answer in the short time there is counts as
   agreed: the app would be killed otherwise. One that stays still keeps the app, if the system lets it.
 
+  ## Light and dark
+
+  The app is as the system is, and changes with it. Then the window's background, the components and
+  everything with a colour of `Hob.Theme` (`bg-background`, `text-muted-foreground`) change at once in
+  every window, without a new `render/1`. A colour like `bg-white` stays. Each window is told how the
+  app is drawn, `{:window, :appearance, :dark}`, after its first picture and with each change.
+
+  `appearance: :light` or `:dark` fixes it. `set_appearance/2` changes it while the app runs, as for a
+  setting; the app keeps the setting itself (`Hob.Settings`). There is one theme for the whole app. If
+  it has a `Hob.Display.Native` with a `:theme` as well, who sets it last wins.
+
   Inside a window's callback, use `Hob.Socket.open_window/5` and `Hob.Socket.close_window/2`,
   which don't wait. `open/5` and `close/3` do, and two windows that wait for each other wait
   for ever. Where the window would wait for itself they return `{:error, :own_window}`.
@@ -74,6 +85,8 @@ defmodule Hob.Windows do
     :on_quit,
     :app_name,
     :read_menus,
+    :appearance,
+    :theme_colors,
     :dev_warnings
   ]
 
@@ -88,6 +101,8 @@ defmodule Hob.Windows do
     :close_timeout,
     :on_quit,
     :read_menus,
+    :appearance,
+    :theme_colors,
     :dev_warnings,
     # `nil`, or how far a quit is: `{:asking, asked}` or `{:closing, ids}`.
     quit: nil,
@@ -148,6 +163,10 @@ defmodule Hob.Windows do
       with Mix running outside `:prod` or in `iex`, a line in the log says that a release would
       stop here. In `:test` it is never more than that line.
     * `:app_name` - the app's name in the menu items hob adds, such as About. `"App"` by default.
+    * `:appearance` - whether the app is light or dark: `:system`, the default, to follow the system,
+      `:light` or `:dark`. `set_appearance/2` changes it. ("Light and dark" above.)
+    * `:theme_colors` - the app's own colours, by mode (`Hob.Theme`):
+      `%{light: %{primary: 0x0F766E}, dark: %{primary: 0x2DD4BF}}`.
     * `:read_menus` - a function that turns what `menus/1` returned into the menus for the
       native side, and says what was wrong with it: `term -> {[map], [menu_problem]}`. By
       default `Hob.Menu.normalize/2` with the `:app_name`. It is called again only when what
@@ -162,9 +181,28 @@ defmodule Hob.Windows do
   def start_link(opts) do
     _valid = close_timeout!(opts)
     :ok = check_on_quit!(opts)
+    _appearance = appearance!(Keyword.get(opts, :appearance, :system))
+    _colors = theme_colors!(opts)
     unless opts[:native], do: raise(ArgumentError, "the option :native is required")
     {server_opts, init_opts} = Keyword.split(opts, [:name])
     GenServer.start_link(__MODULE__, init_opts, server_opts)
+  end
+
+  defp appearance!(appearance) when appearance in [:system, :light, :dark], do: appearance
+
+  defp appearance!(other) do
+    raise ArgumentError,
+          "the appearance must be :system, :light or :dark, got: #{inspect(other)}"
+  end
+
+  defp theme_colors!(opts) do
+    case Hob.Theme.parse(opts[:theme_colors]) do
+      {:ok, colors} ->
+        colors
+
+      {:error, {:invalid_theme_colors, message}} ->
+        raise ArgumentError, "theme_colors: " <> message
+    end
   end
 
   defp check_on_quit!(opts) do
@@ -300,6 +338,25 @@ defmodule Hob.Windows do
     :ok
   end
 
+  @doc """
+  Makes the app `:light` or `:dark`, or has it follow the `:system` ("Light and dark" above).
+
+  Every open window has changed when it returns.
+  """
+  @spec set_appearance(GenServer.server(), :system | :light | :dark) :: :ok | {:error, term()}
+  def set_appearance(server, appearance),
+    do: GenServer.call(server, {:set_appearance, appearance!(appearance)}, :infinity)
+
+  @doc """
+  What was chosen for the app, and how it is drawn now: `%{chosen: :system, drawn: :dark}`. `drawn` is
+  `nil` while no window has been open.
+  """
+  @spec appearance(GenServer.server()) :: %{
+          chosen: :system | :light | :dark,
+          drawn: :light | :dark | nil
+        }
+  def appearance(server), do: GenServer.call(server, :appearance)
+
   @doc "Returns the process of an open window by name or ID, or `nil`."
   @spec whereis(GenServer.server(), target()) :: pid() | nil
   def whereis(server, target), do: GenServer.call(server, {:whereis, target})
@@ -410,8 +467,10 @@ defmodule Hob.Windows do
     state = new(native, opts)
     CrashReport.show_reasons(state.dev_warnings)
 
-    case native.follow_focus(self()) do
-      :ok -> {:ok, inspected_from_the_start(state)}
+    with :ok <- native.follow_focus(self()),
+         :ok <- native.set_theme(state.appearance, state.theme_colors) do
+      {:ok, inspected_from_the_start(state)}
+    else
       {:error, reason} -> {:stop, not_followed(reason)}
     end
   end
@@ -442,6 +501,8 @@ defmodule Hob.Windows do
       close_timeout: Keyword.get(opts, :close_timeout, @default_close_timeout_ms),
       on_quit: Keyword.get_lazy(opts, :on_quit, &default_on_quit/0),
       read_menus: Keyword.get(opts, :read_menus, menu_reader(opts)),
+      appearance: Keyword.get(opts, :appearance, :system),
+      theme_colors: theme_colors!(opts),
       dev_warnings: Keyword.get_lazy(opts, :dev_warnings, &dev_warnings?/0)
     }
   end
@@ -542,6 +603,17 @@ defmodule Hob.Windows do
       %{pid: ^pid} -> {:reply, {:error, :own_window}, state}
       entry -> {:noreply, close_window(state, entry, target, {force?, timeout}, from)}
     end
+  end
+
+  defp answer_call({:set_appearance, appearance}, _from, state) do
+    case state.native.set_theme(appearance, state.theme_colors) do
+      :ok -> {:reply, :ok, %{state | appearance: appearance}}
+      {:error, _reason} = error -> {:reply, error, state}
+    end
+  end
+
+  defp answer_call(:appearance, _from, state) do
+    {:reply, %{chosen: state.appearance, drawn: state.native.appearance()}, state}
   end
 
   defp answer_call({:whereis, target}, _from, state) do

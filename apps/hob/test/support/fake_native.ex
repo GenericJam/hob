@@ -170,6 +170,22 @@ defmodule Hob.TestSupport.FakeNative do
   def quit_answer(answer), do: GenServer.call(__MODULE__, {:quit_answer, answer})
 
   @impl Hob.Native
+  def set_theme(appearance, colors),
+    do: GenServer.call(__MODULE__, {:set_theme, {appearance, colors}})
+
+  # Its system is light.
+  @impl Hob.Native
+  def appearance do
+    case theme() do
+      {:dark, _colors} -> :dark
+      _light_or_system -> :light
+    end
+  end
+
+  @doc "What the last `set_theme/2` was given."
+  def theme, do: GenServer.call(__MODULE__, :theme)
+
+  @impl Hob.Native
   def displays, do: GenServer.call(__MODULE__, :displays)
 
   defp call(window_id, request) do
@@ -190,6 +206,7 @@ defmodule Hob.TestSupport.FakeNative do
        displays: [],
        exit_after_open: nil,
        focused: nil,
+       theme: nil,
        # The windows that have had the focus and are open, newest first.
        focus: [],
        windows: %{}
@@ -200,6 +217,9 @@ defmodule Hob.TestSupport.FakeNative do
   def handle_call(:reset, _from, state) do
     {:reply, :ok, %{state | windows: %{}, focus: [], focused: nil, follower: nil}}
   end
+
+  def handle_call({:set_theme, theme}, _from, state), do: {:reply, :ok, %{state | theme: theme}}
+  def handle_call(:theme, _from, state), do: {:reply, state.theme, state}
 
   def handle_call({:follow_focus, pid}, _from, state) do
     if state.follower not in [nil, pid] and Process.alive?(state.follower),

@@ -61,7 +61,7 @@ defmodule Hob.TestSupport.ThemeColorsApp do
   # Every accepted name, so that each is one the native library knows; those the test reads
   # differ by mode.
   def theme_colors do
-    all = Map.new(Hob.Display.Native.ThemeColors.names(), &{&1, 0x808080})
+    all = Map.new(Hob.Theme.option_names(), &{&1, 0x808080})
 
     %{
       light:

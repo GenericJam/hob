@@ -51,8 +51,8 @@ defmodule Counter.Window do
   @impl true
   def render(assigns) do
     ~HOB"""
-    <div class="flex flex-col w-full h-full items-center justify-center gap-4 bg-white">
-      <text class={["text-3xl font-semibold", @count < 0 && "text-red-600"]}>Count: {@count}</text>
+    <div class="flex flex-col w-full h-full items-center justify-center gap-4">
+      <text class={["text-3xl font-semibold", @count < 0 && "text-destructive"]}>Count: {@count}</text>
       <div class="flex gap-2">
         <.button id="less" on_click={:less}>Less</.button>
         <.button id="more" variant="primary" on_click={:more}>More</.button>

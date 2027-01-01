@@ -84,41 +84,6 @@ pub(crate) fn number_value<'a>(term: Term<'a>) -> Option<f32> {
     }
 }
 #[cfg(feature = "real-gpui")]
-pub(crate) fn color_value<'a>(term: Term<'a>) -> Option<u32> {
-    match term.decode::<(Term<'a>, Term<'a>)>() {
-        Ok((unit, value)) => decode_color_value(unit, value),
-        Err(_reason) => color_vector_value(term),
-    }
-}
-#[cfg(feature = "real-gpui")]
-pub(crate) fn decode_color_value<'a>(unit: Term<'a>, value: Term<'a>) -> Option<u32> {
-    match value.decode::<u32>() {
-        Ok(color) => {
-            if atom_eq(unit, "rgb") {
-                if color <= 16777215 { Some(color * 256 + 255) } else { None }
-            } else if atom_eq(unit, "rgba") {
-                Some(color)
-            } else {
-                None
-            }
-        }
-        Err(_reason) => None,
-    }
-}
-#[cfg(feature = "real-gpui")]
-pub(crate) fn color_vector_value<'a>(term: Term<'a>) -> Option<u32> {
-    match term.decode::<Vec<Term<'a>>>() {
-        Ok(values) => {
-            if values.len() == 2 {
-                decode_color_value(values[0], values[1])
-            } else {
-                None
-            }
-        }
-        Err(_reason) => None,
-    }
-}
-#[cfg(feature = "real-gpui")]
 pub(crate) fn px_value<'a>(term: Term<'a>) -> Option<f32> {
     match term.decode::<(Term<'a>, Term<'a>)>() {
         Ok((unit, value)) => if atom_eq(unit, "px") { points_value(value) } else { None }
@@ -1085,8 +1050,8 @@ pub(crate) struct StyleAttrs {
     pub(crate) text_align: Option<String>,
     pub(crate) truncate: bool,
     pub(crate) cursor: Option<String>,
-    pub(crate) background: Option<u32>,
-    pub(crate) color: Option<u32>,
+    pub(crate) background: Option<StyleColor>,
+    pub(crate) color: Option<StyleColor>,
     pub(crate) font_size: Option<f32>,
     pub(crate) font_weight: Option<String>,
     pub(crate) font_variant_numeric: Option<String>,
@@ -1117,7 +1082,7 @@ pub(crate) struct StyleAttrs {
     pub(crate) max_height: Option<gpui::DefiniteLength>,
     pub(crate) border_radius: Option<f32>,
     pub(crate) border_width: Option<f32>,
-    pub(crate) border_color: Option<u32>,
+    pub(crate) border_color: Option<StyleColor>,
     pub(crate) shadow: Option<String>,
     pub(crate) visibility: Option<String>,
     pub(crate) group: Option<String>,
@@ -1747,13 +1712,13 @@ pub(crate) fn apply_generated_render_styles(
     };
     match style.background {
         Some(value) => {
-            element = element.bg(gpui::rgba(value));
+            element = element.bg(gpui::rgba(value.drawn()));
         }
         _ => {}
     };
     match style.color {
         Some(value) => {
-            element = element.text_color(gpui::rgba(value));
+            element = element.text_color(gpui::rgba(value.drawn()));
         }
         _ => {}
     };
@@ -1960,7 +1925,7 @@ pub(crate) fn apply_generated_render_styles(
     };
     match style.border_color {
         Some(value) => {
-            element = element.border_color(gpui::rgba(value));
+            element = element.border_color(gpui::rgba(value.drawn()));
         }
         _ => {}
     };

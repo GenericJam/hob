@@ -106,6 +106,8 @@ use system_text_scale::text_scale_impl;
 mod environment;
 #[cfg(feature = "real-gpui")]
 use environment::{appearance_impl, clipboard_impl};
+#[cfg(feature = "real-gpui")]
+mod app_theme;
 #[cfg(all(test, feature = "real-gpui"))]
 mod atlas_edge_tests;
 #[cfg(all(test, feature = "real-gpui"))]
@@ -119,6 +121,8 @@ mod rounded_clip_tests;
 mod text_buffer;
 #[cfg(feature = "components")]
 mod theme_colors;
+#[cfg(feature = "real-gpui")]
+use app_theme::{app_theme_drawn_impl, app_theme_impl};
 #[cfg(feature = "real-gpui")]
 mod ui_scale;
 #[cfg(feature = "real-gpui")]

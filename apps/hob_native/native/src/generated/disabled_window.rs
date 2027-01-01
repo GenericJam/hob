@@ -189,6 +189,19 @@ fn text_scale<'a>(_action: String, _scale: f64) -> NifResult<Term<'a>> {
 fn capture_support<'a>() -> NifResult<Term<'a>> {
     real_gpui_disabled()
 }
+#[rustler::nif]
+#[allow(unused_variables)]
+fn app_theme<'a>(
+    _appearance: String,
+    _light: (Vec<(String, u32)>, Option<f64>),
+    _dark: (Vec<(String, u32)>, Option<f64>),
+) -> NifResult<Term<'a>> {
+    real_gpui_disabled()
+}
+#[rustler::nif]
+fn app_theme_drawn<'a>() -> NifResult<Term<'a>> {
+    real_gpui_disabled()
+}
 #[rustler::nif(schedule = "DirtyIo")]
 #[allow(unused_variables)]
 fn appearance<'a>(

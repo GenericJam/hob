@@ -246,6 +246,15 @@ pub(crate) fn gpui_command_sender() -> Result<mpsc::UnboundedSender<WindowComman
     }
 }
 
+/// The commands of GPUI if it has been started. This doesn't start it.
+#[cfg(feature = "real-gpui")]
+pub(crate) fn running_gpui() -> Option<mpsc::UnboundedSender<WindowCommand>> {
+    HOB_COMMANDS
+        .get()
+        .filter(|sender| !sender.is_closed())
+        .cloned()
+}
+
 /// How long a halting VM waits for GPUI to stop before it exits anyway.
 #[cfg(all(feature = "real-gpui", unix))]
 const SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);

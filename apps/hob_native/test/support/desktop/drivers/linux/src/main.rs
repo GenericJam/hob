@@ -35,6 +35,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         [command, window] if command == "watch-keys" => watch_keys(window.parse()?),
         [command, delay, names @ ..] if command == "tap-keys" => tap_keys(delay.parse()?, names),
         [command, delay] if command == "dark-portal" => dark_portal(delay.parse()?),
+        [command] if command == "window-colors" => window_colors(),
         [command, window, x, y, list, how @ ..] if command == "drag-files" => drag::files(
             window.parse()?,
             (x.parse()?, y.parse()?),
@@ -46,7 +47,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "usage: hob-e2e-driver close-window WINDOW_ID | minimum-size WINDOW_ID | \
              capture-window WINDOW_ID PATH | window-manager | stale-window-manager | \
              clear-window-manager | keys (down|up KEY)... | watch-keys WINDOW_ID | \
-             tap-keys DELAY_MS KEY... | dark-portal DELAY_MS | \
+             tap-keys DELAY_MS KEY... | dark-portal DELAY_MS | window-colors | \
              drag-files WINDOW_ID X Y LIST_PATH [HOW]",
         )
         .into()),
@@ -77,9 +78,11 @@ impl DarkSettings {
         thread::sleep(Duration::from_millis(self.delay));
         match (namespace, key) {
             ("org.freedesktop.appearance", "color-scheme") => {
-                let open = window_as_wide_as(431)
+                let (connection, screen) = x11rb::connect(None)
                     .map_err(|error| zbus::fdo::Error::Failed(error.to_string()))?;
-                println!("{}", if open { "open" } else { "none" });
+                let window = window_as_wide_as(&connection, screen, 431)
+                    .map_err(|error| zbus::fdo::Error::Failed(error.to_string()))?;
+                println!("{}", if window.is_some() { "open" } else { "none" });
                 Ok(1_u32.into())
             }
             _ => Err(zbus::fdo::Error::Failed("no such setting".into())),
@@ -92,14 +95,51 @@ impl DarkSettings {
     }
 }
 
-fn window_as_wide_as(width: u16) -> Result<bool, Box<dyn Error>> {
-    let (connection, screen) = x11rb::connect(None)?;
+fn window_as_wide_as(
+    connection: &RustConnection,
+    screen: usize,
+    width: u16,
+) -> Result<Option<u32>, Box<dyn Error>> {
     let root = connection.setup().roots[screen].root;
     let windows = connection.query_tree(root)?.reply()?.children;
-    Ok(windows.into_iter().any(|window| {
-        let geometry = connection.get_geometry(window).map(|asked| asked.reply());
+    Ok(windows.into_iter().find(|window| {
+        let geometry = connection.get_geometry(*window).map(|asked| asked.reply());
         matches!(geometry, Ok(Ok(geometry)) if geometry.width == width)
     }))
+}
+
+/// Prints `ready`, and then each colour the middle of a window 431 pixels wide takes on, as RRGGBB, from
+/// its first moment on the screen until it is gone. It looks without a pause, so it sees each frame.
+fn window_colors() -> Result<(), Box<dyn Error>> {
+    let (connection, screen) = x11rb::connect(None)?;
+    println!("ready");
+    let window = loop {
+        if let Some(window) = window_as_wide_as(&connection, screen, 431)? {
+            break window;
+        }
+    };
+    let mut last = None;
+    loop {
+        let image = connection
+            .get_image(ImageFormat::Z_PIXMAP, window, 215, 150, 1, 1, u32::MAX)?
+            .reply();
+        match image {
+            Ok(image) => {
+                let color = match image.data[..] {
+                    [blue, green, red, ..] => (red, green, blue),
+                    _ => return Err("expected 32 bits for each pixel".into()),
+                };
+                if last.replace(color) != Some(color) {
+                    println!("{:02x}{:02x}{:02x}", color.0, color.1, color.2);
+                }
+            }
+            // It isn't on the screen yet, or not any more.
+            Err(_) if connection.get_geometry(window)?.reply().is_ok() => {}
+            Err(_) => break,
+        }
+    }
+    println!("gone");
+    Ok(())
 }
 
 fn close_window(window: u32) -> Result<(), Box<dyn Error>> {

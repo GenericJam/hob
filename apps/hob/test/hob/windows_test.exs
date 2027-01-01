@@ -23,6 +23,44 @@ defmodule Hob.WindowsTest do
     %{windows: start_supervised!({Windows, native: Fake, session: %{user: :alice}})}
   end
 
+  describe "light and dark" do
+    test "the app follows the system unless it says otherwise", %{windows: windows} do
+      assert {:system, colors} = Fake.theme()
+      assert Hob.Theme.none?(colors)
+      assert Windows.appearance(windows) == %{chosen: :system, drawn: :light}
+
+      assert Windows.set_appearance(windows, :dark) == :ok
+      assert {:dark, ^colors} = Fake.theme()
+      assert Windows.appearance(windows) == %{chosen: :dark, drawn: :dark}
+    end
+
+    test "the app's choice and colours are there before a window, and stay with a change" do
+      stop_supervised!(Windows)
+      opts = [native: Fake, appearance: :dark, theme_colors: %{dark: %{primary: 0x2DD4BF}}]
+      windows = start_supervised!({Windows, opts})
+      assert {:dark, %{dark: %{colors: [{"primary", 0x2DD4BF}]}} = colors} = Fake.theme()
+
+      :ok = Windows.set_appearance(windows, :system)
+      assert Fake.theme() == {:system, colors}
+    end
+
+    test "a wrong value is refused by its name", %{windows: windows} do
+      message = "the appearance must be :system, :light or :dark, got: :drak"
+
+      assert_raise ArgumentError, message, fn ->
+        Windows.start_link(native: Fake, appearance: :drak)
+      end
+
+      assert_raise ArgumentError, message, fn -> Windows.set_appearance(windows, :drak) end
+
+      assert_raise ArgumentError, ~r/^theme_colors: dark: unknown colour :primry/, fn ->
+        Windows.start_link(native: Fake, theme_colors: %{dark: %{primry: 1}})
+      end
+
+      assert {:system, _colors} = Fake.theme()
+    end
+  end
+
   describe "an observer" do
     test "is told of every step, what was in it and how the window is after", %{windows: windows} do
       {:ok, a, pid} = Windows.open(windows, :a, Scripted, %{count: 1})
