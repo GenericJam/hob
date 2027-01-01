@@ -146,6 +146,11 @@ jobs:
           (front 'click menu bar item "File" of menu bar 1' &) ; sleep 2
           picture menus-file-open
           front 'key code 53'; sleep 1
+          for menu in Edit Window; do
+            (front "click menu bar item \"$menu\" of menu bar 1" &) ; sleep 2
+            picture "menus-$menu-open"
+            front 'key code 53'; sleep 1
+          done
 
           check "a disabled item is grey" '[ "$(enabled Save)" = false ]'
           check "a disabled submenu is grey" '[ "$(enabled Share)" = false ]'
