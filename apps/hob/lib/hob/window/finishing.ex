@@ -35,6 +35,10 @@ defmodule Hob.Window.Finishing do
   def children,
     do: [{Registry, keys: :unique, name: @queues}, {DynamicSupervisor, name: @supervisor}]
 
+  @doc "Whether hob's application runs, and with it what the tasks need."
+  @spec started?() :: boolean()
+  def started?, do: Process.whereis(@queues) != nil
+
   @doc """
   Runs `fun` once all tasks with this key that were started before have ended. The calling process
   gets `{Hob.Window.Async, token, outcome}`. Returns the queue.
@@ -79,8 +83,13 @@ defmodule Hob.Window.Finishing do
 
   @doc "The queues of an app, or of one window in it, that aren't done."
   @spec running(app(), term()) :: [pid()]
-  def running(app, window \\ :_),
-    do: Registry.select(@queues, [{{{app, window, :_}, :"$1", :_}, [], [:"$1"]}])
+  def running(app, window \\ :_) do
+    # In a script hob's application may not be started, and it may stop before an app that doesn't
+    # name it. There are no tasks then, and the app has to quit all the same.
+    if started?(),
+      do: Registry.select(@queues, [{{{app, window, :_}, :"$1", :_}, [], [:"$1"]}]),
+      else: []
+  end
 
   @doc "Ends a queue because the app stops. The log says what wasn't done."
   @spec stop(pid()) :: :ok
