@@ -33,6 +33,7 @@
   `file="priv/icons/logo.svg"` for the app's own. They have the colour of the text around them, also under the
   pointer and in the dark. A wrong name, and a file that can't be drawn in one colour, is a compile error. A
   `label` is for screen readers, which aren't told of an icon without one. (#123)
+- `Hob.Icon.from_file/1`: the app's own file as an icon for a control. (#123)
 - `Hob.Template.Control` has `:icons` and `:icon_files`, for packages whose controls take an icon. (#123)
 - In development the log names a background like `bg-white` on which a text without a colour, or a control, can't be
   read once the system is dark, or light. (#109)
@@ -216,6 +217,8 @@
 
 ### Fixed
 
+- A very large text size, such as `text-[99999px]`, ended the program with all its windows. A text is drawn at 2,000
+  points at most now, with the UI scale counted in, and the first larger one is told on standard error. A very high `ui_scale` of a display did the same. (#155)
 - What gets the focus by Tab or another key, or by `Hob.Socket.focus/2`, is scrolled into view. The focus
   could be where nobody saw it. (#156)
 - `Hob.Test.click/2` and `hover/2` on an element out of view scroll to it, or raise if nothing can

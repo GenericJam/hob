@@ -257,6 +257,7 @@ defmodule Hob.UI.Overlay do
         |> Map.put(:label, label)
         |> Map.put(:disabled, disabled)
         |> Map.put(:checked, checked)
+        |> Hob.Icon.put_drawing()
         |> Map.to_list(),
       children: []
     }

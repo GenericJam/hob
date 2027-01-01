@@ -35,7 +35,8 @@ pub(crate) use hob_core::theme::StyleColor;
 #[cfg(feature = "real-gpui")]
 pub(crate) use hob_core::word::Word;
 pub(crate) use state_style::{
-    color_value, group_value, states_value, word_value, InteractionProbe, StateStyles,
+    color_value, group_value, states_value, text_size_value, word_value, InteractionProbe,
+    StateStyles,
 };
 
 #[cfg(feature = "real-gpui")]

@@ -128,7 +128,9 @@ mix ci
   - macOS: `mix ci`, `mix hob.test.native`, `mix hob.test.e2e`, and
     `mix hob.test.packages` when packaging changed.
   - Linux, in a container with the CI packages (Xvfb, Lavapipe, `inotify-tools`):
-    `MIX_ENV=test mix ci`, `mix hob.test.mode_switch` and `mix hob.test.e2e`. Linux CI
+    `MIX_ENV=test mix ci`, `mix hob.test.mode_switch` and `mix hob.test.e2e`. GitHub runs
+    the last for every pull request that touches code (`window-tests.yml`, about 20 minutes);
+    when it fails, the run has the log and a video of the screen, both with the time. Linux CI
     is x86_64; an aarch64 container also catches lints that differ by `c_char` signedness.
   - Windows can't be checked from macOS or Linux here: Windows CI on the push is the check.
 - Run `mix hob.test.packages` for package-boundary changes. Before publishing,

@@ -298,7 +298,8 @@ Supported groups include:
   form, such as `bg-[#abc]`, `text-[#abcd]`, and `border-[#101828]`; arbitrary
   colors also accept percentage alpha modifiers;
 - typography, weight, line height, alignment, whitespace, ellipsis/truncation,
-  and opacity, including safe arbitrary pixel and numeric values;
+  and opacity, including safe arbitrary pixel and numeric values. The largest text is 2,000 points, with the UI
+  scale counted in; what is larger is drawn at that size;
 - padding, margin, and gaps (`gap-*`, and `gap-x-*` / `gap-y-*` for the column
   or row gap alone) using Tailwind's numeric spacing convention where one unit
   is four pixels, including decimal values such as `gap-1.5`, or arbitrary

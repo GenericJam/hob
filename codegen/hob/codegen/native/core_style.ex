@@ -61,7 +61,9 @@ defmodule Hob.Codegen.Native.CoreStyle do
   defp field_type(:atom_string), do: option(A.type_path(:Word))
   defp field_type(:group), do: option(A.type_path(:String))
   defp field_type(:color), do: option(A.type_path(:StyleColor))
-  defp field_type(type) when type in [:number, :px, :radius], do: option(A.type_path(:f32))
+
+  defp field_type(type) when type in [:number, :px, :text_size, :radius],
+    do: option(A.type_path(:f32))
 
   defp field_type(:count), do: option(A.type_path(:u16))
 
