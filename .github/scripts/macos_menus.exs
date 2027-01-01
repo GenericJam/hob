@@ -18,12 +18,14 @@ defmodule MacMenus.Notes do
     [
       {"File",
        [
-         item("Save", :save, key: "primary-s", disabled: not assigns.dirty),
-         item("Save Automatically", :auto_save, checked: assigns.auto_save),
+         item("Save", :save, key: "primary-s", icon: "save", disabled: not assigns.dirty),
+         item("Save Automatically", :auto_save, icon: "refresh-cw", checked: assigns.auto_save),
          separator(),
-         submenu("Export", [item("PDF…", {:export, :pdf}), item("CSV…", {:export, :csv})]),
+         submenu("Export", [item("PDF…", {:export, :pdf}), item("CSV…", {:export, :csv})],
+           icon: "download"
+         ),
          submenu("Share", [item("Nowhere", :nowhere)], disabled: true),
-         item("Ask", :ask, key: "primary-d")
+         item("Ask", :ask, key: "primary-d", icon: "circle-question-mark")
        ]},
       :edit,
       :window,

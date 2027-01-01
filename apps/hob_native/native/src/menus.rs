@@ -41,6 +41,8 @@ pub(crate) struct Submenu {
     label: String,
     letter: Letter,
     disabled: bool,
+    /// Its icon (`crate::icon`).
+    drawing: Option<String>,
     items: Vec<Entry>,
 }
 
@@ -52,6 +54,8 @@ pub(crate) struct Item {
     key: Option<String>,
     checked: bool,
     disabled: bool,
+    /// Its icon (`crate::icon`).
+    drawing: Option<String>,
     does: Option<String>,
 }
 
@@ -278,7 +282,10 @@ fn fill(
                     cx,
                     move |popup, window, cx| fill(popup, &items, &owner, window, cx),
                 )
-                .change_last(|item| with_letter(item, &submenu.letter).disabled(submenu.disabled))
+                .change_last(|item| {
+                    let item = with_letter(item, &submenu.letter).disabled(submenu.disabled);
+                    with_icon(item, submenu.drawing.as_deref())
+                })
         }
         Entry::Services(_label) => popup,
     })
@@ -289,6 +296,7 @@ fn popup_item(item: &Item, owner: &Owner) -> PopupMenuItem {
     let mut shown = with_letter(PopupMenuItem::new(item.label.clone()), &item.letter)
         .checked(item.checked)
         .disabled(item.disabled);
+    shown = with_icon(shown, item.drawing.as_deref());
     if let Some(key) = keystroke(item) {
         shown = shown.shows_key(key);
     }
@@ -308,6 +316,14 @@ fn popup_item(item: &Item, owner: &Owner) -> PopupMenuItem {
             })
         });
     })
+}
+
+#[cfg(feature = "components")]
+fn with_icon(item: PopupMenuItem, drawing: Option<&str>) -> PopupMenuItem {
+    match crate::icon::of_control(drawing) {
+        Some(icon) => item.icon(icon),
+        None => item,
+    }
 }
 
 #[cfg(feature = "components")]
@@ -361,6 +377,93 @@ pub(crate) fn show_in_system(menus: &[Menu], cx: &mut gpui::App) {
         .map(|menu| system_menu(&menu.label, false, &menu.items))
         .collect::<Vec<_>>();
     cx.set_menus(shown);
+    #[cfg(target_os = "macos")]
+    system_icons::show(menus);
+}
+
+/// The icons in the menu bar of macOS. GPUI has no place for them, and has just made the system's menus,
+/// entry for entry.
+#[cfg(target_os = "macos")]
+mod system_icons {
+    use super::{Entry, Menu};
+    use objc::runtime::{Object, BOOL, YES};
+    use objc::{class, msg_send, sel, sel_impl};
+
+    const SIDE: f64 = 16.0;
+
+    #[repr(C)]
+    struct Size {
+        width: f64,
+        height: f64,
+    }
+
+    // SAFETY: as AppKit's NSSize, two doubles.
+    unsafe impl objc::Encode for Size {
+        fn encode() -> objc::Encoding {
+            unsafe { objc::Encoding::from_str("{CGSize=dd}") }
+        }
+    }
+
+    pub(super) fn show(menus: &[Menu]) {
+        // SAFETY: on the main thread, where GPUI runs; every object is checked before it is used, and
+        // messages to nil do nothing.
+        unsafe {
+            let app: *mut Object = msg_send![class!(NSApplication), sharedApplication];
+            let bar: *mut Object = msg_send![app, mainMenu];
+            for (at, menu) in menus.iter().enumerate() {
+                let title = entry_at(bar, at);
+                let menu_of: *mut Object = msg_send![title, submenu];
+                show_in(menu_of, &menu.items);
+            }
+        }
+    }
+
+    unsafe fn show_in(menu: *mut Object, entries: &[Entry]) {
+        for (at, entry) in entries.iter().enumerate() {
+            let (drawing, inside) = match entry {
+                Entry::Item(item) => (item.drawing.as_deref(), None),
+                Entry::Submenu(submenu) => (submenu.drawing.as_deref(), Some(&submenu.items)),
+                Entry::Separator | Entry::Services(_) => continue,
+            };
+            let shown = entry_at(menu, at);
+            if let Some(svg) = crate::icon::svg_of(drawing) {
+                set_image(shown, svg.as_bytes());
+            }
+            if let Some(items) = inside {
+                let submenu: *mut Object = msg_send![shown, submenu];
+                show_in(submenu, items);
+            }
+        }
+    }
+
+    /// Nothing, if the menu has fewer.
+    unsafe fn entry_at(menu: *mut Object, at: usize) -> *mut Object {
+        let count: isize = msg_send![menu, numberOfItems];
+        if (at as isize) < count {
+            msg_send![menu, itemAtIndex: at as isize]
+        } else {
+            std::ptr::null_mut()
+        }
+    }
+
+    /// As a template the image has the colour of the text, also of a chosen or a disabled item.
+    unsafe fn set_image(item: *mut Object, svg: &[u8]) {
+        let data: *mut Object =
+            msg_send![class!(NSData), dataWithBytes: svg.as_ptr() length: svg.len()];
+        let image: *mut Object = msg_send![class!(NSImage), alloc];
+        let image: *mut Object = msg_send![image, initWithData: data];
+        if image.is_null() {
+            return;
+        }
+        let side = Size {
+            width: SIDE,
+            height: SIDE,
+        };
+        let _: () = msg_send![image, setSize: side];
+        let _: () = msg_send![image, setTemplate: YES as BOOL];
+        let _: () = msg_send![item, setImage: image];
+        let _: () = msg_send![image, release];
+    }
 }
 
 fn system_menu(label: &str, disabled: bool, entries: &[Entry]) -> gpui::Menu {
@@ -403,6 +506,7 @@ mod tests {
             key: Some(key.into()),
             checked: false,
             disabled,
+            drawing: None,
             does: does.map(Into::into),
         })
     }
@@ -413,6 +517,7 @@ mod tests {
                 label: "More".into(),
                 letter: None,
                 disabled,
+                drawing: None,
                 items: vec![item(tag, key, Some("zoom"), false)],
             })
         };
