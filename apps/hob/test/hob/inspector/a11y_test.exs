@@ -105,6 +105,20 @@ defmodule Hob.Inspector.A11yTest do
              for(%{role: "treeitem"} = item <- items, do: {item.id, item[:expanded]})
   end
 
+  test "a button that a field draws itself is in the field" do
+    button =
+      element(0, "field_button", {170, 0, 24, 24}, 2, label: "Clear", features: ["click"])
+
+    model =
+      model(tree([node(:ui_input, %{id: "name", label: "Name"}, [])]), [
+        element(1, "ui_input", {0, 0, 200, 24}, 1, id: "name"),
+        Map.put(button, :owner, 1)
+      ])
+
+    assert [%{role: "textbox", name: "Name", children: [%{role: "button", name: "Clear"}]}] =
+             Model.aria(model, 0)
+  end
+
   describe "an accordion" do
     @accordion [
       {:ui_accordion, %{id: "settings", expanded: ["account"]},
