@@ -2109,6 +2109,8 @@ pub(crate) fn run_gpui(
 
     application.run(move |cx: &mut App| {
         crate::inspect::platform_started(cx.compositor_name());
+        #[cfg(target_os = "macos")]
+        crate::quitting::system::listen();
         #[cfg(feature = "components")]
         gpui_component::init(cx);
         // The inspector sees drawn context menus; headless windows only ever get those
@@ -2613,7 +2615,9 @@ fn handle_window_command(
                     }
                 }
                 // An app without a window can still be quit.
-                None if chosen.quits() => crate::quitting::tell(crate::quitting::Quit::User),
+                None if chosen.quits() => {
+                    crate::quitting::tell(crate::quitting::Quit::User);
+                }
                 None => {}
             }
         }
