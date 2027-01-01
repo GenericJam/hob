@@ -180,12 +180,10 @@ defmodule Hob.Storage.Start do
   def handle_info(_message, state), do: {:noreply, state}
 
   @impl GenServer
-  def terminate(_reason, state) do
-    # Not waited for: while the system stops, a choice can't be finished, because hob starts
-    # applications for it. Wherever it is cut off, the next start finishes it or finds the old data.
-    if state.task, do: Task.shutdown(state.task, :brutal_kill)
-    stop_stage(state)
-  end
+  # A choice ends with this process, its task being linked. It isn't waited for: while the system
+  # stops, it can't be finished, because hob starts applications for it. Wherever it is cut off, the
+  # next start finishes it or finds the old data.
+  def terminate(_reason, state), do: stop_stage(state)
 
   # The app ends now, so what the choice led to waits for the next start.
   defp done(_result, %{quit: true} = state), do: {:noreply, quit(state)}

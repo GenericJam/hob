@@ -43,14 +43,18 @@ defmodule Hob.Storage.StartTest do
     def start_link(test), do: GenServer.start_link(__MODULE__, test)
 
     @impl GenServer
-    def init(test) do
+    def init({test, slow}), do: init(test, slow)
+    def init(test), do: init(test, 0)
+
+    defp init(test, slow) do
       Process.flag(:trap_exit, true)
       send(test, {:witness, :started, TestRepo.query!("SELECT body FROM notes").rows})
-      {:ok, test}
+      {:ok, {test, slow}}
     end
 
     @impl GenServer
-    def terminate(_reason, test) do
+    def terminate(_reason, {test, slow}) do
+      Process.sleep(slow)
       facts = %{repo: Process.whereis(TestRepo) != nil, windows: Process.whereis(Notes) != nil}
       send(test, {:witness, :ended, facts})
     end
@@ -229,6 +233,9 @@ defmodule Hob.Storage.StartTest do
       # Another program keeps the database for a moment, so saving takes a while.
       {:ok, db} = Sqlite3.open(context.database)
       :ok = Sqlite3.execute(db, "BEGIN IMMEDIATE")
+      :ok = Hob.Settings.put(:first, true)
+      # That one is being saved now, and this one has to wait for it.
+      Process.sleep(50)
       :ok = Hob.Settings.put(:theme, :dark)
 
       release =
@@ -257,7 +264,20 @@ defmodule Hob.Storage.StartTest do
 
     test "after a crash of Hob.Storage's own process everything starts again", context do
       migration(context.migrations, 1, @notes)
-      server = start!(context.migrations)
+
+      # As in an app: a supervisor that gives up when a child can't start again. The repo ends late.
+      slow = [{Witness, {self(), 300}}, {Notes, open: [{:main, Main}]}]
+      children = [child(context.migrations, then: slow)]
+      options = [strategy: :one_for_one, max_restarts: 1]
+
+      supervisor =
+        start_supervised!(%{
+          id: :app,
+          start: {Supervisor, :start_link, [children, options]},
+          restart: :temporary
+        })
+
+      [{_id, server, _type, _modules}] = Supervisor.which_children(supervisor)
       Process.exit(server, :kill)
       assert_receive {:witness, :started, _notes}
       assert_receive {:witness, :started, _notes}, 5_000
