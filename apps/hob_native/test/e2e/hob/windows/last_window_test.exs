@@ -23,6 +23,9 @@ defmodule Hob.Windows.LastWindowE2ETest do
 
       {:close, start_async(socket, :save, save, on_close: :finish)}
     end
+
+    @impl Hob.Window
+    def handle_async(:save, _outcome, socket), do: {:noreply, socket}
   end
 
   # As an app does it: the supervisor of a permanent application.
