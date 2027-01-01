@@ -281,6 +281,12 @@ defmodule Hob.MenuTest do
 
       assert {:error, [message]} = Menu.validate([{"File", [item("A", :a, icon: "trahs")]}])
       assert message =~ ~s(there is no icon "trahs"; did you mean "trash"?)
+
+      # Bytes that are no text are told too, and the menus still come.
+      for icon <- [<<255>>, "", true, 1] do
+        assert {:error, [message]} = Menu.validate([{"File", [item("A", :a, icon: icon)]}])
+        assert message =~ "has icon: #{inspect(icon)}"
+      end
     end
 
     test "an option that can't be used falls back" do

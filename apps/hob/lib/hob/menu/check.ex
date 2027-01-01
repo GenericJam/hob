@@ -255,15 +255,14 @@ defmodule Hob.Menu.Check do
   defp option(:icon, nil), do: {nil, []}
   defp option(:icon, %Hob.Icon{} = icon), do: {icon, []}
 
-  defp option(:icon, name) when is_binary(name) or (is_atom(name) and not is_boolean(name)) do
-    case Hob.Icon.fetch(to_string(name)) do
-      {:ok, icon} -> {icon, []}
-      {:error, message} -> {nil, [bad_icon: "has icon: #{inspect(name)}; #{message}"]}
+  defp option(:icon, icon) do
+    with {:ok, name} <- icon_name(icon),
+         {:ok, icon} <- Hob.Icon.fetch(name) do
+      {icon, []}
+    else
+      {:error, message} -> {nil, [bad_icon: "has icon: #{inspect(icon)}; #{message}"]}
     end
   end
-
-  defp option(:icon, other),
-    do: {nil, [bad_icon: "has icon: #{inspect(other)}; it must be the name of an icon"]}
 
   defp option(:letter, nil), do: {nil, []}
 
@@ -310,6 +309,14 @@ defmodule Hob.Menu.Check do
              ~s([macos: "primary-[", other: "alt-left"])
        ]}
     end
+  end
+
+  defp icon_name(name) when is_atom(name) and not is_boolean(name), do: {:ok, to_string(name)}
+
+  defp icon_name(name) do
+    if is_binary(name) and String.valid?(name),
+      do: {:ok, name},
+      else: {:error, "it must be the name of an icon"}
   end
 
   defp boolean(value, _option, _kind) when is_boolean(value), do: {value, []}
