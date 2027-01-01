@@ -154,13 +154,16 @@ defmodule Hob.Inspector.A11yTest do
       model(tree([]), [
         element(900, "popup_menu", {0, 0, 100, 60}, 1, role: "menu"),
         item.(0, "menuitemcheckbox", "Pinned"),
-        item.(1, "menuitem", "Archive")
+        item.(1, "menuitem", "Archive") |> Map.put(:features, ["click", "selected"])
       ])
 
     assert [%{role: "menu", children: [pinned, archive]}] = Model.aria(model, 0)
     assert %{role: "menuitemcheckbox", name: "Pinned", checked: true} = pinned
-    assert %{role: "menuitem", name: "Archive"} = archive
+    refute pinned[:selected]
+    # The keyboard is on this one.
+    assert %{role: "menuitem", name: "Archive", selected: true} = archive
     refute archive[:checked]
+    assert %{features: ["click"]} = Enum.find(model.elements, &(&1.label == "Archive"))
   end
 
   describe "an accordion" do

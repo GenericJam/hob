@@ -227,8 +227,9 @@ defmodule Hob.Inspector.OSA11y.AX do
   defp states("button", %{value: pressed} = element) when is_boolean(pressed),
     do: {pressed, element.selected}
 
-  # A menu item says that it is checked by its mark. Selected is the one the keyboard is on.
-  defp states("menuitem", %{mark: mark}), do: {if(is_binary(mark), do: true), nil}
+  # A menu item says that it is checked by its mark.
+  defp states("menuitem", %{mark: mark} = element) when is_binary(mark),
+    do: {true, element.selected}
 
   defp states(_role, element), do: {nil, element.selected}
 end
