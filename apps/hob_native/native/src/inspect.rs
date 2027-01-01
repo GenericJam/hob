@@ -1553,6 +1553,11 @@ pub(crate) fn inspect_layout_impl<'a>(
         focus,
         generation,
         palette: crate::app_theme::named_colors(),
+        appearance: if crate::app_theme::drawn().is_some_and(|(dark, _palette)| dark) {
+            atoms::dark()
+        } else {
+            atoms::light()
+        },
     };
     Ok((atoms::ok(), layout).encode(env))
 }
@@ -1573,6 +1578,8 @@ struct InspectLayout {
     generation: u64,
     /// The colours a template names, as they are now: `(name, 0xRRGGBBAA)`.
     palette: Vec<(&'static str, u32)>,
+    /// "light" or "dark", as the app is drawn.
+    appearance: rustler::Atom,
 }
 
 /// `names` is `[kind, button, key, paths...]` (a file drag's paths follow the key) and
@@ -1854,6 +1861,9 @@ pub(crate) fn inspect_window_impl<'a>(
     )
 }
 
+/// How long a capture waits for large pictures to be sharp (`crate::picture_tiles`).
+const SHARP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// A window's content in its last frame, rendered again offscreen (whether or not the
 /// window is visible or covered), in device pixels, with the window's scale factor.
 pub(crate) struct CapturedFrame {
@@ -1975,20 +1985,21 @@ pub(crate) fn capture_window_impl<'a>(
         0 => None,
         _ => Some(<[f64; 4]>::try_from(rect).map_err(|_| rustler::Error::BadArg)?),
     };
-    let (reply, receiver) = std::sync::mpsc::sync_channel(1);
-    let command = WindowCommand::Capture {
-        runtime_id: runtime.id,
-        window_id,
-        reply,
-    };
-    let frame = match execute_window_command_with_timeout(
-        &runtime,
-        command,
-        receiver,
-        std::time::Duration::from_secs(10),
-    ) {
-        Ok(frame) => frame,
-        Err(reason) => return Ok((atoms::error(), reason).encode(env)),
+    let waits_until = std::time::Instant::now() + SHARP_TIMEOUT;
+    let frame = loop {
+        let (reply, receiver) = std::sync::mpsc::sync_channel(1);
+        let command = WindowCommand::Capture {
+            runtime_id: runtime.id,
+            window_id,
+            soft: std::time::Instant::now() >= waits_until,
+            reply,
+        };
+        let timeout = std::time::Duration::from_secs(10);
+        match execute_window_command_with_timeout(&runtime, command, receiver, timeout) {
+            Ok(Some(frame)) => break frame,
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(5)),
+            Err(reason) => return Ok((atoms::error(), reason).encode(env)),
+        }
     };
     let size = frame.image.dimensions();
     let image = match rect.map(|rect| crop_region(rect, frame.scale as f64, size)) {

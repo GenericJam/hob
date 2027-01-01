@@ -677,9 +677,11 @@ defmodule Hob.Inspector.TraceTest do
         "Process.flag(:trap_exit, true); send(:trace_test_owner, {:evaluating, self()}); " <>
           "Process.sleep(:infinity)"
 
+      # The first step has a limit of its own: on a slow machine it can take longer than the one
+      # the stuck step is stopped at.
       stuck =
         flow!([
-          %{"cmd" => "check", "args" => %{"target" => "agree"}},
+          %{"cmd" => "check", "args" => %{"target" => "agree", "timeout" => 60_000}},
           %{"cmd" => "eval", "args" => %{"code" => code}},
           %{"cmd" => "check", "args" => %{"target" => "agree"}}
         ])

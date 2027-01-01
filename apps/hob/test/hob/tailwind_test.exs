@@ -250,6 +250,65 @@ defmodule Hob.TailwindTest do
     assert %{style: [], unknown: ^wrong} = Hob.Tailwind.normalize(Enum.join(wrong, " "))
   end
 
+  describe "dark:" do
+    defp modes(classes) do
+      assert %{style: style, unknown: []} = Hob.Tailwind.normalize(classes)
+      {dark, light} = Keyword.pop(style, :dark)
+      # What the native side relies on.
+      if dark, do: assert({:dark, _style} = List.last(style))
+      {light, dark}
+    end
+
+    test "has the whole style of a dark app beside the light one" do
+      assert modes("p-4 bg-white dark:bg-slate-900 dark:flex") ==
+               {[padding: {:px, 16.0}, background: {:rgb, 0xFFFFFF}],
+                [padding: {:px, 16.0}, background: {:rgb, 0x0F172A}, display: :flex]}
+
+      assert {[background: _white], nil} = modes("bg-white")
+      assert {[], [display: :none]} = modes("dark:hidden")
+    end
+
+    test "counts over a light class, wherever it stands" do
+      assert {_light, [width: {:px, 8.0}]} = modes("dark:w-2 w-4")
+      # And the whole over its parts, but not a part over another.
+      assert {_light, [padding: {:px, 8.0}]} = modes("px-4 pt-1 dark:p-2")
+      {_light, dark} = modes("pt-1 dark:px-2")
+      assert Enum.sort(dark) == [padding_top: {:px, 4.0}, padding_x: {:px, 8.0}]
+    end
+
+    test "takes a state before or after it, over the light one" do
+      for both <- ["dark:hover:bg-black", "hover:dark:bg-black"] do
+        {light, dark} = modes("hover:bg-white hover:opacity-50 " <> both)
+        assert light == [states: %{hover: %{background: {:rgb, 0xFFFFFF}, opacity: 0.5}}]
+        assert dark == [states: %{hover: %{background: {:rgb, 0}, opacity: 0.5}}]
+      end
+
+      {_light, dark} = modes("hover:bg-white dark:bg-black")
+      assert dark == [states: %{hover: %{background: {:rgb, 0xFFFFFF}}}, background: {:rgb, 0}]
+    end
+
+    test "takes every class but a group" do
+      for class <-
+            ~w(w-1/2 font-bold rounded-lg text-lg border shadow-none gap-x-2 truncate leading-tight
+                      visible text-muted-foreground bg-[#0f172acc]/80 min-w-0 flex-1 cursor-pointer) do
+        assert %{style: [_one | _] = style, unknown: []} = Hob.Tailwind.normalize(class)
+        assert modes("dark:" <> class) == {[], style}
+      end
+
+      for wrong <- [
+            "dark:group",
+            "dark:group/a",
+            "dark:bg-mutd",
+            "dark:hover:flex",
+            "dark:dark:flex",
+            "dark:"
+          ] do
+        assert %{style: style, unknown: [^wrong]} = Hob.Tailwind.normalize("flex " <> wrong)
+        assert Keyword.delete(style, :dark) == [display: :flex]
+      end
+    end
+  end
+
   test "normalizes bounded arbitrary RGB and RGBA colors" do
     assert %{style: style, unknown: []} =
              Hob.Tailwind.normalize("bg-[#abc] text-[#abcd] border-[#0f172a] bg-[#0f172acc]/80")
@@ -388,7 +447,7 @@ defmodule Hob.TailwindTest do
       Application.put_env(:hob, :unknown_classes, :error)
 
       assert_raise ArgumentError,
-                   ~r/unsupported Hob classes: hover:p-2 .*takes one class that only paints.*background, color, border_color, opacity, visibility/,
+                   ~r/hob has no class hover:p-2: .*takes one class that only paints.*background, color, border_color, opacity, visibility/,
                    fn -> Hob.Tailwind.handle_unknown!(["hover:p-2"]) end
     end
   end

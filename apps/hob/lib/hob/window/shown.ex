@@ -15,7 +15,8 @@ defmodule Hob.Window.Shown do
     * what is in a `ui_sidebar` with `collapsible="offcanvas"` that is `collapsed`;
     * what has the class `hidden` or `invisible`, and all that is in it. If the group
       it is in can make it visible, as in `invisible group-hover:visible`, a person gets at it with the
-      pointer: it isn't drawn, and it can be clicked. With `hover:visible` it can't, as in a browser:
+      pointer: it isn't drawn, and it can be clicked. That goes for boxes, as a `<div>` or `<button>`, and
+      not for the controls of `Hob.UI`, which take no state styles. With `hover:visible` it can't, as in a browser:
       the pointer isn't told of what is hidden.
 
   A tab bar has no content of its own, and of a tree the app gives only the rows that are unfolded:
@@ -92,7 +93,7 @@ defmodule Hob.Window.Shown do
         up.shut -> up.shut
         cut?(element.type, up) -> up.parent
         style[:display] == :none -> element
-        invisible? and not appears?(style[:states]) -> element
+        invisible? and not appears?(element.type, style[:states]) -> element
         true -> nil
       end
 
@@ -105,14 +106,19 @@ defmodule Hob.Window.Shown do
   end
 
   # Whether the pointer over its group can make it visible.
-  defp appears?(states) when is_map(states) do
-    Enum.any?(states, fn {state, paint} ->
-      paint[:visibility] == :visible and
-        (state in [:group_hover, :group_active] or is_tuple(state))
-    end)
+  defp appears?(type, states) when is_map(states) do
+    takes_states?(type) and
+      Enum.any?(states, fn {state, paint} ->
+        paint[:visibility] == :visible and
+          (state in [:group_hover, :group_active] or is_tuple(state))
+      end)
   end
 
-  defp appears?(_none), do: false
+  defp appears?(_type, _none), do: false
+
+  # Only boxes do. A control paints its own states, so an invisible one stays so.
+  defp takes_states?(type) when type in [:text, :img, :text_input, :text_surface], do: false
+  defp takes_states?(type), do: not match?("ui_" <> _, Atom.to_string(type))
 
   # Whether what the child is in doesn't draw it.
   defp cut?(child, %{parent: %{type: type} = parent}) when is_map_key(@overlays, type),

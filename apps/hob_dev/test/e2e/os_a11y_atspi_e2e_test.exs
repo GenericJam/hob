@@ -1,3 +1,5 @@
+Code.require_file("../../../hob_native/test/support/desktop/things_to_click.exs", __DIR__)
+
 defmodule Hob.DevServer.OSA11yATSPIE2ETest do
   # The controlled-form example's AT-SPI tree on Linux, read over its inspector endpoint
   # (`os_a11y`) and compared with aria_snapshot.
@@ -10,6 +12,7 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
 
   alias Hob.DevServer.{Apps, Launcher}
   alias Hob.Inspector.Client
+  alias Hob.TestSupport.ThingsToClick
 
   @moduletag :e2e
   @moduletag :capture_log
@@ -48,6 +51,9 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
 
   @root Path.expand("../../../..", __DIR__)
   @form "mix run --no-halt apps/hob/examples/with_views/controlled_form.exs"
+  @things "mix run --no-halt apps/hob_native/test/support/desktop/things_to_click_app.exs"
+  @disabled "mix run --no-halt apps/hob_native/test/support/desktop/disabled_controls.exs"
+  @hidden_focus "mix run --no-halt apps/hob_native/test/support/desktop/hidden_focus.exs"
   @dialog "mix run --no-halt apps/hob_native/test/support/desktop/dialog_app.exs"
   @zero_byte "mix run --no-halt apps/hob_native/test/support/desktop/zero_byte_app.exs"
 
@@ -312,6 +318,119 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
   defp request!(endpoint, command, args \\ %{}) do
     assert {:ok, result} = Client.request(endpoint, command, args, 60_000)
     result
+  end
+
+  # `test_helpers_test.exs` clicks in the same windows and compares with the inspector: so what a
+  # screen reader says can be used is what hears a click. What nobody can see isn't told (#125).
+  test "a screen reader hears of the same things as the inspector, and what is disabled" do
+    with_atspi_bus(fn env ->
+      with_app(@things, "things-atspi", env, fn endpoint ->
+        windows =
+          for {args, number} <- Enum.with_index(ThingsToClick.all(), 1) do
+            request = %{"window" => Integer.to_string(number), "format" => "tree"}
+            said = things(request!(endpoint, "os_a11y", request)["nodes"])
+            seen = things(request!(endpoint, "aria_snapshot", request)["nodes"])
+            %{args: args, said: said, seen: seen}
+          end
+
+        # Told always. The inspector has it only while the pointer is over the group.
+        {shown_by_group, windows} =
+          Enum.split_with(windows, &(&1.args[:class] == "invisible group-hover:visible"))
+
+        assert [%{said: [_button, _checkbox]}] = shown_by_group
+        assert for(%{said: said, seen: seen} = row <- windows, said != seen, do: row) == []
+        assert Enum.any?(windows, &(&1.said == []))
+      end)
+    end)
+  end
+
+  # A `<div>` with a click and no role isn't told, and a row by another name. "More" is what opens
+  # the popover: a button for screen readers, and for the inspector only the text in it.
+  defp things(nodes) do
+    for {role, name, state} <- usable(nodes),
+        role in ~w(button checkbox listbox tree treeitem option listitem),
+        name not in [nil, "More"] or role != "button",
+        do: {if(role == "option", do: "listitem", else: role), name, state}
+  end
+
+  # What can be used, by role and name, and whether it is disabled.
+  defp usable(nodes) do
+    Enum.flat_map(nodes, fn node ->
+      state = if node["enabled"] == false, do: :disabled, else: :enabled
+      [{node["role"], node["name"], state} | usable(node["children"] || [])]
+    end)
+  end
+
+  # AccessKit's own adapter says it of some roles only: ours is patched (#124).
+  @holds_others ~w(group heading text columnheader cell tablist)
+
+  test "whatever is disabled says so to a screen reader" do
+    with_atspi_bus(fn env ->
+      with_app(@disabled, "disabled-atspi", env, fn endpoint ->
+        said = fn window ->
+          request = %{"window" => window, "format" => "tree"}
+
+          for {role, name, state} <- usable(request!(endpoint, "os_a11y", request)["nodes"]),
+              role not in @holds_others,
+              do: {{role, name}, state}
+        end
+
+        enabled = said.("enabled")
+        assert length(enabled) >= 24
+        assert Enum.reject(enabled, &match?({_control, :enabled}, &1)) == []
+
+        # A table's head is a row, and isn't disabled.
+        disabled = said.("disabled")
+        assert Enum.map(disabled, &elem(&1, 0)) == Enum.map(enabled, &elem(&1, 0))
+        assert [{{"row", nil}, :enabled}] = Enum.reject(disabled, &match?({_, :disabled}, &1))
+
+        assert {{"button", "Zero \uFFFD byte"}, :disabled} in disabled
+
+        menu = said.("menu")
+
+        assert {{"menuitem", "One"}, :enabled} in menu and
+                 {{"menuitem", "Two"}, :disabled} in menu
+      end)
+    end)
+  end
+
+  # Its node is gone then, and AccessKit panics on a focus that isn't in the tree, which ends the VM.
+  test "what has the focus can be hidden, itself or with the box around it" do
+    with_atspi_bus(fn env ->
+      with_app(@hidden_focus, "hidden-focus-atspi", env, fn endpoint ->
+        told = fn -> request!(endpoint, "os_a11y")["snapshot"] end
+
+        focused? = fn target ->
+          request!(endpoint, "find", %{"query" => target})
+          |> Enum.any?(&(&1["id"] == target and &1["focused"] == true))
+        end
+
+        step_is = fn step ->
+          shown = %{"target" => %{"text" => "Step #{step}"}, "visible" => true}
+          assert %{"pass" => true} = request!(endpoint, "expect", shown)
+        end
+
+        for target <- ["field", "button", "list"] do
+          request!(endpoint, "focus", %{"target" => target})
+          assert focused?.(target)
+          assert told.() =~ "Row one"
+
+          for step <- 1..8 do
+            request!(endpoint, "press", %{"key" => "primary-j"})
+            step_is.(step)
+            snapshot = told.()
+            shown? = rem(step, 2) == 0
+            assert {target, step, snapshot =~ ~s("Field")} == {target, step, shown?}
+            assert {target, step, snapshot =~ "Row one"} == {target, step, shown?}
+            # It is where it was, for the keys too.
+            if shown?, do: assert({target, step, focused?.(target)} == {target, step, true})
+          end
+
+          request!(endpoint, "press", %{"key" => "primary-k"})
+          step_is.(0)
+        end
+      end)
+    end)
   end
 
   # Only a plain container and a popover recorded the controls directly in them (#97).

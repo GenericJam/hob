@@ -91,6 +91,6 @@ Turned down:
   | the same for a `Hob.Raster`, which has no smaller sizes | 167 to 202 ms |
   | from a JPEG file of 18 MB to the picture, off that thread | 400 ms |
 
-- **Still open:** a picture shown at its full size, as a page zoomed to 100 %, is handed to the
-  graphics card in one piece. For 25 megapixels that is still 200 ms, once. Doing it on another thread
-  needs a change in GPUI.
+- A picture shown at its full size, as a page zoomed to 100 %, was handed to the graphics card in one
+  piece. Now it is drawn in tiles: [Large pictures are drawn in
+  tiles](2026-12-31-large-pictures-are-drawn-in-tiles.md).

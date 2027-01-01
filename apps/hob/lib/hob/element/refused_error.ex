@@ -15,6 +15,13 @@ defmodule Hob.Element.RefusedError do
   def never_sent(name, element),
     do: exception("#{name} on a #{element}: that element never sends it")
 
+  @doc "`name` is how a `Hob.View` writes the event, such as `phx-click`."
+  @spec older(atom(), name()) :: Exception.t()
+  def older(name, element) do
+    on = Hob.Event.Tag.attribute(name)
+    exception("#{name} on a #{element}: in a Hob.Window write #{on}={...}")
+  end
+
   @doc "There is no event `name`."
   @spec not_heard(name(), name()) :: Exception.t()
   def not_heard(name, element),

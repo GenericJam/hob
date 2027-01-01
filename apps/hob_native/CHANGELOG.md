@@ -50,6 +50,11 @@
 - On Linux no text with a zero byte is handed to AT-SPI, where it ended accessibility for the whole app.
   In a `text_surface`, whose document stays as it is, a screen reader gets a space for it. Pasted into a field
   it becomes `\uFFFD`.
+- A `text_surface` that gets another `Hob.Text.Buffer` under the same ID shows it, and what is typed goes into
+  it. It could go on showing the old text, and every edit still went into the old buffer: so it did after a
+  crash of the window's process. With the same text the caret and the scroll position stay. (#128)
+- A `text_surface` shows what the app changes with `Hob.Text.Buffer.transact/2`, `undo/2` and `redo/2`. It
+  passed over that, and the next letter typed undid it. (#128)
 
 ## 0.1.0-rc.2 - 2026-12-31
 

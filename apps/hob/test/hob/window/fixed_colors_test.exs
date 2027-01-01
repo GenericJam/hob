@@ -20,6 +20,9 @@ defmodule Hob.Window.FixedColorsTest do
     assert classes(~HOB|<text class="bg-[#fefefe]">Hi</text>|) == ["bg-[#fefefe]"]
     assert classes(~HOB|<div class="bg-white/90"><text>Hi</text></div>|) == ["bg-white/90"]
 
+    assert classes(~HOB|<div class="dark:bg-white"><text>Hi</text></div>|) == ["bg-white"]
+    assert classes(~HOB|<div class="bg-slate-900 dark:bg-black">Hi</div>|) == ["bg-slate-900"]
+
     both = ~HOB"""
     <div class="bg-white">
       <text>Hi</text>
@@ -45,6 +48,10 @@ defmodule Hob.Window.FixedColorsTest do
           # A colour of the theme, also between.
           ~HOB|<div class="bg-background"><text>Hi</text></div>|,
           ~HOB|<div class="bg-white"><div class="bg-muted"><text>Hi</text></div></div>|,
+          # Another background in the dark.
+          ~HOB|<div class="bg-white dark:bg-slate-900"><text>Hi</text></div>|,
+          ~HOB|<div class="bg-white dark:bg-background"><text>Hi</text></div>|,
+          ~HOB|<div class="bg-white"><text class="dark:text-black">Hi</text></div>|,
           # Nobody sees it.
           ~HOB|<div class="bg-white hidden"><text>Hi</text></div>|,
           ~HOB|<div class="bg-white"><text class="invisible">Hi</text></div>|,
@@ -65,6 +72,7 @@ defmodule Hob.Window.FixedColorsTest do
     assert white =~ "bg-white stays as it is"
     assert white =~ "a text on it has no colour, so that turns light with a dark system"
     assert white =~ "Write bg-card or bg-background"
+    assert white =~ "(bg-white dark:bg-slate-900)"
     assert white =~ "picks its classes by the appearance can ignore this"
     assert white =~ "(bg-white text-slate-900)"
     assert white =~ "fix the app's appearance (:light"
