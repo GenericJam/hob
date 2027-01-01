@@ -52,7 +52,7 @@ defmodule Hob.Window.Tree do
     children = Enum.map(children, &colour_borders/1)
 
     if colourless_border?(attrs[:style]) and not control?(type),
-      do: %{element | attrs: Map.update!(attrs, :style, &(&1 ++ @border)), children: children},
+      do: %{element | attrs: Map.update!(attrs, :style, &(@border ++ &1)), children: children},
       else: %{element | children: children}
   end
 
