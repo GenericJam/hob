@@ -60,6 +60,7 @@ pub(crate) fn apply_click_event(
     window_control: Option<String>,
     item_drag_source: Option<super::item_drag::ItemDragSource>,
     press: super::state_style::PressStates,
+    scrolling: Option<super::scroll::Scrolling>,
 ) -> gpui::AnyElement {
     use gpui::{AccessibleAction, InteractiveElement, StatefulInteractiveElement};
 
@@ -70,6 +71,10 @@ pub(crate) fn apply_click_event(
         element_id
     };
     let element = element.debug_selector(|| debug_selector).id(element_id);
+    let element = match scrolling {
+        Some(scrolling) => scrolling.apply(element, accessibility.role.is_none()),
+        None => element,
+    };
     let element = super::state_style::apply_press_states(element, press);
     // An element the app gave an id is found by it through accessibility (UI Automation's
     // AutomationId, macOS's AXIdentifier) too.

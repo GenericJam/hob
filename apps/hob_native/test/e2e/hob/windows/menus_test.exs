@@ -197,10 +197,11 @@ defmodule Hob.Windows.MenusE2ETest do
 
   @tag x11()
   test "with the mouse, and the keys held come along", %{windows: windows} do
-    open_editor(windows, [{"File", [item("Open", :open)]}])
+    {id, _pid} = open_editor(windows, [{"File", [item("Open", :open)]}])
     window = Linux.window_id!("editor")
+    closed = below_bar(id)
     Linux.click!(window, 16, 12)
-    Process.sleep(300)
+    assert eventually(fn -> below_bar(id) != closed end)
     Linux.keys!(down: "shift")
     # The first item is right below the title.
     Linux.click!(window, 40, 45)
@@ -280,6 +281,13 @@ defmodule Hob.Windows.MenusE2ETest do
     {:ok, later, _pid} = open(windows, :later, Told, args)
     assert top(later, "later") == top
     refute eventually(fn -> top(before, "before") != top end, 20)
+  end
+
+  # A picture of where the first menu opens. No tree of the window has the open menu in it.
+  defp below_bar(id) do
+    runtime = await_drawn(id)
+    {:ok, %{png: png}} = Backend.capture_window(runtime, id, [0.0, 30.0, 120.0, 60.0])
+    png
   end
 
   # How far down the contents of a `Told` begin.

@@ -26,7 +26,7 @@ defmodule Examples.ComponentGallery.View do
       </UI.sidebar>
 
       <div class="flex grow h-full min-w-0 min-h-0 flex-col bg-white">
-        <div class="flex items-start justify-between px-6 py-4">
+        <div class="flex items-start justify-between px-6 py-4 border-b border-slate-200">
           <div class="flex flex-col gap-1 min-w-0">
             <text class="text-xl font-semibold text-slate-900">{active.title}</text>
             <text class="text-sm text-slate-500">{active.description}</text>

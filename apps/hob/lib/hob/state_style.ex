@@ -22,8 +22,9 @@ defmodule Hob.StateStyle do
   An element follows one group for each of `group_hover` and `group_active`.
 
   Only paint that moves nothing is allowed in a state: `background`, `color` (text, which
-  the text inside inherits), `border_color`, `opacity` (0 to 1) and `visibility`
-  (`:visible` or `:hidden`; a hidden element keeps its place in the layout).
+  the text inside inherits), `text_decoration` (`:underline`, `:line_through` or `:none`),
+  `border_color`, `opacity` (0 to 1) and `visibility` (`:visible` or `:hidden`; a hidden
+  element keeps its place in the layout).
 
   The native renderer applies them through gpui's own interaction styles, on containers
   (`div`, `button`, `scroll` and the other container tags). `focus`, `focus_visible` and
@@ -33,7 +34,7 @@ defmodule Hob.StateStyle do
   """
 
   @states [:hover, :active, :focus, :focus_visible, :focus_within, :group_hover, :group_active]
-  @properties [:background, :color, :border_color, :opacity, :visibility]
+  @properties [:background, :color, :border_color, :opacity, :visibility, :text_decoration]
 
   @typedoc "A state: see the module documentation."
   @type state ::
