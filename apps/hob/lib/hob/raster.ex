@@ -4,10 +4,14 @@ defmodule Hob.Raster do
 
   This is renderer-independent: image decoders, screenshots, video frames, or
   tensors can produce `%Hob.Raster{}` values. Rows may be tightly packed or
-  use an explicit byte stride.
+  use an explicit byte stride. The pixels may take 256 MiB at most.
   """
 
   @type format :: :rgba8 | :bgra8
+
+  # The limits of the native side (`image_decode.rs`): for every image it makes pixels of.
+  @max_side 16_384
+  @max_bytes 256 * 1_024 * 1_024
 
   @enforce_keys [:width, :height, :data]
   defstruct [:width, :height, :data, format: :rgba8, stride: nil]
@@ -46,6 +50,7 @@ defmodule Hob.Raster do
 
     row_bytes = raster.width * 4
     stride = raster.stride || row_bytes
+    validate_size!(raster, row_bytes * raster.height)
 
     cond do
       not is_integer(stride) or stride < row_bytes ->
@@ -58,6 +63,27 @@ defmodule Hob.Raster do
         raster
     end
   end
+
+  defp validate_size!(_raster, bytes) when bytes <= @max_bytes, do: :ok
+
+  defp validate_size!(%{width: width, height: height}, bytes) do
+    raise ArgumentError,
+          size_refused({width, height, bytes, @max_bytes}) <>
+            "; Hob.Picture.decode/2 shrinks a file with :fit"
+  end
+
+  @doc false
+  # Why the native side makes no pixels of an image: its width, height, bytes, and the limit.
+  @spec size_refused({pos_integer(), pos_integer(), pos_integer(), pos_integer()}) :: String.t()
+  def size_refused({width, height, _bytes, _limit}) when max(width, height) > @max_side,
+    do: "an image of #{width}x#{height} pixels; the most is #{@max_side} on a side"
+
+  def size_refused({width, height, bytes, limit}) do
+    "an image of #{width}x#{height} pixels takes #{mib(bytes)} MiB; the most is #{mib(limit)} MiB"
+  end
+
+  # Rounded up: what is over the limit shouldn't read as the limit.
+  defp mib(bytes), do: ceil(bytes / 1_048_576)
 
   defp positive_integer?(value), do: is_integer(value) and value > 0
 

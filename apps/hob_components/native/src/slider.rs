@@ -55,11 +55,11 @@ pub fn config(node: &SliderNode) -> SliderConfig {
         logarithmic: node.scale.as_deref() == Some("logarithmic"),
     }
 }
-pub fn height(node: &SliderNode) -> f32 {
+pub fn height(node: &SliderNode, ui_scale: f32) -> f32 {
     match node.style.height {
         Some(Length::Pixels(value)) => value,
-        _ if node.orientation.as_deref() == Some("vertical") => 120.0,
-        _ => 24.0,
+        _ if node.orientation.as_deref() == Some("vertical") => 120.0 * ui_scale,
+        _ => 24.0 * ui_scale,
     }
 }
 pub fn number(value: SliderValue) -> f64 {
@@ -115,6 +115,7 @@ pub fn render<T: 'static>(
     node: &SliderNode,
     slider: &mut ComponentSlider,
     acknowledged_events: u64,
+    ui_scale: f32,
     window: &mut gpui::Window,
     cx: &mut gpui::Context<T>,
 ) -> gpui::AnyElement {
@@ -151,7 +152,7 @@ pub fn render<T: 'static>(
     }
     gpui::div()
         .w_full()
-        .h(gpui::px(height(node)))
+        .h(gpui::px(height(node, ui_scale)))
         .child(crate::style::refine(element, node.style.clone()))
         .into_any_element()
 }

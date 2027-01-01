@@ -17,12 +17,41 @@ fn drop_resource<'a>(
 ) -> NifResult<Term<'a>> {
     real_gpui_disabled()
 }
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(unused_variables)]
+fn picture_new<'a>(
+    _data: Binary<'a>,
+    _format: String,
+    _width: u32,
+    _height: u32,
+    _stride: u32,
+) -> NifResult<Term<'a>> {
+    real_gpui_disabled()
+}
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(unused_variables)]
+fn picture_decode<'a>(
+    _bytes: Binary<'a>,
+    _max_width: u32,
+    _max_height: u32,
+) -> NifResult<Term<'a>> {
+    real_gpui_disabled()
+}
+#[rustler::nif]
+fn picture_memory<'a>() -> NifResult<Term<'a>> {
+    real_gpui_disabled()
+}
 #[rustler::nif]
 #[allow(unused_variables)]
 fn stream_open<'a>(
     _runtime: ResourceArc<RuntimeResource>,
     _stream_id: String,
 ) -> NifResult<Term<'a>> {
+    real_gpui_disabled()
+}
+#[rustler::nif]
+#[allow(unused_variables)]
+fn stream_open_shared<'a>(_name: String, _owner: Term<'a>) -> NifResult<Term<'a>> {
     real_gpui_disabled()
 }
 #[rustler::nif]

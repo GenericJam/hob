@@ -526,10 +526,12 @@ pub(crate) fn render(
         &node.inline_projections,
         context.cx,
     );
+    let ui_scale = context.runtime.ui_scale();
     let block_labels = block_labels(
         &surface.state,
         &surface.text,
         &node.block_projections,
+        ui_scale,
         context.cx,
     );
 
@@ -553,8 +555,8 @@ pub(crate) fn render(
                     window,
                     cx,
                     gpui::point(
-                        bounds.origin.x + gpui::px(6.),
-                        bounds.origin.y + gpui::px(3.),
+                        bounds.origin.x + gpui::px(6. * ui_scale),
+                        bounds.origin.y + gpui::px(3. * ui_scale),
                     ),
                     text,
                     *color,
@@ -681,6 +683,7 @@ fn block_labels(
     state: &gpui::Entity<gpui_component::input::TextareaState>,
     text: &str,
     projections: &[crate::TextBlockProjectionNode],
+    ui_scale: f32,
     cx: &gpui::App,
 ) -> Vec<(gpui::Bounds<gpui::Pixels>, String, u32, Option<u32>)> {
     let state = state.read(cx);
@@ -703,7 +706,7 @@ fn block_labels(
             };
             let offset = position_to_byte_offset(text, &position).ok()?;
             let anchor = state.range_to_bounds(&(offset..offset))?;
-            let height = gpui::px(projection.height as f32);
+            let height = gpui::px(projection.height as f32 * ui_scale);
             let y = if projection.placement == "before" {
                 anchor.origin.y - height
             } else {
@@ -711,7 +714,7 @@ fn block_labels(
             };
             let bounds = gpui::Bounds::new(
                 gpui::point(anchor.origin.x, y),
-                gpui::size(gpui::px(360.), height),
+                gpui::size(gpui::px(360. * ui_scale), height),
             );
             Some((
                 bounds,

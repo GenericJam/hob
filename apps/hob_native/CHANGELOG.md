@@ -10,6 +10,15 @@
   (GenericJam/hob#12)
 - The inspector sees and drives the windows of `Hob.Native.GPUI`, screenshots included.
   (GenericJam/hob#66)
+- These windows show pictures (`Hob.Picture`) and streams (`Hob.Stream.open/2`), and are drawn at the
+  user's text size. `Hob.Native.GPUI.pictures/0` says how many pictures there are and how much
+  memory they take. (#64)
+
+### Changed
+
+- `<img raster={...}>` with a `Hob.Raster` makes the image once for each tree. It made it again for
+  each frame drawn, on the thread that draws. (#64)
+- While no window shows a stream its frames aren't decoded. The latest one waits. (#64)
 
 ### Fixed
 

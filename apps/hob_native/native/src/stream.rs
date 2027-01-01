@@ -3,18 +3,21 @@
 //!
 //! A push keeps the caller's binary (no copy) as the stream's one pending frame; a newer
 //! push replaces it. The stream's decoder thread turns the pending frame into a BGRA image
-//! (the one copy) and makes it the one ready frame, again replacing an older one nobody
-//! drew, and asks the windows showing the stream to draw again. A window drawing the
+//! (the one copy) and makes it the one ready frame, and asks the windows showing the stream to draw again. A window drawing the
 //! stream takes the ready frame and frees the image it drew before once its next frame is
-//! on screen. Nothing queues: a display slower than the pushes drops frames, latest wins.
+//! on screen. Nothing queues: a display slower than the pushes drops frames, latest wins. While
+//! no window shows the stream nothing is decoded, and the latest frame waits. So it does until a
+//! window has drawn the one decoded before: a window that is minimized draws none.
 
 use crate::{atoms, gpui, RuntimeResource, SharedRuntime, WindowCommand};
 use futures::channel::mpsc;
+use hob_core::image_decode;
 use rustler::{
-    env::SavedTerm, Binary, Encoder, Env, NifMap, NifResult, OwnedEnv, ResourceArc, Term,
+    env::SavedTerm, Binary, Encoder, Env, LocalPid, Monitor, NifMap, NifResult, OwnedEnv,
+    ResourceArc, Term,
 };
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -37,7 +40,7 @@ pub(crate) enum FrameFormat {
 }
 
 impl FrameFormat {
-    fn parse(name: &str) -> Option<Self> {
+    pub(crate) fn parse(name: &str) -> Option<Self> {
         Some(match name {
             "rgba" => Self::Rgba,
             "bgra" => Self::Bgra,
@@ -77,6 +80,15 @@ impl FrameLayout {
         }
     }
 
+    /// Whether the frame takes more memory than an image may, by what its bytes say first.
+    fn check_size(&self, data: &[u8]) -> Result<(), image_decode::TooLarge> {
+        let (width, height) = match self.format {
+            FrameFormat::Jpeg => jpeg_size(data).unwrap_or_default(),
+            _ => (self.width, self.height),
+        };
+        image_decode::check(width, height, image_decode::pixel_bytes(width, height))
+    }
+
     /// Checks a frame's bytes against the layout, before the frame is kept.
     fn validate(&self, data: &[u8]) -> Result<(), &'static str> {
         if self.format == FrameFormat::Jpeg {
@@ -97,22 +109,25 @@ impl FrameLayout {
         if self.stride() < self.format.row_bytes(self.width) {
             return Err("invalid_frame_stride");
         }
-        if data.len() < self.data_len() {
-            return Err("frame_data_too_short");
+        match self.data_len() {
+            None => Err("invalid_frame_stride"),
+            Some(needed) if data.len() < needed => Err("frame_data_too_short"),
+            Some(_enough) => Ok(()),
         }
-        Ok(())
     }
 
     /// Bytes a frame needs: its rows, the last one unpadded. NV12's chroma plane (half as
     /// many rows, each `width` bytes of U, V pairs) starts after the luma plane's padded
-    /// rows.
-    fn data_len(&self) -> usize {
-        let (stride, height) = (self.stride(), self.height as usize);
-        let row_bytes = self.format.row_bytes(self.width);
-        match self.format {
-            FrameFormat::Nv12 => stride * height + (height / 2 - 1) * stride + row_bytes,
-            _ => (height - 1) * stride + row_bytes,
-        }
+    /// rows. `None` if that is more than there can be.
+    fn data_len(&self) -> Option<usize> {
+        let height = self.height as usize;
+        let rows = match self.format {
+            FrameFormat::Nv12 => height + height / 2,
+            _ => height,
+        };
+        (rows - 1)
+            .checked_mul(self.stride())?
+            .checked_add(self.format.row_bytes(self.width))
     }
 }
 
@@ -125,6 +140,7 @@ pub(crate) fn to_bgra(
         return decode_jpeg(data);
     }
     layout.validate(data)?;
+    layout.check_size(data).map_err(|_size| "frame_too_large")?;
     let (width, height, stride) = (
         layout.width as usize,
         layout.height as usize,
@@ -204,9 +220,40 @@ fn decode_jpeg(data: &[u8]) -> Result<(u32, u32, Vec<u8>), &'static str> {
 
     let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::BGRA);
     let mut decoder = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(data), options);
-    let pixels = decoder.decode().map_err(|_error| "invalid_jpeg")?;
+    decoder.decode_headers().map_err(|_error| "invalid_jpeg")?;
     let info = decoder.info().ok_or("invalid_jpeg")?;
-    Ok((u32::from(info.width), u32::from(info.height), pixels))
+    let (width, height) = (u32::from(info.width), u32::from(info.height));
+    image_decode::check(width, height, image_decode::pixel_bytes(width, height))
+        .map_err(|_size| "frame_too_large")?;
+    let pixels = decoder.decode().map_err(|_error| "invalid_jpeg")?;
+    Ok((width, height, pixels))
+}
+
+/// The size a JPEG file says it has, if it says so where it should. Reads no more than the headers
+/// of its first segments, so whoever pushes a frame can be told at once.
+fn jpeg_size(data: &[u8]) -> Option<(u32, u32)> {
+    let mut rest = data.get(2..)?;
+    loop {
+        let &[0xFF, marker, ..] = rest else {
+            return None;
+        };
+        let number = |at: usize| {
+            let bytes = rest.get(at..at + 2)?;
+            Some(u32::from(u16::from_be_bytes([bytes[0], bytes[1]])))
+        };
+        let skip = match marker {
+            // Padding, and markers without a segment.
+            0xFF => 1,
+            0x01 | 0xD0..=0xD8 => 2,
+            // The pixels, or the end.
+            0xD9 | 0xDA => return None,
+            // Tables among the start-of-frame markers.
+            0xC4 | 0xC8 | 0xCC => 2 + number(2)? as usize,
+            0xC0..=0xCF => return Some((number(7)?, number(5)?)),
+            _other => 2 + number(2)? as usize,
+        };
+        rest = rest.get(skip..)?;
+    }
 }
 
 /// A pushed frame's bytes: the caller's binary, kept alive in an environment of its own
@@ -291,26 +338,63 @@ struct StreamState {
     /// The newest frame a window took for a draw that isn't complete yet (`frame_shown`).
     drawing: Option<u64>,
     /// The image each window drew last, freed from its texture atlas once it draws another.
-    drawn: HashMap<u64, Arc<gpui::RenderImage>>,
+    drawn: HashMap<Viewer, Arc<gpui::RenderImage>>,
+    /// The windows that show the stream, whether they have drawn a frame of it yet or not.
+    windows: HashSet<Viewer>,
     /// Windows that drew the stream since its last redraw request: the next ready frame
     /// redraws them. A window that no longer shows the stream drops out.
-    viewers: HashSet<u64>,
+    viewers: HashSet<Viewer>,
     failure: Option<(u64, String)>,
+    /// A frame was refused for its size. That is told once.
+    told_too_large: bool,
     closed: bool,
     stats: StreamStats,
 }
 
-/// Draws the windows (`None`: every window of the runtime) showing a stream again, and
-/// frees the images a window no longer shows after its next frame.
+/// A window that shows a stream: where its runtime is, and its ID there. The ID alone may be
+/// another window's by the time this one has closed.
+type Viewer = (usize, u64);
+
+fn viewer(runtime: &SharedRuntime, window_id: u64) -> Viewer {
+    (Arc::as_ptr(runtime) as usize, window_id)
+}
+
+/// Draws the windows (`None`: every window that could) showing a stream again, and frees the
+/// images a window no longer shows after its next frame.
 pub(crate) struct Redraw {
-    pub(crate) runtime_id: u64,
-    pub(crate) windows: Option<Vec<u64>>,
-    pub(crate) release: Vec<(u64, Arc<gpui::RenderImage>)>,
+    runtime_id: Option<u64>,
+    windows: Option<Vec<Viewer>>,
+    release: Vec<(Viewer, Arc<gpui::RenderImage>)>,
+}
+
+impl Redraw {
+    /// Whether window `window_id` of `runtime`, whose ID is `runtime_id`, is to draw again.
+    pub(crate) fn is_for(&self, runtime_id: u64, runtime: &SharedRuntime, window_id: u64) -> bool {
+        match (&self.windows, self.runtime_id) {
+            (Some(windows), _) => windows.contains(&viewer(runtime, window_id)),
+            (None, Some(id)) => id == runtime_id,
+            (None, None) => runtime.own_window.is_some(),
+        }
+    }
+
+    /// The images that window has to free.
+    pub(crate) fn released(
+        &self,
+        runtime: &SharedRuntime,
+        window_id: u64,
+    ) -> Vec<Arc<gpui::RenderImage>> {
+        self.release
+            .iter()
+            .filter(|(drew, _image)| *drew == viewer(runtime, window_id))
+            .map(|(_drew, image)| image.clone())
+            .collect()
+    }
 }
 
 pub(crate) struct Stream {
-    runtime_id: u64,
-    commands: mpsc::UnboundedSender<WindowCommand>,
+    /// The runtime whose windows may show it, and where its commands go; `None` for one of
+    /// `Hob.Stream.open/2`, which any window with a process of its own may show.
+    runtime: Option<(u64, mpsc::UnboundedSender<WindowCommand>)>,
     state: Mutex<StreamState>,
     /// Signals the decoder (a pending frame, closing) and `await_shown` (a frame shown or
     /// failed, closing).
@@ -318,10 +402,9 @@ pub(crate) struct Stream {
 }
 
 impl Stream {
-    fn new(runtime_id: u64, commands: mpsc::UnboundedSender<WindowCommand>) -> Self {
+    fn new(runtime: Option<(u64, mpsc::UnboundedSender<WindowCommand>)>) -> Self {
         Self {
-            runtime_id,
-            commands,
+            runtime,
             state: Mutex::default(),
             changed: Condvar::new(),
         }
@@ -333,14 +416,19 @@ impl Stream {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn redraw(&self, windows: Option<Vec<u64>>, release: Vec<(u64, Arc<gpui::RenderImage>)>) {
-        let _ = self
-            .commands
-            .unbounded_send(WindowCommand::StreamRedraw(Redraw {
-                runtime_id: self.runtime_id,
+    fn redraw(&self, windows: Option<Vec<Viewer>>, release: Vec<(Viewer, Arc<gpui::RenderImage>)>) {
+        let (runtime_id, commands) = match &self.runtime {
+            Some((id, commands)) => (Some(*id), Some(commands)),
+            // It may be opened before the first window, which starts GPUI.
+            None => (None, crate::runtime::running_gpui()),
+        };
+        if let Some(commands) = commands {
+            let _ = commands.unbounded_send(WindowCommand::StreamRedraw(Redraw {
+                runtime_id,
                 windows,
                 release,
             }));
+        }
     }
 
     /// Makes a frame the pending one, replacing (dropping) a pending frame not yet decoded.
@@ -364,16 +452,24 @@ impl Stream {
         Ok(seq)
     }
 
-    /// The pending frame, to decode; `None` once the stream is closed.
+    /// A frame was refused for its size. Whether it is the first.
+    fn is_first_too_large(&self) -> bool {
+        !std::mem::replace(&mut self.lock().told_too_large, true)
+    }
+
+    /// The pending frame, to decode, once a window has taken the one decoded before; `None` once
+    /// the stream is closed. With `wait` it waits for one, and for a window to show it.
     fn take_pending(&self, wait: bool) -> Option<PendingFrame> {
         let mut state = self.lock();
         loop {
             if state.closed {
                 return None;
             }
-            if let Some(frame) = state.pending.take() {
-                state.decoding = Some(frame.seq);
-                return Some(frame);
+            if state.ready.is_none() && (!wait || !state.windows.is_empty()) {
+                if let Some(frame) = state.pending.take() {
+                    state.decoding = Some(frame.seq);
+                    return Some(frame);
+                }
             }
             if !wait {
                 return None;
@@ -385,8 +481,7 @@ impl Stream {
         }
     }
 
-    /// Makes a decoded frame the ready one, replacing (dropping) a ready frame no window
-    /// drew, and asks the windows showing the stream to draw it.
+    /// Makes a decoded frame the ready one and asks the windows showing the stream to draw it.
     fn finish_decode(&self, seq: u64, result: Result<Arc<gpui::RenderImage>, &'static str>) {
         let mut state = self.lock();
         state.decoding = None;
@@ -405,27 +500,38 @@ impl Stream {
             }
         };
         state.stats.decoded += 1;
-        if state.ready.replace(DecodedFrame { seq, image }).is_some() {
-            state.stats.dropped += 1;
-        }
-        let viewers: Vec<u64> = state.viewers.drain().collect();
+        state.ready = Some(DecodedFrame { seq, image });
+        let viewers: Vec<Viewer> = state.viewers.drain().collect();
         drop(state);
         if !viewers.is_empty() {
             self.redraw(Some(viewers), Vec::new());
         }
     }
 
-    /// What window `window_id` draws of the stream now: the ready frame, if there is one,
+    /// What a window draws of the stream now: the ready frame, if there is one,
     /// becomes the current one and is the draw's `first`, shown (`frame_shown`) once the
     /// draw is complete.
-    fn frame_for(&self, window_id: u64) -> StreamDraw {
+    fn frame_for(&self, viewer: Viewer) -> StreamDraw {
         let mut state = self.lock();
         if state.closed {
             return StreamDraw::default();
         }
-        state.viewers.insert(window_id);
+        state.viewers.insert(viewer);
+        let was_hidden = state.windows.is_empty();
+        state.windows.insert(viewer);
+        if was_hidden && state.pending.is_some() {
+            // What was decoded before is from when a window last showed the stream. The latest
+            // frame is ready in a moment.
+            state.current = None;
+            if state.ready.take().is_some() {
+                state.stats.dropped += 1;
+            }
+            self.changed.notify_all();
+        }
         let mut first = None;
         if let Some(frame) = state.ready.take() {
+            // The decoder goes on with the next.
+            self.changed.notify_all();
             state.stats.presented += 1;
             let size = frame.image.size(0);
             first = Some(ShownFrame {
@@ -441,7 +547,7 @@ impl Stream {
         };
         let previous = state
             .drawn
-            .insert(window_id, image.clone())
+            .insert(viewer, image.clone())
             .filter(|previous| previous.id != image.id);
         StreamDraw {
             image: Some(image),
@@ -465,12 +571,13 @@ impl Stream {
         self.changed.notify_all();
     }
 
-    /// Window `window_id` no longer shows the stream (or closed): it isn't redrawn for new
+    /// A window no longer shows the stream (or closed): it isn't redrawn for new
     /// frames and the image it drew is returned, to free.
-    fn forget_window(&self, window_id: u64) -> Option<Arc<gpui::RenderImage>> {
+    fn forget_window(&self, viewer: Viewer) -> Option<Arc<gpui::RenderImage>> {
         let mut state = self.lock();
-        state.viewers.remove(&window_id);
-        state.drawn.remove(&window_id)
+        state.windows.remove(&viewer);
+        state.viewers.remove(&viewer);
+        state.drawn.remove(&viewer)
     }
 
     /// Ends the stream: frames on their way are dropped, its windows draw without it and
@@ -488,7 +595,7 @@ impl Stream {
         let release: Vec<_> = state.drawn.drain().collect();
         let windows = release
             .iter()
-            .map(|(window_id, _image)| *window_id)
+            .map(|(viewer, _image)| *viewer)
             .chain(state.viewers.drain())
             .collect::<HashSet<_>>()
             .into_iter()
@@ -553,7 +660,7 @@ impl Stream {
     }
 }
 
-fn render_image(width: u32, height: u32, bgra: Vec<u8>) -> Arc<gpui::RenderImage> {
+pub(crate) fn render_image(width: u32, height: u32, bgra: Vec<u8>) -> Arc<gpui::RenderImage> {
     let image = image::RgbaImage::from_raw(width, height, bgra)
         .unwrap_or_else(|| image::RgbaImage::new(1, 1));
     Arc::new(gpui::RenderImage::new(vec![image::Frame::new(image)]))
@@ -571,10 +678,10 @@ pub(crate) fn frame_for_window(
     window: &gpui::Window,
     cx: &mut gpui::App,
 ) -> Option<Option<Arc<gpui::RenderImage>>> {
-    let stream = runtime.streams.lock().ok()?.get(id).cloned()?;
+    let stream = find(runtime, id)?;
     DRAWN.with_borrow_mut(|drawn| {
         drawn
-            .entry(window_key(runtime, window_id))
+            .entry(viewer(runtime, window_id))
             .or_default()
             .insert(id.to_string())
     });
@@ -582,7 +689,7 @@ pub(crate) fn frame_for_window(
         image,
         previous,
         first,
-    } = stream.frame_for(window_id);
+    } = stream.frame_for(viewer(runtime, window_id));
     if let Some(previous) = previous {
         window.on_next_frame(move |window, _cx| {
             let _ = window.drop_image(previous);
@@ -600,15 +707,37 @@ pub(crate) fn frame_for_window(
 }
 
 thread_local! {
-    /// The streams each window (`window_key`) drew in its draw so far, on GPUI's thread.
-    static DRAWN: RefCell<HashMap<(usize, u64), HashSet<String>>> = RefCell::default();
+    /// The streams each window drew in its draw so far, on GPUI's thread.
+    static DRAWN: RefCell<HashMap<Viewer, HashSet<String>>> = RefCell::default();
 }
 
-fn window_key(runtime: &SharedRuntime, window_id: u64) -> (usize, u64) {
-    (Arc::as_ptr(runtime) as usize, window_id)
+/// The open streams of `Hob.Stream.open/2`, by name. Each stays until it is closed or its owner
+/// ends, whoever still has its handle.
+static SHARED: Mutex<BTreeMap<String, ResourceArc<StreamResource>>> = Mutex::new(BTreeMap::new());
+
+fn shared() -> MutexGuard<'static, BTreeMap<String, ResourceArc<StreamResource>>> {
+    SHARED
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn runtime_streams(runtime: &SharedRuntime) -> Vec<(String, Arc<Stream>)> {
+/// The open stream that a window of `runtime` means by `name`.
+fn find(runtime: &SharedRuntime, name: &str) -> Option<Arc<Stream>> {
+    if runtime.own_window.is_some() {
+        shared().get(name).map(|stream| stream.stream.clone())
+    } else {
+        runtime.streams.lock().ok()?.get(name).cloned()
+    }
+}
+
+/// The streams a window of `runtime` could show.
+fn streams_for(runtime: &SharedRuntime) -> Vec<(String, Arc<Stream>)> {
+    if runtime.own_window.is_some() {
+        return shared()
+            .iter()
+            .map(|(name, stream)| (name.clone(), stream.stream.clone()))
+            .collect();
+    }
     runtime
         .streams
         .lock()
@@ -629,11 +758,11 @@ pub(crate) fn window_draw_started(
     window: &mut gpui::Window,
 ) {
     let shown = DRAWN
-        .with_borrow_mut(|drawn| drawn.remove(&window_key(runtime, window_id)))
+        .with_borrow_mut(|drawn| drawn.remove(&viewer(runtime, window_id)))
         .unwrap_or_default();
-    for (id, stream) in runtime_streams(runtime) {
+    for (id, stream) in streams_for(runtime) {
         if !shown.contains(&id) {
-            if let Some(image) = stream.forget_window(window_id) {
+            if let Some(image) = stream.forget_window(viewer(runtime, window_id)) {
                 let _ = window.drop_image(image);
             }
         }
@@ -642,9 +771,9 @@ pub(crate) fn window_draw_started(
 
 /// Window `window_id` closed: its streams forget it (its texture atlas went with it).
 pub(crate) fn window_closed(runtime: &SharedRuntime, window_id: u64) {
-    DRAWN.with_borrow_mut(|drawn| drawn.remove(&window_key(runtime, window_id)));
-    for (_id, stream) in runtime_streams(runtime) {
-        stream.forget_window(window_id);
+    DRAWN.with_borrow_mut(|drawn| drawn.remove(&viewer(runtime, window_id)));
+    for (_id, stream) in streams_for(runtime) {
+        stream.forget_window(viewer(runtime, window_id));
     }
 }
 
@@ -660,19 +789,38 @@ pub(crate) fn close_all(runtime: &SharedRuntime) {
 }
 
 /// A stream handle (`Hob.Stream`): the stream lives until it is closed or its last
-/// handle is garbage collected (the display keeps one while the stream's owner lives).
+/// handle is garbage collected (the display keeps one while the stream's owner lives, and
+/// `SHARED` keeps one).
 pub(crate) struct StreamResource {
-    runtime: SharedRuntime,
+    /// `None` for a stream in `SHARED`.
+    runtime: Option<SharedRuntime>,
     id: String,
     stream: Arc<Stream>,
 }
 
 #[rustler::resource_impl]
-impl rustler::Resource for StreamResource {}
+impl rustler::Resource for StreamResource {
+    /// The owner of a stream in `SHARED` has ended.
+    fn down<'a>(&'a self, _env: Env<'a>, _owner: LocalPid, _monitor: Monitor) {
+        self.close();
+    }
+}
 
 impl StreamResource {
     fn close(&self) {
-        if let Ok(mut streams) = self.runtime.streams.lock() {
+        let Some(runtime) = &self.runtime else {
+            // Let go of after the lock: it may be the last handle, and dropping that closes too.
+            let _handle = {
+                let mut streams = shared();
+                let is_this = streams
+                    .get(&self.id)
+                    .is_some_and(|open| Arc::ptr_eq(&open.stream, &self.stream));
+                is_this.then(|| streams.remove(&self.id))
+            };
+            self.stream.close();
+            return;
+        };
+        if let Ok(mut streams) = runtime.streams.lock() {
             if streams
                 .get(&self.id)
                 .is_some_and(|stream| Arc::ptr_eq(stream, &self.stream))
@@ -700,14 +848,10 @@ pub(crate) fn stream_open_impl<'a>(
     if runtime.stopped.load(Ordering::Acquire) {
         return Ok((atoms::error(), "hob_runtime_stopped").encode(env));
     }
-    let stream = Arc::new(Stream::new(runtime.id, runtime.command_tx.clone()));
-    let decoder = stream.clone();
-    if let Err(error) = std::thread::Builder::new()
-        .name(format!("hob-stream-{stream_id}"))
-        .spawn(move || decoder.run_decoder())
-    {
-        return Ok((atoms::error(), error.to_string()).encode(env));
-    }
+    let stream = match start(Some((runtime.id, runtime.command_tx.clone()))) {
+        Ok(stream) => stream,
+        Err(reason) => return Ok((atoms::error(), reason).encode(env)),
+    };
     let replaced = runtime
         .state
         .streams
@@ -720,11 +864,58 @@ pub(crate) fn stream_open_impl<'a>(
     // Windows already showing the id (as a missing resource) show the stream instead.
     stream.redraw(None, Vec::new());
     let resource = ResourceArc::new(StreamResource {
-        runtime: runtime.state.clone(),
+        runtime: Some(runtime.state.clone()),
         id: stream_id,
         stream,
     });
     Ok((atoms::ok(), resource).encode(env))
+}
+
+/// A new stream, whose frames a thread of its own decodes until it is closed.
+fn start(
+    runtime: Option<(u64, mpsc::UnboundedSender<WindowCommand>)>,
+) -> Result<Arc<Stream>, String> {
+    let stream = Arc::new(Stream::new(runtime));
+    let decoder = stream.clone();
+    std::thread::Builder::new()
+        .name("hob-stream".to_string())
+        .spawn(move || decoder.run_decoder())
+        .map_err(|error| error.to_string())?;
+    Ok(stream)
+}
+
+/// Opens a stream that every window with a process of its own can show by `name`, in the place of
+/// one that has the name. It ends with `owner`.
+pub(crate) fn stream_open_shared_impl<'a>(
+    env: Env<'a>,
+    name: String,
+    owner: Term<'a>,
+) -> NifResult<Term<'a>> {
+    let owner = owner.decode::<LocalPid>()?;
+    // Before the stream that has the name is replaced.
+    if !owner.is_alive(env) {
+        return Ok((atoms::error(), "owner_is_dead").encode(env));
+    }
+    let stream = match start(None) {
+        Ok(stream) => stream,
+        Err(reason) => return Ok((atoms::error(), reason).encode(env)),
+    };
+    let handle = ResourceArc::new(StreamResource {
+        runtime: None,
+        id: name.clone(),
+        stream: stream.clone(),
+    });
+    let replaced = shared().insert(name, handle.clone());
+    if let Some(replaced) = replaced {
+        replaced.stream.close();
+    }
+    // After it is in its place, so that an owner that ends now takes it out again.
+    if handle.monitor(Some(env), &owner).is_none() {
+        handle.close();
+        return Ok((atoms::error(), "owner_is_dead").encode(env));
+    }
+    stream.redraw(None, Vec::new());
+    Ok((atoms::ok(), handle).encode(env))
 }
 
 pub(crate) fn stream_push_impl<'a>(
@@ -744,6 +935,15 @@ pub(crate) fn stream_push_impl<'a>(
         stride,
     };
     let binary = Binary::from_term(data)?;
+    if let Err(size) = layout.check_size(binary.as_slice()) {
+        let told = stream.stream.is_first_too_large();
+        let refused = (
+            "too_large",
+            crate::measures(size),
+            told.then_some(&stream.id),
+        );
+        return Ok((atoms::error(), refused).encode(env));
+    }
     if let Err(reason) = layout.validate(binary.as_slice()) {
         return Ok((atoms::error(), reason).encode(env));
     }
@@ -801,7 +1001,7 @@ mod tests {
 
     fn stream() -> (Stream, mpsc::UnboundedReceiver<WindowCommand>) {
         let (commands, receiver) = mpsc::unbounded();
-        (Stream::new(7, commands), receiver)
+        (Stream::new(Some((7, commands))), receiver)
     }
 
     fn push(stream: &Stream, value: u8) -> u64 {
@@ -835,7 +1035,7 @@ mod tests {
         Option<Arc<gpui::RenderImage>>,
         Option<Arc<gpui::RenderImage>>,
     ) {
-        let draw = stream.frame_for(window_id);
+        let draw = stream.frame_for((0, window_id));
         if let Some(first) = draw.first {
             stream.frame_shown(first);
         }
@@ -855,6 +1055,9 @@ mod tests {
     fn a_display_slower_than_the_pushes_draws_the_latest_frame_and_drops_the_rest() {
         let (stream, mut commands) = stream();
 
+        // A window shows the stream, which has no frame yet.
+        assert!(draw(&stream, 1).0.is_none());
+
         // Nothing decodes while three frames arrive: only the last is kept.
         assert_eq!(
             [push(&stream, 1), push(&stream, 2), push(&stream, 3)],
@@ -863,15 +1066,16 @@ mod tests {
         assert_eq!(decode(&stream), 3);
         assert!(stream.take_pending(false).is_none());
 
-        // Nothing draws while two more decode: only the last is kept.
+        // Nothing draws while two more arrive: neither is decoded, and only the last is kept.
         push(&stream, 4);
-        decode(&stream);
         push(&stream, 5);
-        decode(&stream);
+        assert!(stream.take_pending(false).is_none());
 
         let (image, previous) = draw(&stream, 1);
-        assert_eq!(pixel(&image.unwrap()), [5, 5, 5, 255]);
+        assert_eq!(pixel(&image.unwrap()), [3, 3, 3, 255]);
         assert!(previous.is_none());
+        assert_eq!(decode(&stream), 5);
+        assert_eq!(pixel(&draw(&stream, 1).0.unwrap()), [5, 5, 5, 255]);
         let stats = stream.stats();
         assert_eq!(
             (
@@ -881,11 +1085,10 @@ mod tests {
                 stats.dropped,
                 stats.failed
             ),
-            (5, 3, 1, 4, 0)
+            (5, 2, 2, 3, 0)
         );
         assert_eq!((stats.shown, stats.width, stats.height), (Some(5), 1, 1));
-        // No window drew the stream before frame 5 was ready: nothing to redraw.
-        assert!(redraws(&mut commands).is_empty());
+        assert_eq!(redraws(&mut commands).len(), 2);
     }
 
     #[test]
@@ -898,7 +1101,10 @@ mod tests {
         push(&stream, 2);
         decode(&stream);
         let [redraw] = redraws(&mut commands).try_into().ok().unwrap();
-        assert_eq!((redraw.runtime_id, redraw.windows), (7, Some(vec![9])));
+        assert_eq!(
+            (redraw.runtime_id, redraw.windows),
+            (Some(7), Some(vec![(0, 9)]))
+        );
 
         // Drawing it again without a new frame frees nothing; with one, the frame before.
         let (second, previous) = draw(&stream, 9);
@@ -926,7 +1132,7 @@ mod tests {
 
         // A window took frame 1 for a draw that isn't complete yet: its layout and pixels
         // are still those of the draw before.
-        let first = stream.frame_for(4).first.unwrap();
+        let first = stream.frame_for((0, 4)).first.unwrap();
         assert_eq!(stream.stats().presented, 1);
         assert_eq!(stream.stats().shown, None);
         assert_eq!(stream.await_shown(1, Duration::ZERO), Err("timeout".into()));
@@ -939,7 +1145,7 @@ mod tests {
         // A window completing a frame that drew an older one doesn't take it back.
         push(&stream, 2);
         decode(&stream);
-        let later = stream.frame_for(4).first.unwrap();
+        let later = stream.frame_for((0, 4)).first.unwrap();
         stream.frame_shown(later);
         stream.frame_shown(first);
         assert_eq!(stream.stats().shown, Some(2));
@@ -953,7 +1159,7 @@ mod tests {
 
         // A window takes frame 1 for a draw; before the draw is complete, frame 2 fails
         // to decode.
-        let first = stream.frame_for(4).first.unwrap();
+        let first = stream.frame_for((0, 4)).first.unwrap();
         let jpeg = layout(FrameFormat::Jpeg, 0, 0);
         let failed = stream
             .push(jpeg, FrameBytes::Owned(vec![0xFF, 0xD8, 0xFF, 0]))
@@ -984,7 +1190,7 @@ mod tests {
 
         stream.close();
         let [redraw] = redraws(&mut commands).try_into().ok().unwrap();
-        assert_eq!(redraw.windows, Some(vec![3]));
+        assert_eq!(redraw.windows, Some(vec![(0, 3)]));
         assert_eq!(redraw.release.len(), 1);
         assert_eq!(redraw.release[0].1.id, image.unwrap().id);
         assert_eq!(stream.stats().dropped, 1);
@@ -1005,17 +1211,77 @@ mod tests {
 
         // Window 1 closed (or drew without the stream): its image is handed back to free
         // and it isn't redrawn; closing the stream releases only window 2's.
-        assert_eq!(stream.forget_window(1).unwrap().id, first.unwrap().id);
-        assert!(stream.forget_window(1).is_none());
+        assert_eq!(stream.forget_window((0, 1)).unwrap().id, first.unwrap().id);
+        assert!(stream.forget_window((0, 1)).is_none());
         push(&stream, 2);
         decode(&stream);
         let [redraw] = redraws(&mut commands).try_into().ok().unwrap();
-        assert_eq!(redraw.windows, Some(vec![2]));
+        assert_eq!(redraw.windows, Some(vec![(0, 2)]));
 
         stream.close();
         let [redraw] = redraws(&mut commands).try_into().ok().unwrap();
-        let released: Vec<u64> = redraw.release.iter().map(|(id, _image)| *id).collect();
-        assert_eq!(released, [2]);
+        let released: Vec<_> = redraw.release.iter().map(|(drew, _image)| *drew).collect();
+        assert_eq!(released, [(0, 2)]);
+    }
+
+    #[test]
+    fn nothing_is_decoded_while_no_window_shows_the_stream() {
+        let (stream, mut commands) = stream();
+        let stream = Arc::new(stream);
+        let decoder = stream.clone();
+        let decoder = std::thread::spawn(move || decoder.run_decoder());
+        push(&stream, 1);
+        push(&stream, 2);
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!((stream.stats().decoded, stream.stats().dropped), (0, 1));
+
+        // A window shows it: the latest frame is decoded and the window asked to draw it.
+        let mut shows = |value| {
+            assert!(draw(&stream, 1).0.is_none());
+            let started = Instant::now();
+            while redraws(&mut commands).is_empty() {
+                assert!(started.elapsed() < Duration::from_secs(10));
+                std::thread::yield_now();
+            }
+            assert_eq!(pixel(&draw(&stream, 1).0.unwrap())[0], value);
+        };
+        shows(2);
+
+        // Out of sight and back, it doesn't draw what it showed then.
+        stream.forget_window((0, 1));
+        push(&stream, 3);
+        push(&stream, 4);
+        shows(4);
+        assert_eq!(stream.stats().decoded, 2);
+
+        // Without a frame since, what it showed is still the latest.
+        stream.forget_window((0, 1));
+        assert_eq!(pixel(&draw(&stream, 1).0.unwrap())[0], 4);
+        stream.close();
+        decoder.join().unwrap();
+    }
+
+    #[test]
+    fn a_stream_of_the_app_is_for_windows_with_a_process() {
+        let old = Arc::new(crate::runtime::RuntimeState::new());
+        let mut window = crate::runtime::RuntimeState::new();
+        window.own_window = Some(5);
+        let window = Arc::new(window);
+        let redraw = |runtime_id, windows| Redraw {
+            runtime_id,
+            windows,
+            release: Vec::new(),
+        };
+
+        assert!(redraw(None, None).is_for(1, &window, 5));
+        assert!(!redraw(None, None).is_for(1, &old, 5));
+        assert!(redraw(Some(1), None).is_for(1, &old, 5));
+        assert!(!redraw(Some(2), None).is_for(1, &old, 5));
+        // Another window that had the same ID.
+        let shown = Some(vec![viewer(&old, 5)]);
+        assert!(!redraw(None, shown).is_for(1, &window, 5));
+        let shown = Some(vec![viewer(&window, 5)]);
+        assert!(redraw(None, shown).is_for(1, &window, 5));
     }
 
     #[test]
@@ -1027,7 +1293,7 @@ mod tests {
             command_tx: commands.clone(),
             stopped: std::sync::atomic::AtomicBool::new(false),
         };
-        let stream = Arc::new(Stream::new(3, commands));
+        let stream = Arc::new(Stream::new(Some((3, commands))));
         runtime
             .state
             .streams
@@ -1161,5 +1427,40 @@ mod tests {
             to_bgra(&layout(FrameFormat::Jpeg, 0, 0), b"not a jpeg").unwrap_err(),
             "invalid_jpeg"
         );
+        assert_eq!(jpeg_size(&jpeg), Some((32, 16)));
+    }
+
+    #[test]
+    fn a_frame_over_the_limit_is_refused_by_its_header() {
+        // The start of a file of 16384 x 16384, after a comment and a table.
+        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xFE, 0, 4, 9, 9, 0xFF, 0xC4, 0, 3, 0];
+        jpeg.extend([0xFF, 0xC0, 0, 17, 8, 0x40, 0, 0x40, 0, 3]);
+        jpeg.extend([1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0]);
+        let size = layout(FrameFormat::Jpeg, 0, 0)
+            .check_size(&jpeg)
+            .unwrap_err();
+        assert_eq!((size.width, size.bytes), (16_384, 1 << 30));
+        // Whatever says a size in no place we know is read by the decoder.
+        assert_eq!(jpeg_size(&[0xFF, 0xD8, 0xFF, 0xDA, 0, 2]), None);
+        assert_eq!(jpeg_size(&jpeg[..20]), None);
+
+        // No bytes are needed to see it.
+        for format in [FrameFormat::Nv12, FrameFormat::Yuy2, FrameFormat::Bgra] {
+            assert!(layout(format, 16_384, 8_192).check_size(&[]).is_err());
+            assert!(layout(format, 8_192, 8_192).check_size(&[]).is_ok());
+        }
+        let (stream, _commands) = stream();
+        assert!(stream.is_first_too_large());
+        assert!(!stream.is_first_too_large());
+    }
+
+    #[test]
+    fn a_frame_needs_its_rows_and_not_the_padding_after_the_last() {
+        let padded = |format| FrameLayout {
+            stride: 10,
+            ..layout(format, 4, 4)
+        };
+        assert_eq!(padded(FrameFormat::Nv12).data_len(), Some(54));
+        assert_eq!(padded(FrameFormat::Yuy2).data_len(), Some(38));
     }
 }
