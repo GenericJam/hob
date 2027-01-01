@@ -97,6 +97,7 @@ defmodule Hob.Maintainer.Release.ArchiveTest do
     File.write!(library, contents)
     if notices, do: File.write!(Path.join(directory, "THIRD_PARTY_NOTICES.md"), notices)
     archive = Path.join(directory, name)
+
     # Not from inside the folder: the working directory is that of all tests, and of what they start.
     files =
       for file <- File.ls!(directory),
