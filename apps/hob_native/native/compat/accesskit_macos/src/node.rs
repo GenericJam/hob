@@ -362,6 +362,14 @@ fn downcast_ref<T: ClassType>(obj: &NSObject) -> Option<&T> {
         .then(|| unsafe { &*(obj as *const NSObject).cast::<T>() })
 }
 
+// HOB PATCH: a menu item that is checked or not.
+fn can_have_mark(node: &Node) -> bool {
+    matches!(
+        node.role(),
+        Role::MenuItem | Role::MenuItemCheckBox | Role::MenuItemRadio
+    ) && node.toggled().is_some()
+}
+
 pub(crate) struct PlatformNodeIvars {
     context: Weak<Context>,
     node_id: NodeId,
@@ -1077,6 +1085,12 @@ declare_class!(
                     return Some(NSString::from_str(node.braille_label().unwrap()))
                 } else if attr == ns_string!("AXBrailleRoleDescription") && node.has_braille_role_description() {
                     return Some(NSString::from_str(node.braille_role_description().unwrap()))
+                } else if attr == ns_string!("AXMenuItemMarkChar")
+                    && can_have_mark(node)
+                    && node.toggled() == Some(Toggled::True)
+                {
+                    // HOB PATCH: as AppKit's own menus have it. VoiceOver says it.
+                    return Some(NSString::from_str("\u{2713}"));
                 }
 
                 None
@@ -1275,7 +1289,10 @@ declare_class!(
                     return node.is_dialog();
                 }
                 if selector == sel!(accessibilityAttributeValue:) {
-                    return node.has_braille_label() || node.has_braille_role_description()
+                    return node.has_braille_label()
+                        || node.has_braille_role_description()
+                        // HOB PATCH: see `AXMenuItemMarkChar` there.
+                        || can_have_mark(node)
                 }
                 if selector == sel!(accessibilityURL) {
                     return node.supports_url();

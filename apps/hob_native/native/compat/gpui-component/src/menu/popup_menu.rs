@@ -57,6 +57,8 @@ pub enum MenuPart {
         label: SharedString,
         disabled: bool,
         checked: bool,
+        /// The one the keyboard or the pointer is on.
+        selected: bool,
         submenu: bool,
     },
 }
@@ -1739,6 +1741,7 @@ impl PopupMenu {
                 label,
                 disabled,
                 checked: item.is_checked(),
+                selected: self.selected_index == Some(ix),
                 submenu,
             };
             observe_menu(cx.entity().entity_id().as_u64(), part, window, cx)

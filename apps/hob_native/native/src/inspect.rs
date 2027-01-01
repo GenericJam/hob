@@ -1011,16 +1011,17 @@ pub(crate) fn menu_observer(
             label,
             disabled,
             checked,
+            selected,
             submenu: _,
         } => InspectMeta {
             index: row as u32,
             owner: Some(menu),
             tag: "popup_menu_item".to_string(),
-            features: if disabled {
-                Vec::new()
-            } else {
-                vec!["click".to_string()]
-            },
+            features: [(!disabled, "click"), (selected, "selected")]
+                .into_iter()
+                .filter(|(is, _name)| *is)
+                .map(|(_is, name)| name.to_string())
+                .collect(),
             role: Some(
                 match checked {
                     true => "menuitemcheckbox",
