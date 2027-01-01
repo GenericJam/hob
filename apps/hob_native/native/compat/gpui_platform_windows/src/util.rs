@@ -4,7 +4,7 @@ use gpui_util::ResultExt;
 use windows::{
     UI::{
         Color,
-        ViewManagement::{UIColorType, UISettings},
+        ViewManagement::{AccessibilitySettings, UIColorType, UISettings},
     },
     Win32::{
         Foundation::*, Graphics::Dwm::*, System::SystemInformation::OSVERSIONINFOW,
@@ -129,10 +129,30 @@ pub(crate) fn load_cursor(style: CursorStyle) -> Option<HCURSOR> {
     )
 }
 
+// HOB PATCH: the mode an app has fixed for its title bars (`Platform::set_window_appearance`), against
+// the system's. Upstream has it on macOS only.
+static TITLE_BAR_APPEARANCE: std::sync::Mutex<Option<WindowAppearance>> =
+    std::sync::Mutex::new(None);
+
+pub(crate) fn fix_title_bar_appearance(appearance: Option<WindowAppearance>) {
+    *TITLE_BAR_APPEARANCE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = appearance;
+}
+
 /// This function is used to configure the dark mode for the window built-in title bar.
 pub(crate) fn configure_dwm_dark_mode(hwnd: HWND, appearance: WindowAppearance) {
+    // HOB PATCH: see `TITLE_BAR_APPEARANCE`.
+    let appearance = TITLE_BAR_APPEARANCE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .unwrap_or(appearance);
+    // HOB PATCH: a high contrast theme has colours of its own for it.
+    let high_contrast = AccessibilitySettings::new()
+        .and_then(|settings| settings.HighContrast())
+        .unwrap_or(false);
     let dark_mode_enabled: BOOL = match appearance {
-        WindowAppearance::Dark | WindowAppearance::VibrantDark => true.into(),
+        WindowAppearance::Dark | WindowAppearance::VibrantDark => (!high_contrast).into(),
         WindowAppearance::Light | WindowAppearance::VibrantLight => false.into(),
     };
     unsafe {
@@ -143,6 +163,17 @@ pub(crate) fn configure_dwm_dark_mode(hwnd: HWND, appearance: WindowAppearance) 
             std::mem::size_of::<BOOL>() as u32,
         )
         .log_err();
+        // HOB PATCH: Windows 10 paints the title bar in the new mode only when it is painted for
+        // another reason, so it kept the old one until the window was activated. This has it painted as
+        // inactive and as active, ending with what it is. It only paints: the focus and the order of the
+        // windows stay, and the window isn't told. One that isn't shown yet is painted when it is.
+        if !IsWindowVisible(hwnd).as_bool() {
+            return;
+        }
+        let active = GetForegroundWindow() == hwnd;
+        for active in [!active, active] {
+            DefWindowProcW(hwnd, WM_NCACTIVATE, WPARAM(active as usize), LPARAM(0));
+        }
     }
 }
 
