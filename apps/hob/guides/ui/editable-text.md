@@ -57,9 +57,13 @@ to the same buffer.
 
 Another buffer under the same ID is another document, as when an editor opens another file. Its text and
 its own selection are shown, scrolled to its caret, with no undo history in the surface. The keyboard stays
-where it was. Text that an input method hasn't committed yet is dropped. If the text is the same, the caret
+where it was. Text that an input method hasn't committed yet is dropped, and a selection somebody is dragging
+ends. If the text is the same, the caret
 and the scroll position stay. That is so when a window's process crashed and its successor makes the buffer
 anew. What wasn't saved by then is gone with the old buffer.
+
+Events of the last document can still arrive after the switch. So put into the tag what the document is, as in
+`on_transaction={{:edit, file}}` in a `Hob.Window`, and don't take it from the assigns.
 
 Native editing updates the buffer before emitting `phx-transaction`, so a
 keystroke does not wait for a BEAM round trip before repainting. The event's
@@ -133,6 +137,8 @@ intent rather than silently overwriting newer text.
 A mounted surface observes successful external edits through the shared buffer
 revision. External transactions, undo, and redo are not echoed as local
 `phx-transaction` events.
+
+A letter that is typed before such an edit is drawn is lost. So don't edit a text while somebody types in it.
 
 ## Snapshots, undo, and redo
 

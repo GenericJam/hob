@@ -60,6 +60,10 @@ impl SelectionSync {
         let Ok(snapshot) = self.buffer.snapshot() else {
             return;
         };
+        // The app has edited it, and that isn't drawn yet: this is a place in the text before.
+        if snapshot.revision != self.event_revision.load(std::sync::atomic::Ordering::Acquire) {
+            return;
+        }
         if snapshot.selections == [selection.clone()] {
             return;
         }
@@ -187,6 +191,9 @@ impl ComponentTextSurface {
             // The same text again, as from a process that took the window over after a crash:
             // whoever reads or writes there stays where they are.
             let place = same_text.then(|| (state.selected_range(), state.scroll_offset()));
+            if another {
+                state.cancel_mouse_gesture(cx);
+            }
             // Ends a composition and forgets the undo history too.
             state.set_value(self.text.clone(), window, cx);
             match place {
