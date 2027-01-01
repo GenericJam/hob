@@ -11,6 +11,7 @@
 
 [patch.crates-io]
 accesskit_atspi_common = { path = "compat/accesskit_atspi_common" }
+accesskit_macos = { path = "compat/accesskit_macos" }
 gpui = { path = "compat/gpui" }
 gpui-base = { path = "compat/gpui-base" }
 gpui-component = { path = "compat/gpui-component" }
