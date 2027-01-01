@@ -800,6 +800,10 @@ defmodule Hob.Inspector.Model do
   defp expanded(%{type: :ui_accordion_item, attrs: attrs, ancestors: [accordion | _]}, nodes),
     do: attrs[:id] in List.wrap(nodes[accordion].attrs[:expanded])
 
+  # A false attribute is left out of the rendered tree.
+  defp expanded(%{type: :ui_tree_item, attrs: %{branch: true} = attrs}, _nodes),
+    do: flag(attrs[:expanded]) || false
+
   defp expanded(node, _nodes), do: flag(node.attrs[:accessibility_expanded])
 
   defp selected(attrs), do: flag(attrs[:selected]) || flag(attrs[:accessibility_selected])
