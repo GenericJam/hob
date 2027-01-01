@@ -59,6 +59,9 @@ jobs:
           sudo apt-get update && sudo apt-get install -y --no-install-recommends
           libxkbcommon-dev libxkbcommon-x11-dev
       - run: mix deps.get
+      # It puts the library into priv/, which no cache has. Out of a cached _build Mix would take it
+      # for compiled, and there would be no library.
+      - run: rm -rf _build/e2e/lib/hob_native
       - run: mix compile
       - run: cargo build --manifest-path "$DRIVER/Cargo.toml"
       - name: Pack the build

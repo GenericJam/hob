@@ -262,15 +262,15 @@ defmodule Hob.Template.ComponentsTest do
     assert_raise CompileError,
                  ~r/native component tag <ui_button> is internal.*Hob.UI.button/,
                  fn ->
-                   Hob.Template.compile(~s(<ui_button id="save" />), __ENV__)
+                   Hob.Template.compile(~s(<ui_button id="save" />), %{__ENV__ | module: nil})
                  end
 
     assert_raise CompileError, ~r/hob has no <canvas>: write <.paint> of Hob.UI/, fn ->
-      Hob.Template.compile("<canvas />", __ENV__)
+      Hob.Template.compile("<canvas />", %{__ENV__ | module: nil})
     end
 
     assert_raise CompileError, ~r/duplicate Hob attribute "id"/, fn ->
-      Hob.Template.compile(~s(<div id="first" id="second" />), __ENV__)
+      Hob.Template.compile(~s(<div id="first" id="second" />), %{__ENV__ | module: nil})
     end
   end
 

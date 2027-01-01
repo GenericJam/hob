@@ -100,14 +100,20 @@ defmodule Hob.Test.ThemeTest do
     window = open_window!(Both)
     assert text(window) == "Day"
     both = find!(tree(window), id: "both")
-    assert both.attrs.style == [background: [:rgb, 0xFFFFFF], opacity: 0.5]
+
+    assert [width: :full, height: :full] ++ [background: [:rgb, 0xFFFFFF], opacity: 0.5] ==
+             both.attrs.style
+
     refute Map.has_key?(both.attrs, :colors)
 
     system_appearance(window, :dark)
     assert text(window) == "Night"
     tree = tree(window)
     both = find!(tree, id: "both")
-    assert both.attrs.style == [background: [:theme, :card, 100], opacity: 0.5]
+
+    assert [width: :full, height: :full] ++ [background: [:theme, :card, 100], opacity: 0.5] ==
+             both.attrs.style
+
     assert both.attrs.colors == %{background: "card #0a0a0a"}
     assert find!(tree, id: "wide").attrs.style == [width: [:px, 80.0], height: 3]
   end

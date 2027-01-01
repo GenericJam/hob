@@ -194,6 +194,47 @@ jobs:
           for _ in $(seq 1 15); do kill -0 $app 2> /dev/null || break; sleep 1; done
           check "Quit ends the app once all agree" '! kill -0 $app 2> /dev/null'
           exit $failed
+      - name: The last window and the Dock
+        if: success() || failure()
+        run: |
+          set -uo pipefail
+          mkdir -p artifacts
+          HOB_INSPECT=1 mix run --no-halt .github/scripts/macos_dock.exs > artifacts/dock.log 2>&1 &
+          app=$!
+          trap 'kill $app 2> /dev/null || true; cat artifacts/dock.log' EXIT
+
+          front() { osascript -e "tell application \"System Events\" to tell (first process whose frontmost is true) to $1" 2>&1; }
+          dock() { osascript -e "tell application \"System Events\" to tell process \"Dock\" to $1" 2>&1; }
+          picture() { screencapture -x "artifacts/$1.png" || echo "no picture $1"; }
+          windows() { mix hob.inspect windows 2> /dev/null | jq length; }
+          failed=0
+          check() { if eval "$2"; then echo "OK   $1"; else echo "FAIL $1"; failed=1; fi; }
+
+          for _ in $(seq 1 90); do
+            if mix hob.inspect windows > /dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          mix hob.inspect activate --window main; sleep 2
+          name=$(osascript -e 'tell application "System Events" to get name of first process whose frontmost is true')
+          echo "the process: $name; in the Dock: $(dock 'get name of every UI element of list 1')"
+          picture dock-before
+
+          front 'keystroke "w" using command down'; sleep 3
+          check "the window is closed ($(windows))" '[ "$(windows)" = 0 ]'
+          check "the app stays" 'kill -0 $app 2> /dev/null'
+          picture dock-none
+
+          dock "click UI element \"$name\" of list 1"; sleep 4
+          check "a click on the Dock opens it again ($(windows))" '[ "$(windows)" = 1 ]'
+          picture dock-again
+
+          front 'keystroke "m" using command down'; sleep 3
+          dock "click UI element \"$name\" of list 1"; sleep 4
+          check "a minimized one comes back, and no second one ($(windows))" '[ "$(windows)" = 1 ]'
+          front 'keystroke "q" using command down'
+          for _ in $(seq 1 15); do kill -0 $app 2> /dev/null || break; sleep 1; done
+          check "Quit ends the app" '! kill -0 $app 2> /dev/null'
+          exit $failed
       - name: Dialogs for files
         if: success() || failure()
         run: |

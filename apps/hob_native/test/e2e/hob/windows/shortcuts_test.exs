@@ -290,6 +290,122 @@ defmodule Hob.Windows.ShortcutsE2ETest do
   end
 
   @tag x11()
+  defmodule Scrolls do
+    @moduledoc "A box that scrolls, with a button in it, and another beside it. As `Keys` otherwise."
+    use Hob.Window
+
+    @impl Hob.Window
+    def mount(args, _session, socket),
+      do:
+        {:ok, Socket.assign(socket, Map.merge(%{shortcuts: [], menus: [], button: false}, args))}
+
+    @impl Hob.Window
+    def render(assigns) do
+      ~HOB"""
+      <div class="flex flex-col w-full h-full">
+        <div id="box" class="h-[200px] overflow-y-auto">
+          <Hob.UI.button :if={@button} id="inside" label="Inside" on_click={:inside} />
+          <div :for={n <- 1..20} id={"row-#{n}"} class="h-[30px] shrink-0"><text>Row {n}</text></div>
+        </div>
+      </div>
+      """
+    end
+
+    @impl Hob.Window
+    def shortcuts(assigns), do: assigns.shortcuts
+
+    @impl Hob.Window
+    def menus(assigns), do: assigns.menus
+
+    @impl Hob.Window
+    def handle_info({:window, :focus}, socket) do
+      send(socket.assigns.test, :focused)
+      {:noreply, socket}
+    end
+
+    def handle_info({:window, _what, _value}, socket), do: {:noreply, socket}
+    def handle_info({:set, assigns}, socket), do: {:noreply, Socket.assign(socket, assigns)}
+
+    def handle_info(message, socket) do
+      send(socket.assigns.test, {:heard, message})
+      {:noreply, socket}
+    end
+  end
+
+  describe "in something that scrolls" do
+    setup %{windows: windows} do
+      {:ok, id, pid} = open(windows, :keys, Scrolls, %{test: self()})
+      assert_receive :focused, 5_000
+      await_drawn(id)
+      %{window: {id, pid}}
+    end
+
+    @scroll_keys ~w(down pagedown end space)
+
+    # By the names shortcuts have; the driver has those of X11.
+    defp press_named(keys) do
+      names = %{"down" => "Down", "pagedown" => "Page_Down", "end" => "End"}
+      press(Enum.map(keys, &Map.get(names, &1, &1)))
+    end
+
+    defp top(id), do: element(id, "row-1").y
+
+    # How far each key scrolls, from the top.
+    defp scrolled(id, keys) do
+      for key <- keys do
+        press(["Home"])
+        before = top(id)
+        press_named([key])
+        {key, before - top(id)}
+      end
+    end
+
+    test "the app's shortcut goes before scrolling, with the focus anywhere", context do
+      %{windows: windows, window: {id, _pid} = window} = context
+      shortcuts = for key <- @scroll_keys, do: {key, key}
+
+      # Nowhere.
+      set(windows, window, %{shortcuts: shortcuts})
+      press_named(@scroll_keys)
+      assert clicked(heard()) == @scroll_keys
+
+      # On the box itself.
+      press(["Tab"])
+      before = top(id)
+      press_named(@scroll_keys)
+      assert clicked(heard()) == @scroll_keys
+      assert top(id) == before
+
+      # On a button in it, which keeps its Space.
+      set(windows, window, %{button: true})
+      press(["Tab"])
+      before = top(id)
+      press_named(@scroll_keys)
+      assert clicked(heard()) == ["down", "pagedown", "end", :inside]
+      assert top(id) == before
+    end
+
+    test "without one that counts it scrolls, and a menu item counts too", context do
+      %{windows: windows, window: {id, _pid} = window} = context
+      press(["Tab"])
+
+      moved = scrolled(id, @scroll_keys)
+      assert Enum.all?(moved, fn {_key, by} -> by > 0 end), inspect(moved)
+      assert clicked(heard()) == []
+
+      set(windows, window, %{menus: [{"Mail", [Hob.Menu.item("Next", :next, key: "down")]}]})
+      assert [{"down", 0.0}, {"pagedown", by}] = scrolled(id, ["down", "pagedown"])
+      assert by > 0
+      assert clicked(heard()) == [:next]
+
+      item = Hob.Menu.item("Next", :next, key: "down", disabled: true)
+      set(windows, window, %{menus: [{"Mail", [item]}]})
+      assert [{"down", by}] = scrolled(id, ["down"])
+      assert by > 0
+      assert clicked(heard()) == []
+    end
+  end
+
   test "a focused button keeps Space, unless the window has asked for it", %{windows: windows} do
     keys = open_keys(windows, %{shortcuts: [{"space", :mark}]})
     press(~w(Tab space))
