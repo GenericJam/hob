@@ -107,6 +107,11 @@ impl StateStyles {
     }
 }
 
+/// A word of a style, such as `:flex`.
+pub(crate) fn word_value(term: Term<'_>) -> Option<Word> {
+    atom_string(term).map(|text| Word::new(&text))
+}
+
 /// A colour of a style: `{:rgb, 0xRRGGBB}`, `{:rgba, 0xRRGGBBAA}`, or one of the theme,
 /// `{:theme, name, percent}`. Lists of the same are taken too: that is how attributes travel.
 pub(crate) fn color_value(term: Term<'_>) -> Option<StyleColor> {

@@ -1029,8 +1029,8 @@ pub(crate) fn decode_text_node<'a>(
 #[derive(Clone, Debug, Default)]
 #[cfg(feature = "real-gpui")]
 pub(crate) struct StyleAttrs {
-    pub(crate) display: Option<String>,
-    pub(crate) position: Option<String>,
+    pub(crate) display: Option<Word>,
+    pub(crate) position: Option<Word>,
     pub(crate) inset: Option<gpui::Length>,
     pub(crate) inset_x: Option<gpui::Length>,
     pub(crate) inset_y: Option<gpui::Length>,
@@ -1038,37 +1038,37 @@ pub(crate) struct StyleAttrs {
     pub(crate) right: Option<gpui::Length>,
     pub(crate) bottom: Option<gpui::Length>,
     pub(crate) left: Option<gpui::Length>,
-    pub(crate) flex: Option<String>,
+    pub(crate) flex: Option<Word>,
     pub(crate) flex_basis: Option<gpui::Length>,
-    pub(crate) flex_direction: Option<String>,
-    pub(crate) align_items: Option<String>,
-    pub(crate) align_self: Option<String>,
-    pub(crate) align_content: Option<String>,
-    pub(crate) justify_content: Option<String>,
+    pub(crate) flex_direction: Option<Word>,
+    pub(crate) align_items: Option<Word>,
+    pub(crate) align_self: Option<Word>,
+    pub(crate) align_content: Option<Word>,
+    pub(crate) justify_content: Option<Word>,
     pub(crate) grid_columns: Option<u16>,
     pub(crate) grid_rows: Option<u16>,
     pub(crate) grid_column_span: Option<u16>,
     pub(crate) grid_column_span_full: bool,
     pub(crate) grid_row_span: Option<u16>,
     pub(crate) grid_row_span_full: bool,
-    pub(crate) flex_wrap: Option<String>,
+    pub(crate) flex_wrap: Option<Word>,
     pub(crate) flex_grow: Option<f32>,
     pub(crate) flex_shrink: Option<f32>,
-    pub(crate) overflow: Option<String>,
-    pub(crate) overflow_x: Option<String>,
-    pub(crate) overflow_y: Option<String>,
-    pub(crate) white_space: Option<String>,
-    pub(crate) text_overflow: Option<String>,
-    pub(crate) text_align: Option<String>,
+    pub(crate) overflow: Option<Word>,
+    pub(crate) overflow_x: Option<Word>,
+    pub(crate) overflow_y: Option<Word>,
+    pub(crate) white_space: Option<Word>,
+    pub(crate) text_overflow: Option<Word>,
+    pub(crate) text_align: Option<Word>,
     pub(crate) truncate: bool,
-    pub(crate) cursor: Option<String>,
+    pub(crate) cursor: Option<Word>,
     pub(crate) background: Option<StyleColor>,
     pub(crate) color: Option<StyleColor>,
     pub(crate) font_size: Option<f32>,
-    pub(crate) font_weight: Option<String>,
-    pub(crate) font_variant_numeric: Option<String>,
-    pub(crate) font_style: Option<String>,
-    pub(crate) text_decoration: Option<String>,
+    pub(crate) font_weight: Option<Word>,
+    pub(crate) font_variant_numeric: Option<Word>,
+    pub(crate) font_style: Option<Word>,
+    pub(crate) text_decoration: Option<Word>,
     pub(crate) line_height: Option<f32>,
     pub(crate) line_clamp: Option<u16>,
     pub(crate) opacity: Option<f32>,
@@ -1112,10 +1112,10 @@ pub(crate) struct StyleAttrs {
     pub(crate) border_right_width: Option<f32>,
     pub(crate) border_bottom_width: Option<f32>,
     pub(crate) border_left_width: Option<f32>,
-    pub(crate) border_style: Option<String>,
+    pub(crate) border_style: Option<Word>,
     pub(crate) border_color: Option<StyleColor>,
-    pub(crate) shadow: Option<String>,
-    pub(crate) visibility: Option<String>,
+    pub(crate) shadow: Option<Word>,
+    pub(crate) visibility: Option<Word>,
     pub(crate) group: Option<String>,
     pub(crate) states: Option<StateStyles>,
 }
@@ -1147,13 +1147,13 @@ pub(crate) fn apply_generated_style_attr<'a>(
 ) -> bool {
     match key {
         value if value == atoms::display() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.display = value;
             valid
         }
         value if value == atoms::position() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.position = value;
             valid
@@ -1201,7 +1201,7 @@ pub(crate) fn apply_generated_style_attr<'a>(
             valid
         }
         value if value == atoms::flex() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.flex = value;
             valid
@@ -1213,31 +1213,31 @@ pub(crate) fn apply_generated_style_attr<'a>(
             valid
         }
         value if value == atoms::flex_direction() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.flex_direction = value;
             valid
         }
         value if value == atoms::align_items() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.align_items = value;
             valid
         }
         value if value == atoms::align_self() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.align_self = value;
             valid
         }
         value if value == atoms::align_content() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.align_content = value;
             valid
         }
         value if value == atoms::justify_content() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.justify_content = value;
             valid
@@ -1279,7 +1279,7 @@ pub(crate) fn apply_generated_style_attr<'a>(
             valid
         }
         value if value == atoms::flex_wrap() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.flex_wrap = value;
             valid
@@ -1297,37 +1297,37 @@ pub(crate) fn apply_generated_style_attr<'a>(
             valid
         }
         value if value == atoms::overflow() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.overflow = value;
             valid
         }
         value if value == atoms::overflow_x() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.overflow_x = value;
             valid
         }
         value if value == atoms::overflow_y() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.overflow_y = value;
             valid
         }
         value if value == atoms::white_space() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.white_space = value;
             valid
         }
         value if value == atoms::text_overflow() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.text_overflow = value;
             valid
         }
         value if value == atoms::text_align() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.text_align = value;
             valid
@@ -1339,7 +1339,7 @@ pub(crate) fn apply_generated_style_attr<'a>(
             valid
         }
         value if value == atoms::cursor() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.cursor = value;
             valid
@@ -1363,25 +1363,25 @@ pub(crate) fn apply_generated_style_attr<'a>(
             valid
         }
         value if value == atoms::font_weight() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.font_weight = value;
             valid
         }
         value if value == atoms::font_variant_numeric() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.font_variant_numeric = value;
             valid
         }
         value if value == atoms::font_style() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.font_style = value;
             valid
         }
         value if value == atoms::text_decoration() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.text_decoration = value;
             valid
@@ -1645,7 +1645,7 @@ pub(crate) fn apply_generated_style_attr<'a>(
             valid
         }
         value if value == atoms::border_style() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.border_style = value;
             valid
@@ -1657,13 +1657,13 @@ pub(crate) fn apply_generated_style_attr<'a>(
             valid
         }
         value if value == atoms::shadow() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.shadow = value;
             valid
         }
         value if value == atoms::visibility() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.visibility = value;
             valid

@@ -59,8 +59,8 @@ defmodule Hob.Codegen.Native.Style.Definitions do
 
   defp style_field_type({:atom_eq, _expected}), do: quote(do: boolean())
 
-  defp style_field_type(type) when type in [:atom_string, :group],
-    do: quote(do: R.option(String.t()))
+  defp style_field_type(:atom_string), do: quote(do: R.option(Word.t()))
+  defp style_field_type(:group), do: quote(do: R.option(String.t()))
 
   defp style_field_type(:states), do: quote(do: R.option(StateStyles.t()))
   defp style_field_type(:color), do: quote(do: R.option(StyleColor.t()))
@@ -104,7 +104,7 @@ defmodule Hob.Codegen.Native.Style.Definitions do
   defp style_decode_call({:atom_eq, expected}),
     do: quote(do: atom_eq(term, unquote(to_string(expected))))
 
-  defp style_decode_call(:atom_string), do: quote(do: atom_string(term))
+  defp style_decode_call(:atom_string), do: quote(do: word_value(term))
   defp style_decode_call(:number), do: quote(do: number_value(term))
   defp style_decode_call(:count), do: quote(do: count_value(term))
   defp style_decode_call(:px), do: quote(do: px_value(term))

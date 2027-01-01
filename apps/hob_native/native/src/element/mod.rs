@@ -32,8 +32,10 @@ pub(crate) const TEXT_SURFACE_CONTEXT: &str = "HobTextSurface";
 
 #[cfg(feature = "real-gpui")]
 pub(crate) use hob_core::theme::StyleColor;
+#[cfg(feature = "real-gpui")]
+pub(crate) use hob_core::word::Word;
 pub(crate) use state_style::{
-    color_value, group_value, states_value, InteractionProbe, StateStyles,
+    color_value, group_value, states_value, word_value, InteractionProbe, StateStyles,
 };
 
 #[cfg(feature = "real-gpui")]
@@ -1629,7 +1631,7 @@ pub(crate) fn render_container_primitive(
     // A scroll container's state (`scroll`): the offset it keeps and the view asks for.
     // `<scroll>` scrolls up and down; any container does what its classes say
     // (`overflow-y-auto`).
-    let scrolls = |overflow: &Option<String>| overflow.as_deref() == Some("scroll");
+    let scrolls = |overflow: &Option<Word>| overflow.as_deref() == Some("scroll");
     let scroll_y = tag == GeneratedElementTag::Scroll
         || scrolls(&style.overflow_y)
         || (scrolls(&style.overflow) && style.overflow_y.is_none());

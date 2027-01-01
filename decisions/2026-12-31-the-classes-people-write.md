@@ -33,4 +33,6 @@ property, rotation.
 ## Consequences
 
 - In a `Hob.View` a border without a colour still isn't drawn, and with `border-b` nothing tells its author any more.
-- Each element carries the new fields, whether it uses them or not.
+- Each element carries the new fields, whether it uses them or not. So a word in a style (`flex`, `hidden`) is a byte
+  on the native side, its place in a list made from the schema (`hob_core::word`), and not a text of its own. An
+  element's style is 832 bytes with that, 1,360 without, and was 1,056 before the new classes.
