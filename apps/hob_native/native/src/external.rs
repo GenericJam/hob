@@ -1,10 +1,11 @@
 //! Links and files the system opens, or shows in its file manager (`Hob.Socket.open_url/3`).
 //! `Hob.Window.External` has checked them. The answer is an event, as that of a dialog for files is.
 
+use crate::event::push_answer;
 use crate::file_dialogs::{path_of, Answer};
 use crate::gpui::ExternalTarget;
-use crate::{atoms, gpui, push_event, NativeEvent, SharedRuntime, SharedWindow};
-use rustler::{Atom, Binary, NifMap, NifResult};
+use crate::{atoms, gpui, NativeEvent, SharedRuntime};
+use rustler::{Atom, Binary, LocalPid, NifMap, NifResult};
 
 /// What a window with a process asks for (`Hob.Native`).
 #[derive(NifMap)]
@@ -40,13 +41,12 @@ impl Request<'_> {
     }
 }
 
-/// Opens it for window `window_id` and tells its process how that went, if it is still `owner`.
+/// Opens it for window `window_id` and tells `asker` how that went.
 pub(crate) fn open(
     asked: Asked,
     parent: gpui::AnyWindowHandle,
     window_id: u64,
-    owner: u64,
-    state: SharedWindow,
+    asker: LocalPid,
     runtime: SharedRuntime,
     cx: &mut gpui::App,
 ) {
@@ -59,17 +59,12 @@ pub(crate) fn open(
                 Ok(Err(error)) => Answer::Failed(format!("{error:#}")),
                 Err(error) => Answer::Failed(error.to_string()),
             };
-            if state.owner() == owner {
-                // Refused if the window has closed meanwhile.
-                let _ = push_event(
-                    &runtime,
-                    NativeEvent::Paths {
-                        window_id,
-                        event,
-                        answer,
-                    },
-                );
-            }
+            let answer = NativeEvent::Paths {
+                window_id,
+                event,
+                answer,
+            };
+            push_answer(&runtime, answer, asker);
         })
         .detach();
 }

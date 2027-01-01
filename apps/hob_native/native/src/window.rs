@@ -1939,7 +1939,7 @@ pub(crate) enum WindowCommand {
     OpenExternal {
         runtime_id: u64,
         window_id: u64,
-        owner: u64,
+        asker: rustler::LocalPid,
         asked: crate::external::Asked,
     },
     /// Shows a dialog for files for a window that has a process (`crate::file_dialogs`).
@@ -2520,13 +2520,13 @@ fn handle_window_command(
         WindowCommand::OpenExternal {
             runtime_id,
             window_id,
-            owner,
+            asker,
             asked,
         } => {
             if let Some(window) = windows.get(&(runtime_id, window_id)) {
-                let (state, runtime) = (window.state.clone(), window.runtime.clone());
+                let runtime = window.runtime.clone();
                 let parent = window.handle.into();
-                crate::external::open(asked, parent, window_id, owner, state, runtime, cx);
+                crate::external::open(asked, parent, window_id, asker, runtime, cx);
             }
         }
         WindowCommand::AskForPaths {

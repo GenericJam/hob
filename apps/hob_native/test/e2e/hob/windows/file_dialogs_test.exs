@@ -264,6 +264,31 @@ defmodule Hob.Windows.FileDialogsE2ETest do
     end
 
     @tag x11()
+    test "a window that came back hears the answer to what it opens at once" do
+      assert run!("""
+             open.(windows, :main)
+
+             again = fn again, old ->
+               case Hob.Windows.whereis(windows, :main) do
+                 new when is_pid(new) and new != old -> new
+                 _ -> Process.sleep(1) && again.(again, old)
+               end
+             end
+
+             # As for the dialogs, before the window has drawn anything for its new process.
+             for n <- 1..4 do
+               old = Hob.Windows.whereis(windows, :main)
+               Process.exit(old, :kill)
+               new = again.(again, old)
+               send(new, {:run, &Hob.Socket.open_url(&1, "https://example.com/", tag: n)})
+               "ask " <> _ = line.()
+               answer.("\#{n} 0")
+               {:main, {:open_url, ^n, :ok}} = next.()
+             end
+             """) =~ "all as expected"
+    end
+
+    @tag x11()
     test "a headless app opens nothing, and hears that it did" do
       assert run!(
                """

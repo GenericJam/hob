@@ -495,7 +495,7 @@ pub(crate) fn window_process_open_external_impl<'a>(
     window.command(WindowCommand::OpenExternal {
         runtime_id: window.runtime.id,
         window_id,
-        owner: window.owner,
+        asker: env.pid(),
         asked,
     })?;
     Ok(atoms::ok().encode(env))
