@@ -73,9 +73,10 @@ render, and the log names it (`Hob.Element.RefusedError`).
   others as in a new window. A drag that was under way ends without its `:drag_start`.
 - **A text may be any bytes.** What isn't UTF-8, as in some files' names on Linux, is shown as `\uFFFD`. A
   field sends what it shows, so keep the path itself in your assigns.
-- **A file's path doesn't belong in an `id`, a `drag_id` or a `value`.** They must be UTF-8, and one that
-  isn't fails to render. Put the path in the tag, as in `on_click={{:open, path}}`: that carries any
-  bytes. As the `id` take a number, or a hash of the path.
+- **A file's path can be an `id`, a `drag_id` or the `value` of a choice,** whatever bytes it has, and comes
+  back as it was. The inspector shows one that isn't UTF-8 as `\x:caf\xE9.jpg`, and a test finds it by both.
+  A `drag_id` takes at most 512 bytes, where a byte that isn't UTF-8 counts as four. In a `Hob.View` they
+  must be UTF-8 without a zero byte: take a number there, or a hash of the path.
 - **Another tag is told again.** With `on_bounds={{:canvas, page.id}}` the place is told for each page, though
   nothing moved, and so are `:range`, `:scroll`, `:viewport`, `:caret` and `:geometry`. So don't put into
   the tag of `on_range` what its own handler changes, such as a counter: the list would ask without end.

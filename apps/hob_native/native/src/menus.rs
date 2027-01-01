@@ -138,7 +138,9 @@ pub(crate) fn choose(
         emit_click_event_with_modifiers(&owner.runtime, owner.window_id, &item.tag, held.clone())
     };
     match item.does.as_deref() {
-        Some("quit") => quitting::tell(quitting::Quit::User),
+        Some("quit") => {
+            quitting::tell(quitting::Quit::User);
+        }
         Some("close_window") => {
             let window_id = owner.window_id;
             let _ = push_event(

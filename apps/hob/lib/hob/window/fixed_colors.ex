@@ -26,16 +26,18 @@ defmodule Hob.Window.FixedColors do
   @doc "The classes of the backgrounds in an encoded tree that are at fault, each with its sentence."
   @spec problems(term()) :: %{(class :: String.t()) => String.t()}
   def problems(tree) do
-    found = find(tree, {nil, false}, MapSet.new())
-
     # Of a text and a control on one background the control comes later, and is told.
-    for {what, color} <- Enum.sort_by(found, &elem(&1, 0), :desc),
-        mode = unreadable_in(color),
+    for mode <- [:dark, :light],
+        {what, color} <- tree |> Theme.tree_in(mode) |> found(),
+        contrast(rgb(color), text(mode)) < @least_contrast,
         into: %{} do
       class = class(color)
       {class, sentence(what, class, mode)}
     end
   end
+
+  defp found(tree),
+    do: tree |> find({nil, false}, MapSet.new()) |> Enum.sort_by(&elem(&1, 0), :desc)
 
   # Around an element: the fixed background, or nil, and whether its text has a colour.
   defp find(%{type: type, attrs: attrs, children: children}, {behind, colored?}, found) do
@@ -78,12 +80,9 @@ defmodule Hob.Window.FixedColors do
   defp fixed(nil, behind), do: behind
   defp fixed(_named, _behind), do: nil
 
-  defp unreadable_in(background) do
-    Enum.find([:light, :dark], fn mode ->
-      {:ok, none} = Theme.parse(nil)
-      <<text::24, _alpha>> = <<Theme.palette(mode, none).foreground::32>>
-      contrast(rgb(background), text) < @least_contrast
-    end)
+  defp text(mode) do
+    {:ok, none} = Theme.parse(nil)
+    rgb({:rgba, Theme.palette(mode, none).foreground})
   end
 
   defp rgb({:rgb, rgb}), do: rgb
@@ -136,8 +135,12 @@ defmodule Hob.Window.FixedColors do
           {"a control on it has the theme's text", ""}
       end
 
+    for_the_dark =
+      if mode == :dark, do: "#{class} dark:bg-slate-900", else: "bg-white dark:#{class}"
+
     "#{class} stays as it is, but #{has}, so that turns #{turns} with a #{mode} system and can't be " <>
-      "read. Write bg-card or bg-background, or #{otherwise}fix the app's appearance (:light or " <>
+      "read. Write bg-card or bg-background, or one for each mode (#{for_the_dark}), or " <>
+      "#{otherwise}fix the app's appearance (:light or " <>
       ":dark, Hob.Windows). A window that picks its classes by the appearance can ignore this"
   end
 end

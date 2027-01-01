@@ -420,6 +420,7 @@ pub(crate) fn item_observer(
     index: usize,
     id: &str,
     tag: &str,
+    label: Option<String>,
     clickable: bool,
     runtime: &SharedRuntime,
     window_id: u64,
@@ -432,7 +433,7 @@ pub(crate) fn item_observer(
             } else {
                 Vec::new()
             },
-            ..crate::inspect::InspectMeta::leaf(index, tag, None, None)
+            ..crate::inspect::InspectMeta::leaf(index, tag, label, None)
         };
         crate::inspect::element_observer(meta, runtime.clone(), window_id)
     })
