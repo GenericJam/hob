@@ -25,7 +25,6 @@ defmodule Hob.Windows.OverflowE2ETest do
     capture_log(fn ->
       {:ok, id, _process} = open(windows, :large, Shows, %{tree: tree})
       _place = element(id, "foot")
-      drawn(windows, id)
       Process.sleep(200)
       send(self(), {:foot, element(id, "foot")})
       :ok = Hob.Windows.close(windows, :large)
