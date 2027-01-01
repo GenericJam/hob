@@ -714,6 +714,8 @@ defmodule Hob.StorageTest do
     end
 
     for choice <- [:start_empty, :restore] do
+      # Windows doesn't move a file that is open: "waits for a program that has the database open" below.
+      @tag :unix
       test "is put aside with all that belongs to it: #{choice}", context do
         # Another copy of the app has the database open, and saved a row that SQLite still has in
         # `app.db-wal` only. Then something writes over the database.
@@ -879,6 +881,43 @@ defmodule Hob.StorageTest do
       assert File.read!(wal) == "rows of the old one"
     end
 
+    for choice <- [:restore, :start_empty] do
+      @tag :windows
+      test "waits for a program that has the database open, and then says so: #{choice}",
+           context do
+        if unquote(choice) == :start_empty, do: File.rm_rf!(backups(context.database))
+        {:error, %Problem{kind: :newer_database} = problem} = migrate(context.migrations)
+        assert Keyword.keys(problem.choices) == [unquote(choice)]
+        sql!(context.database, "PRAGMA journal_mode = DELETE")
+        before = contents(context.database)
+        {:ok, other} = Sqlite3.open(context.database)
+        :ok = Sqlite3.execute(other, "INSERT INTO notes VALUES (2)")
+
+        assert {:error, %Problem{kind: :busy} = busy} =
+                 solve(context.migrations, problem, unquote(choice))
+
+        assert busy.text =~ "Close the other one and try again"
+        assert replaced(context.database) == []
+        refute File.exists?(context.database <> ".new")
+        assert {"CREATE TABLE notes" <> _, [[1], [2]]} = contents(context.database)["notes"]
+        assert Map.keys(contents(context.database)) == Map.keys(before)
+
+        # As a virus scanner, which lets go after a moment.
+        closing =
+          Task.async(fn ->
+            Process.sleep(500)
+            Sqlite3.close(other)
+          end)
+
+        assert {:ok, _} = solve(context.migrations, problem, unquote(choice))
+        assert Task.await(closing) == :ok
+        assert [replaced] = replaced(context.database)
+        assert sql!(replaced, "SELECT id FROM notes") == [[1], [2]]
+      end
+    end
+
+    # On Windows the file can't be moved then. The test before this one is for that.
+    @tag :unix
     test "loses nothing of a program that isn't hob and has the database open", context do
       {:error, problem} = migrate(context.migrations)
       # In this mode SQLite can't tell that anyone has it open.
