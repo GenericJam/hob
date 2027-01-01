@@ -148,9 +148,9 @@ defmodule Hob.Windows.StreamsE2ETest do
     assert :ok = Hob.Stream.close(second)
   end
 
-  test "what an outside program draws is shown", %{windows: windows} do
-    script = Path.join(System.tmp_dir!(), "hob_red_#{System.unique_integer([:positive])}.py")
-    on_exit(fn -> File.rm(script) end)
+  @tag :tmp_dir
+  test "what an outside program draws is shown", %{windows: windows, tmp_dir: folder} do
+    script = Path.join(folder, "red.py")
 
     File.write!(script, """
     import hob_surface
