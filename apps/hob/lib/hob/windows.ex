@@ -25,6 +25,22 @@ defmodule Hob.Windows do
     * A window whose process dies while it is asked to close, by its close button, `close/3`
       or another window, is not restarted. Its state is gone either way.
 
+  ## Quitting
+
+  `quit/1`, or Quit in the menus, asks the windows one after the other through `handle_close/1`. None
+  closes before all have agreed. The first that stays ends it: it gets the focus, and every window
+  is as before. A window that is opened meanwhile is asked too, also one that the last window opens in
+  its `handle_close/1`. Once all have agreed they are closed, and from then on no window opens:
+  `open/5` returns `{:error, :closed}`. When their processes have ended, `terminate/2` included, the
+  app stops (`:on_quit`).
+
+  A window that crashes as it is asked stays closed, and so doesn't stand in the way. One that gives no
+  answer within the `:close_timeout`, or 5 seconds if that is `:infinity`, ends the quit. If it still hasn't answered when the user asks to
+  quit again, it is not asked any more, and closed with the others.
+
+  When the system ends the session, a window that gives no answer in the short time there is counts as
+  agreed: the app would be killed otherwise. One that stays still keeps the app, if the system lets it.
+
   Inside a window's callback, use `Hob.Socket.open_window/5` and `Hob.Socket.close_window/2`,
   which don't wait. `open/5` and `close/3` do, and two windows that wait for each other wait
   for ever. Where the window would wait for itself they return `{:error, :own_window}`.
@@ -42,6 +58,11 @@ defmodule Hob.Windows do
   @default_max_restarts 5
   @default_restart_window_ms 10_000
   @default_close_timeout_ms 5_000
+  # Also with a `:close_timeout` of `:infinity`. A window may have for ever to save, but a stuck one
+  # mustn't make it impossible to quit.
+  @quit_answer_ms 5_000
+  # How long a quit waits for a `terminate/2` before the log says for whose.
+  @quit_patience_ms 5_000
 
   @options [
     :native,
@@ -51,6 +72,7 @@ defmodule Hob.Windows do
     :max_restarts,
     :restart_window_ms,
     :close_timeout,
+    :on_quit,
     :app_name,
     :read_menus,
     :dev_warnings
@@ -65,8 +87,16 @@ defmodule Hob.Windows do
     :max_restarts,
     :restart_window_ms,
     :close_timeout,
+    :on_quit,
     :read_menus,
     :dev_warnings,
+    # `nil`, or how far a quit is: `{:asking, asked}` or `{:closing, ids}`.
+    quit: nil,
+    quit_patience: nil,
+    # When the system wants to be done with the app, in monotonic time, if it is what quits it.
+    system_waits_until: nil,
+    # The windows that didn't answer a quit in time, and still haven't.
+    silent: MapSet.new(),
     windows: %{},
     # The windows that are to get the focus once they are open, by ID, the last one asked for
     # first. Once one gets it, those asked for before it have lost their turn.
@@ -115,6 +145,10 @@ defmodule Hob.Windows do
       that time before it is given up on. 5 in 10,000 ms by default.
     * `:close_timeout` - how long a window's process gets to end, its `terminate/2` included,
       before it is killed, in milliseconds or `:infinity`. 5,000 by default.
+    * `:on_quit` - what happens once every window has agreed to quit and is closed: `:stop`, for
+      `System.stop/0`, or a function without arguments. By default `:stop`, but while developing,
+      with Mix running outside `:prod` or in `iex`, a line in the log says that a release would
+      stop here. In `:test` it is never more than that line.
     * `:app_name` - the app's name in the menu items hob adds, such as About. `"App"` by default.
     * `:read_menus` - a function that turns what `menus/1` returned into the menus for the
       native side, and says what was wrong with it: `term -> {[map], [menu_problem]}`. By
@@ -129,10 +163,24 @@ defmodule Hob.Windows do
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(opts) do
     _valid = close_timeout!(opts)
+    :ok = check_on_quit!(opts)
     _valid = opts |> Keyword.get(:ui_scale, :system) |> ui_scale!()
     unless opts[:native], do: raise(ArgumentError, "the option :native is required")
     {server_opts, init_opts} = Keyword.split(opts, [:name])
     GenServer.start_link(__MODULE__, init_opts, server_opts)
+  end
+
+  defp check_on_quit!(opts) do
+    case Keyword.get(opts, :on_quit, :stop) do
+      :stop ->
+        :ok
+
+      fun when is_function(fun, 0) ->
+        :ok
+
+      _other ->
+        raise ArgumentError, "the option :on_quit must be :stop or a function without arguments"
+    end
   end
 
   @doc "A child specification that gives every window its `:close_timeout` when the app stops."
@@ -174,7 +222,7 @@ defmodule Hob.Windows do
 
   If a window with that name is open already it is focused instead, and `module`, `args` and
   `opts` are ignored. `{:error, :closed}` means that it was closed before it was open, by
-  itself in `mount/3` or by someone else.
+  itself in `mount/3` or by someone else, or that the app is quitting and closes its windows.
 
   What else can go wrong comes back in the same shape in development and in production: of an error of
   the app's or the system's only the atoms, as in `{:enoent, :redacted}`, and of an exception a
@@ -240,6 +288,22 @@ defmodule Hob.Windows do
   end
 
   @doc """
+  Quits the app if every window agrees, as Quit in the menus does ("Quitting" above).
+
+  Returns at once, so a window may call it in a callback. While a quit is under way another does
+  nothing.
+  """
+  @spec quit(GenServer.server()) :: :ok
+  def quit(server) do
+    send(
+      GenServer.whereis(server) || raise(ArgumentError, "no Hob.Windows runs there"),
+      {:hob_quit, :user}
+    )
+
+    :ok
+  end
+
+  @doc """
   Draws every window, now open or later, `scale` times as large as its templates say, like a
   browser's zoom: text, spacing, borders and boxes grow together, and so do the sizes a window opens
   with. Only the one-pixel borders and the corners of the controls of `Hob.UI` stay as they are.
@@ -250,7 +314,8 @@ defmodule Hob.Windows do
   text size counts for nothing then.
 
   Each open window hears `{:window, :ui_scale, scale}`. Places and sizes that events tell are as
-  large as in the templates, whatever the scale is.
+  large as in the templates, whatever the scale is. The one exception is where a window itself is,
+  `{:window, :place, placement}`: that is in points of the screen (`Hob.WindowPlacement`).
   """
   @spec set_ui_scale(GenServer.server(), number() | :system) :: :ok | {:error, term()}
   def set_ui_scale(server, scale), do: GenServer.call(server, {:set_ui_scale, ui_scale!(scale)})
@@ -332,6 +397,9 @@ defmodule Hob.Windows do
       (`c:Hob.Native.tool/3`).
     * `{:unhandled, event}` for a UI event no clause of `handle_info/2` matched.
 
+  And `{:hob_quit_ended, :open}` when a quit was called off, or `{:hob_quit_ended, :quit}` when every
+  window is closed and the function in `:on_quit` has run.
+
   An event with what was typed into a masked field is `{:masked, event}` in all of these: show no one
   its value (`t:Hob.Native.drained/0`). What went wrong in a step comes before the step, and what went
   wrong in `terminate/2` before the process ends. Nothing is redacted: keep it out of logs.
@@ -407,6 +475,7 @@ defmodule Hob.Windows do
       max_restarts: Keyword.get(opts, :max_restarts, @default_max_restarts),
       restart_window_ms: Keyword.get(opts, :restart_window_ms, @default_restart_window_ms),
       close_timeout: Keyword.get(opts, :close_timeout, @default_close_timeout_ms),
+      on_quit: Keyword.get_lazy(opts, :on_quit, &default_on_quit/0),
       read_menus: Keyword.get(opts, :read_menus, menu_reader(opts)),
       dev_warnings: Keyword.get_lazy(opts, :dev_warnings, &dev_warnings?/0)
     }
@@ -626,6 +695,58 @@ defmodule Hob.Windows do
     with_entry(state, id, pid, &refused(state, &1, ref))
   end
 
+  # From the native side, or `quit/1`.
+  defp handle_message({:hob_quit, :user}, %{quit: nil} = state), do: ask_next(state, [])
+  defp handle_message({:hob_quit, :user}, state), do: state
+
+  # It takes over a quit of the user's that is under way.
+  defp handle_message({:hob_quit, :system, within_ms}, state) do
+    state = %{state | system_waits_until: now() + within_ms}
+
+    case state.quit do
+      nil -> ask_next(state, [])
+      {:asking, asked} -> put_in(state.quit, {:asking, start_ask_timer(asked, state)})
+      {:closing, _ids} -> state
+    end
+  end
+
+  defp handle_message({:hob_quit_answer, id, pid, ref, answer}, state) do
+    with_entry(state, id, pid, &quit_answered(state, &1, ref, answer))
+  end
+
+  defp handle_message(
+         {:quit_timeout, ref},
+         %{quit: {:asking, %{ref: ref, id: id} = asked}, system_waits_until: until} = state
+       )
+       when until != nil do
+    entry = Map.fetch!(state.windows, id)
+    Logger.warning("[hob] window #{describe(entry)} did not answer before the session ends")
+    state |> take_ask(entry, ref) |> ask_next([id | asked.agreed])
+  end
+
+  defp handle_message({:quit_timeout, ref}, %{quit: {:asking, %{ref: ref, id: id}}} = state) do
+    entry = Map.fetch!(state.windows, id)
+
+    Logger.warning(
+      "[hob] window #{describe(entry)} did not answer in time whether the app may quit, so it goes " <>
+        "on; if it still hasn't when the user quits again, it is closed without an answer"
+    )
+
+    state = take_ask(state, entry, ref)
+    call_off(%{state | silent: MapSet.put(state.silent, id)}, id)
+  end
+
+  defp handle_message(:quit_waits, %{quit: {:closing, [_ | _] = ids}} = state) do
+    names = Enum.map_join(ids, ", ", &describe(Map.fetch!(state.windows, &1)))
+
+    Logger.warning(
+      "[hob] the app can't quit yet: terminate/2 has been running for over " <>
+        "#{div(@quit_patience_ms, 1_000)} s in #{names}"
+    )
+
+    %{state | quit_patience: nil}
+  end
+
   defp handle_message({:close_timeout, id, pid, ref}, state) do
     with_entry(state, id, pid, &close_timeout(state, &1, ref))
   end
@@ -663,6 +784,18 @@ defmodule Hob.Windows do
     # not close a new window with the same ID.
     id = System.unique_integer([:positive, :monotonic])
     open_window(%{state | wanted: [id | state.wanted]}, {id, spec, opener, []})
+  end
+
+  # Nobody would ask it, and the app stops as soon as the others are gone.
+  defp open_window(%{quit: {:closing, _ids}} = state, {id, spec, opener, _closes}) do
+    if opener == :request and CrashReport.reasons_shown?() do
+      Logger.warning(
+        "[hob] window #{describe(%{id: id, spec: spec})} did not open: the app is quitting"
+      )
+    end
+
+    answer(opener, %{id: id, spec: spec}, {:error, :closed})
+    %{state | wanted: List.delete(state.wanted, id)}
   end
 
   # `id` is the window's if there is none of that name yet.
@@ -870,6 +1003,159 @@ defmodule Hob.Windows do
     run_waiting(state, %{entry | asks: asks, waiting: waiting})
   end
 
+  # ── Quitting ──────────────────────────────────────────────────────────────
+
+  # Asks the first window that hasn't agreed yet. One that is closing has nothing left to say.
+  defp ask_next(state, agreed) do
+    left = for {id, entry} <- state.windows, entry.status != :closing, id not in agreed, do: id
+
+    cond do
+      left == [] ->
+        close_all(state)
+
+      Enum.min(left) in state.silent ->
+        ask_next(state, [Enum.min(left) | agreed])
+
+      true ->
+        entry = Map.fetch!(state.windows, Enum.min(left))
+        ref = make_ref()
+        Server.ask_to_quit(entry.pid, ref)
+        asked = %{id: entry.id, ref: ref, timer: nil, agreed: agreed, left: length(left)}
+        asked = start_ask_timer(asked, state)
+        # Among its other asks: if its process dies of this one it stays closed.
+        put(%{state | quit: {:asking, asked}}, add_ask(entry, ref, nil, nil))
+    end
+  end
+
+  # For the system half of the time is for the answers, and each window that is left gets the same of
+  # it: one that is stuck mustn't take away the others' say.
+  defp start_ask_timer(asked, state) do
+    cancel_timer(asked.timer)
+
+    timeout =
+      if state.system_waits_until,
+        do: div(time_left(state), 2 * asked.left),
+        else: answer_time(state)
+
+    %{asked | timer: start_timer({:quit_timeout, asked.ref}, timeout)}
+  end
+
+  defp answer_time(%{close_timeout: :infinity}), do: @quit_answer_ms
+  defp answer_time(state), do: state.close_timeout
+
+  defp time_left(state), do: max(state.system_waits_until - now(), 0)
+  defp now, do: System.monotonic_time(:millisecond)
+
+  defp quit_answered(state, entry, ref, answer) do
+    state = %{state | silent: MapSet.delete(state.silent, entry.id)}
+
+    case state.quit do
+      {:asking, %{ref: ^ref} = asked} ->
+        cancel_timer(asked.timer)
+        state = take_ask(state, entry, ref)
+
+        if answer == :agreed,
+          do: ask_next(state, [entry.id | asked.agreed]),
+          else: call_off(state, entry.id)
+
+      # Too late for the quit that asked.
+      _other ->
+        state
+    end
+  end
+
+  # The opens that waited for the answer go on.
+  defp take_ask(state, entry, ref),
+    do: run_waiting(state, %{entry | asks: Map.delete(entry.asks, ref)})
+
+  # It probably shows a question now.
+  defp call_off(state, id) do
+    if state.system_waits_until, do: state.native.quit_answer(:no)
+    tell_quit(state.observers, :open)
+    state = %{state | quit: nil, system_waits_until: nil}
+    move_focus(state, id) || state
+  end
+
+  defp close_all(state) do
+    ids = Map.keys(state.windows)
+    # A timeout can be `:infinity`, which is more than any number.
+    timeout =
+      if state.system_waits_until,
+        do: min(state.close_timeout, time_left(state)),
+        else: state.close_timeout
+
+    # Before that the log says which one is killed.
+    patience = if timeout > @quit_patience_ms, do: start_timer(:quit_waits, @quit_patience_ms)
+
+    Enum.reduce(ids, %{state | quit: {:closing, ids}, quit_patience: patience}, fn id, state ->
+      # One that didn't answer is stuck, and won't end by itself.
+      timeout = if id in state.silent, do: min(timeout, answer_time(state)), else: timeout
+      close_entry(state, state.windows[id], {true, timeout}, make_ref(), nil)
+    end)
+    |> stop_if_closed()
+  end
+
+  defp stop_if_closed(%{quit: {:closing, []}} = state) do
+    # The answer to the system can end the VM at once. If the app stops by itself its end is the answer,
+    # and what else the app has to save is saved.
+    %{system_waits_until: until, native: native, observers: observers} = state
+
+    answer = fn ->
+      tell_quit(observers, :quit)
+      if until, do: native.quit_answer(:yes)
+    end
+
+    cancel_timer(state.quit_patience)
+    how = if state.on_quit == :stop and mix_env() == :test, do: :log, else: state.on_quit
+    on_quit(how, answer)
+    # While the app stops no window opens any more.
+    quit = if how == :stop, do: state.quit
+    %{state | quit: quit, quit_patience: nil, system_waits_until: nil}
+  end
+
+  defp stop_if_closed(state), do: state
+
+  defp tell_quit(observers, outcome),
+    do: for(pid <- observers, do: send(pid, {:hob_quit_ended, outcome}))
+
+  # A window that is gone counts as agreed.
+  defp quit_without(%{quit: {:asking, %{id: id} = asked}} = state, id) do
+    cancel_timer(asked.timer)
+    ask_next(state, asked.agreed)
+  end
+
+  defp quit_without(%{quit: {:closing, ids}} = state, id),
+    do: stop_if_closed(%{state | quit: {:closing, List.delete(ids, id)}})
+
+  defp quit_without(state, _id), do: state
+
+  defp on_quit(:stop, _answer), do: System.stop()
+
+  defp on_quit(:log, answer) do
+    Logger.info(
+      "[hob] every window has agreed to quit and is closed; a release would stop here. " <>
+        "The option on_quit: :stop of Hob.Windows does it while developing too"
+    )
+
+    answer.()
+  end
+
+  # Not in this process, which the function may want to stop.
+  defp on_quit(fun, answer) do
+    spawn(fn ->
+      try do
+        fun.()
+      after
+        answer.()
+      end
+    end)
+  end
+
+  defp default_on_quit,
+    do: if(mix_env() not in [nil, :prod] or iex?(), do: :log, else: :stop)
+
+  defp iex?, do: List.keymember?(Application.started_applications(), :iex, 0)
+
   # The caller stops waiting. The window has still been asked, so what depends on its answer
   # goes on waiting for it.
   defp close_timeout(state, entry, ref) do
@@ -906,10 +1192,14 @@ defmodule Hob.Windows do
 
     ids = [entry.id | Enum.map(given_up, &elem(&1, 0))]
 
-    open_all(
-      %{state | windows: Map.delete(state.windows, entry.id), wanted: state.wanted -- ids},
-      waiting
-    )
+    %{
+      state
+      | windows: Map.delete(state.windows, entry.id),
+        wanted: state.wanted -- ids,
+        silent: MapSet.delete(state.silent, entry.id)
+    }
+    |> open_all(waiting)
+    |> quit_without(entry.id)
   end
 
   # ── Ending and restarting ─────────────────────────────────────────────────
@@ -1067,15 +1357,12 @@ defmodule Hob.Windows do
   defp cancel_timer(nil), do: :ok
   defp cancel_timer(timer), do: Process.cancel_timer(timer)
 
+  defp dev_warnings?,
+    do: boolean!(Application.get_env(:hob, :dev_warnings, mix_env() not in [nil, :prod]))
+
   # Mix runs in development and tests. A release doesn't have it, and a script may have it and not
   # run it.
-  defp dev_warnings? do
-    boolean!(
-      Application.get_env(
-        :hob,
-        :dev_warnings,
-        List.keymember?(Application.started_applications(), :mix, 0) and Mix.env() != :prod
-      )
-    )
+  defp mix_env do
+    if List.keymember?(Application.started_applications(), :mix, 0), do: Mix.env()
   end
 end

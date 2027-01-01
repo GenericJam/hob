@@ -3,7 +3,7 @@ defmodule Hob.Window do
   What an app author writes: one window, run in a process of its own.
 
   `Hob.Windows` opens it, and `Hob.Native.GPUI` shows it; its docs say what is still missing there
-  that a `Hob.View` in `Hob.Runtime` has. The menus of `c:menus/1` are the largest piece.
+  that a `Hob.View` in `Hob.Runtime` has.
   `Hob.Test.open_window!/3` opens it in a test, without a screen.
 
       defmodule MyApp.Todo do
@@ -20,7 +20,7 @@ defmodule Hob.Window do
 
   The options after `use Hob.Window` are those of `Hob.Window.Options`. They hold unless the window
   is opened with others. It also imports `~HOB` and what `Hob.Socket` has for a socket: `assign`,
-  `update`, `assign_new`, `start_async`, `cancel_async`, `open_window`, `focus_window` and
+  `update`, `assign_new`, `start_async`, `cancel_async`, `focus`, `open_window`, `focus_window` and
   `close_window`. Two libraries have functions of the same names, and the compiler refuses a call that
   could mean either. Leave theirs out:
 
@@ -37,8 +37,8 @@ defmodule Hob.Window do
       `%{modifiers: []}` for a plain click, `%{modifiers: [:shift]}` with Shift held. The
       others are `:primary` (Command on a Mac, Ctrl elsewhere), `:alt`, and `:ctrl` on a Mac.
     * A callback that raises doesn't stop the window. It keeps the state it had before the
-      callback, and the error is logged. The same goes for a state `render/1` or `menus/1`
-      raises on.
+      callback, and the error is logged. The same goes for a state `render/1`, `menus/1` or
+      `shortcuts/1` raises on.
     * `use Hob.Window` adds no default `handle_info/2`. A UI event no clause matches is
       ignored, with a warning in development. A catch-all clause would hide a mistyped tag.
   """
@@ -71,10 +71,42 @@ defmodule Hob.Window do
   @callback menus(assigns :: map()) :: menus()
 
   @doc """
+  The window's shortcuts: `{key, tag}` or `{key, tag, options}` for each. Pressing one sends
+  `{:click, tag, info}`, as a button with that tag does.
+
+      def shortcuts(assigns) do
+        [
+          {"primary-r", :refresh},
+          {"delete", :trash},
+          {"space", :mark, priority: :window},
+          {[macos: "primary-[", other: "alt-left"], :back}
+        ] ++ if(assigns.asking, do: [{"y", {:answer, true}}, {"n", {:answer, false}}], else: [])
+      end
+
+  The shortcut of a menu item needs no entry here, and wins over one with the same key. Keys are
+  written as in `Hob.Menu.item/3`, and a key that types stays with the text field that has the
+  focus. `:priority` and `:repeat` are those of `Hob.Command`. A key that is held down and repeats
+  sends more clicks, with `repeat: true` in `info`. In development each problem is logged once.
+  """
+  @callback shortcuts(assigns :: map()) :: [
+              {key :: String.t() | keyword(), tag :: term()}
+              | {key :: String.t() | keyword(), tag :: term(), options :: keyword()}
+            ]
+
+  @doc """
   Handles native input or any other message.
 
-  `{:window, :focus}` says that this window got the focus, and `{:window, :ui_scale, scale}` that
-  windows are drawn at another UI scale (`Hob.Windows.set_ui_scale/2`). Neither needs a clause.
+  These say something about the window itself, and need no clause:
+
+    * `{:window, :focus}` - it got the focus.
+    * `{:window, :ui_scale, scale}` - windows are drawn at another UI scale
+      (`Hob.Windows.set_ui_scale/2`).
+    * `{:window, :appearance, :light}` or `:dark` - what the system is set to.
+    * `{:window, :state, state}` - a map with `:minimized`, `:maximized`, `:fullscreen` and `:scale`.
+    * `{:window, :place, placement}` - where it is, as a `Hob.WindowPlacement`. An app that only
+      wants its window back where it was opens it with `:remember` (`Hob.Window.Options`).
+
+  The last three come once the window is on the screen, and then with each change.
   """
   @callback handle_info(message :: term(), socket()) :: {:noreply, socket()}
 
@@ -85,7 +117,8 @@ defmodule Hob.Window do
   @doc """
   Answers a request to close the window, from its close button (the native event
   `{:window, :close_request}`), `Hob.Windows.close/3` or another window. Without it the
-  window closes. If it raises, the window stays open. If the window's process dies of it, the
+  window closes. When the app is to quit every window is asked too. Then one that answers `:close` stays
+  until all have agreed, and may be asked again. If it raises, the window stays open. If the window's process dies of it, the
   window stays closed.
   """
   @callback handle_close(socket()) :: {:close, socket()} | {:stay, socket()}
@@ -93,13 +126,17 @@ defmodule Hob.Window do
   @doc """
   Cleans up as the window's process ends. The native window is closed first, unless the process
   crashed: then it stays for the next one, which starts once this is done. Doesn't run if
-  the window was never shown, or if its process was killed, as it is when it takes longer
-  than the `:close_timeout` of `Hob.Windows.start_link/1`.
+  the window was never shown, or if its process was killed.
+
+  It has the `:close_timeout` of `Hob.Windows.start_link/1`, 5 seconds by default, and is killed after
+  that; when the system ends the session it may have less. Work that takes longer belongs in another
+  process, which the app's supervisor waits for.
   """
   @callback terminate(reason :: term(), socket()) :: term()
 
   @optional_callbacks mount: 3,
                       menus: 1,
+                      shortcuts: 1,
                       handle_info: 2,
                       handle_async: 3,
                       handle_close: 1,
@@ -160,6 +197,7 @@ defmodule Hob.Window do
           cancel_async: 3,
           close_window: 1,
           close_window: 2,
+          focus: 2,
           focus_window: 2,
           open_window: 3,
           open_window: 4,

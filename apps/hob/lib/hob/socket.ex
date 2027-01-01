@@ -3,7 +3,7 @@ defmodule Hob.Socket do
   State passed through `Hob.Window` callbacks. A `Hob.View` has no socket, only its assigns.
 
   Adapted from `Mob.Socket`. What is surprising: nothing here acts at once. `start_async/3`,
-  `cancel_async/3`, `open_window/5`, `focus_window/2` and `close_window/2` only note a request
+  `cancel_async/3`, `focus/2`, `open_window/5`, `focus_window/2` and `close_window/2` only note a request
   in the socket. The window's process carries the requests out, in the order they were made,
   once the callback has returned and what it changed has been rendered. A callback that
   raises, or whose result can't be rendered, therefore leaves nothing behind: no task, no
@@ -23,6 +23,7 @@ defmodule Hob.Socket do
   @type target :: :self | window_name() | Hob.Native.window_id()
   @type request ::
           {:open_window, window_name(), module(), map(), Hob.Native.options()}
+          | {:focus, id :: String.t()}
           | {:focus_window, target()}
           | {:close_window, target()}
           | {:start_async, term(), (-> term())}
@@ -131,6 +132,24 @@ defmodule Hob.Socket do
     end
 
     request(socket, {:open_window, name, module, args, Options.new!(module, opts)})
+  end
+
+  @doc """
+  Gives the element with this `id` the focus, as a text field that has just appeared:
+
+      socket |> assign(:editing, true) |> focus("title")
+
+  It happens once what the callback changed is on the screen, so the element may be new. The last
+  one asked for has it in the end. In development the log says so if no element has the ID, or if it
+  is one that can't have the focus.
+  """
+  @spec focus(t(), String.t()) :: t()
+  def focus(%__MODULE__{} = socket, id) when is_binary(id) and id != "",
+    do: request(socket, {:focus, id})
+
+  def focus(%__MODULE__{}, id) do
+    raise ArgumentError,
+          "expected the id of an element, a string that isn't empty, got: #{inspect(id)}"
   end
 
   @doc "Asks for the window with this name or ID, or `:self`, to be focused."

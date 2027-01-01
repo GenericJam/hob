@@ -488,6 +488,13 @@ pub(crate) fn content_origin(window: &crate::gpui::Window) -> Option<(f32, f32)>
     native::content_origin(window)
 }
 
+/// The top-left corner of the window's frame, title bar included, in screen points. `None` where the
+/// window system doesn't tell.
+pub(crate) fn frame_origin(window: &crate::gpui::Window) -> Option<(f32, f32)> {
+    let screen = native::screen(window)?;
+    Some((screen.frame.x / screen.scale, screen.frame.y / screen.scale))
+}
+
 /// Whether `id` is still one of the app's windows: work deferred past a window update
 /// (see `native::place`) checks before reaching for its native window.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -495,8 +502,20 @@ fn is_open(cx: &crate::gpui::AsyncApp, id: crate::gpui::WindowId) -> bool {
     cx.update(|cx| cx.windows().iter().any(|window| window.window_id() == id))
 }
 
-/// macOS: the `NSWindow`'s frame and its screen's `visibleFrame`, in points. Cocoa's y
-/// grows upwards: negating it (in one global space for both) makes it grow downwards.
+/// A height in Cocoa's screen points, which count upwards from the bottom of the primary screen, in
+/// the points all displays share, which count downwards from its top. And the other way round.
+#[cfg(any(target_os = "macos", test))]
+fn flipped(primary_height: f64, y: f64) -> f64 {
+    primary_height - y
+}
+
+/// `flipped` for the screens there are. `None` when there is none.
+#[cfg(target_os = "macos")]
+pub(crate) fn flipped_on_screen(y: f64) -> Option<f64> {
+    native::primary_height().map(|height| flipped(height, y))
+}
+
+/// macOS: the `NSWindow`'s frame and its screen's `visibleFrame`, in the points all displays share.
 #[cfg(target_os = "macos")]
 mod native {
     use super::{Rect, Screen, TitleBarPlacement};
@@ -539,12 +558,27 @@ mod native {
         (!ns_window.is_null()).then_some(ns_window)
     }
 
-    fn rect(rect: NSRect) -> Rect {
-        Rect {
+    fn rect(rect: NSRect) -> Option<Rect> {
+        Some(Rect {
             x: rect.origin.x as f32,
-            y: -(rect.origin.y + rect.size.height) as f32,
+            y: super::flipped_on_screen(rect.origin.y + rect.size.height)? as f32,
             width: rect.size.width as f32,
             height: rect.size.height as f32,
+        })
+    }
+
+    /// The primary screen is the first one, whichever has the focus.
+    pub(super) fn primary_height() -> Option<f64> {
+        // SAFETY: on the main thread; `screens` holds NSScreen objects.
+        unsafe {
+            let screens: *mut Object = msg_send![class!(NSScreen), screens];
+            let count: usize = msg_send![screens, count];
+            if count == 0 {
+                return None;
+            }
+            let primary: *mut Object = msg_send![screens, objectAtIndex: 0usize];
+            let frame: NSRect = msg_send![primary, frame];
+            Some(frame.size.height)
         }
     }
 
@@ -575,8 +609,8 @@ mod native {
             }
             let work: NSRect = msg_send![screen, visibleFrame];
             Some(Screen {
-                frame: rect(frame),
-                work: rect(work),
+                frame: rect(frame)?,
+                work: rect(work)?,
                 scale: 1.0,
             })
         }
@@ -602,7 +636,8 @@ mod native {
         _content: (f32, f32),
         ticket: super::Ticket,
     ) {
-        let Some(ns_window) = ns_window(window) else {
+        let bottom = super::flipped_on_screen(f64::from(frame.y + frame.height));
+        let (Some(ns_window), Some(bottom)) = (ns_window(window), bottom) else {
             ticket.take();
             return;
         };
@@ -610,7 +645,7 @@ mod native {
         let frame = NSRect {
             origin: NSPoint {
                 x: f64::from(frame.x),
-                y: -f64::from(frame.y + frame.height),
+                y: bottom,
             },
             size: NSSize {
                 width: f64::from(frame.width),
@@ -893,19 +928,19 @@ mod native {
 
 /// X11: the window's place on the root window with the window manager's frame around it
 /// (`_NET_FRAME_EXTENTS`) and the work area (`_NET_WORKAREA`, else the whole screen), in
-/// device pixels, through a connection of its own. Elsewhere on Linux (Wayland, no
+/// device pixels, through `crate::x11`. Elsewhere on Linux (Wayland, no
 /// display) there is no native screen: GPUI's display stands in.
 #[cfg(target_os = "linux")]
 mod native {
     use super::{Rect, Screen, TitleBarPlacement};
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use x11rb::{
-        connection::Connection,
         properties::WmSizeHints,
         protocol::xproto::{self, ConnectionExt as _},
-        rust_connection::RustConnection,
         wrapper::ConnectionExt as _,
     };
+
+    use crate::x11::{server, Server};
 
     fn x11_window(window: &crate::gpui::Window) -> Option<xproto::Window> {
         match HasWindowHandle::window_handle(window).map(|handle| handle.as_raw()) {
@@ -916,56 +951,37 @@ mod native {
     }
 
     fn cardinals(
-        connection: &RustConnection,
+        server: &Server,
         window: xproto::Window,
-        name: &[u8],
+        name: &'static [u8],
         length: u32,
     ) -> Option<Vec<u32>> {
-        values32(connection, window, name, xproto::AtomEnum::CARDINAL, length)
-    }
-
-    fn values32(
-        connection: &RustConnection,
-        window: xproto::Window,
-        name: &[u8],
-        kind: xproto::AtomEnum,
-        length: u32,
-    ) -> Option<Vec<u32>> {
-        let atom = connection.intern_atom(true, name).ok()?.reply().ok()?.atom;
-        if atom == x11rb::NONE {
-            return None;
-        }
-        let reply = connection
-            .get_property(false, window, atom, kind, 0, length)
-            .ok()?
-            .reply()
-            .ok()?;
-        reply.value32().map(Iterator::collect)
+        server.values(window, name, xproto::AtomEnum::CARDINAL.into(), length)
     }
 
     /// Whether a window manager runs: the window the root's `_NET_SUPPORTING_WM_CHECK`
     /// names exists and names itself (EWMH), so it isn't one a window manager that has
     /// quit left behind.
-    fn window_manager(connection: &RustConnection, root: xproto::Window) -> bool {
+    fn window_manager(server: &Server, root: xproto::Window) -> bool {
         let check = |window| {
-            values32(
-                connection,
-                window,
-                b"_NET_SUPPORTING_WM_CHECK",
-                xproto::AtomEnum::WINDOW,
-                1,
-            )
-            .and_then(|windows| windows.first().copied())
+            server
+                .values(
+                    window,
+                    b"_NET_SUPPORTING_WM_CHECK",
+                    xproto::AtomEnum::WINDOW.into(),
+                    1,
+                )
+                .and_then(|windows| windows.first().copied())
         };
         check(root).is_some_and(|child| check(child) == Some(child))
     }
 
     /// The current desktop's `_NET_WORKAREA`, else the whole root window.
-    fn work(connection: &RustConnection, root: &xproto::Screen) -> Rect {
-        let desktop = cardinals(connection, root.root, b"_NET_CURRENT_DESKTOP", 1)
+    fn work(server: &Server, root: &xproto::Screen) -> Rect {
+        let desktop = cardinals(server, root.root, b"_NET_CURRENT_DESKTOP", 1)
             .and_then(|desktop| desktop.first().copied())
             .unwrap_or(0) as usize;
-        let areas = cardinals(connection, root.root, b"_NET_WORKAREA", 4 * 64).unwrap_or_default();
+        let areas = cardinals(server, root.root, b"_NET_WORKAREA", 4 * 64).unwrap_or_default();
         match areas.get(4 * desktop..4 * desktop + 4) {
             Some(&[x, y, width, height]) if width > 0 && height > 0 => Rect {
                 x: x as f32,
@@ -997,11 +1013,11 @@ mod native {
         if crate::gpui::guess_compositor() != "X11" || display_width <= 0.0 {
             return None;
         }
-        let (connection, screen) = x11rb::connect(None).ok()?;
-        let root = connection.setup().roots.get(screen)?;
+        let server = server()?;
+        let root = server.root()?;
         let scale = f32::from(root.width_in_pixels) / display_width;
-        let work = work(&connection, root);
-        let height = if window_manager(&connection, root.root) {
+        let work = work(&server, root);
+        let height = if window_manager(&server, root.root) {
             title_bar
         } else {
             0.0
@@ -1031,8 +1047,9 @@ mod native {
     /// right of that.
     pub(super) fn content_origin(window: &crate::gpui::Window) -> Option<(f32, f32)> {
         let id = x11_window(window)?;
-        let (connection, screen) = x11rb::connect(None).ok()?;
-        let root = connection.setup().roots.get(screen)?;
+        let server = server()?;
+        let connection = &server.connection;
+        let root = server.root()?;
         let at = connection
             .translate_coordinates(id, root.root, 0, 0)
             .ok()?
@@ -1044,15 +1061,16 @@ mod native {
 
     pub(super) fn screen(window: &crate::gpui::Window) -> Option<Screen> {
         let id = x11_window(window)?;
-        let (connection, screen) = x11rb::connect(None).ok()?;
-        let root = connection.setup().roots.get(screen)?;
+        let server = server()?;
+        let connection = &server.connection;
+        let root = server.root()?;
         let geometry = connection.get_geometry(id).ok()?.reply().ok()?;
         let at = connection
             .translate_coordinates(id, root.root, 0, 0)
             .ok()?
             .reply()
             .ok()?;
-        let extents = cardinals(&connection, id, b"_NET_FRAME_EXTENTS", 4)
+        let extents = cardinals(&server, id, b"_NET_FRAME_EXTENTS", 4)
             .filter(|extents| extents.len() == 4)
             .unwrap_or(vec![0; 4]);
         let [left, right, top, bottom] = [0, 1, 2, 3].map(|index| extents[index] as f32);
@@ -1063,7 +1081,7 @@ mod native {
                 width: f32::from(geometry.width) + left + right,
                 height: f32::from(geometry.height) + top + bottom,
             },
-            work: work(&connection, root),
+            work: work(&server, root),
             scale: window.scale_factor(),
         })
     }
@@ -1074,10 +1092,11 @@ mod native {
             return;
         };
         let scale = window.scale_factor();
-        let Ok((connection, _screen)) = x11rb::connect(None) else {
+        let Some(server) = server() else {
             return;
         };
-        let mut hints = WmSizeHints::get_normal_hints(&connection, id)
+        let connection = &server.connection;
+        let mut hints = WmSizeHints::get_normal_hints(connection, id)
             .ok()
             .and_then(|cookie| cookie.reply().ok())
             .flatten()
@@ -1086,7 +1105,7 @@ mod native {
             (width * scale).ceil() as i32,
             (height * scale).ceil() as i32,
         ));
-        if hints.set_normal_hints(&connection, id).is_ok() {
+        if hints.set_normal_hints(connection, id).is_ok() {
             let _ = connection.sync();
         }
     }
@@ -1113,9 +1132,10 @@ mod native {
             return;
         };
         let scale = window.scale_factor();
-        let Ok((connection, _screen)) = x11rb::connect(None) else {
+        let Some(server) = server() else {
             return;
         };
+        let connection = &server.connection;
         let configure = xproto::ConfigureWindowAux::new()
             .x(frame.x.round() as i32)
             .y(frame.y.round() as i32)
@@ -1169,7 +1189,8 @@ mod native {
 #[cfg(test)]
 mod tests {
     use super::{
-        decoding, fitting_minimum, grown, points, room, valid, Fit, Placement, Rect, Scaling,
+        decoding, fitting_minimum, flipped, grown, points, room, valid, Fit, Placement, Rect,
+        Scaling,
     };
     use crate::window::Allowance;
 
@@ -1178,6 +1199,16 @@ mod tests {
         margin: 8.0,
         title_bar: 40.0,
     };
+
+    #[test]
+    fn a_height_from_cocoa_counts_from_the_top_of_the_primary_screen() {
+        // A primary screen 900 points high. A window whose top is 100 points below its top, one at
+        // its very top, and one on a screen above it.
+        for (cocoa, shared) in [(800.0, 100.0), (900.0, 0.0), (1_200.0, -300.0)] {
+            assert_eq!(flipped(900.0, cocoa), shared);
+            assert_eq!(flipped(900.0, shared), cocoa);
+        }
+    }
 
     #[test]
     fn lengths_are_template_points_outside_a_decode() {
