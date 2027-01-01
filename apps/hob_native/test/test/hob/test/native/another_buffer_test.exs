@@ -19,6 +19,7 @@ defmodule Hob.Test.Native.AnotherBufferTest do
           id="document"
           class="w-full h-full"
           buffer={@buffer}
+          soft_wrap={assigns[:wrap] == true}
           focus_request={1}
           phx-transaction="edited"
           phx-selection-change="selected"
@@ -315,6 +316,114 @@ defmodule Hob.Test.Native.AnotherBufferTest do
     assert shown(ui) == kept(buffer)
   end
 
+  test "the app still puts the caret where it wants after its own edit", %{ui: ui} do
+    buffer = buffer("one two")
+    open(ui, buffer)
+    press(ui, "right")
+    settle(ui)
+    {:ok, snapshot} = Buffer.snapshot(buffer)
+    change(buffer, snapshot, 0, "##", 9)
+    settle(ui)
+    type(ui, "x")
+    settle(ui)
+    assert kept(buffer) == "##one twox"
+  end
+
+  @lines Enum.map_join(1..100, "\n", &"line #{&1}")
+
+  for {name, row, text, lines} <- [
+        {"below", 99, "more ", 0},
+        {"above", 1, "more\nand more\n", 2},
+        # It takes more than one row in a field of this width.
+        {"above that wraps", 1, String.duplicate("many words ", 30) <> "\n", 1}
+      ] do
+    test "an edit #{name} leaves a reader where they are", %{ui: ui} do
+      buffer = buffer(@lines)
+      render(ui, EditorView, buffer: buffer, wrap: unquote(name =~ "wraps"))
+      settle(ui)
+      scroll(ui, "around", delta: {0, -605})
+      settle(ui)
+      before = last_place()
+      assert before.first_visible_row > 10
+
+      {:ok, snapshot} = Buffer.snapshot(buffer)
+      change(buffer, snapshot, {unquote(row), 0}, unquote(text), 0)
+      settle(ui)
+      settle(ui)
+      # Told only if it is another.
+      place = last_place() || before
+      assert place.first_visible_row == before.first_visible_row + unquote(lines)
+      # Whole rows further, so each line is where it was.
+      rows = (before.scroll_y - place.scroll_y) / before.line_height
+      assert_in_delta rows, round(rows), 0.05
+      assert if(unquote(name =~ "wraps"), do: rows > 1.5, else: round(rows) == unquote(lines))
+    end
+  end
+
+  test "a caret that was in view still is after an edit above it", %{ui: ui} do
+    buffer = buffer(@lines)
+    open(ui, buffer)
+    press(ui, @to_the_end)
+    settle(ui)
+    assert first_row() > 50
+    {:ok, %{selections: [%{head: head}]} = snapshot} = Buffer.snapshot(buffer)
+    above = String.duplicate("more\n", 40)
+    change(buffer, snapshot, {0, 0}, above, {head.line + 40, head.utf16_offset})
+    settle(ui)
+    settle(ui)
+    assert first_row() > 90
+  end
+
+  test "what is typed in one surface is drawn in the other, whose caret stays", %{ui: ui} do
+    buffer = buffer("one")
+    render(ui, TwoView, buffer: buffer)
+    settle(ui)
+    focus(ui, "two")
+    press(ui, "end")
+    settle(ui)
+    focus(ui, "one")
+    type(ui, "x")
+    settle(ui)
+    assert [_first, _second] = Regex.scan(~r/- textbox[^:]*: xone/, aria_snapshot(ui))
+
+    focus(ui, "two")
+    type(ui, "y")
+    settle(ui)
+    assert kept(buffer) == "xoney"
+    focus(ui, "one")
+    type(ui, "z")
+    settle(ui)
+    assert kept(buffer) == "xzoney"
+  end
+
+  test "nor does the other's caret move when the app edits as well", %{ui: ui} do
+    buffer = buffer("one")
+    render(ui, TwoView, buffer: buffer)
+    settle(ui)
+    focus(ui, "two")
+    press(ui, "end")
+    settle(ui)
+    focus(ui, "one")
+    type(ui, "x")
+    insert(buffer, 0, "##")
+    settle(ui)
+    focus(ui, "two")
+    type(ui, "y")
+    settle(ui)
+    assert kept(buffer) == "##xoney"
+  end
+
+  defp change(buffer, snapshot, at, text, caret) do
+    edits = [Edit.insert(position(at), text)]
+    caret = [Selection.caret("primary", position(caret), primary: true)]
+    id = "app-#{System.unique_integer()}"
+    change = Transaction.new(snapshot, id: id, edits: edits, selections: caret)
+    {:ok, _result} = Buffer.transact(buffer, change)
+  end
+
+  defp position({line, offset}), do: Position.new(line, offset)
+  defp position(offset), do: Position.new(0, offset)
+
   # The caret goes along, as the app has to say where it is afterwards.
   defp insert(buffer, offset, text) do
     {:ok, %{selections: [%{head: %{utf16_offset: caret}}]} = snapshot} = Buffer.snapshot(buffer)
@@ -354,13 +463,14 @@ defmodule Hob.Test.Native.AnotherBufferTest do
     end
   end
 
-  # Of the last place that was told.
-  defp first_row(row \\ nil) do
+  # The last that was told, `nil` if none was since.
+  defp last_place(place \\ nil) do
     receive do
-      {:hob, _ui, {:event, %{event: "scrolled", value: %{first_visible_row: row}}}} ->
-        first_row(row)
+      {:hob, _ui, {:event, %{event: "scrolled", value: place}}} -> last_place(place)
     after
-      0 -> row
+      0 -> place
     end
   end
+
+  defp first_row, do: with(%{first_visible_row: row} <- last_place(), do: row)
 end
