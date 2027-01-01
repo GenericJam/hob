@@ -9,7 +9,7 @@ defmodule Hob.Window do
       defmodule MyApp.Todo do
         use Hob.Window, title: "To-do", size: {420, 560}
 
-        def mount(_args, _session, socket), do: {:ok, assign(socket, done: false)}
+        def mount(_args, socket), do: {:ok, assign(socket, done: false)}
 
         def render(assigns) do
           ~HOB|<Hob.UI.button id="done" label="Done" disabled={@done} on_click={:done} />|
@@ -29,8 +29,10 @@ defmodule Hob.Window do
 
   `from(..., update: ...)` and `Ecto.Query.update/3` with its module's name still work.
 
-  Only `render/1` is required. Three things differ from LiveView:
+  Only `render/1` is required. Four things differ from LiveView:
 
+    * `mount/2` takes the map the window is opened with, and the socket. A window has no session, and
+      `mount/3` is a compile error.
     * Native input arrives in `handle_info/2`, as `{:click, tag, info}`,
       `{:change, tag, value}` and so on, beside ordinary messages. There is no
       `handle_event/3`, and defining one is a compile error. `info` is always a map, with the keys held in `:modifiers`:
@@ -52,7 +54,7 @@ defmodule Hob.Window do
   arguments become its assigns. Runs again if the window's process has to be restarted; the window
   shows its last picture until then.
   """
-  @callback mount(args :: map(), session :: map(), socket()) :: {:ok, socket()} | {:error, term()}
+  @callback mount(args :: map(), socket()) :: {:ok, socket()} | {:error, term()}
 
   @doc """
   The window's contents, in `~HOB`. `on_click={tag}` on an element that can be clicked, such as a
@@ -139,7 +141,7 @@ defmodule Hob.Window do
   """
   @callback terminate(reason :: term(), socket()) :: term()
 
-  @optional_callbacks mount: 3,
+  @optional_callbacks mount: 2,
                       menus: 1,
                       shortcuts: 1,
                       handle_info: 2,
@@ -149,6 +151,12 @@ defmodule Hob.Window do
 
   # Callbacks of LiveView, GenServer and Hob.View. A window that defines one would wait for ever.
   @never_called [
+    {{:mount, 3},
+     """
+     There is no session. What the window needs comes in the map it is opened with:
+
+         def mount(args, socket)
+     """},
     {{:handle_event, 3},
      """
      A window hears of clicks, edits and all else in handle_info/2, by the tag in the template:
@@ -164,7 +172,7 @@ defmodule Hob.Window do
          def handle_info({:window, :focus}, socket)
      """},
     {{:handle_params, 3},
-     "A window has no URL. What it is opened with comes to mount/3 as its first argument.\n"},
+     "A window has no URL. What it is opened with comes to mount/2 as its first argument.\n"},
     {{:handle_call, 3},
      """
      Send the window a message with send/2. It comes to handle_info/2, with the pid to answer if
@@ -180,7 +188,7 @@ defmodule Hob.Window do
      """},
     {{:handle_continue, 2},
      """
-     Send the window a message from mount/3, with send(self(), :load). It comes to handle_info/2
+     Send the window a message from mount/2, with send(self(), :load). It comes to handle_info/2
      once the window is shown:
 
          def handle_info(:load, socket)

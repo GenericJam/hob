@@ -20,7 +20,7 @@ defmodule Hob.WindowsTest do
 
   setup do
     start_supervised!({Fake, subscriber: self()})
-    %{windows: start_supervised!({Windows, native: Fake, session: %{user: :alice}})}
+    %{windows: start_supervised!({Windows, native: Fake})}
   end
 
   describe "light and dark" do
@@ -113,7 +113,7 @@ defmodule Hob.WindowsTest do
       assert_receive {:hob_window, ^id, _, {:step, %{assigns: assigns}}}
       assert assigns == %{count: 1}
 
-      {:error, _reason} = Windows.open(windows, :b, Scripted, %{mount: fn _, _ -> exit(:no) end})
+      {:error, _reason} = Windows.open(windows, :b, Scripted, %{mount: fn _ -> exit(:no) end})
       assert_receive {:hob_window, _id, _, {:failed, :open, [], {:exit, :no, _stacktrace}}}
     end
 
@@ -173,14 +173,14 @@ defmodule Hob.WindowsTest do
       assert state(windows, :a).assigns == %{count: 1}
     end
 
-    test "a window stuck in mount/3 holds up no other", %{windows: windows} do
+    test "a window stuck in mount/2 holds up no other", %{windows: windows} do
       {:ok, _id, _pid} = Windows.open(windows, :other, Scripted)
       test = self()
 
       opening =
         Task.async(fn ->
           Windows.open(windows, :stuck, Scripted, %{
-            mount: fn _, socket -> {:ok, block(test, socket)} end
+            mount: fn socket -> {:ok, block(test, socket)} end
           })
         end)
 
@@ -198,10 +198,10 @@ defmodule Hob.WindowsTest do
       assert %{status: :ok, focused: true} = state(windows, :stuck)
     end
 
-    test "mount/3 can ask about other windows without waiting for itself", %{windows: windows} do
+    test "mount/2 can ask about other windows without waiting for itself", %{windows: windows} do
       {:ok, _id, _pid} = Windows.open(windows, :first, Scripted)
 
-      mount = fn _session, socket ->
+      mount = fn socket ->
         {:ok, Socket.assign(socket, :others, Enum.map(Windows.list(windows), & &1.name))}
       end
 
@@ -211,13 +211,13 @@ defmodule Hob.WindowsTest do
 
     test "fails with the reason, and the name is free again", %{windows: windows} do
       assert {:error, :no_file} =
-               Windows.open(windows, :a, Scripted, %{mount: fn _, _ -> {:error, :no_file} end})
+               Windows.open(windows, :a, Scripted, %{mount: fn _ -> {:error, :no_file} end})
 
       assert {:error, {%{exception: ArgumentError}, _stacktrace}} =
-               Windows.open(windows, :a, Scripted, %{mount: fn _, _ -> raise ArgumentError end})
+               Windows.open(windows, :a, Scripted, %{mount: fn _ -> raise ArgumentError end})
 
       assert {:error, {:bad_return_value, :mount}} =
-               Windows.open(windows, :a, Scripted, %{mount: fn _, socket -> socket end})
+               Windows.open(windows, :a, Scripted, %{mount: fn socket -> socket end})
 
       assert {:error, {%{exception: KeyError}, _stacktrace}} =
                Windows.open(windows, :a, Scripted, %{render: & &1.missing})
@@ -230,10 +230,10 @@ defmodule Hob.WindowsTest do
       assert {:ok, _id, _pid} = Windows.open(windows, :a, Scripted)
     end
 
-    test "a window that closes itself in mount/3 is never shown", %{windows: windows} do
+    test "a window that closes itself in mount/2 is never shown", %{windows: windows} do
       test = self()
 
-      mount = fn _session, socket ->
+      mount = fn socket ->
         {:ok, socket |> Socket.open_window(:instead, Scripted) |> Socket.close_window()}
       end
 
@@ -268,11 +268,11 @@ defmodule Hob.WindowsTest do
       assert Process.alive?(windows)
     end
 
-    test "a process killed in its first mount/3 is an error, not a crash to repair", %{
+    test "a process killed in its first mount/2 is an error, not a crash to repair", %{
       windows: windows
     } do
       test = self()
-      mount = fn _session, socket -> {:ok, block(test, socket)} end
+      mount = fn socket -> {:ok, block(test, socket)} end
       opening = Task.async(fn -> Windows.open(windows, :a, Scripted, %{mount: mount}) end)
       assert_receive {:blocked, pid}
       Process.exit(pid, :kill)
@@ -284,7 +284,7 @@ defmodule Hob.WindowsTest do
       windows: windows
     } do
       test = self()
-      fail = fn _session, socket -> block(test, socket) && {:error, :failed} end
+      fail = fn socket -> block(test, socket) && {:error, :failed} end
       first = Task.async(fn -> Windows.open(windows, :a, Scripted, %{mount: fail}) end)
       assert_receive {:blocked, pid}
 
@@ -394,7 +394,7 @@ defmodule Hob.WindowsTest do
 
   describe "called from a window about itself" do
     test "open/5 and close/3 say so instead of waiting for it", %{windows: windows} do
-      ask = fn _session, socket ->
+      ask = fn socket ->
         {:ok, Socket.assign(socket, :opened, Windows.open(windows, :a, Scripted))}
       end
 
@@ -438,7 +438,7 @@ defmodule Hob.WindowsTest do
       windows: windows
     } do
       test = self()
-      mount = fn _session, socket -> {:ok, block(test, socket)} end
+      mount = fn socket -> {:ok, block(test, socket)} end
 
       for {last, name} <- [{:slow, "first"}, {:quick, "second"}] do
         {:ok, quick, _pid} = Windows.open(windows, :quick, Scripted)
@@ -491,7 +491,7 @@ defmodule Hob.WindowsTest do
       test = self()
       {:ok, agent} = Agent.start_link(fn -> false end)
 
-      mount = fn _session, socket ->
+      mount = fn socket ->
         if Agent.get_and_update(agent, &{&1, true}), do: block(test, socket)
         {:ok, socket}
       end
@@ -539,7 +539,7 @@ defmodule Hob.WindowsTest do
 
     test "goes to a window that is opening even if the one before it crashes", %{windows: windows} do
       test = self()
-      mount = fn _session, socket -> {:ok, block(test, socket)} end
+      mount = fn socket -> {:ok, block(test, socket)} end
       {:ok, a, a_pid} = Windows.open(windows, :a, Scripted)
       opening = Task.async(fn -> Windows.open(windows, :b, Scripted, %{mount: mount}) end)
       assert_receive {:blocked, pid}
@@ -576,7 +576,7 @@ defmodule Hob.WindowsTest do
       test = self()
       {:ok, agent} = Agent.start_link(fn -> false end)
 
-      mount = fn _session, socket ->
+      mount = fn socket ->
         if Agent.get_and_update(agent, &{&1, true}), do: block(test, socket)
         {:ok, socket}
       end
@@ -608,7 +608,7 @@ defmodule Hob.WindowsTest do
 
     test "is not wasted on a window that is closed while it opens", %{windows: windows} do
       test = self()
-      mount = fn _session, socket -> {:ok, block(test, socket)} end
+      mount = fn socket -> {:ok, block(test, socket)} end
       {:ok, _c, _pid} = Windows.open(windows, :c, Scripted)
       b = Task.async(fn -> Windows.open(windows, :b, Scripted, %{mount: mount}) end)
       assert_receive {:blocked, b_pid}
@@ -630,7 +630,7 @@ defmodule Hob.WindowsTest do
       {:ok, _c, _pid} = Windows.open(windows, :c, Scripted)
 
       slow = fn result ->
-        fn _session, socket ->
+        fn socket ->
           block(test, socket) && if(result == :ok, do: {:ok, socket}, else: result)
         end
       end
@@ -655,7 +655,7 @@ defmodule Hob.WindowsTest do
       windows: windows
     } do
       test = self()
-      mount = fn _session, socket -> {:ok, block(test, socket)} end
+      mount = fn socket -> {:ok, block(test, socket)} end
       {:ok, a, _pid} = Windows.open(windows, :a, Scripted)
       {:ok, _c, _pid} = Windows.open(windows, :c, Scripted)
       opening = Task.async(fn -> Windows.open(windows, :b, Scripted, %{mount: mount}) end)
@@ -701,7 +701,7 @@ defmodule Hob.WindowsTest do
       test = self()
       {:ok, agent} = Agent.start_link(fn -> false end)
 
-      mount = fn _session, socket ->
+      mount = fn socket ->
         if Agent.get_and_update(agent, &{&1, true}), do: block(test, socket)
         {:ok, socket}
       end
@@ -711,7 +711,7 @@ defmodule Hob.WindowsTest do
       %{id: id, pid: pid}
     end
 
-    test "closes it at once, though the next one is stuck in mount/3", %{
+    test "closes it at once, though the next one is stuck in mount/2", %{
       windows: windows,
       id: id,
       pid: pid
@@ -804,7 +804,7 @@ defmodule Hob.WindowsTest do
     test "goes by when a window was asked for, not by when it was ready", %{windows: windows} do
       {:ok, a, _pid} = Windows.open(windows, :a, Scripted)
       test = self()
-      mount = fn _session, socket -> {:ok, block(test, socket)} end
+      mount = fn socket -> {:ok, block(test, socket)} end
 
       Fake.click(
         a,
@@ -978,7 +978,7 @@ defmodule Hob.WindowsTest do
     test "is given up on when the window can't be mounted again", %{windows: windows} do
       {:ok, agent} = Agent.start_link(fn -> {:ok, :first} end)
 
-      mount = fn _session, socket ->
+      mount = fn socket ->
         case Agent.get_and_update(agent, &{&1, {:error, :gone}}) do
           {:ok, _} -> {:ok, socket}
           error -> error
@@ -1001,7 +1001,7 @@ defmodule Hob.WindowsTest do
       test = self()
       {:ok, agent} = Agent.start_link(fn -> false end)
 
-      mount = fn _session, socket ->
+      mount = fn socket ->
         if Agent.get_and_update(agent, &{&1, true}), do: block(test, socket)
         {:ok, socket}
       end
@@ -1934,7 +1934,7 @@ defmodule Hob.WindowsTest do
     :ok = stop_supervised(Windows)
 
     for fail <- [call, message] do
-      options = [native: Fake, session: %{token: secret}, dev_warnings: false]
+      options = [native: Fake, dev_warnings: false]
       {:ok, windows} = GenServer.start(Windows, options)
       {:ok, id, _pid} = Windows.open(windows, :a, Scripted, %{secret: secret})
       monitor = Process.monitor(windows)
@@ -1951,9 +1951,9 @@ defmodule Hob.WindowsTest do
     end
   end
 
-  test "what OTP prints of the coordinator holds no arguments and no session" do
+  test "what OTP prints of the coordinator holds no arguments" do
     secret = "SECRET-ARGUMENT"
-    options = [native: Fake, session: %{token: secret}]
+    options = [native: Fake]
     :ok = stop_supervised(Windows)
     windows = start_supervised!({Windows, options}, id: :secretive)
     {:ok, _id, _pid} = Windows.open(windows, :a, Scripted, %{secret: secret}, title: secret)

@@ -22,7 +22,7 @@ defmodule MyApp.MessageWindow do
   alias Hob.Text.{Position, Range, RichRun}
 
   @impl true
-  def mount(_args, _session, socket) do
+  def mount(_args, socket) do
     runs = [
       RichRun.new(Range.new(Position.new(0, 0), Position.new(0, 7)), font_weight: :bold),
       RichRun.new(Range.new(Position.new(1, 0), Position.new(1, 11)),

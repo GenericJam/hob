@@ -71,7 +71,7 @@ defmodule Hob.Windows.LastWindowTest do
       test = self()
       gate = start_supervised!({Agent, fn -> :open end})
 
-      mount = fn _session, socket ->
+      mount = fn socket ->
         send(test, {:mounting, self()})
         if Agent.get(gate, & &1) == :shut, do: Process.sleep(:infinity), else: {:ok, socket}
       end
@@ -98,7 +98,7 @@ defmodule Hob.Windows.LastWindowTest do
     test "it crashed and can't be mounted again" do
       gate = start_supervised!({Agent, fn -> :ok end})
 
-      mount = fn _session, socket ->
+      mount = fn socket ->
         if Agent.get_and_update(gate, &{&1, :error}) == :ok,
           do: {:ok, socket},
           else: {:error, :no}
@@ -110,7 +110,7 @@ defmodule Hob.Windows.LastWindowTest do
     end
 
     test "the window that was to follow it couldn't open" do
-      fails = fn _session, _socket -> {:error, :no} end
+      fails = fn _socket -> {:error, :no} end
 
       close = fn socket ->
         {:close, Socket.open_window(socket, :next, Scripted, %{mount: fails})}
@@ -122,8 +122,8 @@ defmodule Hob.Windows.LastWindowTest do
     end
 
     test "all of the first ones closed themselves" do
-      closes = fn _session, socket -> {:ok, Socket.close_window(socket)} end
-      opens = fn _session, socket -> {:ok, socket} end
+      closes = fn socket -> {:ok, Socket.close_window(socket)} end
+      opens = fn socket -> {:ok, socket} end
 
       windows =
         start(open: [{:gone, Scripted, %{mount: closes}}, {:main, Scripted, %{mount: opens}}])
@@ -197,7 +197,7 @@ defmodule Hob.Windows.LastWindowTest do
     test "while the first windows are still being opened, though one has closed already" do
       test = self()
 
-      mount = fn _session, socket ->
+      mount = fn socket ->
         send(test, {:mounting, self()})
         receive do: (:go -> {:ok, socket})
       end
@@ -244,7 +244,7 @@ defmodule Hob.Windows.LastWindowTest do
       refute_end()
 
       {:error, _no} =
-        Windows.open(windows, :bad, Scripted, %{mount: fn _, _ -> {:error, :no} end})
+        Windows.open(windows, :bad, Scripted, %{mount: fn _ -> {:error, :no} end})
 
       refute_end()
     end
@@ -405,7 +405,7 @@ defmodule Hob.Windows.LastWindowTest do
   test "a window whose process has just died is listed as restarting" do
     test = self()
 
-    mount = fn _session, socket ->
+    mount = fn socket ->
       send(test, {:mounting, self()})
       receive do: (:go -> {:ok, socket})
     end

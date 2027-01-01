@@ -35,7 +35,7 @@ defmodule Hob.Test.Window do
   # How often a window may answer what its own picture causes, such as a list that asks for rows.
   @most_rounds 100
 
-  @for_all_windows [:session, :app_name, :on_quit]
+  @for_all_windows [:app_name, :on_quit]
 
   # ── Opening ───────────────────────────────────────────────────────────────
 

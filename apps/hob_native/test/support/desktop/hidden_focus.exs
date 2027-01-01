@@ -12,7 +12,7 @@ defmodule Hob.TestSupport.HiddenFocus do
   ]
 
   @impl Hob.Window
-  def mount(_args, _session, socket), do: {:ok, assign(socket, step: 0, text: "")}
+  def mount(_args, socket), do: {:ok, assign(socket, step: 0, text: "")}
 
   # Every other step shows all.
   @impl Hob.Window

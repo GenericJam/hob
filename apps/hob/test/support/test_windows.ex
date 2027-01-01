@@ -14,9 +14,9 @@ defmodule Hob.TestSupport.TestWindows do
     alias Hob.Socket
 
     @impl Hob.Window
-    def mount(args, session, socket) do
+    def mount(args, socket) do
       socket = Socket.assign(socket, args)
-      if fun = args[:mount], do: fun.(session, socket), else: {:ok, socket}
+      if fun = args[:mount], do: fun.(socket), else: {:ok, socket}
     end
 
     @impl Hob.Window
@@ -114,7 +114,7 @@ defmodule Hob.TestSupport.TestWindows do
     alias Hob.TestSupport.Gate
 
     @impl Hob.Window
-    def mount(args, _session, socket) do
+    def mount(args, socket) do
       {:ok,
        Socket.assign(socket, Map.merge(args, %{text: "", ticks: 0, broken: false, dirty: false}))}
     end

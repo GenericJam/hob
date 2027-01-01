@@ -100,7 +100,7 @@ defmodule Hob.Windows.AppTest do
     end
 
     test "what the supervisor gives wins over the config" do
-      Application.put_env(:notes_of_app_test, Notes, native: Hob.Test.Native, session: %{a: 1})
+      Application.put_env(:notes_of_app_test, Notes, native: Hob.Test.Native, max_restarts: 1)
       start_supervised!({Notes, native: Fake, open: [{:main, Scripted}]})
       assert_receive {:hob_fake, :open, _id, _frame, _drained}
     end
@@ -210,7 +210,7 @@ defmodule Hob.Windows.AppTest do
     end
 
     test "the error of a window that can't open is that of the start, and nothing stays" do
-      mount = fn _args, _socket -> raise "no database" end
+      mount = fn _socket -> raise "no database" end
 
       capture_log(fn ->
         assert {:error, reason} =
@@ -225,8 +225,8 @@ defmodule Hob.Windows.AppTest do
       refute_received {:EXIT, _pid, _reason}
     end
 
-    test "a window that closes itself in mount/3 is no error" do
-      closes = fn _args, socket -> {:ok, Hob.Socket.close_window(socket)} end
+    test "a window that closes itself in mount/2 is no error" do
+      closes = fn socket -> {:ok, Hob.Socket.close_window(socket)} end
       start_supervised!({Notes, open: [{:gone, Scripted, %{mount: closes}}, {:main, Scripted}]})
       assert names(Notes) == [:main]
     end

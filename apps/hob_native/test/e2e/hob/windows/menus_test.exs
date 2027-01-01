@@ -17,7 +17,7 @@ defmodule Hob.Windows.MenusE2ETest do
     @defaults %{text: "", focus: 0, close: :close, asking: false, shortcuts: []}
 
     @impl Hob.Window
-    def mount(args, _session, socket),
+    def mount(args, socket),
       do: {:ok, assign(socket, Map.merge(@defaults, args))}
 
     @impl Hob.Window

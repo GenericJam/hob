@@ -45,7 +45,7 @@ defmodule Todo.Window do
   import Hob.UI
 
   @impl true
-  def mount(_args, _session, socket) do
+  def mount(_args, socket) do
     {:ok, assign(socket, draft: "", tasks: [], next_id: 1)}
   end
 
@@ -139,7 +139,7 @@ Put it last among the children: a window may need what starts before it, such as
 
 `mix run --no-halt` shows it. What happens there:
 
-- **`mount/3` makes the first assigns**, the window's state. `assign` and `update` change them.
+- **`mount/2` makes the first assigns**, the window's state. `assign` and `update` change them.
 - **`render/1` draws the window from them**, again after every message that changed something. `@tasks` is
   `assigns.tasks`. `<.button>` is `button/1` of `Hob.UI`. In a list of classes, `nil` and `false` count for
   nothing. See [Templates and elements](templates-and-elements.html).
@@ -149,7 +149,7 @@ Put it last among the children: a window may need what starts before it, such as
 - **A field shows what is in the assigns.** `value={@draft}` empties it once the task is added.
 - **The windows in `open:` are there from the start,** and again if `Todo.Windows` has crashed and its
   supervisor restarts it. `Todo.Windows.open(:about, Todo.About)` opens another at any time. A window reads
-  what it shows in `mount/3`, from a file or a database: after a crash its assigns are gone.
+  what it shows in `mount/2`, from a file or a database: after a crash its assigns are gone.
 - **The window is a process**, so a message from another process, a timer or a PubSub topic comes to the same
   `handle_info/2`.
 

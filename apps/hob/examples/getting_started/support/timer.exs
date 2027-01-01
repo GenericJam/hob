@@ -5,7 +5,7 @@ defmodule GettingStarted.Timer do
   import Hob.UI
 
   @impl true
-  def mount(args, _session, socket) do
+  def mount(args, socket) do
     seconds =
       case args do
         %{seconds: seconds} when is_integer(seconds) and seconds > 0 -> seconds

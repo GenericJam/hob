@@ -36,7 +36,7 @@ defmodule Hob.Inspector.WindowsTest do
     use Hob.Window
 
     @impl Hob.Window
-    def mount(args, _session, socket) do
+    def mount(args, socket) do
       defaults = %{name: "", secret: "", tries: 0, wait: nil, colour: "bg-white"}
       {:ok, Socket.assign(socket, Map.merge(defaults, args))}
     end

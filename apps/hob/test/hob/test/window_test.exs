@@ -49,10 +49,10 @@ defmodule Hob.Test.WindowTest do
     import Hob.Menu, only: [item: 2, item: 3, submenu: 2]
 
     @impl Hob.Window
-    def mount(%{fail: how}, _session, _socket), do: how.()
+    def mount(%{fail: how}, _socket), do: how.()
 
-    def mount(args, session, socket) do
-      defaults = %{title: "", saved: nil, found: nil, info: nil, user: session[:user]}
+    def mount(args, socket) do
+      defaults = %{title: "", saved: nil, found: nil, info: nil}
       {:ok, Socket.assign(socket, Map.merge(defaults, args))}
     end
 
@@ -131,7 +131,7 @@ defmodule Hob.Test.WindowTest do
     use Hob.Window
 
     @impl Hob.Window
-    def mount(_args, _session, socket), do: {:ok, Socket.assign(socket, :heard, nil)}
+    def mount(_args, socket), do: {:ok, Socket.assign(socket, :heard, nil)}
 
     @impl Hob.Window
     def render(_assigns) do
@@ -152,7 +152,7 @@ defmodule Hob.Test.WindowTest do
     use Hob.Window
 
     @impl Hob.Window
-    def mount(args, _session, socket) do
+    def mount(args, socket) do
       defaults = %{asking: false, menu: false, notes: 3, copied: nil, forgets: false}
       {:ok, Socket.assign(socket, Map.merge(defaults, args))}
     end
@@ -206,7 +206,7 @@ defmodule Hob.Test.WindowTest do
     use Hob.Window
 
     @impl Hob.Window
-    def mount(_args, _session, socket), do: {:ok, Socket.assign(socket, :heard, nil)}
+    def mount(_args, socket), do: {:ok, Socket.assign(socket, :heard, nil)}
 
     @impl Hob.Window
     def render(_assigns) do
@@ -228,9 +228,9 @@ defmodule Hob.Test.WindowTest do
 
   describe "looking" do
     test "shows the assigns, the tree as it was written and its words" do
-      window = open_window!(Notes, %{title: "Milk"}, session: %{user: "Ada"})
+      window = open_window!(Notes, %{title: "Milk"})
 
-      assert %{title: "Milk", user: "Ada"} = assigns(window)
+      assert %{title: "Milk"} = assigns(window)
       assert %{type: :ui_button, attrs: %{id: "save"}} = find!(tree(window), on_click: {:save, 1})
       assert find!(tree(window), on_click: "named").attrs.id == "named"
       assert find!(tree(window), on_change: :title).attrs.value == "Milk"
@@ -238,7 +238,7 @@ defmodule Hob.Test.WindowTest do
       assert window |> tree() |> find!(id: "title") |> text() == "Title: Milk"
     end
 
-    test "mount/3 and render/1 raise in the test" do
+    test "mount/2 and render/1 raise in the test" do
       assert_raise ArgumentError, "no file", fn ->
         open_window!(Notes, %{fail: fn -> raise ArgumentError, "no file" end})
       end
@@ -492,16 +492,16 @@ defmodule Hob.Test.WindowTest do
     end
 
     test "one is opened beside another, under a name of its own" do
-      window = open_window!(Notes, %{}, session: %{user: "Ada"})
+      window = open_window!(Notes, %{}, app_name: "Notes")
       other = open_window!(Notes, %{title: "Bread"}, in: window, name: "second", title: "Second")
-      assert %{user: "Ada", title: "Bread"} = assigns(other)
+      assert %{title: "Bread"} = assigns(other)
 
       assert_raise ArgumentError, ~r/:main is open already/, fn ->
         open_window!(Notes, %{}, in: window)
       end
 
-      assert_raise ArgumentError, ~r/:session can only be given with the first/, fn ->
-        open_window!(Notes, %{}, in: window, name: :third, session: %{})
+      assert_raise ArgumentError, ~r/:app_name can only be given with the first/, fn ->
+        open_window!(Notes, %{}, in: window, name: :third, app_name: "Other")
       end
     end
 
@@ -553,7 +553,7 @@ defmodule Hob.Test.WindowTest do
     import Hob.Menu, only: [item: 3]
 
     @impl Hob.Window
-    def mount(args, _session, socket),
+    def mount(args, socket),
       do:
         {:ok,
          Socket.assign(

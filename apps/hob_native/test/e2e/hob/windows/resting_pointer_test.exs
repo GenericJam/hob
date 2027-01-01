@@ -10,7 +10,7 @@ defmodule Hob.Windows.RestingPointerE2ETest do
     use Hob.Window
 
     @impl Hob.Window
-    def mount(%{kind: kind}, _session, socket), do: {:ok, assign(socket, kind: kind, next: false)}
+    def mount(%{kind: kind}, socket), do: {:ok, assign(socket, kind: kind, next: false)}
 
     @impl Hob.Window
     def render(assigns) do

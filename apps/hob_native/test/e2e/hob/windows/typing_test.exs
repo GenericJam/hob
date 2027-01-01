@@ -18,7 +18,7 @@ defmodule Hob.Windows.TypingE2ETest do
     @tag_of_field {:typed, <<255, 0>>}
 
     @impl Hob.Window
-    def mount(args, _session, socket) do
+    def mount(args, socket) do
       {:ok, Socket.assign(socket, Map.put(args, :text, Agent.get(args.store, & &1)))}
     end
 
@@ -70,7 +70,7 @@ defmodule Hob.Windows.TypingE2ETest do
     alias Hob.Socket
 
     @impl Hob.Window
-    def mount(_args, _session, socket) do
+    def mount(_args, socket) do
       send(self(), :tick)
       {:ok, Socket.assign(socket, :ticks, 0)}
     end

@@ -26,9 +26,9 @@ defmodule Hob.Storage.StartTest do
     use Hob.Window, title: "Notes"
 
     @impl Hob.Window
-    def mount(%{fail: true}, _session, _socket), do: raise("no window today")
+    def mount(%{fail: true}, _socket), do: raise("no window today")
 
-    def mount(_args, _session, socket) do
+    def mount(_args, socket) do
       {:ok, assign(socket, notes: TestRepo.query!("SELECT body FROM notes").rows, draft: "")}
     end
 

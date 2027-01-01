@@ -11,7 +11,7 @@ defmodule Examples.TwoWindows.Writing do
   @slow_ms 300
 
   @impl Hob.Window
-  def mount(_args, _session, socket) do
+  def mount(_args, socket) do
     send(self(), :tick)
     {:ok, Socket.assign(socket, text: "", ticks: 0, slow: false)}
   end
@@ -59,7 +59,7 @@ defmodule Examples.TwoWindows.Busy do
   alias Hob.Socket
 
   @impl Hob.Window
-  def mount(_args, _session, socket) do
+  def mount(_args, socket) do
     send(self(), :next)
     {:ok, Socket.assign(socket, :count, 0)}
   end

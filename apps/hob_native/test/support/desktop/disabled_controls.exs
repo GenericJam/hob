@@ -10,7 +10,7 @@ defmodule Hob.TestSupport.DisabledControls do
   @options [%{label: "One", value: "one"}, %{label: "Two", value: "two"}]
 
   @impl Hob.Window
-  def mount(args, _session, socket) do
+  def mount(args, socket) do
     {:ok, buffer} = Buffer.new("Text")
 
     # D-Bus can't carry a zero byte: it is shown as U+FFFD, and must not cost the button its state.

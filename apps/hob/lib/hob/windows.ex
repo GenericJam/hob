@@ -40,12 +40,12 @@ defmodule Hob.Windows do
   nothing else. Clicks, edits, async
   results and renders stay between the window's process and `Hob.Native`.
 
-  It never waits for a window either, so one that is stuck, or slow in `mount/3`, holds up no
+  It never waits for a window either, so one that is stuck, or slow in `mount/2`, holds up no
   other. Two things follow:
 
     * A window that is closing still has its name. Opening that name waits until it is gone,
       and then opens a new window with a new ID. So a `terminate/2` that saves something has
-      finished before the next `mount/3` loads it.
+      finished before the next `mount/2` loads it.
     * A window whose process dies while it is asked to close, by its close button, `close/3`
       or another window, is not restarted. Its state is gone either way.
 
@@ -125,7 +125,6 @@ defmodule Hob.Windows do
     :name,
     :app,
     :open,
-    :session,
     :ui_scale,
     :max_restarts,
     :restart_window_ms,
@@ -146,7 +145,6 @@ defmodule Hob.Windows do
 
   defstruct [
     :native,
-    :session,
     :max_restarts,
     :restart_window_ms,
     :close_timeout,
@@ -239,12 +237,11 @@ defmodule Hob.Windows do
     * `:open` - the windows to open first, as `{name, module}`, `{name, module, args}` or
       `{name, module, args, opts}` (`open/5`). One after the other, so the last one has the focus.
       `start_link/1` returns once they are open. If one can't be, it returns the error, and the app
-      doesn't start. One that closes itself in `mount/3` is no error.
+      doesn't start. One that closes itself in `mount/2` is no error.
 
       They open again when the supervisor restarts this process, with the same `args`: a window reads what
-      it shows from where it is kept, in `mount/3`. Windows that were opened later don't come back.
+      it shows from where it is kept, in `mount/2`. Windows that were opened later don't come back.
     * `:ui_scale` - how large every window is drawn, as in `set_ui_scale/2`. `:system` by default.
-    * `:session` - a map given to every window's `mount/3`.
     * `:max_restarts` and `:restart_window_ms` - how many times a window is restarted within
       that time before it is given up on. 5 in 10,000 ms by default.
     * `:close_timeout` - how long a window's process gets to end, its `terminate/2` included,
@@ -455,7 +452,7 @@ defmodule Hob.Windows do
 
   If a window with that name is open already it is focused instead, and `module`, `args` and
   `opts` are ignored. `{:error, :closed}` means that it was closed before it was open, by
-  itself in `mount/3` or by someone else, or that the app is quitting and closes its windows.
+  itself in `mount/2` or by someone else, or that the app is quitting and closes its windows.
 
   What else can go wrong comes back in the same shape in development and in production: of an error of
   the app's or the system's only the atoms, as in `{:enoent, :redacted}`, and of an exception a
@@ -781,7 +778,6 @@ defmodule Hob.Windows do
   defp new(native, opts) do
     %__MODULE__{
       native: native,
-      session: Keyword.get(opts, :session, %{}),
       max_restarts: Keyword.get(opts, :max_restarts, @default_max_restarts),
       restart_window_ms: Keyword.get(opts, :restart_window_ms, @default_restart_window_ms),
       close_timeout: Keyword.get(opts, :close_timeout, @default_close_timeout_ms),
@@ -864,7 +860,7 @@ defmodule Hob.Windows do
   @impl GenServer
   def format_status(status), do: CrashReport.format_status(status, summary(status[:state]))
 
-  # Arguments, options and the session are the app's.
+  # Arguments and options are the app's.
   defp summary(%__MODULE__{} = state) do
     windows =
       Map.new(state.windows, fn {id, entry} ->
@@ -1012,7 +1008,7 @@ defmodule Hob.Windows do
   # The user closed a window whose process had died.
   defp handle_message({:hob_close_request, id}, state) do
     case state.windows do
-      # The next one isn't there yet, and may be stuck in mount/3. A window must always close: it
+      # The next one isn't there yet, and may be stuck in mount/2. A window must always close: it
       # does as soon as that process has ended.
       %{^id => %{status: :opening} = entry} ->
         Process.exit(entry.pid, :kill)
@@ -1242,7 +1238,6 @@ defmodule Hob.Windows do
         module: spec.module,
         args: spec.args,
         options: spec.options,
-        session: state.session,
         native: state.native,
         coordinator: self(),
         app: state.tasks_of,

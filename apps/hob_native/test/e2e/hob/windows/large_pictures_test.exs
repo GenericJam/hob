@@ -24,7 +24,7 @@ defmodule Hob.Windows.LargePicturesE2ETest do
     alias Hob.UI
 
     @impl Hob.Window
-    def mount(args, _session, socket) do
+    def mount(args, socket) do
       given = %{page: nil, class: "w-full h-full", around: "w-full h-full", view: nil}
       {:ok, Hob.Socket.assign(socket, Map.merge(given, args))}
     end

@@ -23,7 +23,7 @@ defmodule Hob.Windows.ControlScaleE2ETest do
     use Hob.Window
 
     @impl Hob.Window
-    def mount(_args, _session, socket), do: {:ok, Hob.Socket.assign(socket, :control, nil)}
+    def mount(_args, socket), do: {:ok, Hob.Socket.assign(socket, :control, nil)}
 
     @impl Hob.Window
     def render(assigns) do
