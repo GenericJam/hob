@@ -300,6 +300,8 @@ defmodule Hob.UI.ControlAttributesTest do
   defp env do
     assigns = %{}
     _used = assigns
-    __ENV__
+
+    # No module: an async test may run while its own is still being closed, and a template looks into it.
+    %{__ENV__ | module: nil}
   end
 end

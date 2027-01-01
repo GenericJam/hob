@@ -167,7 +167,7 @@ defmodule Hob.Template.ShapesTest do
       for {source, message} <- wrong do
         error =
           assert_raise CompileError, fn ->
-            Hob.Template.compile("<div>\n  #{source}\n</div>", __ENV__, line: 10)
+            Hob.Template.compile("<div>\n  #{source}\n</div>", outside(__ENV__), line: 10)
           end
 
         assert error.line == 11
@@ -196,7 +196,7 @@ defmodule Hob.Template.ShapesTest do
 
     test "can't be spread" do
       assert_raise CompileError, ~r/doesn't take {...} among the attributes/, fn ->
-        Hob.Template.compile("<div {@rest} />", __ENV__)
+        Hob.Template.compile("<div {@rest} />", outside(__ENV__))
       end
     end
   end
@@ -355,4 +355,7 @@ defmodule Hob.Template.ShapesTest do
       end
     end
   end
+
+  # No module: an async test may run while its own is still being closed, and a template looks into it.
+  defp outside(env), do: %{env | module: nil}
 end
