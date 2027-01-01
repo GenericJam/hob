@@ -4,6 +4,10 @@
 
 ### Added
 
+- `start_async(socket, name, fun, on_close: :finish)` for a task that writes something: it runs to its end
+  though its window closes or crashes, and the app quits only then. Those with one name run one after the
+  other. In development the log names a task that was cut off with its window, and `Hob.Test` has
+  `ended_tasks/1`. (#142)
 - `open_files/3`, `open_folders/3` and `save_file/3` in a `Hob.Window` show the system's dialog. The
   answer comes as `{:open_files, tag, answer}` with `{:ok, paths}`, `:cancelled` or `{:error, reason}`,
   and the window goes on meanwhile. `announce/3` has screen readers say a text. `Hob.Test` has
@@ -205,6 +209,7 @@
   with `native:` find the viewer by its id. (#96)
 - A click of the inspector scrolls to its target once what covered the list is gone, as a select that was
   closing. It gave up after twenty turns of the wheel, in less than half a second, and waited out its time. (#91)
+- `aria_snapshot` says of a tree's branches whether they are open. (#75)
 - On a Mac a disabled menu item is grey and can't be chosen, also in the menus of a `Hob.Runtime`. It looked
   like any other. (#65)
 - At a UI scale other than 1 the controls of `Hob.UI` take as much room as they are drawn with. Fields,

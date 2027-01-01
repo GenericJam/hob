@@ -29,6 +29,8 @@
 
 ### Fixed
 
+- On macOS VoiceOver is told whether an accordion's section, a tree's branch, or what a button opens, such as
+  a menu or a popover, is open, and when that changes. (#75)
 - On Linux a change between light and dark isn't lost that comes while the desktop still answers the app's first
   questions. (GenericJam/hob#109)
 - The ring around what has the focus has a contrast of 3 to 1 or more in both modes. Around a checkbox, a
@@ -57,6 +59,9 @@
   crash of the window's process. With the same text the caret and the scroll position stay. (#128)
 - A `text_surface` shows what the app changes with `Hob.Text.Buffer.transact/2`, `undo/2` and `redo/2`. It
   passed over that, and the next letter typed undid it. (#128)
+- What somebody types into a `text_surface` while the app edits the same text stays, and so does the app's edit.
+  A letter typed before the edit was drawn was lost. An edit of the app's is drawn by itself, also if no
+  assign of the window changed.
 
 ## 0.1.0-rc.2 - 2026-12-31
 

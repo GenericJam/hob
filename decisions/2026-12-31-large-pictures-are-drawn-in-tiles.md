@@ -35,10 +35,11 @@ Each of its sizes is cut when the picture is made, off the thread that draws.
   seam the nearest fit is taken, the same for both tiles. Where a scale has no good one, as at 2.0004,
   a tile lies up to half a pixel beside where the whole picture would. Both sides do alike, so there
   is no step.
-- **Captures wait** until what is seen is sharp, 5 seconds at most: screenshots, the inspector's
-  pictures, visual tests. Otherwise they would differ from run to run.
-- **A large picture's memory is given back by a thread of its own.** The thread that draws is often the
-  last to let go, and 250 MB took it 30 ms.
+- **A capture is sharp.** For screenshots, the inspector's pictures and visual tests the window is
+  drawn once with all tiles it misses, however long that takes. Otherwise they would differ from run
+  to run. To wait for its frames didn't do: a minimized window draws none.
+- **A large picture's memory is given back by another thread,** one for all pictures. The thread that
+  draws is often the last to let go, and 250 MB took it 30 ms.
 
 Turned down:
 
@@ -57,6 +58,8 @@ Turned down:
 - The card has what is seen. GPUI keeps up to 64 MB for each window of what was seen before.
 - Corners rounder than half a tile, as of a photo in a large circle, can't be drawn in tiles. Such a
   picture goes to the card in one piece, as before, and keeps a second copy of its pixels.
+- Making a picture takes longer, as each size is copied into its tiles: about 145 ms for 25 megapixels
+  from a `Hob.Raster`, where it was 92 to 119. That is off the thread that draws.
 - A picture in tiles takes about 6 % more memory for what the tiles have around them.
 - Measured on Linux under Xvfb with Lavapipe, a new picture at full size in a window of 1000 by 800:
 

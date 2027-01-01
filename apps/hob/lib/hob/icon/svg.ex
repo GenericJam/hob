@@ -17,6 +17,8 @@ defmodule Hob.Icon.SVG do
   @max_shapes 1_000
   @max_levels 16
   @max_number 1.0e6
+  # How much wider than the view box a line may be. The renderer fails at some 200,000 times.
+  @max_line 1_000
 
   @svg "http://www.w3.org/2000/svg"
 
@@ -71,13 +73,28 @@ defmodule Hob.Icon.SVG do
     "stroke-linejoin" => ~w(miter round bevel)
   }
 
-  # These change nothing that is drawn in one colour.
+  # These change nothing that is drawn in one colour. Drawing programs write many of them in `style`.
   @passed_over ~w(
-    class clip-rule color color-interpolation color-rendering direction enable-background focusable height id
-    image-rendering isolation lang letter-spacing overflow preserveAspectRatio role shape-rendering tabindex
-    version width word-spacing x y baseProfile contentScriptType contentStyleType zoomAndPan
+    baseline-shift block-progression class clip-rule color color-interpolation color-interpolation-filters color-rendering
+    direction enable-background focusable font height id image-rendering inline-size isolation lang letter-spacing
+    line-height overflow paint-order preserveAspectRatio role shape-rendering tabindex version white-space
+    width word-spacing writing-mode x y baseProfile contentScriptType contentStyleType zoomAndPan
   )
-  @passed_over_prefixes ~w(aria- data- font- text-)
+  @passed_over_prefixes ~w(- aria- data- flood- font- lighting- shape- solid- stop- text-)
+  # These only with a value that does nothing.
+  @idle %{
+    "clip-path" => ~w(none),
+    "display" => ~w(block inline),
+    "filter" => ~w(none),
+    "marker" => ~w(none),
+    "marker-end" => ~w(none),
+    "marker-mid" => ~w(none),
+    "marker-start" => ~w(none),
+    "mask" => ~w(none),
+    "mix-blend-mode" => ~w(normal),
+    "vector-effect" => ~w(none),
+    "visibility" => ~w(visible)
+  }
   @told_apart ~w(title desc metadata)
 
   @number ~r/\A[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d{1,2})?\z/
@@ -91,7 +108,7 @@ defmodule Hob.Icon.SVG do
     "skewY" => [1]
   }
 
-  defstruct box: nil, shapes: [], count: 0, color: nil, around: [], skipped: 0
+  defstruct box: nil, side: nil, shapes: [], count: 0, colors: [], around: [], skipped: 0
 
   @doc "The drawing, or the line and what is in the way there."
   @spec read(binary()) :: {:ok, String.t()} | {:error, {pos_integer(), String.t()}}
@@ -114,6 +131,7 @@ defmodule Hob.Icon.SVG do
       {:ok, %__MODULE__{} = read, _rest} -> {:ok, drawing(read)}
       {:refused, {_path, _file, line}, message, _open, _read} -> {:error, {line, message}}
       {_error, {_path, _file, line}, reason, _open, _read} -> {:error, {line, not_xml(reason)}}
+      {:fatal_error, reason} -> {:error, {1, "hob can't read the file: #{inspect(reason)}"}}
     end
   end
 
@@ -121,6 +139,11 @@ defmodule Hob.Icon.SVG do
   # code path what the app doesn't name.
   defp ensure_parser! do
     unless Code.ensure_loaded?(:xmerl_sax_parser), do: Mix.ensure_application!(:xmerl)
+  end
+
+  defp not_xml(~c"Entities" ++ _) do
+    "an icon takes no entities, <!ENTITY ...>. Illustrator writes them to edit the file again; save " <>
+      "it there without \"Preserve Illustrator Editing Capabilities\""
   end
 
   defp not_xml(reason) do
@@ -146,11 +169,10 @@ defmodule Hob.Icon.SVG do
     # An editor's own elements and attributes have a prefix, and draw nothing.
     if to_string(uri) in ["", @svg],
       do:
-        element(
-          name,
-          Map.new(for {[], _, name, value} <- attributes, do: attribute(name, value)),
-          read
-        ),
+        attributes
+        |> then(&for {[], _, name, value} <- &1, into: %{}, do: attribute(name, value))
+        |> with_style(name)
+        |> shown(name, read),
       else: %{read | skipped: 1}
   end
 
@@ -162,8 +184,32 @@ defmodule Hob.Icon.SVG do
   defp attribute(name, value),
     do: {to_string(name), value |> to_string() |> String.split() |> Enum.join(" ")}
 
+  # `style="fill:none;stroke:#000"` is the same as attributes, and wins over them.
+  defp with_style(%{"style" => style} = attributes, name) do
+    declarations =
+      for declaration <- String.split(style, ";"), String.trim(declaration) != "", into: %{} do
+        case String.split(declaration, ":", parts: 2) do
+          [key, value] -> {key |> String.trim() |> String.downcase(), plain_value(value)}
+          [_no_value] -> refuse_value("style", style, name)
+        end
+      end
+
+    attributes |> Map.delete("style") |> Map.merge(declarations)
+  end
+
+  defp with_style(attributes, _name), do: attributes
+
+  defp plain_value(value),
+    do: value |> String.replace(~r/!\s*important\s*\z/, "") |> String.trim()
+
+  # A layer that is switched off in a drawing program stays in the file.
+  defp shown(%{"display" => "none"}, _name, %{around: [_ | _]} = read), do: %{read | skipped: 1}
+  defp shown(attributes, name, read), do: element(name, attributes, read)
+
   defp element("svg", attributes, %{around: []} = read) do
-    read = %{read | box: box(attributes)}
+    box = box(attributes)
+    [_, _, width, height] = box |> String.split(" ") |> Enum.map(&float/1)
+    read = %{read | box: box, side: max(width, height)}
     attributes = Map.drop(attributes, ~w(viewBox))
     around("svg", attributes, read, {@initial, []})
   end
@@ -171,21 +217,26 @@ defmodule Hob.Icon.SVG do
   defp element(name, _attributes, %{around: []}),
     do: refuse("the file begins with <#{name}>, not <svg>")
 
-  defp element("g", attributes, read), do: around("g", attributes, read, hd(read.around))
-
-  # Nothing that is only defined is drawn. What uses it is refused there.
-  defp element("defs", _attributes, read), do: %{read | around: [:defs | read.around]}
-
   defp element("style", _attributes, _read),
     do: refuse("<style>: #{write("the colours and lines", "on the shapes")}")
 
+  # Nothing that is only defined is drawn. What uses it is refused there.
   defp element(_name, _attributes, %{around: [:defs | _]} = read), do: %{read | skipped: 1}
   defp element(name, _attributes, read) when name in @told_apart, do: %{read | skipped: 1}
 
+  defp element(name, _attributes, %{around: [:shape | _]}),
+    do: refuse("<#{name}>: it is inside a shape, which holds nothing")
+
+  defp element("defs", _attributes, read), do: %{read | around: [:defs | read.around]}
+  defp element("g", attributes, read), do: around("g", attributes, read, hd(read.around))
+
   defp element(name, attributes, read) when is_map_key(@shapes, name) do
     {style, transforms} = inherit(name, attributes, Map.fetch!(@shapes, name), hd(read.around))
+    # A line has no inside.
+    style = if name == "line", do: %{style | "fill" => "none"}, else: style
     style = opacity(style, attributes["opacity"], name)
     places = for key <- @shapes[name], value = attributes[key], do: {key, place(key, value, name)}
+    places = if name == "ellipse", do: both_radii(places), else: places
     read = %{read | around: [:shape | read.around]}
 
     if drawn?(style) and sized?(name, Map.new(places)),
@@ -194,6 +245,15 @@ defmodule Hob.Icon.SVG do
   end
 
   defp element(name, _attributes, _read), do: refuse("<#{name}>: #{element_in_the_way(name)}")
+
+  # One that isn't written is as the other.
+  defp both_radii(places) do
+    case {List.keyfind(places, "rx", 0), List.keyfind(places, "ry", 0)} do
+      {{"rx", radius}, nil} -> places ++ [{"ry", radius}]
+      {nil, {"ry", radius}} -> places ++ [{"rx", radius}]
+      _both_or_none -> places
+    end
+  end
 
   defp element_in_the_way(name) when name in ~w(text tspan textPath),
     do: "an icon has no text; turn it into paths"
@@ -227,6 +287,7 @@ defmodule Hob.Icon.SVG do
 
   defp shape(read, name, places, style, transforms) do
     read = one_color(read, name, style)
+    refuse_wide_line!(read, name, style, transforms)
 
     style =
       for {key, value} <- Enum.sort(style),
@@ -236,10 +297,21 @@ defmodule Hob.Icon.SVG do
           do: {key, value}
 
     transform =
-      if transforms != [], do: [{"transform", Enum.join(Enum.reverse(transforms), " ")}], else: []
+      if transforms != [],
+        do: [{"transform", transforms |> Enum.reverse() |> Enum.map_join(" ", &elem(&1, 0))}],
+        else: []
 
     line = [name | for({key, value} <- places ++ style ++ transform, do: "#{key}=#{value}")]
     %{read | shapes: [Enum.join(line, "\t") | read.shapes], count: read.count + 1}
+  end
+
+  defp refuse_wide_line!(_read, _name, %{"stroke" => "none"}, _transforms), do: :ok
+
+  defp refuse_wide_line!(read, name, %{"stroke-width" => width}, transforms) do
+    scale = transforms |> Enum.map(&elem(&1, 1)) |> Enum.reduce(1.0, &min(&1 * &2, 1.0e12))
+
+    if float(width) * scale > @max_line * read.side,
+      do: refuse("stroke-width on <#{name}>: the line is far wider than the icon")
   end
 
   defp paint("none"), do: "none"
@@ -267,9 +339,10 @@ defmodule Hob.Icon.SVG do
       {key, value}, {style, transforms} when is_map_key(@initial, key) ->
         {%{style | key => style(key, value, name)}, transforms}
 
-      {key, _value}, acc ->
-        unless key == "opacity" or key in places or passed_over?(key),
-          do: refuse("#{key} on <#{name}>: #{attribute_in_the_way(key)}")
+      {key, value}, acc ->
+        unless key == "opacity" or key in places or passed_over?(key) or
+                 value in (@idle[key] || []),
+               do: refuse("#{key} on <#{name}>: #{attribute_in_the_way(key)}")
 
         acc
     end)
@@ -278,8 +351,10 @@ defmodule Hob.Icon.SVG do
   defp passed_over?(key),
     do: key in @passed_over or String.starts_with?(key, @passed_over_prefixes)
 
-  defp attribute_in_the_way("style"),
-    do: write("what it says", "as attributes, such as fill=\"none\"")
+  defp attribute_in_the_way("clip-path") do
+    "an icon isn't cut off at a shape. Figma writes this for a frame: take off its \"Clip content\" " <>
+      "and export it again"
+  end
 
   defp attribute_in_the_way("on" <> _), do: "an icon runs nothing"
   defp attribute_in_the_way(_key), do: "an icon can't be drawn with it"
@@ -343,21 +418,34 @@ defmodule Hob.Icon.SVG do
   defp plain("#ffffff"), do: "white"
   defp plain(color), do: color
 
-  # A fill that isn't written is black, and goes with any colour.
+  # A fill that isn't written is black. It goes with `currentColor` too, which is black where a file is
+  # shown alone.
   defp one_color(read, name, style) do
-    used =
-      for key <- ~w(fill stroke), color = style[key], color not in ["none", :unwritten], do: color
+    used = for key <- ~w(fill stroke), color = style[key], color != "none", do: color
+    colors = Enum.uniq(read.colors ++ used)
 
-    case Enum.uniq(List.wrap(read.color) ++ used) do
-      [] ->
-        read
-
-      [color] ->
-        %{read | color: color}
-
+    case colors -- [:unwritten] do
       [one, other | _] ->
-        refuse("<#{name}>: a second colour, #{other} beside #{one}; an icon has one")
+        second_color(name, one, other)
+
+      [one] when one not in ["black", "currentcolor"] ->
+        if :unwritten in colors, do: unwritten(name, one)
+
+      _one_color ->
+        :ok
     end
+
+    %{read | colors: colors}
+  end
+
+  defp second_color(name, one, other),
+    do: refuse("<#{name}>: a second colour, #{other} beside #{one}; an icon has one")
+
+  defp unwritten(name, color) do
+    refuse(
+      "<#{name}>: a second colour, for a shape without a fill is black, and there is #{color} too; an " <>
+        "icon has one. Write fill=\"none\" if it has only a line"
+    )
   end
 
   defp place("d", value, name) do
@@ -377,8 +465,12 @@ defmodule Hob.Icon.SVG do
 
   defp transform(value, name) do
     case functions(value, []) do
-      {:ok, functions} -> Enum.join(functions, " ")
-      :error -> refuse_value("transform", value, name)
+      {:ok, functions} ->
+        scale = functions |> Enum.map(&elem(&1, 1)) |> Enum.reduce(1.0, &min(&1 * &2, 1.0e12))
+        {Enum.map_join(functions, " ", &elem(&1, 0)), scale}
+
+      :error ->
+        refuse_value("transform", value, name)
     end
   end
 
@@ -389,10 +481,23 @@ defmodule Hob.Icon.SVG do
          true <- Enum.all?(arguments, &number?/1) do
       text
       |> String.replace_prefix(whole, "")
-      |> functions(["#{function}(#{Enum.join(arguments, " ")})" | functions])
+      |> functions([with_scale(function, arguments) | functions])
     else
       _no_function -> if String.trim(text) == "", do: {:ok, Enum.reverse(functions)}, else: :error
     end
+  end
+
+  # A function, and the most it can make a line wider by.
+  defp with_scale(function, arguments) do
+    scale =
+      case {function, Enum.map(arguments, &float/1)} do
+        {"matrix", [a, b, c, d, _, _]} -> :math.sqrt(a * a + b * b + c * c + d * d)
+        {"scale", sides} -> sides |> Enum.map(&abs/1) |> Enum.max()
+        {"skew" <> _axis, [angle]} -> 1 + abs(:math.tan(angle * :math.pi() / 180))
+        {_moved_or_turned, _arguments} -> 1.0
+      end
+
+    {"#{function}(#{Enum.join(arguments, " ")})", min(scale, 1.0e12)}
   end
 
   # `1-2` is two numbers, and so is `.5.5`.

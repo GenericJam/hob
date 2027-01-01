@@ -18,7 +18,7 @@ defmodule Hob.IconTest do
   end
 
   # A template in a module of its own.
-  defp compile!(template) do
+  defp compile!(template, own \\ "") do
     name = "Hob.IconTest.Made#{System.unique_integer([:positive])}"
 
     code = """
@@ -26,6 +26,7 @@ defmodule Hob.IconTest do
       import Hob.Icon
       import Hob.Template, only: [sigil_HOB: 2]
 
+      #{own}
       def render(assigns), do: ~HOB[#{template}]
     end
     """
@@ -80,7 +81,31 @@ defmodule Hob.IconTest do
 
     assert refused(~s(<.icon name={"Trash2"} />)) =~ ~s(did you mean "trash-2"?)
     assert refused(~s(<.icon name="garbage" />)) =~ ~s(did you mean "trash" or)
-    assert refused(~s(<.icon name="qqqqqqqq" />)) =~ "https://lucide.dev/icons has them all"
+    assert refused(~s(<.icon name="qqqqqqqq" />)) =~ "the names are at https://lucide.dev/icons"
+    assert refused(~s(<.icon name="warning" />)) =~ ~s(did you mean "triangle-alert"?)
+
+    for set <- ~w(lucide- mdi:),
+        do: assert(refused(~s(<.icon name="#{set}home" />)) =~ ~s(did you mean "home"?))
+  end
+
+  test "of a logo it says that there is none, and what to do" do
+    for name <- ~w(github mdi:github),
+        do:
+          assert(
+            refused(~s(<.icon name="#{name}" />)) =~ ~s(<.icon file="priv/icons/github.svg" />)
+          )
+  end
+
+  test "what stands there and is no name is a compile error too" do
+    for name <- ["name", "name={nil}", "name={:trash}", "name={1}"],
+        do: assert(refused("<.icon #{name} />") =~ "the name of an icon is a text")
+  end
+
+  test "an app with an icon/1 of its own hears which one is called" do
+    own = "def icon(assigns), do: ~HOB[<div class={assigns.class} />]"
+    error = assert_raise(CompileError, fn -> compile!(~s(<.icon name="logo-mark" />), own) end)
+    assert error.description =~ "both this module and its import of Hob.Icon have icon/1"
+    assert error.description =~ "import Hob.Icon, except: [icon: 1]"
   end
 
   test "a name of Heroicons says what it is here" do

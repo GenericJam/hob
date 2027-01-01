@@ -240,18 +240,22 @@ impl ElementNode {
             }
             Self::Icon(node) => {
                 let observer = inspecting.then(|| {
-                    observe(crate::inspect::InspectMeta::leaf(
-                        tree_index,
-                        crate::inspect::ICON,
-                        node.label.clone(),
-                        None,
-                    ))
+                    observe(crate::inspect::InspectMeta {
+                        id: node.id.clone(),
+                        ..crate::inspect::InspectMeta::leaf(
+                            tree_index,
+                            crate::inspect::ICON,
+                            node.label.clone(),
+                            None,
+                        )
+                    })
                 });
                 apart(|| {
                     crate::icon::element(
                         node.drawing,
                         node.style,
                         node.label,
+                        node.id,
                         format!("{}-icon-{element_id}", context.id_namespace),
                         context,
                         observer,

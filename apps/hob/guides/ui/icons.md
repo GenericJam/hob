@@ -51,7 +51,14 @@ rectangles, lines and polygons, in groups too. Anything else is a compile error 
 priv/icons/logo.svg:7: <linearGradient>: an icon has one colour
 ```
 
-Most drawing programs can turn text into paths and write colours as attributes. A file has at most 64 KB and
+Files from Inkscape, Illustrator and Figma are read as they are, with these things to see to:
+
+- Turn text into paths.
+- A shape without a `fill` is black. Beside another colour that is a second one.
+- In Figma take off "Clip content" of the frame.
+- In Illustrator save without "Preserve Illustrator Editing Capabilities".
+
+A file has at most 64 KB and
 1,000 shapes. For a picture with colours use `img` with a `Hob.Picture`
 ([Resources and display actions](resources-and-display-actions.html)).
 

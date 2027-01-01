@@ -938,7 +938,12 @@ defmodule Hob.UI do
   # The tree has the names of the icons, and beside the options what the native side draws, in order.
   defp put_tab_icons(assigns, given) do
     icons =
-      for option <- given, do: if(icon = is_map(option) && option[:icon], do: Hob.Icon.get!(icon))
+      for option <- given do
+        case option do
+          %{icon: icon} when icon != nil -> Hob.Icon.get!(icon)
+          _no_icon -> nil
+        end
+      end
 
     options =
       Enum.zip_with(assigns.options, icons, fn option, icon ->

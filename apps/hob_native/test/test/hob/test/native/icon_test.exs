@@ -16,7 +16,7 @@ defmodule Hob.Test.Native.IconTest do
         <div id="narrow" class="flex w-2"><.icon name="trash" /><div id="after" class="w-1 h-1" /></div>
         <div id="away" class="flex"><.icon name="trash" class="hidden" /></div>
         <div id="row" class="flex w-4" on_click={:row}><.icon name="pencil" /></div>
-        <.icon name="check" label="Done" />
+        <.icon name="check" label="Done" id="done" />
         <.icon name={@name} label="Later" />
       </div>
       """
@@ -40,6 +40,8 @@ defmodule Hob.Test.Native.IconTest do
       <div class="flex flex-col items-start w-full h-full gap-2 p-2">
         <.button id="bare" label="Delete" on_click={:bare} />
         <.button id="both" icon="trash" label="Delete" on_click={:both} />
+        <.button id="large" label="Delete" size="lg" on_click={:bare} />
+        <.button id="large-both" icon="trash" label="Delete" size="lg" on_click={:both} />
         <.button id="alone" icon="trash" label="Delete" size="icon" on_click={:alone} />
         <.button
           id="named"
@@ -71,6 +73,8 @@ defmodule Hob.Test.Native.IconTest do
     # The icon is 16 wide, with 8 between it and the label.
     assert_in_delta both.width - bare.width, 24, 0.5
     assert both.height == bare.height
+    # Also beside the larger text of a large one.
+    assert_in_delta bounds(ui, "large-both").width - bounds(ui, "large").width, 24, 0.5
     assert %{width: 32.0, height: 32.0} = alone
 
     click(ui, "alone")
@@ -121,15 +125,26 @@ defmodule Hob.Test.Native.IconTest do
     assert told =~ ~s("Done") and told =~ ~s("Later")
   end
 
+  test "an icon with an id is found by it", %{ui: ui} do
+    open_window!(ui, Icons, %{name: "star"})
+    assert %{width: 16.0, height: 16.0} = bounds(ui, "done")
+    assert %{name: "Done"} = accessible(ui, "done")
+  end
+
   test "a click on an icon is one on what it is in", %{ui: ui} do
     window = open_window!(ui, Icons, %{name: "star"})
     click(ui, "row")
     assert assigns(window).clicked == :row
   end
 
-  @tag :capture_log
-  test "a drawing that no icon has is refused", %{ui: ui} do
-    forged = %Hob.Icon{name: "x", drawing: "0 0 24 24\npath\td=M0 0\"/><image href=\"a"}
-    assert catch_error(open_window!(ui, Icons, %{name: forged}))
+  for {what, shape} <- [
+        {"ends its attribute", ~s(d=M0 0"/><image href="a)},
+        {"has a line the renderer can't draw", "d=M1 1h5v5z\tstroke-width=1e38"}
+      ] do
+    @tag :capture_log
+    test "a drawing that #{what} is refused", %{ui: ui} do
+      forged = %Hob.Icon{name: "x", drawing: "0 0 24 24\npath\t" <> unquote(shape)}
+      assert catch_error(open_window!(ui, Icons, %{name: forged}))
+    end
   end
 end

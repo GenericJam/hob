@@ -90,6 +90,7 @@ Copies of these crates are in `apps/hob_native/native/compat` of hob's repositor
 | Name | Version | Licence | Used under | Source | Texts |
 | --- | --- | --- | --- | --- | --- |
 | accesskit_atspi_common | 0.19.1 | MIT OR Apache-2.0 | Apache-2.0 | https://crates.io/crates/accesskit_atspi_common/0.19.1 | [t59d8f0ba87](#t59d8f0ba87) [t19041fb56a](#t19041fb56a) |
+| accesskit_macos | 0.26.3 | MIT OR Apache-2.0 | Apache-2.0 | https://crates.io/crates/accesskit_macos/0.26.3 | [ta467000b54](#ta467000b54) [t19041fb56a](#t19041fb56a) |
 | gpui | 0.3.0 | Apache-2.0 | Apache-2.0 | https://crates.io/crates/gpui/0.3.0 | [ta467000b54](#ta467000b54) [t535d75ee11](#t535d75ee11) |
 | gpui-base | 1.2.0 | Apache-2.0 | Apache-2.0 | https://crates.io/crates/gpui-base/1.2.0 | [ta9759f0019](#ta9759f0019) [t561de405df](#t561de405df) [t1cd654cc83](#t1cd654cc83) [tcce10f1fd3](#tcce10f1fd3) |
 | gpui-component | 1.2.0 | Apache-2.0 | Apache-2.0 | https://crates.io/crates/gpui-component/1.2.0 | [ta9759f0019](#ta9759f0019) |
@@ -106,7 +107,6 @@ In the library as their authors published them.
 | --- | --- | --- | --- | --- | --- |
 | accesskit | 0.24.1 | MIT OR Apache-2.0 | Apache-2.0 | https://crates.io/crates/accesskit/0.24.1 | [ta467000b54](#ta467000b54) [t19041fb56a](#t19041fb56a) |
 | accesskit_consumer | 0.38.0 | MIT OR Apache-2.0 | Apache-2.0 | https://crates.io/crates/accesskit_consumer/0.38.0 | [ta467000b54](#ta467000b54) [t19041fb56a](#t19041fb56a) |
-| accesskit_macos | 0.26.3 | MIT OR Apache-2.0 | Apache-2.0 | https://crates.io/crates/accesskit_macos/0.26.3 | [ta467000b54](#ta467000b54) [t19041fb56a](#t19041fb56a) |
 | accesskit_unix | 0.22.1 | MIT OR Apache-2.0 | Apache-2.0 | https://crates.io/crates/accesskit_unix/0.22.1 | [ta467000b54](#ta467000b54) [tfe970e96ef](#tfe970e96ef) [t6abff119a7](#t6abff119a7) |
 | accesskit_windows | 0.34.0 | MIT OR Apache-2.0 | Apache-2.0 | https://crates.io/crates/accesskit_windows/0.34.0 | [ta467000b54](#ta467000b54) [t19041fb56a](#t19041fb56a) |
 | addr2line | 0.25.1 | Apache-2.0 OR MIT | MIT | https://crates.io/crates/addr2line/0.25.1 | [t92a948647c](#t92a948647c) |
@@ -2366,7 +2366,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### t19041fb56a
 
-accesskit_atspi_common 0.19.1, accesskit 0.24.1, accesskit_consumer 0.38.0, accesskit_macos 0.26.3, accesskit_windows 0.34.0
+accesskit_atspi_common 0.19.1, accesskit_macos 0.26.3, accesskit 0.24.1, accesskit_consumer 0.38.0, accesskit_windows 0.34.0
 
 ~~~~~~~~text
 // Copyright 2015 The Chromium Authors. All rights reserved.
@@ -9213,7 +9213,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### ta467000b54
 
-gpui 0.3.0, gpui_platform_linux 0.3.0, gpui_platform_macos 0.3.0, gpui_platform_windows 0.3.0, gpui_renderer_wgpu 0.3.0, accesskit 0.24.1, accesskit_consumer 0.38.0, accesskit_macos 0.26.3, accesskit_unix 0.22.1, accesskit_windows 0.34.0, dispatch2 0.3.1, gpui-kit-assets 1.2.0, gpui-macros 0.3.0, gpui-pre-macros 0.3.16, gpui_derive_refineable 0.3.0, gpui_http_client 0.3.0, gpui_platform 0.3.0, gpui_platform_apple 0.3.0, gpui_refineable 0.3.0, gpui_renderer_d3d11 0.3.0, gpui_scheduler 0.3.0, gpui_shared_string 0.3.0, gpui_sum_tree 0.3.0, gpui_util 0.3.0, granit-parser 0.0.7, lyon_geom 1.0.19, lyon_path 1.0.19, mac 0.1.1, objc2-app-kit 0.3.2, objc2-cloud-kit 0.3.2, objc2-core-data 0.3.2, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2, objc2-core-image 0.3.2, objc2-core-services 0.3.2, objc2-core-text 0.3.2, objc2-core-video 0.3.2, objc2-metal 0.3.2, objc2-quartz-core 0.3.2, objc2-security 0.3.2, objc2-uniform-type-identifiers 0.3.2, objc2-user-notifications 0.3.2, pathfinder_geometry 0.5.1, pathfinder_simd 0.5.6, profiling 1.0.18, profiling-procmacros 1.0.18, rustler 0.38.0, rustler_codegen 0.38.0, siphasher 1.0.3, spirv 0.4.0+sdk-1.4.341.0, svg_fmt 0.4.5, zune-inflate 0.2.54, wasip1 1.0.0, wasip2 1.0.2+wasi-0.2.9, wasip3 0.4.0+wasi-0.3.0-rc-2026-01-06, wasm-encoder 0.244.0, wasm-metadata 0.244.0, wasmparser 0.235.0, wasmparser 0.244.0, wasmprinter 0.235.0, wit-component 0.244.0, wit-parser 0.244.0, db_connection 2.10.3, ecto 3.15.0, ecto_sql 3.15.0, file_system 1.1.1, jason 1.4.5, mime 2.0.7, nimble_pool 1.2.0, plug 1.21.0, plug_crypto 2.2.1, rustler_precompiled 0.9.0
+accesskit_macos 0.26.3, gpui 0.3.0, gpui_platform_linux 0.3.0, gpui_platform_macos 0.3.0, gpui_platform_windows 0.3.0, gpui_renderer_wgpu 0.3.0, accesskit 0.24.1, accesskit_consumer 0.38.0, accesskit_unix 0.22.1, accesskit_windows 0.34.0, dispatch2 0.3.1, gpui-kit-assets 1.2.0, gpui-macros 0.3.0, gpui-pre-macros 0.3.16, gpui_derive_refineable 0.3.0, gpui_http_client 0.3.0, gpui_platform 0.3.0, gpui_platform_apple 0.3.0, gpui_refineable 0.3.0, gpui_renderer_d3d11 0.3.0, gpui_scheduler 0.3.0, gpui_shared_string 0.3.0, gpui_sum_tree 0.3.0, gpui_util 0.3.0, granit-parser 0.0.7, lyon_geom 1.0.19, lyon_path 1.0.19, mac 0.1.1, objc2-app-kit 0.3.2, objc2-cloud-kit 0.3.2, objc2-core-data 0.3.2, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2, objc2-core-image 0.3.2, objc2-core-services 0.3.2, objc2-core-text 0.3.2, objc2-core-video 0.3.2, objc2-metal 0.3.2, objc2-quartz-core 0.3.2, objc2-security 0.3.2, objc2-uniform-type-identifiers 0.3.2, objc2-user-notifications 0.3.2, pathfinder_geometry 0.5.1, pathfinder_simd 0.5.6, profiling 1.0.18, profiling-procmacros 1.0.18, rustler 0.38.0, rustler_codegen 0.38.0, siphasher 1.0.3, spirv 0.4.0+sdk-1.4.341.0, svg_fmt 0.4.5, zune-inflate 0.2.54, wasip1 1.0.0, wasip2 1.0.2+wasi-0.2.9, wasip3 0.4.0+wasi-0.3.0-rc-2026-01-06, wasm-encoder 0.244.0, wasm-metadata 0.244.0, wasmparser 0.235.0, wasmparser 0.244.0, wasmprinter 0.235.0, wit-component 0.244.0, wit-parser 0.244.0, db_connection 2.10.3, ecto 3.15.0, ecto_sql 3.15.0, file_system 1.1.1, jason 1.4.5, mime 2.0.7, nimble_pool 1.2.0, plug 1.21.0, plug_crypto 2.2.1, rustler_precompiled 0.9.0
 
 ~~~~~~~~text
 Copyright 2022 - 2025 Zed Industries, Inc.
@@ -14105,4 +14105,4 @@ accesskit_unix 0.22.1
  the LICENSE-MIT file), at your option.
 ~~~~~~~~
 
-<!-- contents f2c9ee8f12a8a46cd37d83939f41376373eccd9c9e9277939ca41c1496125d6c made from 61e8a194baf475f005b5e6e9730d041acdf6ab07521739c8057fa45017495b2b -->
+<!-- contents dcaefd59f310cf4c914a0112e43df62ae7b9c2815a11b3bf5898bf10f00db77e made from b7b8f54b759185b644f7496e8a78dda77d74c407b93e5f126ce008f645081d6b -->
