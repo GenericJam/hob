@@ -67,7 +67,7 @@ pub(crate) fn render(
             ElementNode::VirtualListItemComponent(item) => Some(VirtualItem {
                 id: item.id,
                 index,
-                disabled: item.disabled,
+                disabled: item.disabled || node.disabled,
                 style: item.style,
                 children: item.children,
             }),
@@ -183,6 +183,7 @@ pub(crate) fn render(
     let activate_event = node.activate.clone();
     let key_items = item_keys.clone();
     let key_scroll = scroll_handle.clone();
+    let key_row = context.points(node.item_height).max(1.0);
     let key_focus = focus_handle.clone();
     let disabled = node.disabled;
     let selected_for_keys = selected_index.and_then(|selected_index| {
@@ -202,7 +203,9 @@ pub(crate) fn render(
             context,
         )
     });
-    let element = apply_generated_render_styles(gpui::div(), node.style).id(node.id.clone());
+    let element =
+        apply_generated_render_styles(super::uniform_collection::base(disabled), node.style)
+            .id(node.id.clone());
     let element = crate::element::register_test_target(
         element,
         node.id.clone(),
@@ -210,13 +213,25 @@ pub(crate) fn render(
         context,
     )
     .role(Role::ListBox)
+    .a11y_synthetic_children(super::uniform_collection::say_disabled(disabled))
     .aria_label(node.label.unwrap_or_else(|| "Items".to_string()))
     .child(clicks.observer())
     .children(observer)
-    .track_focus(&focus_handle.tab_stop(!disabled))
+    .track_focus(&focus_handle.tab_stop(true))
     .on_key_down(move |event, window, cx| {
         // A control in an item keeps its keys.
-        if disabled || !key_focus.is_focused(window) {
+        if !key_focus.is_focused(window) {
+            return;
+        }
+        if disabled {
+            super::uniform_collection::scroll_by_key(
+                event,
+                &key_scroll.0.borrow().base_handle,
+                None,
+                key_row,
+                window,
+                cx,
+            );
             return;
         }
         let target = key_target(
@@ -372,6 +387,7 @@ fn render_visible_items(
             .h(gpui::px(list.item_height))
             .id(item_element_id)
             .role(Role::ListBoxOption)
+            .a11y_synthetic_children(super::uniform_collection::say_disabled(item_disabled))
             .children(observer)
             .children(children);
         if let Some(name) = name {

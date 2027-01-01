@@ -144,7 +144,14 @@ other: when the first makes the list move, the second opens nothing. Space only 
 Disabled items don't activate. Use `Hob.Test.activate/4` to send it in tests. Data tables
 and trees have it too.
 
-A control in an item (a `UI.button`, a checkbox, an input) keeps its clicks and its keys:
+`disabled={true}` on the whole list, table, tree or code viewer switches it off: no click and
+no key chooses, opens, folds or sorts anything. It is drawn at half strength (`opacity-100` in its
+class keeps it as it is), screen readers say that it is disabled, and it can still be scrolled: with the wheel, and with
+Tab to it and Up/Down, Page Up/Page Down, Home/End (a table and a code viewer with Left/Right too).
+On one item it does the same for that item, without the look.
+
+A control in an item (a `UI.button`, a checkbox, an input) works in a disabled list too, unless it
+is disabled itself. It keeps its clicks and its keys:
 clicking it neither selects nor activates the item, and the collection's keys work only
 while the collection itself has the focus. Text and pictures in an item are the item's. A
 screen reader selects an item by clicking it, whatever it holds.
