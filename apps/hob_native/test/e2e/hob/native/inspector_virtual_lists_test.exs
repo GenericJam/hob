@@ -75,7 +75,7 @@ defmodule Hob.Native.InspectorVirtualListsE2ETest do
 
       ~HOB"""
       <UI.virtual_item id={"msg-#{assigns.n}"}>
-        <div class="flex items-center gap-2 h-[48px] px-3 border-b border-slate-700">
+        <div class="flex items-center gap-2 h-[48px] px-3">
           <text>Message {assigns.n}</text>
           <div :if={assigns.n == 2} id="msg-2-flag" class="w-[16px] h-[16px] bg-amber-400" phx-click="flagged"></div>
           <div :if={assigns.n == 55} class="px-2 bg-slate-700" phx-click="opened"><text>Open {assigns.n}</text></div>

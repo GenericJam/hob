@@ -9,6 +9,7 @@ defmodule Hob.Schema do
   alias Hob.Schema.Resource
   alias Hob.Schema.Style
   alias Hob.Schema.UnknownAttribute
+  alias Hob.Template.Events
 
   Code.ensure_compiled!(Docs)
   Code.ensure_compiled!(Extension)
@@ -572,19 +573,26 @@ defmodule Hob.Schema do
 
   @doc """
   What to say about an attribute that the lowercase tag `tag` doesn't have, or `nil` if it has it. A
-  template asks when it is compiled, so that no window finds out.
+  template asks when it is compiled, so that no window finds out. Of an event it has the name that
+  counts where the template is `drawn_by`.
   """
-  @spec unknown_attribute(atom(), String.t()) :: String.t() | nil
-  def unknown_attribute(tag, name) do
+  @spec unknown_attribute(atom(), String.t(), Events.drawn_by()) :: String.t() | nil
+  def unknown_attribute(tag, name, drawn_by \\ nil) do
     case @known_attributes do
-      %{^tag => names} -> if name not in names, do: no_attribute(tag, name, names)
-      _a_component_or_unknown -> nil
+      %{^tag => names} ->
+        Events.other_name(name, "<#{tag}>", names, drawn_by) ||
+          if(name not in names, do: no_attribute(tag, name, names, drawn_by))
+
+      _a_component_or_unknown ->
+        nil
     end
   end
 
-  defp no_attribute(tag, name, known) do
-    others = for {tag, names} <- @known_attributes, do: {"<#{tag}>", names}
-    UnknownAttribute.message(name, "<#{tag}>", known, others)
+  defp no_attribute(tag, name, known, drawn_by) do
+    others =
+      for {tag, names} <- @known_attributes, do: {"<#{tag}>", Events.names(names, drawn_by)}
+
+    UnknownAttribute.message(name, "<#{tag}>", Events.names(known, drawn_by), others)
   end
 
   defp validate_declared_attrs!(assigns, component) do

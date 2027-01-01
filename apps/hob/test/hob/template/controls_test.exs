@@ -140,6 +140,8 @@ defmodule Hob.Template.ControlsTest do
     assigns = %{}
     _used = assigns
     _also = &helper/1
-    %{__ENV__ | line: 1}
+
+    # No module: an async test may run while its own is still being closed, and a template looks into it.
+    %{__ENV__ | line: 1, module: nil}
   end
 end

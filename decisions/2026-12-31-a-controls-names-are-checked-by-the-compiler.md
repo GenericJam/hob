@@ -26,8 +26,9 @@ depend on.
 - **An event is listed once.** `:on_change` in a package's list stands for `phx-change` too, so no author can
   forget the apps with a `Hob.View`.
 - **No other false alarm.** A test compiles every control with every name of the schema and compares the answer with what
-  drawing says. It found three places where the schema and the drawing disagreed (`rich_text`, `tree`, `paint`); the
-  schema now says what drawing does.
+  drawing says. It found two places where the schema and the drawing disagreed (`rich_text`, `tree`); the
+  schema now says what drawing does. At first `paint` was given no required `id`, because the test called the function
+  and didn't go on to what the native side takes. Now it does, and `paint` needs one.
 - **The wording is that of the lowercase tags**, from the same code (`Hob.Schema.UnknownAttribute`).
 
 ## Consequences

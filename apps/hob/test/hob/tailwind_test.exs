@@ -388,7 +388,7 @@ defmodule Hob.TailwindTest do
       Application.put_env(:hob, :unknown_classes, :error)
 
       assert_raise ArgumentError,
-                   ~r/unsupported Hob classes: hover:p-2 .*takes one class that only paints.*background, color, border_color, opacity, visibility/,
+                   ~r/hob has no class hover:p-2: .*takes one class that only paints.*background, color, border_color, opacity, visibility/,
                    fn -> Hob.Tailwind.handle_unknown!(["hover:p-2"]) end
     end
   end
