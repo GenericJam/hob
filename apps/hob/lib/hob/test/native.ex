@@ -3,13 +3,13 @@ defmodule Hob.Test.Native do
   The native side of `Hob.Windows` in a test. It draws nothing.
 
   `Hob.Test.open_window!/3` starts windows with it. To test an app that starts its own `Hob.Windows`,
-  have it take the native side from the configuration, and find a window with `Hob.Test.window!/2`:
-
-      # lib/my_app/application.ex
-      {Hob.Windows, name: MyApp.Windows, native: Application.fetch_env!(:my_app, :native)}
+  give it to the module with `use Hob.Windows` in the configuration, and find a window with
+  `Hob.Test.window!/2`:
 
       # config/config.exs
-      config :my_app, native: if(config_env() == :test, do: Hob.Test.Native, else: Hob.Native.GPUI)
+      if config_env() == :test do
+        config :my_app, MyApp.Windows, native: Hob.Test.Native
+      end
 
   Each `Hob.Windows` has one of its own, so tests can run at the same time. Everything but the
   screen is as in the app: a process for each window, its queue of events, the focus, and what

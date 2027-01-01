@@ -396,6 +396,33 @@ defmodule Hob.Inspector.A11yTest do
     end
   end
 
+  test "an icon with a label is a picture that has to be seen, and one without is nothing" do
+    tree =
+      tree([
+        node(:ui_icon, %{icon: "check", label: "Done", id: "done"}),
+        node(:ui_icon, %{icon: "x", label: "Failed", id: "failed"}),
+        node(:ui_icon, %{icon: "star", id: "star"})
+      ])
+
+    icon = fn index, color ->
+      element(index, "ui_icon", {20 * index, 10, 16, 16}, index, color: color ++ [1.0])
+    end
+
+    model =
+      model(tree, [
+        element(0, "div", {0, 0, 400, 300}, 0, background: @white),
+        icon.(1, [0.5, 0.5, 0.5]),
+        icon.(2, [0.8, 0.8, 0.8]),
+        icon.(3, [0.9, 0.9, 0.9])
+      ])
+
+    assert [%{role: "img", name: "Done"}] = Model.aria(model, 1)
+    assert Model.aria(model, 3) == []
+    assert %{findings: [finding], contrast: %{style: 2}} = audit(model, rules: ["contrast"])
+    assert %{element: %{id: "failed"}, required: 3.0, message: message} = finding
+    assert message =~ "an icon needs 3.0:1"
+  end
+
   test "an input's contrast is that of the text or placeholder in it; an empty one has none" do
     # A faint border around white, or faint text on white: the capture looks the same.
     pixels =

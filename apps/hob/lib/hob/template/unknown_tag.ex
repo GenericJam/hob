@@ -42,7 +42,9 @@ defmodule Hob.Template.UnknownTag do
                "progress" => "write <.progress> of Hob.UI",
                "details" => "write <.accordion> of Hob.UI",
                "canvas" => "write <.paint> of Hob.UI",
-               "svg" => "write <img raster={...}>, or <.paint> of Hob.UI"
+               "icon" => ~s(write <.icon name="..."> of Hob.UI),
+               "svg" =>
+                 ~s(write <.icon file="..."> of Hob.UI for a drawing in one colour, or <.paint>)
              }
            )
 
