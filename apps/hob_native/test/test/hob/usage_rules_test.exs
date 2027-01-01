@@ -11,7 +11,8 @@ defmodule Hob.UsageRulesTest do
   [window, windows, menus, test] = @page |> File.read!() |> Readme.elixir_blocks()
   Readme.compile!([window, windows, "defmodule MyApp.Menus do\n#{menus}\nend", test], @page)
 
-  for [name] <- Regex.scan(~r/`([a-z-]+\/[a-z-]+\.md)`/, File.read!(@page), capture: :all_but_first),
+  for [name] <-
+        Regex.scan(~r/`([a-z-]+\/[a-z-]+\.md)`/, File.read!(@page), capture: :all_but_first),
       not File.regular?(Path.join([@hob, "guides", name])),
       do: raise("#{@page} names a guide that isn't there: #{name}")
 
