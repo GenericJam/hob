@@ -5,6 +5,9 @@ defmodule Hob.Test.Native.AnotherBufferTest do
 
   alias Hob.Text.{Buffer, Edit, Position, Selection, Transaction}
 
+  # Cmd+End does nothing on a Mac.
+  @to_the_end if match?({:unix, :darwin}, :os.type()), do: "cmd-down", else: "ctrl-end"
+
   defmodule EditorView do
     use Hob.View
 
@@ -102,7 +105,7 @@ defmodule Hob.Test.Native.AnotherBufferTest do
   test "it begins at its own selection and is scrolled to it", %{ui: ui} do
     lines = Enum.map_join(1..100, "\n", &"line #{&1}")
     open(ui, buffer(lines))
-    press(ui, "secondary-end")
+    press(ui, @to_the_end)
     settle(ui)
     assert first_row() > 50
 
@@ -117,7 +120,7 @@ defmodule Hob.Test.Native.AnotherBufferTest do
   test "one with the same text keeps the caret, the selection and the place", %{ui: ui} do
     lines = Enum.map_join(1..100, "\n", &"line #{&1}")
     open(ui, buffer(lines))
-    press(ui, "secondary-end")
+    press(ui, @to_the_end)
     settle(ui)
     row = first_row()
 
