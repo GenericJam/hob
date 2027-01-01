@@ -31,6 +31,7 @@ defmodule Hob.Window.Server do
   alias Hob.Socket
   alias Hob.Window.Async
   alias Hob.Window.CrashReport
+  alias Hob.Window.FixedColors
   alias Hob.Window.Place
   alias Hob.Window.Resting
   alias Hob.Window.Shortcuts
@@ -45,6 +46,8 @@ defmodule Hob.Window.Server do
     :socket,
     :read_menus,
     :dev_warnings,
+    # Whether the app did when this process started.
+    :follows_system?,
     # The last description from menus/1 and what was read from it, `{described, menus, problems}`:
     # reading takes far longer than comparing.
     :menus_read,
@@ -342,7 +345,9 @@ defmodule Hob.Window.Server do
     {options, place} = Place.restore(options, state.native)
 
     with :ok <- state.native.open(state.window_id, options, frame, self()) do
-      state = %{state | place: place} |> Map.merge(read) |> warn_of_problems()
+      state =
+        %{state | place: place} |> Map.merge(read) |> warn_of_problems() |> warn_of_colors(frame)
+
       {:ok, requests, %{state | open?: true, frame: frame}}
     end
   end
@@ -569,7 +574,12 @@ defmodule Hob.Window.Server do
   defp show(steps, state) do
     case newest_drawable(steps, state) do
       {{frame, read}, [{socket, _requests} | _older] = kept} ->
-        state = %{state | socket: socket} |> Map.merge(read) |> warn_of_problems()
+        state =
+          %{state | socket: socket}
+          |> Map.merge(read)
+          |> warn_of_problems()
+          |> warn_of_colors(frame)
+
         perform(requests(kept), send_frame(frame, state))
 
       {nil, []} ->
@@ -660,6 +670,18 @@ defmodule Hob.Window.Server do
   end
 
   defp warn_of_problems(state), do: state
+
+  defp warn_of_colors(%{dev_warnings: true, follows_system?: true} = state, frame)
+       when frame != state.frame do
+    new = frame.tree |> FixedColors.problems() |> Map.drop(MapSet.to_list(state.problems))
+
+    for {_class, problem} <- new,
+        do: Logger.warning("[hob] window #{inspect(state.module)}: #{problem}")
+
+    %{state | problems: MapSet.union(state.problems, MapSet.new(Map.keys(new)))}
+  end
+
+  defp warn_of_colors(state, _frame), do: state
 
   defp problems(callback, problems, explain) do
     told = if proper_list?(problems), do: problems, else: [problems]

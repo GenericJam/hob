@@ -623,6 +623,30 @@ mod tests {
         assert!(faint.is_empty(), "\n{}", faint.join("\n"));
     }
 
+    /// WCAG 1.4.11. The ring of a field is around it, that of the keyboard inside what has the focus.
+    #[test]
+    fn the_focus_is_seen_on_each_surface() {
+        use ThemeColor::*;
+
+        let mut faint = Vec::new();
+        let keyboard = crate::element::state_style::FOCUS_RING_COLORS;
+        for (palette, keyboard) in [Palette::LIGHT, Palette::DARK].into_iter().zip(keyboard) {
+            let color = |name| Hsla::from(gpui::rgba(palette.get(name)));
+            for surface in [Background, Card, Popover, Muted, Accent, Secondary, Primary] {
+                for (ring, drawn) in [
+                    ("field", color(Ring)),
+                    ("keyboard", gpui::rgb(keyboard).into()),
+                ] {
+                    let ratio = contrast(drawn, color(surface));
+                    if ratio < 3.0 {
+                        faint.push(format!("{ring} on {} {ratio:.2}", surface.name()));
+                    }
+                }
+            }
+        }
+        assert!(faint.is_empty(), "\n{}", faint.join("\n"));
+    }
+
     #[gpui::test]
     fn an_applications_colours_are_the_ones_templates_name(cx: &mut gpui::TestAppContext) {
         cx.update(|cx| {

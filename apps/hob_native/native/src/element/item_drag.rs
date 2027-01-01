@@ -68,14 +68,16 @@ impl gpui::Render for ItemDragPreview {
         _cx: &mut gpui::Context<Self>,
     ) -> impl gpui::IntoElement {
         use gpui::{ParentElement, Styled};
+        use hob_core::theme::{Palette, ThemeColor};
 
+        let color = |name| gpui::rgba(Palette::installed().get(name));
         let label = gpui::div()
             .px_3()
             .py_1()
             .rounded_md()
             .shadow_md()
-            .bg(gpui::rgb(0x3b5bdb))
-            .text_color(gpui::rgb(0xffffff))
+            .bg(color(ThemeColor::Primary))
+            .text_color(color(ThemeColor::PrimaryForeground))
             .text_sm()
             .child(self.label.clone());
 
@@ -89,7 +91,7 @@ impl gpui::Render for ItemDragPreview {
                     .p(gpui::px(2.))
                     .rounded_md()
                     .shadow_lg()
-                    .bg(gpui::rgb(0xffffff))
+                    .bg(color(ThemeColor::Popover))
                     .opacity(0.92)
                     .child(
                         gpui::img(image)

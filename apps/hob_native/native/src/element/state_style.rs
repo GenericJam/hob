@@ -13,8 +13,9 @@ use crate::*;
 /// empty, so it is distinct from all of them.
 const UNNAMED_GROUP: &str = "";
 
-/// The default keyboard focus ring's colour, unless the application gives its own `ring`.
-const FOCUS_RING_COLOR: u32 = 0x60a5fa;
+/// The default keyboard focus ring's colour in the light and in the dark, unless the application
+/// gives its own `ring`. `theme_colors.rs` tests that it is seen on each surface.
+pub(crate) const FOCUS_RING_COLORS: [u32; 2] = [0x2563EB, 0x3B82F6];
 const FOCUS_RING_WIDTH: f32 = 2.0;
 
 /// What one state paints differently. Extending it: add the field, decode it in
@@ -215,14 +216,10 @@ pub(crate) fn focus_ring(
 ) -> impl Fn(gpui::StyleRefinement) -> gpui::StyleRefinement + 'static {
     use gpui::Styled;
 
+    let dark = crate::app_theme::is_dark(cx);
+    let color = gpui::Hsla::from(gpui::rgb(FOCUS_RING_COLORS[usize::from(dark)]));
     #[cfg(feature = "components")]
-    let given = crate::theme_colors::AppColors::of(cx).ring;
-    #[cfg(not(feature = "components"))]
-    let given = {
-        let _ = cx;
-        None
-    };
-    let color = given.unwrap_or_else(|| gpui::rgb(FOCUS_RING_COLOR).into());
+    let color = crate::theme_colors::AppColors::of(cx).ring.unwrap_or(color);
     move |style| {
         style.shadow(vec![gpui::BoxShadow::new(
             gpui::px(0.),

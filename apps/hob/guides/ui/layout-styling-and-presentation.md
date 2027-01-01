@@ -400,13 +400,15 @@ A window hears how it is drawn as `{:window, :appearance, :dark}`, for what has 
 appearance a change of the system is no news, and isn't told.
 
 What changes by itself: everything with a named colour, the components with `UI.code_viewer` and
-`UI.data_table`, tooltips, the scrollbar of `<scroll>`, and the edges of `UI.edge_fade`. What stays:
+`UI.data_table`, tooltips, the keyboard focus ring, marked text, the scrollbar of `<scroll>`, and the
+edges of `UI.edge_fade`. What stays:
 
 - colours you write as such: `bg-white`, `bg-slate-900`, `bg-[#0f172a]`, `{:rgb, 0x0F172A}`;
 - pictures, icons among them, and what a surface or a stream draws;
-- colours given as numbers: the runs of rich text and text surfaces, and what `UI.paint` paints;
-- the marked text in rich text, and what hangs at the pointer while you drag an item. Both are blue;
-- the keyboard focus ring, unless the app gives a `ring`.
+- colours given as numbers: the runs of rich text and text surfaces, and what `UI.paint` paints.
+
+So give `bg-white` a text colour too (`bg-white text-slate-900`), or write `bg-background`: a text
+without a colour turns light in the dark. In development the log names the class where that happens.
 
 In a test the system is light, and `Hob.Test.system_appearance/2` turns it.
 
@@ -453,7 +455,7 @@ a display started with neither option keeps the ones in use.
 | `border` | borders of dialogs, menus, tooltips, tabs, accordions, the sidebar and status bar, separators, and table lines without a `table_row_border` |
 | `input` | borders of inputs, selects, checkboxes and default buttons, and in dark mode the tint inside them |
 | `ring` | the border of a focused input and the keyboard focus ring |
-| `caret`, `selection` | an input's caret and selected text; the selection is drawn see-through (at most 30 %) |
+| `caret`, `selection` | an input's caret and selected text, also in rich text; the selection is drawn see-through (at most 30 %) |
 | `primary`, `primary_foreground` | primary buttons, checked checkboxes, switches and radios, sliders, links |
 | `secondary`, `secondary_foreground` | secondary buttons, switches that are off, the item the pointer is over in menus, selects and the sidebar, and the table header without a `table_head` |
 | `muted`, `muted_foreground` | the bar behind tabs; placeholders, descriptions and other quiet text |

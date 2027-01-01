@@ -30,6 +30,12 @@ buttons on white.
 - **Every name with a `-foreground` keeps to 4.5 to 1** in both default themes, and `muted-foreground`
   on each surface. The test is beside the others in `theme_colors.rs`
   ([why](2026-12-30-text-in-the-default-themes-can-be-read.md)).
+- **The focus is seen at 3 to 1** on every surface in both modes (WCAG 2.2, 1.4.11), for `Hob.View` too. The
+  keyboard's ring stays blue, in two shades, because one that is seen on white and on the dark
+  theme's white buttons isn't the same. A test beside the other measures it.
+- **In development the log names a fixed background on which a text has no colour** (`bg-white`), once for
+  each class and window. People write it by habit, on a light desktop, and never see what it does on a
+  dark one. Only what is sure is told (`Hob.Window.FixedColors`).
 - **An app of `Hob.View` stays light until it says `theme: :system`.** Its windows were written for
   that.
 

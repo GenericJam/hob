@@ -65,7 +65,7 @@ theme_colors! {
     InfoForeground "info_foreground" 0xFAFAFAFF 0x0A0A0AFF,
     Border "border" 0xE5E5E5FF 0x262626FF,
     Input "input" 0xE5E5E5FF 0x2F2F2FFF,
-    Ring "ring" 0xA3A3A3FF 0x737373FF,
+    Ring "ring" 0x737373FF 0x737373FF,
 }
 
 /// Each named colour as 0xRRGGBBAA.

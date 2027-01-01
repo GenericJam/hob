@@ -97,7 +97,7 @@ defmodule Hob.Windows.ThemeE2ETest do
     {id, _pid} = page(windows, :first, :light)
     border = {:framed, :left}
     bar = {:component, :bottom}
-    assert_shows(id, %{border => 0xA3A3A3, bar => 0x171717})
+    assert_shows(id, %{border => 0x737373, bar => 0x171717})
 
     point_at(id, "lit")
     assert_shows(id, %{lit: 0xDC2626})

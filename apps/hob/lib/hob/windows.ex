@@ -877,6 +877,7 @@ defmodule Hob.Windows do
         coordinator: self(),
         read_menus: state.read_menus,
         dev_warnings: state.dev_warnings,
+        follows_system?: state.appearance == :system,
         observers: state.observers
       )
 

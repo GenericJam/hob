@@ -36,7 +36,7 @@ in `../gpui-base`. Seeing the changes: `diff -r` against the published crate.
   of at least 4.5 to 1. Light: `danger`, `warning`, `success` and `info` are darker shades, and
   their buttons have text of their own (`button.*.foreground`); so has `muted.foreground`. Dark:
   text on a filled tag, the text of those buttons, and table headings. Upstream has 1.5 to 4.4.
-  A test in `hob_nif`'s `theme_colors.rs` measures them.
+  The light `ring` is a shade darker, for 3 to 1 where upstream has 2.5. A test in `hob_nif`'s `theme_colors.rs` measures them.
 - **Radio** (`src/radio.rs`): `Radio::focus_handle` tracks a handle its group owns, so the group
   can move the focus with the check.
 - **Switch** (`src/switch.rs`): `Switch::track_focus` tracks a handle the app keeps, as

@@ -17,6 +17,10 @@
 
 ### Fixed
 
+- The ring around what has the focus can be seen on white: the keyboard's had a contrast of 2.5 to 1, and so
+  had that of a field. Both are darker in the light theme, and the keyboard's is another blue in the dark.
+  Marked rich text has the theme's `selection`, and what hangs at the pointer while you drag an item its
+  `primary`. An app of `Hob.View` looks a little different too. (GenericJam/hob#109)
 - A `Hob.Window` with a control on a host without controls names the control and the setting.
   `Hob.Windows.open/5` returned `{:error, :invalid_tree}`. (#83)
 - On Linux (X11) all files of a drop arrive. Of a long list only the first 4 KB did, some 60 files, the

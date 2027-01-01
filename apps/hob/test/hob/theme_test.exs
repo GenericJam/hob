@@ -82,7 +82,7 @@ defmodule Hob.ThemeTest do
     style = [background: {:theme, :muted_foreground, 50}, color: [:theme, :ring, 100], gap: 1]
 
     assert Theme.describe(style, light) ==
-             %{background: "muted-foreground/50 #6b6b6b80", color: "ring #a3a3a3"}
+             %{background: "muted-foreground/50 #6b6b6b80", color: "ring #737373"}
 
     assert Theme.describe([background: {:rgb, 1}], light) == nil
   end

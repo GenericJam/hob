@@ -67,7 +67,7 @@ defmodule Hob.Theme do
       info_foreground: 0xFAFAFAFF,
       border: 0xE5E5E5FF,
       input: 0xE5E5E5FF,
-      ring: 0xA3A3A3FF
+      ring: 0x737373FF
     },
     dark: %{
       background: 0x0A0A0AFF,
