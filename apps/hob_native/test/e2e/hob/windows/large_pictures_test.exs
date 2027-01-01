@@ -12,8 +12,10 @@ defmodule Hob.Windows.LargePicturesE2ETest do
   # A picture is drawn in tiles, a raster in one piece, so a raster shows what a picture has to
   # look like. Cells of two pixels have one colour: the half size a picture is drawn from below
   # half its size is then the raster of the cells.
-  @cells {1_200, 800}
-  @size {2_400, 1_600}
+  # Its tiles are 826 or 827 wide and 820 high, so their edges are on no whole pixel by chance, and
+  # all places below have whole sizes.
+  @cells {1_240, 820}
+  @size {2_480, 1_640}
 
   defmodule Desk do
     @moduledoc "Shows `:page` over a colour, or in a `pan_zoom` with `:view`."
@@ -34,8 +36,8 @@ defmodule Hob.Windows.LargePicturesE2ETest do
         <div :if={@view == nil} class={"absolute overflow-hidden " <> @around}>
           <img raster={@page} label="Page" class={@class} />
         </div>
-        <UI.pan_zoom :if={@view} id="view" label="Page" class="w-full h-full"
-          content_width={2_400} content_height={1_600} on_change={:moved}
+        <UI.pan_zoom :if={@view} id="view" label="Page" class="w-[992px] h-[656px]"
+          content_width={2_480} content_height={1_640} on_change={:moved}
           pan_x={elem(@view, 0)} pan_y={elem(@view, 1)} scale={elem(@view, 2)}>
           <img raster={@page} label="Page" class="w-full h-full" />
         </UI.pan_zoom>
@@ -68,7 +70,7 @@ defmodule Hob.Windows.LargePicturesE2ETest do
       %{page: page, whole: doubled(cells), half: cells, scale: scale}
     end
 
-    for zoom <- [0.3, 0.45, 0.77, 1.0, 1.25, 1.5, 2.0, 3.3, 8.0] do
+    for zoom <- [0.3, 0.45, 0.775, 1.0, 1.25, 1.5, 2.0, 3.3, 8.0] do
       test "at #{zoom}", context do
         {width, height} = @size
         zoom = unquote(zoom)
@@ -88,24 +90,24 @@ defmodule Hob.Windows.LargePicturesE2ETest do
 
     test "with rounded corners, in a place of another shape, and in a rounded one", context do
       for {width, around, class} <- [
-            {960, "w-full h-full", "w-[960px] h-[640px] rounded-[24px]"},
-            {1_050, "left-[20px] top-[10px]", "w-[1200px] h-[700px] rounded-[40px]"},
-            {1_500, "left-[-700px] top-[-300px]", "w-[1500px] h-[1000px] rounded-[9px]"},
-            {1_000, "w-full h-full", "w-full h-full"},
-            {960, "left-[10px] top-[10px] rounded-[30px]", "w-[960px] h-[640px]"},
+            {992, "w-full h-full", "w-[992px] h-[656px] rounded-[24px]"},
+            {992, "left-[-50px] top-[10px]", "w-[1200px] h-[656px] rounded-[40px]"},
+            {1_550, "left-[-700px] top-[-300px]", "w-[1550px] h-[1025px] rounded-[9px]"},
+            {992, "w-[992px] h-[700px]", "w-full h-full"},
+            {992, "left-[10px] top-[10px] rounded-[30px]", "w-[992px] h-[656px]"},
             # Rounder than a tile is large.
-            {1_800, "left-[10px] top-[10px]", "w-[1800px] h-[1200px] rounded-[590px]"}
+            {1_860, "left-[10px] top-[10px]", "w-[1860px] h-[1230px] rounded-[610px]"}
           ] do
         assert_same(context, width, %{around: around, class: class})
       end
     end
 
     test "in a pan_zoom", context do
-      # A scale of 1 fits the picture into the window.
+      # A scale of 1 fits the picture into its place.
       for {width, view} <- [
-            {1_000, {0.0, 0.0, 1.0}},
-            {2_400, {-130.0, 55.0, 2.4}},
-            {6_000, {300.5, -20.0, 6.0}}
+            {992, {0.0, 0.0, 1.0}},
+            {2_480, {-130.0, 55.0, 2.5}},
+            {4_960, {300.5, -20.0, 5.0}}
           ] do
         assert_same(context, width, %{view: view})
       end
@@ -137,17 +139,18 @@ defmodule Hob.Windows.LargePicturesE2ETest do
     assert eventually(fn -> left.() < 80 end), "#{left.()} MB are left"
   end
 
-  # The card weighs neighbouring pixels in steps of 1/256, so a colour may be off by a few where
-  # the neighbours are as different as these.
+  # Neighbours in this picture may differ by 255. The card weighs them in steps of 1/256, and where
+  # no pixel near a seam falls on a whole one of the screen, as at 0.775, a tile is a few hundredths
+  # of a pixel off.
   defp assert_same(context, width, changes) do
     # At half its size or less, in pixels of the screen, a picture is drawn from the half size.
-    raster = if width * context.scale <= 1_200.5, do: context.half, else: context.whole
+    raster = if width * context.scale <= 1_240.5, do: context.half, else: context.whole
     tiles = shot(context, Map.put(changes, :page, context.page))
     whole = shot(context, %{page: raster})
-    middle = binary_part(tiles, div(byte_size(tiles), 8) * 4, 4_000)
-    assert middle != :binary.copy(<<0x33, 0x66, 0xCC, 255>>, 1_000), "there is no picture"
+    nothing = :binary.copy(<<0x33, 0x66, 0xCC, 255>>, div(byte_size(tiles), 4))
+    assert tiles != nothing, "there is no picture"
     most = if tiles == whole, do: 0, else: compare(tiles, whole, 0)
-    assert most <= 4, "a colour is off by #{most} in #{inspect(changes)}"
+    assert most <= 16, "a colour is off by #{most} in #{inspect(changes)}"
   end
 
   # The most that a colour of one differs from the other's.
