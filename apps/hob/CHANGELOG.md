@@ -103,6 +103,9 @@
 
 ### Fixed
 
+- The inspector shows a button or another control that stands directly in a list, table or tree row, an
+  accordion item, a drop target, an edge fade, a frost or a status item, and finds it by its id.
+  Screen readers always had it. (#97)
 - `Hob.Storage` says `:busy` when another program has the database locked and it isn't in WAL mode yet.
   It said that the update didn't work with the person's data. If the connection fails for another
   reason, that is in the problem's `:detail`. (#90)

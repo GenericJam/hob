@@ -166,6 +166,10 @@ defmodule Hob.Native.A11yE2ETest do
       Desktop.stop_process(previous)
     end
 
+    # Where the test before left the pointer, a button of this one can be, and look hovered.
+    if context[:compares_pictures] && match?({:unix, :linux}, :os.type()),
+      do: Desktop.park_pointer!(desktop)
+
     runtime =
       start_runtime!(desktop,
         app: context[:app] || FormApp,
@@ -242,7 +246,7 @@ defmodule Hob.Native.A11yE2ETest do
              Inspector.announcements(runtime)
   end
 
-  @tag app: CounterApp
+  @tag app: CounterApp, compares_pictures: true
   test "the text between a button's tags is shown, names it, and a click on it arrives",
        %{runtime: runtime} do
     assert [%{role: "button", name: "Add 3", width: before}] = Inspector.find(runtime, 1)

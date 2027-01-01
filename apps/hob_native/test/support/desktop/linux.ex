@@ -141,6 +141,8 @@ defmodule Hob.TestSupport.Desktop.Linux do
     [width, height] =
       command!(["getdisplaygeometry"]) |> String.split() |> Enum.map(&String.to_integer/1)
 
+    # With `--sync` it waits for the pointer to move, forever if it is there already.
+    command!(["mousemove", to_string(width - 2), to_string(height - 2)])
     command!(["mousemove", "--sync", to_string(width - 1), to_string(height - 1)])
   end
 
