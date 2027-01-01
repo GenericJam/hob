@@ -24,7 +24,7 @@ defmodule Hob.Native.GPUI do
   ### Menus and dialogs
 
   A menu bar on Windows and Linux in a build without the component library; the shortcuts of its items
-  work. The icons of menu items. A warning says so once. 
+  work. The icons of menu items. A warning says so once.
 
   ### Tools
 

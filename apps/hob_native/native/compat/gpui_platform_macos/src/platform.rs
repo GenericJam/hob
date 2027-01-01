@@ -434,6 +434,10 @@ impl MacPlatform {
                         item.setState(NSControlStateValueOn);
                     }
                     item.setEnabled(!disabled);
+                    // HOB PATCH
+                    if *disabled {
+                        mark_disabled(&item);
+                    }
 
                     let tag = actions.len() as NSInteger;
                     item.setTag(tag);
@@ -453,6 +457,11 @@ impl MacPlatform {
                     }
                     item.setSubmenu(Some(&submenu));
                     item.setEnabled(!disabled);
+                    // HOB PATCH: with an action of ours the menu asks `validate_menu_item` for it too.
+                    if *disabled {
+                        let _: () = msg_send![&*item, setAction: sel!(handleGPUIMenuItem:)];
+                        mark_disabled(&item);
+                    }
                     item.setTitle(&NSString::from_str(name));
                     item
                 }
@@ -1699,8 +1708,23 @@ extern "C-unwind" fn handle_menu_item(this: &AnyObject, _: Sel, item: *mut AnyOb
     }
 }
 
+// HOB PATCH: a menu asks for each of its items whether it is enabled, as it opens and for a key, and
+// forgets what `setEnabled:` said. So a disabled one carries a mark for `validate_menu_item`.
+unsafe fn mark_disabled(item: &NSMenuItem) {
+    unsafe {
+        let _: () = msg_send![item, setRepresentedObject: &*NSString::from_str("disabled")];
+    }
+}
+
 extern "C-unwind" fn validate_menu_item(this: &AnyObject, _: Sel, item: *mut AnyObject) -> Bool {
     unsafe {
+        // HOB PATCH
+        if !item.is_null() {
+            let mark: *mut AnyObject = msg_send![item, representedObject];
+            if !mark.is_null() {
+                return Bool::NO;
+            }
+        }
         let mut result = false;
         let platform = get_mac_platform(this);
         let mut lock = platform.0.lock();

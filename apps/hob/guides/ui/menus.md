@@ -30,7 +30,7 @@ and for a shortcut. A shortcut without a menu item goes in `shortcuts/1`
 ([Commands and keyboard shortcuts](commands-and-shortcuts.md)).
 A tag is an atom, a number, bytes (a string, or a path that isn't UTF-8), or a tuple of those.
 
-Items take `:key`, `:checked`, `:disabled`, `:icon`, `:letter`, `:os_action` `:in_dialog` and
+Items take `:key`, `:checked`, `:disabled`, `:icon`, `:letter`, `:os_action`, `:in_dialog` and
 `:repeat`; submenus take `:disabled`, `:icon` and `:letter`. `[]` means no menu bar; a Mac still shows the app menu.
 
 While a dialog is open in the window, items that send a click are grey, unless they have
