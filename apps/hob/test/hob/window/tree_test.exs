@@ -17,6 +17,32 @@ defmodule Hob.Window.TreeTest do
     assert Tree.encode({:editor, "text"}) == {:editor, "text"}
   end
 
+  test "the outermost element fills the window, unless it has a size of its own" do
+    sides = fn root ->
+      style = Tree.encode(root).attrs[:style] || []
+      {style[:width], style[:height]}
+    end
+
+    assigns = %{}
+    assert sides.(~HOB(<div />)) == {:full, :full}
+    assert sides.(~HOB(<div class="p-4 max-w-md" />)) == {:full, :full}
+    assert sides.(~HOB(<scroll />)) == {:full, :full}
+    assert sides.(~HOB(<div class="w-[90px]" />)) == {[:px, 90.0], :full}
+    assert sides.(~HOB(<div class="h-auto" />)) == {:full, :auto}
+    assert sides.(~HOB(<div style={[width: {:px, 90.0}]} />)) == {[:px, 90.0], :full}
+    assert sides.(~HOB(<div class="my-4" />)) == {:full, nil}
+    assert sides.(~HOB(<div class="absolute inset-0" />)) == {nil, nil}
+    assert sides.(~HOB(<button>Save</button>)) == {nil, nil}
+
+    assert %{attrs: %{style: style}} = Tree.encode(~HOB(<div class="w-4 dark:w-auto dark:h-8" />))
+    assert {:dark, dark} = List.last(style)
+    assert {style[:height], dark[:width], dark[:height]} == {:full, :auto, [:px, 32.0]}
+
+    # Only the outermost one.
+    assert %{children: [%{attrs: attrs}]} = Tree.encode(~HOB(<div><div /></div>))
+    refute attrs[:style]
+  end
+
   test "a border without a colour has the theme's" do
     colour = fn element -> Tree.encode(element).attrs[:style][:border_color] end
     assigns = %{}

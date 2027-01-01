@@ -74,6 +74,12 @@ defmodule Hob.Codegen.Native.Event.Contract do
            ], :encode_paths_event, [:env, :window_id, :event, :answer]},
         {:FocusMissed, "real-gpui", window ++ [id: quote(do: String.t())],
          :encode_focus_missed_event, [:env, :window_id, :id]},
+        {:ContentOverflow, "real-gpui",
+         window ++
+           [
+             across: quote(do: RustQ.Type.option({RustQ.Type.f64(), RustQ.Type.u64()})),
+             down: quote(do: RustQ.Type.option({RustQ.Type.f64(), RustQ.Type.u64()}))
+           ], :encode_content_overflow_event, [:env, :window_id, :across, :down]},
         {:UiScale, "real-gpui", window ++ [scale: quote(do: RustQ.Type.f64())],
          :encode_ui_scale_event, [:env, :window_id, :scale]},
         {:VirtualRange, "components",

@@ -21,6 +21,12 @@ defmodule Hob.Window.Tree do
   @border_widths for name <- Hob.Schema.styles(),
                      name |> Atom.to_string() |> String.match?(~r/^border_.*width$/),
                      do: name
+  @containers [:div, :span, :scroll, :list, :item]
+  # With a margin it would be as much too large.
+  @fills [
+    width: [:width, :margin, :margin_x, :margin_left, :margin_right],
+    height: [:height, :margin, :margin_y, :margin_top, :margin_bottom]
+  ]
   @border [border_color: [:theme, :border, 100]]
   @native_names Keyword.values(Tag.names())
 
@@ -30,7 +36,7 @@ defmodule Hob.Window.Tree do
   """
   @spec encode(term()) :: term()
   def encode(%Element{} = root),
-    do: root |> name_events() |> Element.to_payload() |> colour_borders()
+    do: root |> name_events() |> Element.to_payload() |> colour_borders() |> fill()
 
   def encode(tree), do: tree
 
@@ -80,6 +86,30 @@ defmodule Hob.Window.Tree do
 
   defp border?({name, [:px, width]}) when name in @border_widths, do: width > 0
   defp border?(_style), do: false
+
+  # ── The root ──────────────────────────────────────────────────────────────
+
+  # The outermost element fills the window, unless it has a size of its own. Else `flex-1` and
+  # `overflow-y-auto` in it have nothing to go by: it grows with what is in it, out of the window,
+  # where a browser's page would scroll.
+  defp fill(%{type: type, attrs: attrs} = root) when type in @containers,
+    do: %{root | attrs: Map.update(attrs, :style, fill_style([]), &fill_style/1)}
+
+  defp fill(root), do: root
+
+  defp fill_style(style) do
+    style =
+      case List.last(style) do
+        {:dark, dark} -> List.keyreplace(style, :dark, 0, {:dark, fill_style(dark)})
+        _light_only -> style
+      end
+
+    if style[:position] == :absolute or style[:aspect_ratio] != nil,
+      do: style,
+      else: for({side, own} <- @fills, not sized?(style, own), do: {side, :full}) ++ style
+  end
+
+  defp sized?(style, own), do: Enum.any?(own, &Keyword.has_key?(style, &1))
 
   # ── Events ────────────────────────────────────────────────────────────────
 

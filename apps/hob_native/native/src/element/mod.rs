@@ -63,6 +63,9 @@ pub(crate) struct ElementRenderContext<'a, 'cx> {
     /// The element id the `<scroll>` being rendered was asked to scroll into view
     /// (`scroll_to`), and that scroll container.
     pub(crate) scroll_reveal: Option<(String, scroll::SharedScroll)>,
+    /// Where this container notes how far its children reach, while that is asked for
+    /// (`crate::overflow`). `None` inside one that scrolls, cuts off or stands by itself.
+    pub(crate) extents: Option<crate::overflow::Extents>,
     /// While a screen reader is connected, what the name of the nearest accessibility node
     /// around what renders now says (a button named by its text, a heading, a status): a
     /// text run whose text it says gets no node of its own, so it isn't read twice (as
@@ -112,6 +115,15 @@ pub(crate) fn apart(render: impl FnOnce() -> gpui::AnyElement) -> gpui::AnyEleme
 
 #[cfg(feature = "real-gpui")]
 impl ElementNode {
+    /// Whether it takes room in the element it stands in.
+    fn is_in_flow(&self) -> bool {
+        match self {
+            Self::Div(node) => node.style.position.as_deref() != Some("absolute"),
+            Self::AnchoredLayer(_layer) => false,
+            _other => true,
+        }
+    }
+
     pub(crate) fn empty_root() -> Self {
         Self::Div(ContainerNode::plain_div(StyleAttrs::default(), Vec::new()))
     }
@@ -1681,6 +1693,16 @@ pub(crate) fn render_container_primitive(
         });
     // State styles are interactivity rather than style: applied below (`state_style`).
     let mut style = style;
+    let extents = context.extents.take();
+    let alone = |overflow: &Option<Word>| overflow.is_some();
+    let noted = extents.clone().filter(|_extents| {
+        !(scroll_x
+            || scroll_y
+            || style.position.as_deref() == Some("absolute")
+            || [&style.overflow, &style.overflow_x, &style.overflow_y]
+                .into_iter()
+                .any(alone))
+    });
     let group = style.group.take();
     let states = style.states.take().unwrap_or_default();
     // The tag's defaults first, so the template's own classes (padding, rounding, cursor)
@@ -1689,6 +1711,21 @@ pub(crate) fn render_container_primitive(
         apply_container_semantics(div(), tag, runtime.ui_scale()),
         style,
     );
+    // Which of its children are in its layout: not what hob adds, nor what stands by itself.
+    let in_flow = noted
+        .as_ref()
+        .map(|_extents| std::rc::Rc::new(std::cell::RefCell::new(Vec::<usize>::new())));
+    if let (Some(extents), Some(in_flow)) = (noted.clone(), in_flow.clone()) {
+        element = element.on_children_prepainted(move |bounds, _window, _cx| {
+            let in_flow = in_flow.borrow();
+            extents.add(
+                tree_index,
+                in_flow.iter().filter_map(|child| bounds.get(*child)),
+            );
+        });
+    }
+    context.extents = noted.map(|extents| extents.inside());
+    let mut children_before = 0;
 
     // Children added before the real ones (observers), so component children can be found
     // by position in the bounds the container reports for them.
@@ -1820,6 +1857,7 @@ pub(crate) fn render_container_primitive(
         .absolute()
         .inset_0();
         element = element.child(observer);
+        children_before += 1;
     }
 
     if inspecting {
@@ -1868,6 +1906,7 @@ pub(crate) fn render_container_primitive(
         } else {
             crate::inspect::element_observer(meta, runtime.clone(), window_id)
         });
+        children_before += 1;
     }
 
     // Asked to be scrolled into view by the scroll container it is in.
@@ -1907,10 +1946,20 @@ pub(crate) fn render_container_primitive(
     let covered = (scrollbar == scroll::Scrollbar::Over).then(scroll::Content::default);
     if let Some(content) = &covered {
         element = element.child(content.before());
+        children_before += 1;
+    }
+    if let Some(in_flow) = in_flow {
+        *in_flow.borrow_mut() = children
+            .iter()
+            .enumerate()
+            .filter(|(_place, child)| child.is_in_flow())
+            .map(|(place, _child)| children_before + place)
+            .collect();
     }
     for child in children {
         element = element.child(child.render(context));
     }
+    context.extents = extents;
     if let Some(content) = &covered {
         element = element.child(content.after());
     }

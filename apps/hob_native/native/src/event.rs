@@ -232,6 +232,34 @@ pub(crate) fn queue_event(runtime: &SharedRuntime, event: NativeEvent) -> NifRes
     })
 }
 
+/// The content of a window is larger than the window (`crate::overflow`): `{points, index}` each way.
+#[cfg(feature = "real-gpui")]
+pub(crate) fn encode_content_overflow_event(
+    env: Env,
+    window_id: u64,
+    across: Option<(f64, u64)>,
+    down: Option<(f64, u64)>,
+) -> NifResult<Term> {
+    let value = encode_event_map(
+        env,
+        vec![
+            (Atom::from_str(env, "across")?, across.encode(env)),
+            (Atom::from_str(env, "down")?, down.encode(env)),
+        ],
+    )?;
+    encode_event_map(
+        env,
+        vec![
+            (
+                atoms::type_atom(),
+                Atom::from_str(env, "content_overflow")?.to_term(env),
+            ),
+            (atoms::window_id(), window_id.encode(env)),
+            (atoms::value(), value),
+        ],
+    )
+}
+
 /// `id` was to get the focus and isn't there to take it (`WindowCommand::FocusElement`).
 #[cfg(feature = "real-gpui")]
 pub(crate) fn encode_focus_missed_event(env: Env, window_id: u64, id: String) -> NifResult<Term> {

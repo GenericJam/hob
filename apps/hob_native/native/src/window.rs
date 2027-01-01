@@ -395,6 +395,9 @@ pub(crate) struct WindowState {
     /// Esc nothing else handles, and a click where nothing takes the focus, let go of the
     /// keyboard focus (`release_focus` in the window's spec; on unless turned off).
     release_focus: bool,
+    /// Whether the window's process is told if the content is larger than the window
+    /// (`crate::overflow`).
+    tells_overflow: bool,
     /// Where the window opens, if it was somewhere before (`crate::window_place`).
     opens_at: Option<crate::window_place::OpensAt>,
 }
@@ -420,6 +423,7 @@ impl WindowState {
             decorations: Mutex::default(),
             fit_target: Arc::default(),
             release_focus: true,
+            tells_overflow: false,
             opens_at: None,
         }
     }
@@ -436,6 +440,11 @@ impl WindowState {
 
     pub(crate) fn with_release_focus(mut self, release_focus: bool) -> Self {
         self.release_focus = release_focus;
+        self
+    }
+
+    pub(crate) fn telling_overflow(mut self, tell: bool) -> Self {
+        self.tells_overflow = tell;
         self
     }
 
@@ -621,6 +630,7 @@ pub(crate) struct ElixirRoot {
     told_place: Option<crate::window_place::Place>,
     /// The mode its process was last told of.
     told_dark: Option<bool>,
+    told_overflow: std::rc::Rc<std::cell::Cell<bool>>,
     theme_subscription: Option<gpui::Subscription>,
     /// The window opens where it was before and isn't there yet: where it is now is nothing to
     /// tell.
@@ -673,6 +683,7 @@ impl ElixirRoot {
             told: None,
             told_place: None,
             told_dark: None,
+            told_overflow: std::rc::Rc::default(),
             theme_subscription: None,
             on_its_way,
             observe_commands: true,
@@ -782,6 +793,39 @@ impl ElixirRoot {
     ) -> crate::window_place::Place {
         let before = self.told_place.as_ref();
         crate::window_place::place(window, cx, state, before)
+    }
+
+    /// Once this frame is laid out, tells the process if the content is larger than the window.
+    fn tell_overflow_after_frame(
+        &self,
+        extents: crate::overflow::Extents,
+        window: &mut gpui::Window,
+    ) {
+        let (runtime, window_id) = (self.runtime.clone(), self.window_id);
+        let (window_state, told) = (self.window_state.clone(), self.told_overflow.clone());
+        let bounds = content_bounds(window);
+        window.on_next_frame(move |_window, _cx| {
+            // One that is still getting its size has another soon.
+            let sized = window_state
+                .fit_target
+                .lock()
+                .is_ok_and(|target| target.is_none());
+            let [across, down] = extents.excess(bounds);
+            if !sized || told.get() || (across.is_none() && down.is_none()) {
+                return;
+            }
+            let scale = f64::from(runtime.ui_scale());
+            let points = |excess: crate::overflow::Excess| f64::from(excess.points) / scale;
+            told.set(true);
+            let _ = push_event(
+                &runtime,
+                NativeEvent::ContentOverflow {
+                    window_id,
+                    across: across.map(|excess| (points(excess), excess.index as u64)),
+                    down: down.map(|excess| (points(excess), excess.index as u64)),
+                },
+            );
+        });
     }
 
     /// Tells each process the window gets how the window is, once its first tree is drawn: before
@@ -1340,6 +1384,9 @@ impl gpui::Render for ElixirRoot {
         #[cfg(feature = "components")]
         self.components.begin_render();
         let layer = self.inspect_layer();
+        let extents =
+            (self.window_state.tells_overflow && !self.is_dialog() && !self.told_overflow.get())
+                .then(crate::overflow::Extents::default);
         if !self.is_dialog() {
             crate::stream::window_draw_started(&self.runtime, self.window_id, _window);
             self.picture_tiles
@@ -1362,11 +1409,15 @@ impl gpui::Render for ElixirRoot {
                 cx,
                 radio_group: None,
                 scroll_reveal: None,
+                extents: extents.clone(),
                 said: None,
                 #[cfg(feature = "components")]
                 item_clicks: None,
             })
         });
+        if let Some(extents) = extents {
+            self.tell_overflow_after_frame(extents, _window);
+        }
         self.retain_inputs(&active_input_ids);
         #[cfg(feature = "components")]
         self.components.finish_render(_window, cx);
