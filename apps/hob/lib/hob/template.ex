@@ -47,6 +47,7 @@ defmodule Hob.Template do
   """
 
   alias Hob.Element
+  alias Hob.Element.Places
   alias Hob.Schema.UnknownAttribute
   alias Hob.Template.Classes
   alias Hob.Template.Control
@@ -60,6 +61,9 @@ defmodule Hob.Template do
   @primitive_tag_lookup Hob.Schema.components()
                         |> Enum.reject(&String.starts_with?(Atom.to_string(&1.tag), "ui_"))
                         |> Map.new(&{Atom.to_string(&1.tag), &1.tag})
+
+  # Those that lay out what is in them, and can scroll it.
+  @containers ~w(div button span scroll list item)
 
   # The caller's variable `assigns`.
   @assigns Macro.var(:assigns, nil)
@@ -340,10 +344,20 @@ defmodule Hob.Template do
     nearest = Hob.Nearest.find(function, component_names(env))
 
     cond do
-      module = Enum.find([Hob.UI, Hob.UI.Overlay], has_it?) -> has_one(module)
-      nearest -> "Did you mean <.#{nearest}>?"
-      module = Enum.find(aliased, has_it?) -> has_one(module)
-      true -> "Write def #{function}(assigns), or import the module that has it"
+      module = Enum.find([Hob.UI, Hob.UI.Overlay], has_it?) ->
+        has_one(module)
+
+      nearest ->
+        "Did you mean <.#{nearest}>?"
+
+      module = Enum.find(aliased, has_it?) ->
+        has_one(module)
+
+      instead = UnknownTag.instead(Atom.to_string(function), Events.drawn_by(env)) ->
+        "In hob, #{instead}"
+
+      true ->
+        "Write def #{function}(assigns), or import the module that has it"
     end
   end
 
@@ -582,11 +596,13 @@ defmodule Hob.Template do
   end
 
   defp compile_element({:block, :tag, name, attrs, children, open_meta, _close_meta}, caller) do
+    place = place(name, attrs, open_meta, caller)
     attrs = compile_tag_attrs(name, open_meta, attrs, caller)
 
     quote do
       %Element{
         type: unquote(tag_atom(name, caller, open_meta)),
+        place: unquote(place),
         attrs: unquote(attrs),
         children: unquote(flat_children(children, beside_elements(:tag, name), caller))
       }
@@ -594,11 +610,13 @@ defmodule Hob.Template do
   end
 
   defp compile_element({:self_close, :tag, name, attrs, meta}, caller) do
+    place = place(name, attrs, meta, caller)
     attrs = compile_tag_attrs(name, meta, attrs, caller)
 
     quote do
       %Element{
         type: unquote(tag_atom(name, caller, meta)),
+        place: unquote(place),
         attrs: unquote(attrs),
         children: []
       }
@@ -617,6 +635,26 @@ defmodule Hob.Template do
   defp compile_element({:self_close, component_type, name, attrs, meta}, caller) do
     check_control!({component_type, name, meta}, attrs, [], [], caller)
     component_call({component_type, name, meta}, attrs, [], [], caller)
+  end
+
+  @places :__hob_places__
+
+  # What an element that scrolls, or may, is known by without an ID (`Hob.Element.Places`): the function
+  # it stands in, and its number there.
+  defp place(tag, attrs, meta, caller) do
+    if tag == "scroll" or Classes.scrolls?(attrs),
+      do: Places.new(caller, next_place(caller), meta.line)
+  end
+
+  defp next_place(%Macro.Env{module: module, function: function} = caller) do
+    if module != nil and Module.open?(module) do
+      places = Module.get_attribute(module, @places, %{})
+      number = Map.get(places, function, 0) + 1
+      Module.put_attribute(module, @places, Map.put(places, function, number))
+      number
+    else
+      caller.line
+    end
   end
 
   # Takes `:if`, `:else`, `:for` and `:key` out of a node's attributes. `:key` becomes
@@ -880,6 +918,7 @@ defmodule Hob.Template do
   defp component_call({type, name, meta}, attrs, children, slots, caller) do
     line = meta_line(meta, caller.line)
     refuse_children!(attrs, name(type, name), caller)
+    if type == :remote_component, do: refuse_unknown_control!(name, meta, caller)
 
     assigns =
       quote do
@@ -899,6 +938,50 @@ defmodule Hob.Template do
         {compile_time_atom(name), [line: line], [assigns]}
     end
   end
+
+  # Of a module that says which controls it has, as `Hob.UI`, another is a mistake. Elixir only warns of it,
+  # and the window finds out. `<UI.Button>` is taken for a module of its own.
+  defp refuse_unknown_control!(name, meta, caller) do
+    {module, function} = remote_component_target(name, caller)
+    {outer, control} = named_like_a_module(name, module, function)
+
+    with %{} = controls <- module != caller.module && controls_of(outer),
+         false <- component?(module, function) do
+      names = Enum.map(Map.keys(controls), &Atom.to_string/1)
+
+      hint =
+        cond do
+          control in names ->
+            "write <.#{control}>, or <#{inspect(outer)}.#{control}>"
+
+          instead = UnknownTag.instead(control, Events.drawn_by(caller)) ->
+            instead
+
+          nearest = Hob.Nearest.find(control, names) ->
+            "did you mean <#{inspect(outer)}.#{nearest}>?"
+
+          true ->
+            "it has #{names |> Enum.sort() |> Enum.join(", ")}"
+        end
+
+      directive_error!(meta, caller, "#{inspect(outer)} has no <#{name}>: #{hint}")
+    end
+  end
+
+  defp component?(module, function) do
+    Code.ensure_loaded?(module) and
+      (function_exported?(module, function, 1) or macro_exported?(module, function, 1))
+  end
+
+  defp named_like_a_module(name, module, :render) do
+    last = name |> String.split(".") |> List.last()
+
+    if function_name?(last),
+      do: {module, "render"},
+      else: {module |> Module.split() |> Enum.drop(-1) |> Module.concat(), Macro.underscore(last)}
+  end
+
+  defp named_like_a_module(_name, module, function), do: {module, Atom.to_string(function)}
 
   # What stands between the tags is the assign `children`, so the attribute would be lost.
   defp refuse_children!(attrs, name, caller) do
@@ -927,6 +1010,9 @@ defmodule Hob.Template do
       # On a component of the app, `class` may be anything.
       Classes.check(attrs, caller)
 
+      if function != :field,
+        do: Classes.refuse_scrolling(attrs, {called, inside(control)}, caller)
+
       for slot <- slots do
         {slot_name, attrs, children} = slot_parts(slot)
 
@@ -935,10 +1021,25 @@ defmodule Hob.Template do
         |> control_error!(attrs, [], slot_meta(slot), caller)
 
         Classes.check(attrs, caller)
+        Classes.refuse_scrolling(attrs, {"<:#{slot_name}>", :inside}, caller)
       end
     end
 
     :ok
+  end
+
+  # Where something that should scroll can stand in a control.
+  defp inside(control) do
+    cond do
+      :reveal in control.attributes ->
+        :scrolls
+
+      control.slots != [] or (control.inside != :none and not control.label_between_tags) ->
+        :inside
+
+      true ->
+        nil
+    end
   end
 
   defp control_error!(nil, _attrs, _slots, _meta, _caller), do: :ok
@@ -1153,6 +1254,7 @@ defmodule Hob.Template do
     type = tag_atom(tag, caller, meta)
     compiled = attrs |> compile_attrs(caller) |> normalize_class_attr()
     Classes.check(attrs, caller)
+    unless tag in @containers, do: Classes.refuse_scrolling(attrs, {"<#{tag}>", nil}, caller)
     drawn_by = Events.drawn_by(caller)
 
     for {name, _value, attr_meta} <- attrs,

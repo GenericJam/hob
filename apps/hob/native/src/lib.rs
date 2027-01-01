@@ -15,8 +15,10 @@ pub mod text;
 pub mod theme;
 pub mod transfer;
 pub mod window_codec;
+pub mod word;
 
 use theme::StyleColor;
+use word::Word;
 
 include!("generated/style.rs");
 

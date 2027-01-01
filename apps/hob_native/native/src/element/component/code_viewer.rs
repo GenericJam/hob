@@ -288,6 +288,7 @@ pub(crate) fn render(
         .role(Role::ListBox)
         .a11y_synthetic_children(super::uniform_collection::say_disabled(disabled))
         .aria_label(node.label.unwrap_or_else(|| "Code viewer".to_string()))
+        .on_scroll(crate::element::scroll::keep_wheel(&vertical_scroll))
         .children(observer)
         .track_focus(&focus_handle.tab_stop(true))
         .on_key_down(move |event, window, cx| {
