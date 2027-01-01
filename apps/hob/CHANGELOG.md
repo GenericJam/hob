@@ -13,8 +13,8 @@
 - `dark:` before a class has it count only while the app is drawn dark: `dark:bg-slate-900`, `dark:hidden`,
   `dark:hover:bg-slate-800`. It takes every class but `group`. In a tree without it nothing is slower. `Hob.Test` and
   the inspector show the tree of the mode that is drawn. (#109)
-- In development the log names a background like `bg-white` on which a text without a colour can't be read
-  once the system is dark, or light. (#109)
+- In development the log names a background like `bg-white` on which a text without a colour, or a control, can't be
+  read once the system is dark, or light. (#109)
 - `Hob.Test` has `system_appearance/2` and `appearance/1`, and `tree/1` and the inspector say what a named
   colour is now. (#109)
 - `shortcuts/1`: a window's shortcuts described from its assigns. Each sends a click with its

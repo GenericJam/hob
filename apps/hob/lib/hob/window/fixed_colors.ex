@@ -5,9 +5,11 @@ defmodule Hob.Window.FixedColors do
   `bg-white` stays white. A text without a colour has that of the theme, which turns light in the dark.
   In development a window that follows the system says so, by the class.
 
-  Only what is sure is told: a text, on a background with a colour of its own that covers what is
-  behind it, with no text colour on the text or on anything around it, and a contrast below 3 to 1 in one of
-  the modes, by the default theme. Components are left out, for they draw surfaces of their own.
+  A control, such as a checkbox, has the theme's colour for its text in any case.
+
+  Only what is sure is told: a text, or the label of a control, on a background with a colour of its own
+  that covers what is behind it, and a contrast below 3 to 1 in one of the modes, by the default theme. A
+  text with a colour on it or around it is the author's, and what is hidden nobody reads.
   """
 
   alias Hob.Tailwind.Palette
@@ -17,42 +19,58 @@ defmodule Hob.Window.FixedColors do
   @covers 0x80
   @least_contrast 3.0
 
+  # Their text is the theme's, and stands on what is behind them.
+  @controls [:ui_checkbox, :ui_radio_group]
+  @plain_buttons [nil, "ghost"]
+
   @doc "The classes of the backgrounds in an encoded tree that are at fault, each with its sentence."
   @spec problems(term()) :: %{(class :: String.t()) => String.t()}
   def problems(tree) do
+    # Of a text and a control on one background the control comes later, and is told.
     for mode <- [:dark, :light],
-        color <- tree |> Theme.tree_in(mode) |> backgrounds(nil, MapSet.new()),
+        {what, color} <- tree |> Theme.tree_in(mode) |> found(),
         contrast(rgb(color), text(mode)) < @least_contrast,
         into: %{} do
       class = class(color)
-      {class, sentence(class, mode)}
+      {class, sentence(what, class, mode)}
     end
   end
 
-  # `behind` is the fixed background around an element, or nil if there is none or its text has a
-  # colour.
-  defp backgrounds(%{type: type, attrs: attrs, children: children}, behind, found) do
-    behind = behind(type, attrs[:style] || [], behind)
+  defp found(tree),
+    do: tree |> find({nil, false}, MapSet.new()) |> Enum.sort_by(&elem(&1, 0), :desc)
 
-    if behind == :colored,
-      do: found,
-      else: Enum.reduce(children, found, &backgrounds(&1, behind, &2))
-  end
+  # Around an element: the fixed background, or nil, and whether its text has a colour.
+  defp find(%{type: type, attrs: attrs, children: children}, {behind, colored?}, found) do
+    style = attrs[:style] || []
+    behind = fixed(style[:background], behind)
 
-  defp backgrounds(text, behind, found) when is_binary(text) and behind != nil do
-    if String.trim(text) == "", do: found, else: MapSet.put(found, behind)
-  end
-
-  defp backgrounds(_other, _behind, found), do: found
-
-  # The text inside inherits a colour, so nothing in there is of interest.
-  defp behind(type, style, behind) do
     cond do
-      style[:color] != nil -> :colored
-      component?(type) -> nil
-      true -> fixed(style[:background], behind)
+      hidden?(style) -> found
+      control?(type, attrs) -> put(found, :control, behind)
+      component?(type) -> find_in(children, {nil, false}, found)
+      true -> find_in(children, {behind, colored? or style[:color] != nil}, found)
     end
   end
+
+  defp find(text, {behind, false}, found) when is_binary(text),
+    do: if(String.trim(text) == "", do: found, else: put(found, :text, behind))
+
+  defp find(_other, _around, found), do: found
+
+  defp find_in(children, around, found), do: Enum.reduce(children, found, &find(&1, around, &2))
+
+  defp put(found, _what, nil), do: found
+  defp put(found, what, behind), do: MapSet.put(found, {what, behind})
+
+  defp hidden?(style) do
+    style[:display] == :none or style[:visibility] == :hidden or
+      (is_number(style[:opacity]) and style[:opacity] == 0)
+  end
+
+  defp control?(:ui_button, attrs),
+    do: attrs[:variant] in @plain_buttons and attrs[:label] not in [nil, ""]
+
+  defp control?(type, _attrs), do: type in @controls
 
   defp component?(type), do: match?("ui_" <> _name, Atom.to_string(type))
 
@@ -86,24 +104,43 @@ defmodule Hob.Window.FixedColors do
   end
 
   # The tree has the colour, not the class. Of two names for one colour it is the first.
-  defp class(color) do
-    case Enum.find(Enum.sort(Palette.colors()), fn {_name, known} -> known == color end) do
-      {name, _color} -> "bg-" <> name
-      nil -> "bg-[#" <> hex(color) <> "]"
+  defp class({:rgba, rgba} = color) do
+    percent = round(rem(rgba, 256) * 100 / 255)
+
+    case name({:rgb, rgb(color)}) do
+      nil -> "bg-[#" <> hex(rgba, 8) <> "]"
+      name -> "bg-#{name}/#{percent}"
     end
   end
 
-  defp hex({unit, value}) do
-    digits = if unit == :rgb, do: 6, else: 8
-    value |> Integer.to_string(16) |> String.downcase() |> String.pad_leading(digits, "0")
+  defp class({:rgb, rgb} = color), do: "bg-" <> (name(color) || "[#" <> hex(rgb, 6) <> "]")
+
+  defp name(color) do
+    Enum.find_value(Enum.sort(Palette.colors()), fn {name, known} -> known == color && name end)
   end
 
-  defp sentence(class, mode) do
-    {text, beside} =
-      if mode == :dark, do: {"light", "text-slate-900"}, else: {"dark", "text-slate-50"}
+  defp hex(value, digits),
+    do: value |> Integer.to_string(16) |> String.downcase() |> String.pad_leading(digits, "0")
 
-    "#{class} stays as it is, but a text on it has no colour, so it turns #{text} with a #{mode} " <>
-      "system and can't be read. Write bg-background, or give the text a colour too " <>
-      "(#{class} #{beside}), or another background to the dark (bg-white dark:bg-slate-900), or keep the app as it is with appearance: :light or :dark of Hob.Windows"
+  defp sentence(what, class, mode) do
+    turns = if mode == :dark, do: "light", else: "dark"
+
+    {has, otherwise} =
+      case what do
+        :text ->
+          beside = if mode == :dark, do: "text-slate-900", else: "text-slate-50"
+          {"a text on it has no colour", "give the text a colour too (#{class} #{beside}), or "}
+
+        :control ->
+          {"a control on it has the theme's text", ""}
+      end
+
+    for_the_dark =
+      if mode == :dark, do: "#{class} dark:bg-slate-900", else: "bg-white dark:#{class}"
+
+    "#{class} stays as it is, but #{has}, so that turns #{turns} with a #{mode} system and can't be " <>
+      "read. Write bg-card or bg-background, or one for each mode (#{for_the_dark}), or " <>
+      "#{otherwise}fix the app's appearance (:light or " <>
+      ":dark, Hob.Windows). A window that picks its classes by the appearance can ignore this"
   end
 end

@@ -83,10 +83,16 @@ impl ThumbRing {
             cx,
         );
 
+        let opacity = if focused {
+            crate::styled::FOCUS_RING_OPACITY
+        } else {
+            THUMB_RING_OPACITY
+        };
         Self {
             interaction,
             width: THUMB_RING_WIDTH * progress,
-            color: color.alpha(THUMB_RING_OPACITY * progress),
+            // HOB PATCH: the focus is seen as well as on the other controls.
+            color: color.alpha(opacity * progress),
         }
     }
 

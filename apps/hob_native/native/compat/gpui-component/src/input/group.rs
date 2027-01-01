@@ -331,7 +331,11 @@ impl GroupAppearance {
                 ),
             )
         } else if focused && !disabled {
-            (theme.ring, Some(theme.ring.opacity(0.5)))
+            // HOB PATCH: as the ring of the other controls.
+            (
+                theme.ring,
+                Some(theme.ring.opacity(crate::styled::FOCUS_RING_OPACITY)),
+            )
         } else {
             (theme.input, None)
         };

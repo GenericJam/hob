@@ -421,8 +421,11 @@ edges of `UI.edge_fade`. What stays:
 - pictures, icons among them, and what a surface or a stream draws;
 - colours given as numbers: the runs of rich text and text surfaces, and what `UI.paint` paints.
 
-So give `bg-white` a text colour too (`bg-white text-slate-900`), or write `bg-background`: a text
-without a colour turns light in the dark. `bg-white dark:bg-slate-900` works too. In development the log names the class where that happens.
+So write `bg-card` or `bg-background`, or a class for each mode (`bg-white dark:bg-slate-900`), not `bg-white`
+alone: on white a text without a colour turns light in the dark, and so does the label of a checkbox or a plain
+button, whatever colour the text around it has. For an app that is to stay light there is `appearance: :light`.
+A text colour beside it (`bg-white text-slate-900`) is enough only where no control stands on it. In
+development the log names the class at fault.
 
 In a test the system is light, and `Hob.Test.system_appearance/2` turns it.
 

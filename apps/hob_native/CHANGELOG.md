@@ -17,8 +17,11 @@
 
 ### Fixed
 
-- The ring around what has the focus can be seen on white: the keyboard's had a contrast of 2.5 to 1, and so
-  had that of a field. Both are darker in the light theme, and the keyboard's is another blue in the dark.
+- On Linux a change between light and dark isn't lost that comes while the desktop still answers the app's first
+  questions. (GenericJam/hob#109)
+- The ring around what has the focus has a contrast of 3 to 1 or more in both modes. Around a checkbox, a
+  button or a slider it had under 2 to 1, and the keyboard's blue one 2.5 to 1 on white. Both are darker in the
+  light theme, the first isn't half clear any more, and the keyboard's is another blue in the dark.
   Marked rich text has the theme's `selection`, and what hangs at the pointer while you drag an item its
   `primary`. An app of `Hob.View` looks a little different too. (GenericJam/hob#109)
 - A `Hob.Window` with a control on a host without controls names the control and the setting.
