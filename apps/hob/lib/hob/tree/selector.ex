@@ -135,7 +135,9 @@ defmodule Hob.Tree.Selector do
   # order, so from the end each element comes right after what is in it.
   defp innermost(entries, matches?) do
     {found, _depths} =
-      List.foldr(entries, {[], MapSet.new()}, fn %{depth: depth} = entry, {found, around} ->
+      entries
+      |> Enum.reverse()
+      |> Enum.reduce({[], MapSet.new()}, fn %{depth: depth} = entry, {found, around} ->
         inside? = MapSet.member?(around, depth)
         around = MapSet.delete(around, depth)
 

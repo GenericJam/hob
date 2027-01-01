@@ -51,7 +51,9 @@ defmodule Hob.Tree do
   # To the last of these. What comes before it and is less deep than all between them is around it.
   defp path(entries) do
     {path, _depth} =
-      List.foldr(entries, {[], :infinity}, fn
+      entries
+      |> Enum.reverse()
+      |> Enum.reduce({[], :infinity}, fn
         %{depth: depth, node: node}, {path, below} when depth < below -> {[node | path], depth}
         _beside, found -> found
       end)
