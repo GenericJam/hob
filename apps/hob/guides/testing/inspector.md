@@ -210,8 +210,8 @@ marked text or a cancel with nothing marked fails with `nothing_composed`.
 
 A `<scroll>` in `find` and layouts has `scroll`: its `offset` (how far its content is
 scrolled) and `max` (how far it can be), `[x, y]` in window points, and while its
-scrollbar is drawn the scrollbar's `thumb`, `[x, y, width, height]`. Drive it as a
-person does, the same on every platform and headless:
+scrollbar is drawn the scrollbar's `thumb`, `[x, y, width, height]`, and `thumb_x` for the one at the
+bottom. Drive it as a person does, the same on every platform and headless:
 
 ```sh
 mix hob.inspect scroll list 120          # the wheel: 120 points down

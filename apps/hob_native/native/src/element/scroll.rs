@@ -47,6 +47,60 @@ impl Scrollbar {
     }
 }
 
+/// The scrollbars of a container this frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Bars {
+    pub(crate) right: Scrollbar,
+    pub(crate) bottom: Scrollbar,
+}
+
+impl Bars {
+    pub(crate) const NONE: Self = Self {
+        right: Scrollbar::Hidden,
+        bottom: Scrollbar::Hidden,
+    };
+
+    /// The part of `view` that the gutters leave to the content.
+    fn inner(self, mut view: gpui::Bounds<gpui::Pixels>) -> gpui::Bounds<gpui::Pixels> {
+        let left =
+            |size: gpui::Pixels, bar: Scrollbar| (size - gpui::px(bar.gutter())).max(gpui::px(0.0));
+        view.size.width = left(view.size.width, self.right);
+        view.size.height = left(view.size.height, self.bottom);
+        view
+    }
+
+    /// The track and the thumb of the one along `axis`, `upright`, in `view`.
+    pub(crate) fn drawn(
+        self,
+        axis: gpui::Axis,
+        handle: &gpui::ScrollHandle,
+        view: gpui::Bounds<gpui::Pixels>,
+        ui_scale: f32,
+    ) -> Option<(gpui::Bounds<gpui::Pixels>, gpui::Bounds<gpui::Pixels>)> {
+        let (bar, other) = match axis {
+            gpui::Axis::Vertical => (self.right, self.bottom),
+            gpui::Axis::Horizontal => (self.bottom, self.right),
+        };
+        // Neither is in the corner.
+        let corner = match other {
+            Scrollbar::Over if position_along(handle, axis.invert()).1 > 0.0 => {
+                (THUMB_WIDTH + OVER_SIDE) * ui_scale
+            }
+            other => other.gutter(),
+        };
+        let mut view = upright(axis, view);
+        view.size.height = (view.size.height - gpui::px(corner)).max(gpui::px(0.0));
+        let (offset, max) = position_along(handle, axis);
+        thumb(view, offset, max, bar, ui_scale)
+    }
+}
+
+impl Default for Bars {
+    fn default() -> Self {
+        Self::NONE
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct ScrollState {
     pub(crate) handle: gpui::ScrollHandle,
@@ -57,6 +111,9 @@ pub(crate) struct ScrollState {
     report: Report,
     /// Of the scrollbar along each `gpui::Axis`.
     bars: [BarState; 2],
+    /// Those of the frame being drawn.
+    pub(crate) shown: Bars,
+    pub(crate) scroll_x: bool,
     /// Whether the last frame made it a Tab stop (`KeyboardStop`).
     tab_stop: bool,
     focus: Option<gpui::FocusHandle>,
@@ -390,12 +447,18 @@ pub(crate) fn revealer(state: SharedScroll, id: String) -> gpui::AnyElement {
             if state.reveal.as_deref() != Some(id.as_str()) {
                 return;
             }
-            let view = state.handle.bounds();
+            let view = state.shown.inner(state.handle.bounds());
             let mut offset = state.handle.offset();
             if target.size.height > view.size.height || target.top() < view.top() {
                 offset.y += view.top() - target.top();
             } else if target.bottom() > view.bottom() {
                 offset.y -= target.bottom() - view.bottom();
+            }
+            if !state.scroll_x {
+            } else if target.size.width > view.size.width || target.left() < view.left() {
+                offset.x += view.left() - target.left();
+            } else if target.right() > view.right() {
+                offset.x -= target.right() - view.right();
             }
             if offset != state.handle.offset() {
                 state.handle.set_offset(offset);
@@ -546,12 +609,10 @@ pub(crate) struct Overlay {
     pub(crate) state: SharedScroll,
     /// `Vertical` for the scrollbar at the right.
     pub(crate) axis: gpui::Axis,
-    /// The other scrollbar, which has the corner.
-    pub(crate) other: Scrollbar,
+    pub(crate) bars: Bars,
     /// What scrolls sideways on its own around the content (`view`).
     pub(crate) columns: Option<gpui::ScrollHandle>,
     pub(crate) event: Option<String>,
-    pub(crate) scrollbar: Scrollbar,
     /// What a scrollbar over the content covers.
     pub(crate) content: Option<Content>,
     pub(crate) runtime: SharedRuntime,
@@ -559,7 +620,10 @@ pub(crate) struct Overlay {
 }
 
 /// A scrollbar at the bottom is reckoned as one at the right, with x and y exchanged.
-fn upright(axis: gpui::Axis, bounds: gpui::Bounds<gpui::Pixels>) -> gpui::Bounds<gpui::Pixels> {
+pub(crate) fn upright(
+    axis: gpui::Axis,
+    bounds: gpui::Bounds<gpui::Pixels>,
+) -> gpui::Bounds<gpui::Pixels> {
     match axis {
         gpui::Axis::Vertical => bounds,
         gpui::Axis::Horizontal => gpui::Bounds::new(
@@ -632,10 +696,12 @@ pub(crate) fn collection_scrollbar(
     overlay(Overlay {
         state,
         axis: gpui::Axis::Vertical,
-        other: Scrollbar::Hidden,
+        bars: Bars {
+            right: Scrollbar::Over,
+            ..Bars::NONE
+        },
         columns,
         event: None,
-        scrollbar: Scrollbar::Over,
         content: Some(content),
         runtime: context.runtime.clone(),
         window_id: context.window_id,
@@ -648,15 +714,18 @@ pub(crate) fn overlay(overlay: Overlay) -> gpui::AnyElement {
     let Overlay {
         state,
         axis,
-        other,
+        bars,
         columns,
         event,
-        scrollbar,
         content,
         runtime,
         window_id,
     } = overlay;
     let paint_state = state.clone();
+    let scrollbar = match axis {
+        gpui::Axis::Vertical => bars.right,
+        gpui::Axis::Horizontal => bars.bottom,
+    };
     gpui::canvas(
         move |_bounds, window, cx| {
             let ui_scale = runtime.ui_scale();
@@ -672,6 +741,7 @@ pub(crate) fn overlay(overlay: Overlay) -> gpui::AnyElement {
             };
             if let Some(event) = &event {
                 let points = |value: f32| f64::from(value / ui_scale);
+                let view = bars.inner(view);
                 let geometry = ScrollGeometry {
                     offset_y: points(offset),
                     max_offset_y: points(max),
@@ -683,20 +753,18 @@ pub(crate) fn overlay(overlay: Overlay) -> gpui::AnyElement {
             // Overflow began or ended: lay the gutter out again.
             if let Scrollbar::Gutter(width) = scrollbar {
                 if (width > 0.0) != (max > 0.0) {
+                    if axis == gpui::Axis::Horizontal {
+                        // What was scrolled to its end is so with less room too.
+                        let handle = &state.borrow().handle;
+                        let (offset, max) = position(handle);
+                        if max > 0.0 && offset >= max {
+                            handle.scroll_to_bottom();
+                        }
+                    }
                     redraw_after_frame(window, cx);
                 }
             }
-            let mut view = upright(axis, view);
-            let corner = match other {
-                Scrollbar::Over
-                    if position_along(&state.borrow().handle, axis.invert()).1 > 0.0 =>
-                {
-                    (THUMB_WIDTH + OVER_SIDE) * ui_scale
-                }
-                other => other.gutter(),
-            };
-            view.size.height = (view.size.height - gpui::px(corner)).max(gpui::px(0.0));
-            let (track, thumb) = thumb(view, offset, max, scrollbar, ui_scale)?;
+            let (track, thumb) = bars.drawn(axis, &state.borrow().handle, view, ui_scale)?;
             let over = scrollbar == Scrollbar::Over;
             // The pointer on a strip over the content is on nothing in the content, but
             // still on the container and what is around it.

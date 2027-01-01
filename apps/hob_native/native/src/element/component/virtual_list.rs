@@ -167,10 +167,13 @@ pub(crate) fn render(
         "ui_virtual_list",
         crate::inspect::InspectScroll::Handle {
             handle: scroll_handle.0.borrow().base_handle.clone(),
-            scrollbar: if always_scrollbar {
-                crate::element::scroll::Scrollbar::Over
-            } else {
-                crate::element::scroll::Scrollbar::Hidden
+            bars: crate::element::scroll::Bars {
+                right: if always_scrollbar {
+                    crate::element::scroll::Scrollbar::Over
+                } else {
+                    crate::element::scroll::Scrollbar::Hidden
+                },
+                ..crate::element::scroll::Bars::NONE
             },
         },
         Some(focus_handle.clone()),

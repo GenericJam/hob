@@ -13,13 +13,23 @@ defmodule Hob.Test.Native.SidewaysScrollbarTest do
 
     def render(assigns) do
       ~HOB"""
-      <scroll class={["flex w-[200px] h-[100px]", @class]} scrollbar={@bar}>{content(assigns)}</scroll>
+      <scroll
+        class={["flex w-[200px] h-[100px]", @class]}
+        scrollbar={@bar}
+        scroll_request={@request}
+        scroll_to={@to}
+        phx-scroll="scrolled"
+      >
+        {content(assigns)}
+      </scroll>
       """
     end
 
     defp content(assigns),
       do:
-        ~HOB|<div id="content" class={["shrink-0 w-[#{@width}px]", @height && "h-[#{@height}px]"]} />|
+        ~HOB|<div id="content" class={["relative shrink-0 w-[#{@width}px]", @height && "h-[#{@height}px]"]}>
+      <div id="far" class="absolute left-[300px] top-[200px] w-[20px] h-[20px]" />
+    </div>|
   end
 
   test "it is there while the content is wider, and takes room then", %{ui: ui} do
@@ -78,14 +88,57 @@ defmodule Hob.Test.Native.SidewaysScrollbarTest do
     assert {_x, -180.0} = at(ui)
   end
 
+  test "the app hears of the room that the bar at the bottom leaves", %{ui: ui} do
+    show(ui, class: "overflow-auto", bar: true, width: 390, height: 280)
+    drag(ui, {195, 10}, {195, 400})
+    # Reports are held back a moment.
+    advance(ui, 1_000)
+
+    assert %{viewport_height: 90.0, content_height: 280.0, max_offset_y: 190.0, offset_y: 190.0} =
+             last_scrolled(ui)
+  end
+
+  test "scrolled to an element it shows all of it, beside both bars", %{ui: ui} do
+    both = [class: "overflow-auto", bar: true, width: 390, height: 280]
+    show(ui, both)
+    show(ui, both ++ [request: 1, to: "far"])
+    settle(ui)
+    assert %{x: 170.0, y: 70.0} = bounds(ui, "far")
+  end
+
+  test "what shows its end still does when the bar at the bottom comes", %{ui: ui} do
+    down = [class: "overflow-auto", bar: true, height: 280]
+    show(ui, down ++ [width: 100])
+    show(ui, down ++ [width: 100, request: 1, to: "bottom"])
+    assert {_x, -180.0} = at(ui)
+    show(ui, down ++ [width: 390, request: 1, to: "bottom"])
+    assert {_x, -190.0} = at(ui)
+  end
+
   test "it can be left out", %{ui: ui} do
     show(ui, class: "overflow-x-auto", bar: false, width: 390)
     assert %{height: 100.0} = bounds(ui, "content")
   end
 
   defp show(ui, assigns) do
-    render(ui, Board, Keyword.merge([class: "overflow-x-auto", bar: nil, height: nil], assigns))
+    render(
+      ui,
+      Board,
+      Keyword.merge(
+        [class: "overflow-x-auto", bar: nil, height: nil, request: 0, to: nil],
+        assigns
+      )
+    )
+
     settle(ui)
+  end
+
+  defp last_scrolled(ui, last \\ nil) do
+    receive do
+      {:hob, ^ui, {:event, %{type: :scroll, value: value}}} -> last_scrolled(ui, value)
+    after
+      300 -> last
+    end
   end
 
   defp press_at(ui, point) do
