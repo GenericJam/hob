@@ -163,7 +163,7 @@ fn mean(four: [[u8; 4]; 4]) -> [u8; 4] {
 pub(crate) fn element(
     picture: Arc<Picture>,
     (width, height): (Option<gpui::DefiniteLength>, Option<gpui::DefiniteLength>),
-    radius: Option<f32>,
+    corners: gpui::Corners<gpui::Pixels>,
     ui_scale: f32,
 ) -> gpui::AnyElement {
     use gpui::{px, IntoElement, Styled};
@@ -179,13 +179,11 @@ pub(crate) fn element(
                 f32::from(place.size.width) * scale,
                 f32::from(place.size.height) * scale,
             ));
-            let radius = px(radius.unwrap_or_default());
             match sizes[0].single() {
                 Some(image) => {
-                    let corners = gpui::Corners::all(radius);
                     let _ = window.paint_image(bounds, place, corners, image.clone(), 0, false);
                 }
-                None => picture_tiles::paint(larger, sizes, place, radius, window),
+                None => picture_tiles::paint(larger, sizes, place, corners, window),
             }
         },
     );

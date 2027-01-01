@@ -95,6 +95,27 @@ defmodule Hob.Template.ClassesTest do
            """) =~ "no class nope"
   end
 
+  test "a class that makes an element scroll is refused where it does nothing" do
+    for {template, said} <- [
+          {~S|<text class="overflow-y-auto">a</text>|,
+           "overflow-y-auto does nothing on a <text>"},
+          {~S|<Hob.UI.virtual_list id="a" label="A" class="overflow-auto" />|,
+           "does nothing on a <Hob.UI.virtual_list>: it scrolls by itself"},
+          {~S|<Hob.UI.sidebar id="a" class={["p-2", "overflow-y-auto"]} />|,
+           ~s(put what is in it into a <div class="overflow-y-auto">)},
+          {~S|<Hob.UI.Overlay.dialog id="a" title="A"><:content class="overflow-y-auto">a</:content></Hob.UI.Overlay.dialog>|,
+           ~s(a <:content>: put what is in it into a <div class="overflow-y-auto">)}
+        ],
+        do: assert(warnings(template) =~ said)
+
+    for template <- [
+          ~S|<div class="overflow-y-auto" />|,
+          ~S|<list class="overflow-auto" />|,
+          ~S|<Hob.UI.field label="A" class="overflow-y-auto"><div /></Hob.UI.field>|
+        ],
+        do: assert(warnings(template) == "", template)
+  end
+
   test "config :hob, :unknown_classes has the last word" do
     policy(:keep)
     assert warnings(~S|<div class="nope" />|) == ""

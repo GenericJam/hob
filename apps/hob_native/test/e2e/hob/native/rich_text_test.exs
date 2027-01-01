@@ -40,7 +40,7 @@ defmodule Hob.Native.RichTextE2ETest do
           text={"Hello world\nOpen details"}
           runs={runs}
           phx-link="link-opened"
-          class="w-[420px] text-lg text-slate-300"
+          class="w-[420px] text-lg leading-7 text-slate-300"
         />
         <UI.input
           id="clipboard-probe"
