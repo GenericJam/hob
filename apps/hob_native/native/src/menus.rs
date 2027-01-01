@@ -296,7 +296,10 @@ fn popup_item(item: &Item, owner: &Owner) -> PopupMenuItem {
     let mut shown = with_letter(PopupMenuItem::new(item.label.clone()), &item.letter)
         .checked(item.checked)
         .disabled(item.disabled);
-    shown = with_icon(shown, item.drawing.as_deref());
+    // An icon would hide the tick, which has the same place.
+    if !item.checked {
+        shown = with_icon(shown, item.drawing.as_deref());
+    }
     if let Some(key) = keystroke(item) {
         shown = shown.shows_key(key);
     }

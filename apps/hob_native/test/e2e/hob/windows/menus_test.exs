@@ -275,6 +275,18 @@ defmodule Hob.Windows.MenusE2ETest do
     end
   end
 
+  @tag x11()
+  test "a checked item shows its tick, and no icon that hides it", %{windows: windows} do
+    shown = fn opts ->
+      file_menu(windows, [{"File", [item("Save Automatically", :auto, opts)]}])
+    end
+
+    ticked = shown.(checked: true)
+
+    assert shown.(checked: true, icon: "save") == ticked
+    assert shown.([]) != ticked
+  end
+
   # The pixels of the window with its first menu open.
   defp file_menu(windows, menus) do
     {id, _pid} = open_editor(windows, menus)
