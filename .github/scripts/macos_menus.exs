@@ -4,7 +4,7 @@
 defmodule MacMenus.Notes do
   use Hob.Window, title: "Notes", size: {520, 300}
 
-  import Hob.Menu, only: [item: 3, separator: 0, submenu: 2, item: 2]
+  import Hob.Menu, only: [item: 2, item: 3, separator: 0, submenu: 2, submenu: 3]
   import Hob.UI
 
   @impl true
