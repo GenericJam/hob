@@ -35,52 +35,6 @@ defmodule Hob.Codegen.Native.Decoder do
     end
   end
 
-  @spec color_value(term()) :: R.option(R.u32())
-  defrust color_value(term) do
-    case decode_as(term, {term(), term()}) do
-      {:ok, {unit, value}} -> decode_color_value(unit, value)
-      {:error, _reason} -> color_vector_value(term)
-    end
-  end
-
-  @spec decode_color_value(term(), term()) :: R.option(R.u32())
-  defrustp decode_color_value(unit, value) do
-    case decode_as(value, R.u32()) do
-      {:ok, color} ->
-        if atom_eq(unit, "rgb") do
-          if color <= 0xFFFFFF do
-            some(color * 256 + 255)
-          else
-            nil
-          end
-        else
-          if atom_eq(unit, "rgba") do
-            some(color)
-          else
-            nil
-          end
-        end
-
-      {:error, _reason} ->
-        nil
-    end
-  end
-
-  @spec color_vector_value(term()) :: R.option(R.u32())
-  defrustp color_vector_value(term) do
-    case decode_as(term, R.vec(term())) do
-      {:ok, values} ->
-        if values.len() == 2 do
-          decode_color_value(index(values, 0), index(values, 1))
-        else
-          nil
-        end
-
-      {:error, _reason} ->
-        nil
-    end
-  end
-
   # A `px` length is read in window points at the display's UI scale (`template_points`),
   # so every template length, from sizes and spacing to font sizes, grows with it.
   @spec px_value(term()) :: R.option(R.f32())

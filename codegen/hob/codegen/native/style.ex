@@ -14,6 +14,7 @@ defmodule Hob.Codegen.Native.Style do
   defrustmod(GPUI, as: :gpui)
   defrustmod(StyleAttrs, as: :StyleAttrs)
   defrustmod(StateStyles, as: :StateStyles)
+  defrustmod(StyleColor, as: :StyleColor)
 
   Definitions.define_style_data()
 

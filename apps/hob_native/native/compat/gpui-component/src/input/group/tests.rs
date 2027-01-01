@@ -11,7 +11,7 @@ fn validation_takes_precedence_over_focus_and_remains_visible_when_disabled() {
         };
         let focused = GroupAppearance::new(&theme, true, false, false);
         assert_eq!(focused.border, theme.ring);
-        assert_eq!(focused.ring, Some(theme.ring.opacity(0.5)));
+        assert_eq!(focused.ring, Some(theme.ring.opacity(crate::styled::FOCUS_RING_OPACITY)));
 
         let disabled = GroupAppearance::new(&theme, true, true, false);
         assert_eq!(disabled.border, theme.input.opacity(0.5));

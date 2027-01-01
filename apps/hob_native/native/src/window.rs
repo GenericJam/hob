@@ -602,6 +602,9 @@ pub(crate) struct ElixirRoot {
     /// place it was told last.
     told: Option<u64>,
     told_place: Option<crate::window_place::Place>,
+    /// The mode its process was last told of.
+    told_dark: Option<bool>,
+    theme_subscription: Option<gpui::Subscription>,
     /// The window opens where it was before and isn't there yet: where it is now is nothing to
     /// tell.
     on_its_way: bool,
@@ -651,6 +654,8 @@ impl ElixirRoot {
             reported_state: None,
             told: None,
             told_place: None,
+            told_dark: None,
+            theme_subscription: None,
             on_its_way,
             observe_commands: true,
             #[cfg(feature = "components")]
@@ -769,10 +774,7 @@ impl ElixirRoot {
             return;
         }
         let window_id = self.window_id;
-        let dark = matches!(
-            window.appearance(),
-            gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
-        );
+        let dark = crate::app_theme::is_dark(cx);
         // Refused while the window waits for its next process.
         if push_event(
             &self.runtime,
@@ -782,6 +784,7 @@ impl ElixirRoot {
         {
             return;
         }
+        self.told_dark = Some(dark);
         let state = crate::window_state::state(window, cx);
         let opens_at = self.window_state.opens_at.as_ref();
         let place = match opens_at.filter(|_| self.told.is_none()) {
@@ -883,31 +886,57 @@ impl ElixirRoot {
         ));
     }
 
-    /// Reports the operating system's light/dark appearance once and then on every change.
+    /// Has the app follow the system (`crate::app_theme`). A `Hob.View` that asked for it is told of
+    /// the system's appearance once and then of every change; the process of a window of its own
+    /// hears what the app shows instead.
     fn observe_window_appearance(
         &mut self,
         window: &mut gpui::Window,
         cx: &mut gpui::Context<Self>,
     ) {
-        if !self.appearance_window || self.appearance_subscription.is_some() {
+        if self.appearance_subscription.is_some() || self.is_dialog() {
             return;
         }
 
         let runtime = self.runtime.clone();
         let window_id = self.window_id;
         let report = move |window: &gpui::Window| {
-            let dark = matches!(
-                window.appearance(),
-                gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
-            );
+            let dark = crate::app_theme::system_is_dark(window.appearance());
             let _ = push_event(&runtime, NativeEvent::WindowAppearance { dark, window_id });
         };
-        // A window with a process is told once it has something on the screen (`tell_new_process`).
-        if self.runtime.own_window.is_none() {
+        let own_window = self.runtime.own_window.is_some();
+        let reports = self.appearance_window && !own_window;
+        if reports {
             report(window);
         }
-        self.appearance_subscription =
-            Some(cx.observe_window_appearance(window, move |_root, window, _cx| report(window)));
+        self.appearance_subscription = Some(cx.observe_window_appearance(
+            window,
+            move |_root, window, cx| {
+                // Its colours were met with no error before.
+                let _ = crate::app_theme::bring_up_to_date(cx);
+                if reports {
+                    report(window);
+                }
+            },
+        ));
+        if own_window {
+            self.theme_subscription =
+                Some(cx.observe_global::<crate::app_theme::Mode>(|root, cx| root.tell_mode(cx)));
+        }
+    }
+
+    /// A new process is told with the rest (`tell_new_process`).
+    fn tell_mode(&mut self, cx: &gpui::App) {
+        let dark = crate::app_theme::is_dark(cx);
+        if self.told != Some(self.window_state.owner()) || self.told_dark == Some(dark) {
+            return;
+        }
+        self.told_dark = Some(dark);
+        let window_id = self.window_id;
+        let _ = push_event(
+            &self.runtime,
+            NativeEvent::WindowAppearance { dark, window_id },
+        );
     }
 
     pub(crate) fn editable_input_focused(&self, window: &gpui::Window, cx: &gpui::App) -> bool {
@@ -1325,6 +1354,23 @@ impl gpui::Render for ElixirRoot {
             None => element,
         };
 
+        // With the component library its root does this.
+        #[cfg(not(feature = "components"))]
+        let element = if self.runtime.own_window.is_some() {
+            use gpui::{IntoElement, ParentElement, Styled};
+            use hob_core::theme::{Palette, ThemeColor};
+
+            let palette = Palette::installed();
+            gpui::div()
+                .size_full()
+                .bg(gpui::rgba(palette.get(ThemeColor::Background)))
+                .text_color(gpui::rgba(palette.get(ThemeColor::Foreground)))
+                .child(element)
+                .into_any_element()
+        } else {
+            element
+        };
+
         #[cfg(feature = "components")]
         if let (Some(focus), Some(key_handler)) =
             (self.dialog_focus.clone(), self.dialog_key_handler.clone())
@@ -1698,13 +1744,6 @@ fn await_generation(
 }
 
 #[cfg(feature = "real-gpui")]
-#[derive(Clone, Copy)]
-pub(crate) enum NativeThemeMode {
-    Light,
-    Dark,
-}
-
-#[cfg(feature = "real-gpui")]
 pub(crate) enum WindowCommand {
     Open {
         runtime_id: u64,
@@ -1795,10 +1834,12 @@ pub(crate) enum WindowCommand {
         reply: WindowCommandReply,
     },
     SetTheme {
-        mode: NativeThemeMode,
-        /// The application's own colours (`crate::theme_colors`).
-        colors: Vec<(String, u32)>,
-        overlay_opacity: Option<f64>,
+        dark: bool,
+        given: crate::app_theme::Given,
+        reply: WindowCommandReply,
+    },
+    /// Somebody wants another theme (`crate::app_theme::want`).
+    FollowTheme {
         reply: WindowCommandReply,
     },
     SetFonts {
@@ -2202,6 +2243,11 @@ fn handle_window_command(
             runtime,
             reply,
         } => {
+            // Before its first frame, so that none is in the other mode.
+            if let Err(reason) = crate::app_theme::bring_up_to_date(cx) {
+                send_reply(reply, Err(reason));
+                return None;
+            }
             let key = (runtime_id, window_id);
             if let Some(window) = windows.remove(&key) {
                 let _ = close_managed_window(window, cx);
@@ -2386,14 +2432,11 @@ fn handle_window_command(
             };
             send_reply(reply, result);
         }
-        WindowCommand::SetTheme {
-            mode,
-            colors,
-            overlay_opacity,
-            reply,
-        } => {
-            let result = set_component_theme(mode, &colors, overlay_opacity, windows, cx);
-            send_reply(reply, result);
+        WindowCommand::SetTheme { dark, given, reply } => {
+            send_reply(reply, crate::app_theme::apply(dark, &given, cx));
+        }
+        WindowCommand::FollowTheme { reply } => {
+            send_reply(reply, crate::app_theme::bring_up_to_date(cx));
         }
         WindowCommand::SetFonts {
             fonts,
@@ -2940,39 +2983,6 @@ fn attach_menu_bar(view: &gpui::Entity<ElixirRoot>, cx: &mut gpui::App) {
     }
     #[cfg(not(all(feature = "components", not(target_os = "macos"))))]
     let _ = (view, cx);
-}
-
-#[cfg(feature = "components")]
-fn set_component_theme(
-    mode: NativeThemeMode,
-    colors: &[(String, u32)],
-    overlay_opacity: Option<f64>,
-    windows: &mut HashMap<WindowKey, ManagedWindow>,
-    cx: &mut gpui::App,
-) -> Result<(), String> {
-    let mode = match mode {
-        NativeThemeMode::Light => gpui_component::ThemeMode::Light,
-        NativeThemeMode::Dark => gpui_component::ThemeMode::Dark,
-    };
-    crate::theme_colors::apply(mode, colors, overlay_opacity, cx)?;
-
-    windows.values().try_for_each(|window| {
-        window
-            .handle
-            .update(cx, |_root, native_window, _cx| native_window.refresh())
-            .map_err(|error| error.to_string())
-    })
-}
-
-#[cfg(all(feature = "real-gpui", not(feature = "components")))]
-fn set_component_theme(
-    _mode: NativeThemeMode,
-    _colors: &[(String, u32)],
-    _overlay_opacity: Option<f64>,
-    _windows: &mut HashMap<WindowKey, ManagedWindow>,
-    _cx: &mut gpui::App,
-) -> Result<(), String> {
-    Err("components_disabled".to_string())
 }
 
 /// Makes `icon` the application's and every open window's. When that fails nothing has
@@ -4071,5 +4081,55 @@ mod dialog_drop_tests {
         let values = runtime.input_values.lock().unwrap();
         assert!(!values.contains_key("dialog-input"));
         assert_eq!(values.get("main-input").map(String::as_str), Some("keep"));
+    }
+}
+
+#[cfg(all(test, feature = "components"))]
+mod theme_tests {
+    use super::*;
+    use crate::app_theme::{is_dark, stop_following, want, Appearance, Given};
+    use hob_core::theme::Palette;
+
+    /// What a real window can't show: X hides a first picture in the wrong colours behind the next.
+    #[gpui::test]
+    fn the_theme_is_there_before_a_window_draws(cx: &mut gpui::TestAppContext) {
+        cx.update(gpui_component::init);
+        want(Appearance::Dark, Given::default(), Given::default());
+        let (reply, _opened) = std::sync::mpsc::sync_channel(1);
+        let open = WindowCommand::Open {
+            runtime_id: 1,
+            title: "first".into(),
+            window_id: 1,
+            width: 300.0,
+            height: 200.0,
+            min_size: None,
+            resizable: true,
+            content_chrome: false,
+            close_request: false,
+            focus: false,
+            blur: false,
+            appearance: false,
+            state_changes: false,
+            window_state: Arc::new(crate::WindowState::new(
+                crate::ElementNode::empty_root(),
+                Vec::new(),
+            )),
+            runtime: Arc::new(crate::runtime::RuntimeState::new()),
+            reply,
+        };
+        cx.update(|cx| {
+            assert!(!is_dark(cx));
+            let opening = handle_window_command(
+                open,
+                &mut Default::default(),
+                &mut None,
+                &Default::default(),
+                cx,
+            );
+            assert!(opening.is_some());
+            assert!(is_dark(cx));
+            assert_eq!(Palette::installed(), Palette::DARK);
+        });
+        stop_following();
     }
 }

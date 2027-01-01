@@ -101,7 +101,7 @@ defmodule Hob.Window do
     * `{:window, :focus}` - it got the focus.
     * `{:window, :ui_scale, scale}` - windows are drawn at another UI scale
       (`Hob.Windows.set_ui_scale/2`).
-    * `{:window, :appearance, :light}` or `:dark` - what the system is set to.
+    * `{:window, :appearance, :light}` or `:dark` - how the app is drawn (`Hob.Windows`, "Light and dark").
     * `{:window, :state, state}` - a map with `:minimized`, `:maximized`, `:fullscreen` and `:scale`.
     * `{:window, :place, placement}` - where it is, as a `Hob.WindowPlacement`. An app that only
       wants its window back where it was opens it with `:remember` (`Hob.Window.Options`).
