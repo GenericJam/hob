@@ -8,6 +8,9 @@ defmodule Hob.Native do
 
   ## Trees and events
 
+  A frame's shortcuts are in force as soon as its tree is taken. They leave a text field that has the
+  focus every key that types or edits.
+
   A tree is what `Hob.Element.to_payload/1` makes. What waits for a click or an edit has its tag in
   it (`Hob.Event.Tag`): any term, which comes back as it was. `Hob.Element.Name.given/3` does the same for the
   IDs an event brings. Every text in it is UTF-8, whatever the app
@@ -40,10 +43,11 @@ defmodule Hob.Native do
 
   With `info`:
 
-    * `{:click, tag, %{modifiers: modifiers}}` - a click on an element, or a menu item chosen
-      with the mouse, the keyboard or its shortcut. A list of the keys held is always there, and
-      `[]` is a plain click. The keys are `:primary` (Command on a Mac, Ctrl elsewhere), `:ctrl` (on
-      a Mac only), `:alt` and `:shift`.
+    * `{:click, tag, %{modifiers: modifiers}}` - a click on an element, a menu item chosen, or a
+      shortcut pressed. A list of the keys held is always there, and `[]` is a plain click. The keys
+      are `:primary` (Command on a Mac, Ctrl elsewhere), `:ctrl` (on a Mac only), `:alt` and
+      `:shift`. Those of a shortcut aren't held beside it, so a shortcut always has `[]`.
+      `repeat: true` is there too if a shortcut's key is held down and this isn't the first time.
     * `{:confirm, tag, %{}}` - Enter in a dialog, while no control in it has the focus.
     * `{:focus, tag, %{}}` and `{:blur, tag, %{}}` - a field or button got the focus, or lost it.
     * `{:range, tag, %{first: first, last: last}}` - a list needs these rows, counted from 0,
@@ -112,11 +116,33 @@ defmodule Hob.Native do
     * `{:file, tag, result}` - the file the user picked: `{:ok, %{name: name, data: data}}`,
       with the name as a binary like any path, `:cancelled` or `{:error, reason}`.
 
+  ### From a dialog for files
+
+    * `{:open_files, tag, answer}`, `{:open_folders, tag, answer}` and `{:save_file, tag, answer}` - the
+      answer to `c:ask_for_paths/4`: `{:ok, paths}`, `:cancelled` or `{:error, reason}`. Paths are
+      binaries and needn't be UTF-8. It is all that was chosen or an error, never a part without a word.
+      Every dialog gets one, unless the window closes first or another process has it by then.
+
   ### About the window
 
     * `{:window, :ui_scale, scale}` - the window is drawn at another UI scale from now on.
     * `{:window, :close_request}` - the user asked to close the window: its close button, the menu
       item Close or its shortcut, or the system's own way. The window stays until `c:close/1`.
+    * `{:window, :appearance, appearance}` - the app is drawn `:light` or `:dark`. With
+      `appearance: :system` of `Hob.Windows` that is as the system is set. What the app fixes stays, and
+      a change of the system isn't told then.
+    * `{:window, :state, state}` - whether it is minimized, maximized or fullscreen, and the scale of
+      its display, which has nothing to do with the UI scale.
+    * `{:window, :place, placement}` - where it is and how large (`Hob.WindowPlacement`): the
+      corner of its frame, the size of its contents, its display and whether it is maximized. In
+      points of the screen, and so the only lengths here that the UI scale isn't taken out of.
+      While it is, or is minimized or fullscreen, the place is the one it returns to.
+
+    * `{:window, :focus_missed, id}` - the answer to a `c:focus_element/2` for an element that isn't
+      in the window, or can't take the focus. The window's process logs it; the app isn't told.
+
+  Appearance, state and place are told to a window's process once its first frame is on the screen, to the next
+  process too, and then with each change. An older one that still waits gives way to a newer one.
 
   ## Pictures
 
@@ -149,12 +175,26 @@ defmodule Hob.Native do
 
     * **Close** (`:close_window`) is the same as the close button. The window that has the focus
       gets `{:window, :close_request}`, and decides.
-    * **Quit** (`:quit`) asks every window in turn, the same way. One that stays open, for a note
-      that isn't saved, stops it: the windows after it aren't asked. When the system shuts down it
-      asks the same way, in the time the system gives. An app that doesn't answer isn't waited for
-      for ever.
+    * **Quit** (`:quit`) is told to `Hob.Windows`, as `{:hob_quit, :user}` ("Quitting" below).
 
-  `Hob.Native.GPUI` doesn't show menus yet, so nothing sends either.
+  ## Quitting
+
+  The native side asks no window and closes none. It tells the process given to `c:follow_focus/1`,
+  which asks the windows and stops the app if they agree:
+
+    * `{:hob_quit, :user}` - the user chose Quit in a menu, or pressed its key.
+    * `{:hob_quit, :system, within_ms}` - the session ends: the user logs out, or the system shuts
+      down. `within_ms` is how long the native side can hold the system back. It differs: Windows wants
+      an answer on the window's thread within about 5 seconds, so there it is 3,000.
+
+  To the second one `c:quit_answer/1` is the reply. `:no` comes as soon as one window stays. `:yes` comes
+  when every window is closed and its process has ended, and what `:on_quit` does is done. The native
+  side may end the VM at once then, as macOS does. With `on_quit: :stop`, the default of a release,
+  no `:yes` comes: the VM ends by itself, after everything else in the app has stopped. That is the
+  yes. With no answer in time the native side stops holding the system back.
+
+  If no such process is alive, the native side keeps the message for the next one, and says yes to the
+  system when the time is over.
 
   ## The notice
 
@@ -253,14 +293,16 @@ defmodule Hob.Native do
   @type window_id :: pos_integer()
 
   @typedoc """
-  What a window shows. `menus` are the plain maps `Hob.Menu.normalize/2` makes; its docs say what
-  is in them.
+  What a window shows, and the keys it hears. `menus` are the plain maps `Hob.Menu.normalize/2`
+  makes; its docs say what is in them. `shortcuts` are the window's own, and no two have the same
+  key, nor one that a menu item has.
   """
-  @type frame :: %{tree: term(), menus: [map()]}
+  @type frame :: %{tree: term(), menus: [map()], shortcuts: [Hob.Window.Shortcuts.shortcut()]}
 
   @typedoc """
   How a window is opened; `Hob.Window.Options` says what each means. All of them are always there,
-  and checked. `nil` for `size` leaves it to the native side, and for `min_size` means none. Sizes
+  and checked. A `place` counts instead of `size`, and says where to open and whether maximized; it
+  is on one of the `c:displays/0`. `nil` for `size` leaves it to the native side, and for `min_size` means none. Sizes
   are in points before the UI scale.
   """
   @type options :: %{
@@ -268,15 +310,34 @@ defmodule Hob.Native do
           size: {pos_integer(), pos_integer()} | nil,
           min_size: {pos_integer(), pos_integer()} | nil,
           resizable: boolean(),
-          chrome: :system | :content
+          chrome: :system | :content,
+          place: Hob.WindowPlacement.t() | nil
         }
 
   @type modifier :: :primary | :ctrl | :alt | :shift
 
-  @type event :: element_event() | window_event()
+  @type event :: element_event() | paths_event() | window_event()
+
+  @type paths_kind :: :open_files | :open_folders | :save_file
+  @type paths_event ::
+          {paths_kind(), tag :: term(),
+           {:ok, [binary()]} | :cancelled | {:error, reason :: String.t()}}
+
+  @typedoc """
+  `multiple` and `button`, the text of the button, are for opening, and `name`, which the dialog
+  suggests, for saving. It starts in the folder `start`. `types` are the types of file it offers, each
+  a label and endings without the dot, and all files for `[]`. `nil` leaves it to the native side.
+  """
+  @type paths_options :: %{
+          multiple: boolean(),
+          button: String.t() | nil,
+          start: binary() | nil,
+          name: String.t() | nil,
+          types: [{label :: String.t(), endings :: [String.t(), ...]}]
+        }
 
   @type element_event ::
-          {:click, tag :: term(), %{modifiers: [modifier()]}}
+          {:click, tag :: term(), %{:modifiers => [modifier()], optional(:repeat) => true}}
           | {:confirm | :focus | :blur, tag :: term(), %{}}
           | {:change, tag :: term(), value :: term()}
           | {:submit | :search | :select | :link, tag :: term(), String.t()}
@@ -324,7 +385,21 @@ defmodule Hob.Native do
           | {:file, tag :: term(),
              {:ok, %{name: binary(), data: binary()}} | :cancelled | {:error, String.t()}}
 
-  @type window_event :: {:window, :close_request} | {:window, :ui_scale, float()}
+  @type window_event ::
+          {:window, :close_request}
+          | {:window, :ui_scale, float()}
+          | {:window, :appearance, :light | :dark}
+          | {:window, :state, window_state()}
+          | {:window, :place, Hob.WindowPlacement.t()}
+          | {:window, :focus_missed, id :: String.t()}
+
+  @typedoc "`minimized` is `nil` where the system doesn't tell, and `scale` that of the display."
+  @type window_state :: %{
+          minimized: boolean() | nil,
+          maximized: boolean(),
+          fullscreen: boolean(),
+          scale: float()
+        }
 
   @typedoc """
   An event as `c:drain/1` gives it. One that holds what was typed into a masked field is marked by the
@@ -359,6 +434,26 @@ defmodule Hob.Native do
   error, and a window that was being restarted is given up.
   """
   @callback open(window_id(), options(), frame(), notify :: pid()) :: :ok | error()
+
+  @doc """
+  The displays there are now, the primary one first, by IDs that stay the same after a restart.
+
+  It is called by the process of a window that is about to open, and like `c:open/4` it may start
+  what draws and wait for it.
+  """
+  @callback displays() :: {:ok, [Hob.WindowPlacement.display()]} | error()
+
+  @doc """
+  What the app looks like from now on: as the system, or `:light` or `:dark`, with the app's own colours
+  for each. Every open window changes at once, without a new frame from its process, and is told
+  (`{:window, :appearance, appearance}`). A window that opens later has it in its first picture.
+
+  `Hob.Windows` calls it as it starts. It doesn't start what draws.
+  """
+  @callback set_theme(:system | :light | :dark, Hob.Theme.t()) :: :ok | error()
+
+  @doc "Whether the app is drawn light or dark now. `nil` while no window has been open."
+  @callback appearance() :: :light | :dark | nil
 
   @doc """
   Keeps the window of a process that has died, for the next one to take over with `c:open/4`.
@@ -401,6 +496,15 @@ defmodule Hob.Native do
   @callback focus(window_id()) :: :ok | error()
 
   @doc """
+  Gives the element with this ID, as it stands in the tree, the focus, once the newest frame is on the screen. The window itself
+  isn't brought to the front.
+
+  `:ok` only says that it was asked. If the element isn't there by then, or can't take the focus,
+  `{:window, :focus_missed, id}` is queued. Only the window's own process calls it.
+  """
+  @callback focus_element(window_id(), id :: String.t()) :: :ok | error()
+
+  @doc """
   From now on `pid` is told which window gets the focus. Which one has it already is not told.
 
   It is a new `Hob.Windows` that calls this. Windows that an earlier one left behind without a
@@ -408,6 +512,24 @@ defmodule Hob.Native do
   `{:error, :already_followed}`, for the two would take the focus and the windows from each other.
   """
   @callback follow_focus(pid()) :: :ok | error()
+
+  @doc """
+  Shows the system's dialog to choose files or folders, or where to save one. It returns at once: the
+  dialog can be open for minutes. The answer is an event with `tag`. Several can be open.
+  """
+  @callback ask_for_paths(window_id(), paths_kind(), tag :: term(), paths_options()) ::
+              :ok | error()
+
+  @doc """
+  Has screen readers say `text`: when they have finished with `:polite`, at once with `:assertive`.
+  """
+  @callback announce(window_id(), text :: String.t(), :polite | :assertive) :: :ok | error()
+
+  @doc """
+  Answers `{:hob_quit, :system, within_ms}`: whether the app lets the session end. `:yes` can end the VM
+  before it returns. It does nothing if the system isn't waiting.
+  """
+  @callback quit_answer(:yes | :no) :: :ok
 
   @doc """
   Draws every window, now open or later, at this UI scale: a number above 0, or `:system` for the

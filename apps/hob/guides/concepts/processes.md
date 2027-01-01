@@ -86,8 +86,8 @@ one process of Erlang, and one that doesn't come back, as on a pipe or a network
 stops all the others.
 
 `use Hob.Window` takes the options of `Hob.Window.Options` as the window's own, and imports `~HOB`,
-`assign`, `update`, `assign_new`, `start_async`, `cancel_async`, `open_window`, `focus_window` and
-`close_window` from `Hob.Socket`.
+`assign`, `update`, `assign_new`, `start_async`, `cancel_async`, `focus`, `open_files`, `open_folders`,
+`save_file`, `announce`, `open_window`, `focus_window` and `close_window` from `Hob.Socket`.
 
 Start one `Hob.Windows` under your supervisor (a second one isn't started) and open windows by name:
 
@@ -100,7 +100,8 @@ Start one `Hob.Windows` under your supervisor (a second one isn't started) and o
 A name is any term, as a tag is, but no integer: that is a window's ID. The options given here win
 over those after `use Hob.Window`.
 
-`Hob.Window.Options` lists the options. A wrong one raises. Opening a name that is open focuses that window. From inside a window use
+`Hob.Window.Options` lists the options. A wrong one raises. With `remember: :note` the window opens
+where it was when it was last closed, on the displays there are. Opening a name that is open focuses that window. From inside a window use
 `Hob.Socket.open_window/5`, `focus_window/2` and `close_window/2`.
 
 [Application tests](application-tests.html) shows how to test one, without a screen, and
@@ -113,6 +114,12 @@ over those after `use Hob.Window`.
 - **Events come in batches**, handled one by one and then drawn once.
 - **A click brings the keys held**, from a menu item too. Match them if they matter:
   `handle_info({:click, :row, %{modifiers: [:shift]}}, socket)`. A plain click has `[]`.
+- **A shortcut is a click too.** `shortcuts/1` describes them from the assigns:
+  `{"primary-r", :refresh}` sends `{:click, :refresh, info}`.
+- **A window is told how it is:** `{:window, :appearance, :dark}`, `{:window, :state, state}` and
+  `{:window, :place, placement}` come when it is on the screen and with each change. Leave out the
+  clauses you don't need. Classes like `bg-background` and `text-muted-foreground` turn dark without it
+  ([Light and dark](../ui/layout-styling-and-presentation.md#light-and-dark)).
 - **To refuse an edit, change nothing.** After a `{:change, tag, value}` the tree is sent even
   if it is the same, and the field goes back to it.
 - **Windows are as large as the user wants text to be.** Someone who has set larger text for all apps
@@ -130,7 +137,18 @@ over those after `use Hob.Window`.
   compile error that shows what to write.
 - **A mistyped tag warns** in development, and does nothing in a release. A problem with the
   menus is logged once, in development too, by its place and kind.
-- **The system decides about the focus.** `focus_window` asks for it, and the window that gets it
+- **`focus(socket, "title")` puts the caret in the field with that `id`,** also in one that this very
+  change brings to the screen. It is the way in a `Hob.Window`; `focus_request` is for `Hob.Runtime`.
+- **A dialog for files answers with a message.** `open_files(socket, :import)` shows it, and
+  `{:open_files, :import, answer}` comes when the user is done: `{:ok, paths}`, `:cancelled` or
+  `{:error, reason}`. The window goes on meanwhile. `open_folders/3` and `save_file/3` work the same.
+  `types: [{"Pictures", ["png", "jpg"]}]` offers only those, which checks nothing: look at what you got.
+- **`announce(socket, "3 files copied")` has screen readers say it,** for what a user who can't see the
+  window would miss.
+- **`Hob.Windows.quit(MyApp.Windows)` asks every window,** through `handle_close/1`, and closes none
+  before all have agreed. Then the app stops. While developing it only says so in the log
+  (`:on_quit`).
+- **The system decides which window has the focus.** `focus_window` asks for it, and the window that gets it
   is sent `{:window, :focus}`.
 - **Slow work belongs in `start_async/3`.** A slow handler delays no other window, but its own
   window doesn't answer until it is done.

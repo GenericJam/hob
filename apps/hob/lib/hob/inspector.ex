@@ -2681,18 +2681,64 @@ defmodule Hob.Inspector do
   @doc """
   The application menus (`set_menus`): each `name` and its `items` (`label`, `command`,
   `shortcut`). Needs inspection on (`HOB_INSPECT=1`).
+
+  Each window of a `Hob.Windows` has its own: `window:` says which. Its items also have `checked` and
+  `disabled`, a menu in a menu has `items`, and `command` is the tag as code.
   """
   @spec menus(GenServer.server(), keyword()) :: [map()]
-  def menus(runtime, _opts \\ []), do: native_ui!(runtime, :describe).menus
+  def menus(runtime, opts \\ []) do
+    if own_menus?(runtime),
+      do: native_ui!(runtime, {:menus, window_id(runtime, opts)}).menus,
+      else: native_ui!(runtime, :describe).menus
+  end
+
+  # Whether the app has a `Hob.Windows`.
+  defp own_menus?(runtime), do: match?(%{revisions: _by_window}, Runtime.info(runtime))
 
   @doc """
   Chooses a menu item by its path, `["File", "Save"]` (menu name, then item label,
   case-insensitive): its command reaches the window as choosing it from the menu bar
   does. Needs inspection on.
+
+  In a `Hob.Windows` the path may go into a menu in a menu, `["File", "Export", "PDF"]`. An item that
+  the system or the field with the focus does, as Copy, isn't chosen this way: press its shortcut.
   """
   @spec menu(GenServer.server(), [String.t()], keyword()) :: map()
-  def menu(runtime, [menu_name, label], opts \\ []) do
+  def menu(runtime, [_menu, _item | _deeper] = path, opts \\ []) do
     window_id = window_id(runtime, opts)
+
+    if own_menus?(runtime),
+      do: window_menu(runtime, window_id, path, opts),
+      else: app_menu(runtime, window_id, path)
+  end
+
+  defp window_menu(runtime, window_id, path, opts) do
+    case native_ui!(runtime, {:menu_item, window_id, path}) do
+      %{does: nil, command: command} ->
+        act(runtime, window_id, %{menu: path}, fn -> command!(runtime, window_id, command) end)
+
+      %{does: :close_window} ->
+        runtime |> close(Keyword.put(opts, :window, window_id)) |> Map.put(:menu, path)
+
+      %{does: :quit} ->
+        :ok = Hob.Windows.quit(runtime)
+        %{menu: path, window: window_id}
+
+      %{does: _of_the_system_or_a_field} ->
+        raise ArgumentError,
+              "#{inspect(List.last(path))} is done by the system or in the field with the focus; " <>
+                "press its shortcut"
+    end
+  end
+
+  defp command!(runtime, window_id, command) do
+    case Runtime.inject_event(runtime, %{type: :command, window_id: window_id, event: command}) do
+      {:ok, _} -> :ok
+      {:error, reason} -> raise ArgumentError, "menu command failed: #{inspect(reason)}"
+    end
+  end
+
+  defp app_menu(runtime, window_id, [menu_name, label]) do
     menus = menus(runtime)
     same? = &(String.downcase(&1) == String.downcase(&2))
 
@@ -2708,16 +2754,12 @@ defmodule Hob.Inspector do
                 Enum.map_join(menu.items, ", ", &inspect(&1.label))
 
     act(runtime, window_id, %{menu: [menu.name, item.label], command: item.command}, fn ->
-      case Runtime.inject_event(runtime, %{
-             type: :command,
-             window_id: window_id,
-             event: item.command
-           }) do
-        {:ok, _} -> :ok
-        {:error, reason} -> raise ArgumentError, "menu command failed: #{inspect(reason)}"
-      end
+      command!(runtime, window_id, item.command)
     end)
   end
+
+  defp app_menu(_runtime, _window_id, path),
+    do: raise(ArgumentError, "a path is [menu, item] in this app, got #{inspect(path)}")
 
   @doc """
   Queues the answer to the application's next file dialog (`prompt_path`) while inspection
@@ -2826,6 +2868,9 @@ defmodule Hob.Inspector do
 
       {:error, :unsupported} ->
         raise ArgumentError, "this display has no native menus, file dialogs or system opener"
+
+      {:error, reason} when is_binary(reason) ->
+        raise ArgumentError, reason
 
       {:error, reason} ->
         raise ArgumentError, "native UI unavailable: #{inspect(reason)}"
@@ -2994,11 +3039,13 @@ defmodule Hob.Inspector do
   new value, and what follows it (a theme the view picks, say) follows. `:system` reports
   the system's again. The operating system's setting is never touched, and the window
   frame the system draws keeps the system's look. Returns `%{appearance: :light | :dark,
-  simulated:}`, after a change once the app is quiet and drawn.
+  simulated:, drawn: :light | :dark}`, after a change once the app is quiet and drawn. `drawn`
+  is the theme: an app with a fixed one (`Hob.Windows`) stays as it is.
   """
   @spec appearance(GenServer.server(), :light | :dark | :system | nil) :: %{
-          appearance: :light | :dark,
-          simulated: boolean()
+          required(:appearance) => :light | :dark,
+          required(:simulated) => boolean(),
+          optional(:drawn) => :light | :dark
         }
   def appearance(runtime, mode \\ nil)
   def appearance(runtime, nil), do: environment!(runtime, :appearance)

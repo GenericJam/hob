@@ -1,8 +1,8 @@
 # Menus
 
 A window describes its menus in `menus/1` from its assigns, as `render/1` describes its contents.
-What exists today is the Elixir half: `Hob.Windows` reads the description and hands the result to
-the native side. Nothing draws these menus yet. An app on `Hob.Runtime` still sets its menus with
+Each window has its own. On Windows and Linux they are a bar at the top of the window; on a Mac the
+system's menu bar shows those of the window that has the focus. An app on `Hob.Runtime` still sets its menus with
 `Hob.Display.Native.set_menus/2`.
 
 ```elixir
@@ -24,12 +24,18 @@ def menus(assigns) do
 end
 ```
 
-Choosing an item, or pressing its shortcut, is to send `{:click, tag, info}`, like a button:
-`handle_info({:click, :save, _info}, socket)`. `info` has the keys held, `%{modifiers: []}` for none.
+Choosing an item, or pressing its shortcut, sends `{:click, tag, info}`, like a button:
+`handle_info({:click, :save, _info}, socket)`. `info` has the keys held, `%{modifiers: []}` for none
+and for a shortcut. A shortcut without a menu item goes in `shortcuts/1`
+([Commands and keyboard shortcuts](commands-and-shortcuts.md)).
 A tag is an atom, a number, bytes (a string, or a path that isn't UTF-8), or a tuple of those.
 
-Items take `:key`, `:checked`, `:disabled`, `:icon`, `:letter` and `:os_action`; submenus take
-`:disabled`, `:icon` and `:letter`. `[]` means no menu bar; a Mac still shows the app menu.
+Items take `:key`, `:checked`, `:disabled`, `:icon`, `:letter`, `:os_action`, `:in_dialog` and
+`:repeat`; submenus take `:disabled`, `:icon` and `:letter`. `[]` means no menu bar; a Mac still shows the app menu.
+
+While a dialog is open in the window, items that send a click are grey, unless they have
+`in_dialog: true` ([Commands and keyboard shortcuts](commands-and-shortcuts.md)). An item that the window
+disables or removes while its menu is open does nothing when it is chosen.
 
 ## What hob adds
 
@@ -57,8 +63,14 @@ def handle_info({:click, :about, _info}, socket) do
 end
 ```
 
-Quit, Close and the items of Edit and Window are for the native side to carry out, which isn't written
-yet.
+The others work by themselves. The items of Edit act on the text field that has the focus; if none has,
+the window hears a click with `:copy`, `:paste` and so on, for a selection of its own. Close asks the
+window through `handle_close/1`, and Quit asks every window before it stops the app
+(`Hob.Windows.quit/1`).
+
+On Windows and Linux Alt goes to the bar, Alt with a letter opens a menu, and a letter chooses in it.
+The arrow that points at a submenu goes into it: Left, when there was only room on the left.
+Icons aren't drawn yet; the log says so once.
 
 To name one of these in another language, or put it elsewhere, write an item with the tag `:about`,
 `:settings`, `:quit` or `:close_window`. Yours is used instead, with the usual shortcut unless you

@@ -66,7 +66,7 @@ defmodule Hob.Test.WindowTest do
         <Hob.UI.input id="input" label="Name" value={@title} on_change={:title} />
         <Hob.UI.button id="save" label="Save" on_click={{:save, 1}} />
         <Hob.UI.button id="off" label="Off" disabled={true} on_click={:off} />
-        <div id="named" phx-click="named"><text>Named</text></div>
+        <div id="named" on_click="named"><text>Named</text></div>
         <div id="wrong" on_click={:mistyped}><text>Wrong</text></div>
         <div id="raise" on_click={:raise}><text>Raise</text></div>
         <div id="odd" on_click={:odd}><text>Odd</text></div>
@@ -543,6 +543,179 @@ defmodule Hob.Test.WindowTest do
       window = open_window!(Notes)
       assert %Window{} = click(window, :leave)
       assert_raise ArgumentError, "window :main is closed", fn -> assigns(window) end
+    end
+  end
+
+  defmodule Keys do
+    @moduledoc false
+    use Hob.Window
+
+    import Hob.Menu, only: [item: 3]
+
+    @impl Hob.Window
+    def mount(args, _session, socket),
+      do:
+        {:ok,
+         Socket.assign(
+           socket,
+           Map.merge(%{asking: false, done: [], field: "name", stay: false}, args)
+         )}
+
+    @impl Hob.Window
+    def render(assigns) do
+      ~HOB"""
+      <div>
+        <Hob.UI.input id={@field} label="Name" value="" on_change={:name} />
+        <Hob.UI.input id="off" label="Off" value="" disabled={true} on_change={:off} />
+        <Hob.UI.Overlay.dialog id="ask" open={@asking} title="Really delete?" on_change={:asking}>
+          <:content><Hob.UI.input id="why" label="Why" value="" on_change={:why} /></:content>
+        </Hob.UI.Overlay.dialog>
+      </div>
+      """
+    end
+
+    @impl Hob.Window
+    def menus(assigns) do
+      [
+        {"File",
+         [
+           item("Save", :save, key: "primary-s", disabled: assigns.stay == true),
+           item("Yes", :yes, in_dialog: true)
+         ]}
+      ]
+    end
+
+    @impl Hob.Window
+    def shortcuts(_assigns), do: [{"delete", :trash}, {"y", {:sure, 1}, in_dialog: true}]
+
+    @impl Hob.Window
+    def handle_info({:change, :asking, asking}, socket),
+      do: {:noreply, Socket.assign(socket, :asking, asking)}
+
+    def handle_info({:run, fun}, socket), do: {:noreply, fun.(socket)}
+
+    def handle_info({kind, tag, answer}, socket) when kind in [:open_files, :save_file],
+      do: {:noreply, Socket.update(socket, :done, &(&1 ++ [{kind, tag, answer}]))}
+
+    def handle_info({:focus, id}, socket), do: {:noreply, Socket.focus(socket, id)}
+
+    def handle_info({:click, tag, _info}, socket),
+      do: {:noreply, Socket.update(socket, :done, &(&1 ++ [tag]))}
+
+    @impl Hob.Window
+    def handle_close(%{assigns: %{stay: stuck}}) when is_function(stuck), do: stuck.()
+    def handle_close(socket), do: {if(socket.assigns.stay, do: :stay, else: :close), socket}
+  end
+
+  describe "shortcuts, focus and quitting" do
+    test "a shortcut is pressed by its key or clicked by its tag" do
+      window = open_window!(Keys)
+      window |> press_shortcut("primary-s") |> press_shortcut("delete") |> click({:sure, 1})
+      assert assigns(window).done == [:save, :trash, {:sure, 1}]
+
+      assert_raise ArgumentError, ~r/has the shortcut "f9" now; there is: "primary-s"/, fn ->
+        press_shortcut(window, "f9")
+      end
+
+      assert_raise ArgumentError, fn -> press_shortcut(window, "Ctrl+S") end
+      stays = open_window!(Keys, %{stay: true})
+
+      assert_raise ArgumentError, ~r/"primary-s" now/, fn ->
+        press_shortcut(stays, "primary-s")
+      end
+    end
+
+    test "behind a dialog the page rests" do
+      window = open_window!(Keys, %{asking: true})
+      window |> press_shortcut("y") |> click(:yes)
+
+      for key <- ["primary-s", "delete"],
+          do: assert_raise(ArgumentError, fn -> press_shortcut(window, key) end)
+
+      assert_raise ArgumentError, ~r/is disabled/, fn -> click(window, :save) end
+      assert_raise ArgumentError, fn -> click(window, :trash) end
+      assert assigns(window).done == [{:sure, 1}, :yes]
+      window |> change(:asking, false) |> press_shortcut("delete")
+      assert List.last(assigns(window).done) == :trash
+    end
+
+    test "an element with a file's name as its id gets the focus too" do
+      name = <<"caf", 233, ".jpg">>
+      window = open_window!(Keys, %{field: name})
+      assert window |> send_view({:focus, name}) |> focused() == name
+    end
+
+    test "the focus is where the window put it, if that is on the screen" do
+      window = open_window!(Keys)
+      assert focused(window) == nil
+      assert window |> send_view({:focus, "name"}) |> focused() == "name"
+      # It stays there.
+      assert window |> send_view({:focus, "off"}) |> focused() == "name"
+      assert window |> send_view({:focus, "why"}) |> focused() == nil
+    end
+
+    test "dialogs for files are answered by their tag, in any order" do
+      asks = fn socket ->
+        socket |> Socket.open_files(:one) |> Socket.open_files({:many, 1}, multiple: true)
+      end
+
+      window = Keys |> open_window!() |> send_view({:run, asks})
+      paths = ["/a", <<"/", 255>>]
+
+      assert_raise ArgumentError, ~r/and one unless/, fn ->
+        answer_dialog(window, :one, {:ok, paths})
+      end
+
+      assert_raise ArgumentError, ~r/and one unless/, fn ->
+        answer_dialog(window, :one, {:ok, []})
+      end
+
+      assert_raise ArgumentError, ~r/full path/, fn ->
+        answer_dialog(window, :one, {:ok, ["a"]})
+      end
+
+      window |> answer_dialog({:many, 1}, {:ok, paths}) |> answer_dialog(:one, :cancelled)
+      answers = [{:open_files, {:many, 1}, {:ok, paths}}, {:open_files, :one, :cancelled}]
+      assert assigns(window).done == answers
+      assert_raise ArgumentError, ~r/no dialog/, fn -> answer_dialog(window, :one, :cancelled) end
+    end
+
+    test "what screen readers were given" do
+      says = &(&1 |> Socket.announce("Saved") |> Socket.announce("Full", :assertive))
+      window = Keys |> open_window!() |> send_view({:run, says})
+      # What can't wait is said first.
+      assert announced(window) == ["Full", "Saved"]
+    end
+
+    test "every window is asked to quit" do
+      test = self()
+      window = open_window!(Keys, %{}, on_quit: fn -> send(test, :stopped) end)
+      stays = open_window!(Keys, %{stay: true}, in: window, name: :stays)
+      assert quit_app(window) == :open
+      assert assigns(window).done == []
+      refute_received :stopped
+
+      assert click(stays, :yes) == stays
+      :ok = Windows.close(window.windows, :stays, force: true)
+      assert quit_app(window) == :quit
+      assert_received :stopped
+      assert Windows.list(window.windows) == []
+      # Without a function of the test's too.
+      assert quit_app(open_window!(Keys)) == :quit
+    end
+
+    test "a window that gives no answer keeps the app from the user, and not from the system" do
+      test = self()
+      stuck = fn -> send(test, :asked) && Process.sleep(:infinity) end
+
+      for {by, outcome} <- [user: :open, system: :quit] do
+        window = open_window!(Keys, %{stay: stuck})
+        assert quit_app(window, by: by) == outcome
+        assert_received :asked
+      end
+
+      window = open_window!(Keys)
+      assert_raise ArgumentError, fn -> quit_app(window, by: :me) end
     end
   end
 

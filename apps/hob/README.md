@@ -20,6 +20,9 @@ It runs on x86-64 Linux, Apple silicon macOS and x86-64 Windows. See
 
 ## Your first window
 
+> **Not on Hex yet.** What follows is for the next release. The one on Hex, 0.1.0-rc.1, doesn't have
+> these templates: to use it now, follow [its README](https://github.com/GenericJam/hob/blob/v0.1.0-rc.1/apps/hob/README.md).
+
 You need Elixir 1.20 or later. Make a project with a supervision tree, `mix new counter --sup`, and
 change three files.
 
@@ -28,9 +31,9 @@ change three files.
 ```elixir
 defp deps do
   [
-    {:hob, "~> 0.1.0-rc.2"},
-    {:hob_components, "~> 0.1.0-rc.2"},
-    {:hob_native, "~> 0.1.0-rc.2"}
+    {:hob, "~> 0.1.0-rc.1"},
+    {:hob_components, "~> 0.1.0-rc.1"},
+    {:hob_native, "~> 0.1.0-rc.1"}
   ]
 end
 ```
@@ -52,7 +55,7 @@ defmodule Counter.Window do
   def render(assigns) do
     ~HOB"""
     <div class="flex flex-col w-full h-full items-center justify-center gap-4">
-      <text class={["text-3xl font-semibold", @count < 0 && "text-red-600"]}>Count: {@count}</text>
+      <text class={["text-3xl font-semibold", @count < 0 && "text-destructive"]}>Count: {@count}</text>
       <div class="flex gap-2">
         <.button id="less" on_click={:less}>Less</.button>
         <.button id="more" variant="primary" on_click={:more}>More</.button>
@@ -93,16 +96,13 @@ end
 
 `mix deps.get` and then `mix run --no-halt` opens the window.
 
-**This needs the version after 0.1.0-rc.2.** That one and 0.1.0-rc.1 don't have these templates yet; what
-they run is in [their README](https://github.com/GenericJam/hob/blob/v0.1.0-rc.2/apps/hob/README.md#your-first-window).
-
 The window is a process. Its state is in its assigns, a click arrives as a message in `handle_info/2`,
 and the window is drawn again from what the callback returns. Every window has a process of its own, so
 one that is slow or crashes leaves the others alone.
 
-`Hob.Window` is new. It is tried on Linux (X11) only, and has no menus or file dialogs yet:
-`Hob.Native.GPUI` lists what is missing. An app that needs those now, or a display on another machine,
-uses `Hob.Application` and `Hob.View`, which are in the same packages:
+`Hob.Window` is new. It is tried on Linux (X11), its menus and file dialogs on Windows and a Mac too, and some
+things are still missing: `Hob.Native.GPUI` lists them. An app that needs those now, or a display on
+another machine, uses `Hob.Application` and `Hob.View`, which are in the same packages:
 [Your first application](guides/getting-started/first-application.md) shows both.
 
 `hob_native` downloads its library ready-made for macOS on Apple silicon, for Linux on x86-64

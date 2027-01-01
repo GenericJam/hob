@@ -12,7 +12,8 @@ use std::{cell::RefCell, rc::Rc};
 use crate::ActiveTheme as _;
 
 pub(crate) const FOCUS_RING_WIDTH: Pixels = px(3.);
-pub(crate) const FOCUS_RING_OPACITY: f32 = 0.5;
+// HOB PATCH: half clear upstream, which leaves 2 to 1 on white. A ring has to be seen at 3 to 1.
+pub(crate) const FOCUS_RING_OPACITY: f32 = 1.0;
 /// Opacity of a disabled control, which looks as if the whole enabled control
 /// had been composited once at it.
 ///

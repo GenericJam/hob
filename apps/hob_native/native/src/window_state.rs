@@ -92,6 +92,19 @@ pub(crate) fn state(window: &gpui::Window, cx: &gpui::App) -> WindowState {
     }
 }
 
+/// Whether the window's rectangle now is one the window system gave it for a while, and not the one
+/// it returns to.
+pub(crate) fn has_borrowed_place(window: &gpui::Window, state: &WindowState) -> bool {
+    #[cfg(target_os = "linux")]
+    if crate::headless::state(window.window_handle().window_id()).is_none()
+        && platform::filling(window) == Some(true)
+    {
+        return true;
+    }
+    let _ = window;
+    state.maximized || state.fullscreen || state.minimized == Some(true)
+}
+
 /// Does `op` to `window`. Most changes take effect on a later turn of the main loop, as
 /// the platform reports them; `state` reads the outcome.
 pub(crate) fn apply(
@@ -371,18 +384,14 @@ mod platform {
         (x, y): (f32, f32),
         _display: Option<u64>,
     ) -> Result<(), String> {
-        // SAFETY: as `restore`; the primary screen is the first of `screens`.
+        // SAFETY: as `restore`.
         later(window, cx, move |ns_window| unsafe {
-            let screens: *mut Object = msg_send![class!(NSScreen), screens];
-            let count: usize = msg_send![screens, count];
-            if count == 0 {
+            let Some(top) = crate::ui_scale::flipped_on_screen(f64::from(y)) else {
                 return;
-            }
-            let primary: *mut Object = msg_send![screens, objectAtIndex: 0usize];
-            let frame: NSRect = msg_send![primary, frame];
+            };
             let top_left = NSPoint {
                 x: f64::from(x),
-                y: frame.size.height - f64::from(y),
+                y: top,
             };
             let _: () = msg_send![ns_window, setFrameTopLeftPoint: top_left];
         });
@@ -644,7 +653,7 @@ mod platform {
     }
 }
 
-/// X11 through a connection of its own (as `crate::ui_scale` does); Wayland through GPUI.
+/// X11 through `crate::x11` (as `crate::ui_scale` does); Wayland through GPUI.
 #[cfg(target_os = "linux")]
 mod platform {
     use crate::gpui;
@@ -654,8 +663,12 @@ mod platform {
         wrapper::ConnectionExt as _,
     };
 
+    use crate::x11::{server, Server};
+
     /// ICCCM's `WM_STATE` of a minimized (iconified) window.
     const ICONIC_STATE: u32 = 3;
+    const MAXIMIZED_VERT: &[u8] = b"_NET_WM_STATE_MAXIMIZED_VERT";
+    const MAXIMIZED_HORZ: &[u8] = b"_NET_WM_STATE_MAXIMIZED_HORZ";
 
     fn x11_window(window: &gpui::Window) -> Option<xproto::Window> {
         match HasWindowHandle::window_handle(window).ok()?.as_raw() {
@@ -676,38 +689,46 @@ mod platform {
     /// Wayland doesn't tell a client its window was minimized: `None` there.
     pub(super) fn minimized(window: &gpui::Window) -> Option<bool> {
         let id = x11_window(window)?;
-        let (connection, _screen) = x11rb::connect(None).ok()?;
-        let atom = |name: &[u8]| {
-            connection
-                .intern_atom(false, name)
-                .ok()?
-                .reply()
-                .ok()
-                .map(|reply| reply.atom)
-        };
-        let (wm_state, net_wm_state, hidden) = (
-            atom(b"WM_STATE")?,
-            atom(b"_NET_WM_STATE")?,
-            atom(b"_NET_WM_STATE_HIDDEN")?,
-        );
-        let property = |name, kind| {
-            connection
-                .get_property(false, id, name, kind, 0, 64)
-                .ok()?
-                .reply()
-                .ok()?
-                .value32()
-                .map(Iterator::collect::<Vec<u32>>)
-        };
-        let iconic =
-            property(wm_state, wm_state).is_some_and(|state| state.first() == Some(&ICONIC_STATE));
-        let hidden = property(net_wm_state, u32::from(xproto::AtomEnum::ATOM))
-            .is_some_and(|states| states.contains(&hidden));
-        Some(iconic || hidden)
+        let server = server()?;
+        let iconic = server
+            .atom(b"WM_STATE")
+            .and_then(|kind| server.values(id, b"WM_STATE", kind, 2))
+            .is_some_and(|state| state.first() == Some(&ICONIC_STATE));
+        Some(iconic || has_state(&server, id, b"_NET_WM_STATE_HIDDEN"))
     }
 
+    /// Whether the window manager has made the window larger than it is by itself: maximized, also
+    /// one way only, or fullscreen. It says so before it moves the window, and GPUI hears of the
+    /// move first.
+    pub(super) fn filling(window: &gpui::Window) -> Option<bool> {
+        let id = x11_window(window)?;
+        let server = server()?;
+        Some(
+            has_state(&server, id, MAXIMIZED_VERT)
+                || has_state(&server, id, MAXIMIZED_HORZ)
+                || has_state(&server, id, b"_NET_WM_STATE_FULLSCREEN"),
+        )
+    }
+
+    /// Whether the window has `state` in its `_NET_WM_STATE`.
+    fn has_state(server: &Server, window: xproto::Window, state: &'static [u8]) -> bool {
+        let Some(state) = server.atom(state) else {
+            return false;
+        };
+        server
+            .values(window, b"_NET_WM_STATE", xproto::AtomEnum::ATOM.into(), 64)
+            .is_some_and(|states| states.contains(&state))
+    }
+
+    /// On X11 as the server says: for GPUI a window that is minimized isn't maximized, though it
+    /// comes back so.
     pub(super) fn maximized(window: &gpui::Window) -> bool {
-        window.is_maximized()
+        x11_window(window).zip(server()).map_or_else(
+            || window.is_maximized(),
+            |(id, server)| {
+                has_state(&server, id, MAXIMIZED_VERT) && has_state(&server, id, MAXIMIZED_HORZ)
+            },
+        )
     }
 
     pub(super) fn fullscreen(window: &gpui::Window) -> bool {
@@ -727,8 +748,9 @@ mod platform {
         Ok(())
     }
 
-    /// Moves the window's content to `(x, y)` screen points (device pixels over GPUI's
-    /// scale); the window manager puts its frame around it. GPUI follows the
+    /// Moves the window to `(x, y)` screen points (device pixels over GPUI's scale). A window
+    /// manager puts the corner of its frame there, the window's gravity being north-west; without
+    /// one it is the content's. GPUI follows the
     /// `ConfigureNotify` the server sends it.
     pub(super) fn place(
         window: &gpui::Window,
@@ -744,8 +766,8 @@ mod platform {
         }
         let id = x11_window(window).ok_or("move_unsupported: no X11 window to move")?;
         let scale = window.scale_factor();
-        let (connection, _screen) =
-            x11rb::connect(None).map_err(|error| format!("move_failed: {error}"))?;
+        let server = server().ok_or("move_failed: the X server doesn't answer")?;
+        let connection = &server.connection;
         let configure = xproto::ConfigureWindowAux::new()
             .x((x * scale).round() as i32)
             .y((y * scale).round() as i32);

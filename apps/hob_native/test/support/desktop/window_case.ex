@@ -1,5 +1,8 @@
 defmodule Hob.TestSupport.Desktop.Told do
-  @moduledoc "Sends every message it gets to `:test`, and stays open while `:stay` is true."
+  @moduledoc """
+  Sends every message it gets to `:test`, but for the state and place each window is told, and
+  stays open while `:stay` is true.
+  """
   use Hob.Window
 
   @impl Hob.Window
@@ -12,6 +15,8 @@ defmodule Hob.TestSupport.Desktop.Told do
   end
 
   @impl Hob.Window
+  def handle_info({:window, _what, _value}, socket), do: {:noreply, socket}
+
   def handle_info(message, socket) do
     send(socket.assigns.test, {:told, self(), message})
     {:noreply, socket}
@@ -99,10 +104,16 @@ defmodule Hob.TestSupport.Desktop.WindowCase do
     look.()
   end
 
-  @doc "The red, green and blue at a point of a window, in points."
-  def pixel(window_id, {x, y}) do
+  @doc "Waits until the newest frame the window was given is on the screen. Returns its runtime."
+  def await_drawn(window_id) do
     {:ok, runtime} = GPUI.runtime(window_id)
     {:ok, _window_id} = Backend.await_frame(runtime, window_id, 5_000)
+    runtime
+  end
+
+  @doc "The red, green and blue at a point of a window, in points."
+  def pixel(window_id, {x, y}) do
+    runtime = await_drawn(window_id)
     {:ok, %{png: png}} = Backend.capture_window(runtime, window_id, [x, y, 1.0, 1.0])
     {:ok, _width, _height, <<red, green, blue, _rest::binary>>} = Backend.decode_image(png)
     {red, green, blue}
@@ -110,8 +121,7 @@ defmodule Hob.TestSupport.Desktop.WindowCase do
 
   @doc "Clicks at a point of a window, in points, with the keys `modifiers` held."
   def click_at(window_id, x, y, modifiers) do
-    {:ok, runtime} = GPUI.runtime(window_id)
-    {:ok, _window_id} = Backend.await_frame(runtime, window_id, 5_000)
+    runtime = await_drawn(window_id)
 
     for kind <- ["down", "up"] do
       numbers = [x, y, 0.0, 0.0, 1.0]
@@ -120,6 +130,15 @@ defmodule Hob.TestSupport.Desktop.WindowCase do
     end
 
     :ok
+  end
+
+  @doc "Ends a simulated appearance after the test. The windows, and their runtimes, are gone by then."
+  def follow_system_at_exit do
+    ExUnit.Callbacks.on_exit(fn ->
+      {:ok, runtime} = Backend.start_runtime()
+      {:ok, {_appearance, false, _drawn}} = Backend.appearance(runtime, "system")
+      Backend.stop_runtime(runtime)
+    end)
   end
 
   @doc "Whether no window on the screen has this title."

@@ -179,6 +179,16 @@ defmodule Hob.Codegen.Native.DisabledWindow do
   @spec capture_support() :: R.nif_result(term())
   defnif(capture_support(), do: real_gpui_disabled())
 
+  @spec app_theme(
+          String.t(),
+          {R.vec({String.t(), R.u32()}), R.option(R.f64())},
+          {R.vec({String.t(), R.u32()}), R.option(R.f64())}
+        ) :: R.nif_result(term())
+  defnif(app_theme(_appearance, _light, _dark), do: real_gpui_disabled())
+
+  @spec app_theme_drawn() :: R.nif_result(term())
+  defnif(app_theme_drawn(), do: real_gpui_disabled())
+
   @nif schedule: :dirty_io
   @spec appearance(R.resource(RuntimeResource.t()), String.t()) :: R.nif_result(term())
   defnif(appearance(_runtime, _mode), do: real_gpui_disabled())
@@ -203,18 +213,40 @@ defmodule Hob.Codegen.Native.DisabledWindow do
   defnif(os_accessibility(_runtime, _window_id), do: real_gpui_disabled())
 
   @nif schedule: :dirty_io
-  @spec window_process_open(term()) :: R.nif_result(term())
-  defnif(window_process_open(_window), do: real_gpui_disabled())
+  @spec window_process_open(term(), term(), term()) :: R.nif_result(term())
+  defnif(window_process_open(_window, _place, _menus), do: real_gpui_disabled())
+
+  @nif schedule: :dirty_io
+  @spec window_process_displays() :: R.nif_result(term())
+  defnif(window_process_displays(), do: real_gpui_disabled())
 
   @nif schedule: :dirty_cpu
-  @spec window_process_update(R.u64(), term()) :: R.nif_result(term())
-  defnif(window_process_update(_window_id, _tree), do: real_gpui_disabled())
+  @spec window_process_update(
+          R.u64(),
+          term(),
+          [{String.t(), String.t(), boolean(), boolean()}],
+          term()
+        ) :: R.nif_result(term())
+  defnif(window_process_update(_window_id, _tree, _commands, _menus), do: real_gpui_disabled())
 
   @spec window_process_drain(R.u64()) :: R.nif_result(term())
   defnif(window_process_drain(_window_id), do: real_gpui_disabled())
 
   @spec window_process_focus(R.u64()) :: R.nif_result(term())
   defnif(window_process_focus(_window_id), do: real_gpui_disabled())
+
+  @spec window_process_focus_element(R.u64(), String.t()) :: R.nif_result(term())
+  defnif(window_process_focus_element(_window_id, _id), do: real_gpui_disabled())
+
+  @spec window_process_ask_for_paths(R.u64(), term()) :: R.nif_result(term())
+  defnif(window_process_ask_for_paths(_window_id, _request), do: real_gpui_disabled())
+
+  @spec window_process_announce(R.u64(), String.t(), boolean()) :: R.nif_result(term())
+  defnif(window_process_announce(_window_id, _text, _assertive), do: real_gpui_disabled())
+
+  @nif schedule: :dirty_io
+  @spec window_process_quit_answer(boolean()) :: R.nif_result(term())
+  defnif(window_process_quit_answer(_yes), do: real_gpui_disabled())
 
   @spec window_process_follow_focus(term()) :: R.nif_result(term())
   defnif(window_process_follow_focus(_process), do: real_gpui_disabled())

@@ -1,8 +1,9 @@
 # Your first application
 
 A window is a module that says what is in it and what a click does. This guide makes a list of tasks
-with one, `Hob.Window`. That is hob's new way to make windows. It is tried on Linux (X11) only, and has
-no menus or file dialogs yet: `Hob.Native.GPUI` lists what is missing. The other way is
+with one, `Hob.Window`. That is hob's new way to make windows. It is tried on Linux (X11), its
+menus and file dialogs on Windows and a Mac too, and some things are still missing: `Hob.Native.GPUI` lists them.
+The other way is
 [further down](#an-application-with-views).
 
 ## Prerequisites
@@ -65,7 +66,7 @@ defmodule Todo.Window do
         </div>
         <.button id="add" variant="primary" disabled={@draft == ""} on_click={:add}>Add</.button>
       </div>
-      <text :if={@tasks == []} class="text-slate-500">Nothing to do</text>
+      <text :if={@tasks == []} class="text-muted-foreground">Nothing to do</text>
       <div
         :for={task <- @tasks}
         class={["flex items-center justify-between gap-2", task.done && "opacity-50"]}
@@ -75,7 +76,7 @@ defmodule Todo.Window do
         </.checkbox>
         <.button id={"delete-#{task.id}"} on_click={{:delete, task.id}}>Delete</.button>
       </div>
-      <text :if={@tasks != []} class="text-sm text-slate-500">
+      <text :if={@tasks != []} class="text-sm text-muted-foreground">
         {Enum.count(@tasks, & &1.done)} of {length(@tasks)} done
       </text>
     </div>

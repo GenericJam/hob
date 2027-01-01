@@ -186,6 +186,82 @@ defmodule Hob.Test do
   def close_window(%Window{} = window), do: Window.close(window)
 
   @doc """
+  Asks every window whether the app may quit, as Quit in the menus does (`Hob.Windows.quit/1`).
+  `:open` means that one refused in its `handle_close/1`: then all are as before. After `:quit` they
+  are closed and their `terminate/2` has run. The app itself never stops in a test; an `:on_quit`
+  function given to `open_window!/3` runs.
+
+  `by: :system` asks as the system does when its session ends. There is little time then, so a window
+  that gives no answer counts as agreed.
+  """
+  @spec quit_app(Window.t(), by: :user | :system) :: :quit | :open
+  def quit_app(%Window{} = window, opts \\ []) do
+    case Keyword.validate!(opts, by: :user)[:by] do
+      by when by in [:user, :system] -> Window.quit(window, by)
+      other -> raise ArgumentError, "by: must be :user or :system, got #{inspect(other)}"
+    end
+  end
+
+  @doc """
+  Answers the dialog for files that a `Hob.Window` opened with `tag`, with `Hob.Socket.open_files/3`,
+  `open_folders/3` or `save_file/3`, and returns the window:
+
+      window |> click(:open) |> answer_dialog(:picture, {:ok, ["/tmp/a.png"]})
+      window |> click(:open) |> answer_dialog(:picture, :cancelled)
+
+  Raises if no such dialog is open, or for an answer it can't give.
+  """
+  @spec answer_dialog(
+          Window.t(),
+          term(),
+          {:ok, [binary()]} | :cancelled | {:error, String.t()}
+        ) :: Window.t()
+  def answer_dialog(%Window{} = window, tag, answer),
+    do: Window.answer_dialog(window, tag, answer)
+
+  @doc "What a `Hob.Window` had screen readers say with `Hob.Socket.announce/3`, the first first."
+  @spec announced(Window.t()) :: [String.t()]
+  def announced(%Window{} = window), do: Window.announced(window)
+
+  @doc """
+  Presses a shortcut of a `Hob.Window`, one of `shortcuts/1` or of a menu item, and returns the window:
+
+      press_shortcut(window, "primary-s")
+
+  It is written as there, and `primary` is the key of the system the test runs on. It raises if nothing
+  has it now, as while a dialog is open or if the item is disabled. That a text field with the focus
+  keeps the keys that edit isn't known here.
+  """
+  @spec press_shortcut(Window.t(), String.t()) :: Window.t()
+  def press_shortcut(%Window{} = window, key) when is_binary(key),
+    do: Window.press_shortcut(window, key)
+
+  @doc """
+  Turns the system light or dark, for the app of this `Hob.Window` only, and returns the window:
+
+      assert window |> system_appearance(:dark) |> appearance() == :dark
+
+  In a test the system is light until then, whatever the computer's is. An app with a fixed
+  `:appearance` (`Hob.Windows`) stays as it is, and its windows aren't told. What a class of
+  `Hob.Theme` is now stands beside the style in `tree/1`:
+  `find!(tree(window), id: "card").attrs.colors` is `%{background: "card #0a0a0a"}`.
+  """
+  @spec system_appearance(Window.t(), :light | :dark) :: Window.t()
+  def system_appearance(%Window{} = window, appearance) when appearance in [:light, :dark],
+    do: Window.system_appearance(window, appearance)
+
+  @doc "Whether the app of a `Hob.Window` is drawn `:light` or `:dark`."
+  @spec appearance(Window.t()) :: :light | :dark
+  def appearance(%Window{} = window), do: Window.appearance(window)
+
+  @doc """
+  The `id` of the element a `Hob.Window` last gave the focus with `Hob.Socket.focus/2`, if that is on
+  the screen, or `nil`. Where a person has clicked since isn't known here.
+  """
+  @spec focused(Window.t()) :: String.t() | nil
+  def focused(%Window{} = window), do: Window.focused(window)
+
+  @doc """
   Waits until `fun`, given the window's assigns, returns something true, and returns the window.
   For what comes from another process. It looks each time the window has handled something.
   """
@@ -443,7 +519,7 @@ defmodule Hob.Test do
   Pass `modifiers: [:shift]` (any of `:primary`, `:ctrl`, `:alt`, `:shift`, in
   that order) to dispatch a pointer click made while those modifiers are held.
 
-  For a `Hob.Window`, takes the tag of `on_click` or of a menu item, or an element of its tree that
+  For a `Hob.Window`, takes the tag of `on_click`, of a menu item or of a shortcut, or an element of its tree that
   has one, and returns the window:
 
       click(window, {:remove, 3})

@@ -46,13 +46,15 @@ defmodule Hob.Window.Tree do
   # ── Events ────────────────────────────────────────────────────────────────
 
   defp check_event!(name, type) do
-    event = Tag.native_name(name, type) || (name in @native_names && name)
+    older? = name in @native_names
+    event = if older?, do: name, else: Tag.native_name(name, type)
 
     cond do
       not Tag.event?(name) -> :ok
       !event -> raise RefusedError.not_heard(name, type)
-      event in Map.get(@events, type, [event]) -> :ok
-      true -> raise RefusedError.never_sent(name, type)
+      event not in Map.get(@events, type, [event]) -> raise RefusedError.never_sent(name, type)
+      older? -> raise RefusedError.older(name, type)
+      true -> :ok
     end
   end
 

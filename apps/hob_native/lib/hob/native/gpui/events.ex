@@ -50,6 +50,12 @@ defmodule Hob.Native.GPUI.Events do
 
   # ── From an element ───────────────────────────────────────────────────────
 
+  # A shortcut is a click too.
+  defp event(%{type: :command, event: name} = command) do
+    {:click, tag} = Tag.decode(name)
+    [{:click, tag, Map.merge(%{modifiers: []}, command[:value] || %{})}]
+  end
+
   # The tag knows what kind of event it is for. The native type doesn't always: a row that is
   # opened or a branch that is unfolded comes as a change, Enter in a dialog as a click.
   defp event(%{event: name} = native) do
@@ -70,6 +76,17 @@ defmodule Hob.Native.GPUI.Events do
     Logger.warning("[hob] window #{inspect(self())} shows a grey box: " <> missing(id))
     []
   end
+
+  defp event(%{type: :window_appearance, value: appearance}),
+    do: [{:window, :appearance, appearance}]
+
+  defp event(%{type: :window_state, value: state}),
+    do: [{:window, :state, Map.take(state, [:minimized, :maximized, :fullscreen, :scale])}]
+
+  defp event(%{type: :window_place, value: place}),
+    do: [{:window, :place, struct!(Hob.WindowPlacement, place)}]
+
+  defp event(%{type: :focus_missed, id: id}), do: [{:window, :focus_missed, id}]
 
   # ── Any other ─────────────────────────────────────────────────────────────
 

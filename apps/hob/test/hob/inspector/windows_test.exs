@@ -15,6 +15,22 @@ defmodule Hob.Inspector.WindowsTest do
 
   @moduletag :capture_log
 
+  defmodule MenuBar do
+    @moduledoc false
+    use Hob.Window
+
+    import Hob.Menu, only: [item: 3, submenu: 2]
+
+    @impl Hob.Window
+    def render(_assigns), do: ~HOB|<text>Bar</text>|
+
+    @impl Hob.Window
+    def menus(_assigns) do
+      open = item("Open", {:open, 1}, key: "primary-o", checked: true)
+      [{"File", [open, submenu("Export", [item("PDF", :pdf, disabled: true)])]}, :edit]
+    end
+  end
+
   defmodule Login do
     @moduledoc false
     use Hob.Window
@@ -150,6 +166,28 @@ defmodule Hob.Inspector.WindowsTest do
       assert Inspector.assigns(app).name == "Ada"
     end
 
+    test "the menus of each window, with what can be chosen", %{window: window, app: app} do
+      open_window!(MenuBar, %{}, in: window, name: :bar)
+      assert Inspector.menus(app, window: :main) == [] or :os.type() == {:unix, :darwin}
+      menus = Inspector.menus(app, window: :bar)
+      assert %{items: items} = Enum.find(menus, &(&1.name == "File"))
+
+      assert %{command: "{:open, 1}", shortcut: "primary-o", checked: true, disabled: false} =
+               Enum.find(items, &(&1.label == "Open"))
+
+      assert %{items: [%{label: "PDF", disabled: true}]} =
+               Enum.find(items, &(&1.label == "Export"))
+
+      for {path, error} <- [
+            {["File", "export", "pdf"], ~r/"pdf" is disabled/},
+            {["File", "Export"], ~r/"Export" is a menu; in it: PDF/},
+            {["File", "Shut"], ~r/no "Shut"; there is: Open, Export/},
+            {["Edit", "Copy"], ~r/press its shortcut/}
+          ] do
+        assert_raise ArgumentError, error, fn -> Inspector.menu(app, path, window: :bar) end
+      end
+    end
+
     test "what only a screen has is refused by name", %{app: app} do
       assert_raise ArgumentError, ~r/no layout to inspect/, fn -> Inspector.layout(app) end
 
@@ -157,7 +195,7 @@ defmodule Hob.Inspector.WindowsTest do
         Inspector.screenshot(app, nil)
       end
 
-      assert_raise ArgumentError, ~r/no native menus/, fn -> Inspector.menus(app) end
+      assert_raise ArgumentError, ~r/no native menus/, fn -> Inspector.file_chooser(app) end
 
       assert %{layout: false, input: false, screenshot: false, clock: false} =
                Diagnostics.capabilities(app)
@@ -183,12 +221,14 @@ defmodule Hob.Inspector.WindowsTest do
     window: window,
     app: app
   } do
-    open_window!(Login, %{name: "Bob"}, in: window, name: "70")
-    assert Inspector.assigns(app, window: 70).name == "Bob"
+    # From where windows get their IDs, so no window of any test has one of these.
+    [number, nobody] = for _ <- 1..2, do: System.unique_integer([:positive, :monotonic])
+    open_window!(Login, %{name: "Bob"}, in: window, name: "#{number}")
+    assert Inspector.assigns(app, window: number).name == "Bob"
     assert Inspector.assigns(app, window: window.id).name == "Ada"
 
-    assert_raise ArgumentError, ~r/no window 71; there is :main, "70"/, fn ->
-      Inspector.assigns(app, window: 71)
+    assert_raise ArgumentError, ~r/no window #{nobody}; there is :main, "#{number}"/, fn ->
+      Inspector.assigns(app, window: nobody)
     end
   end
 

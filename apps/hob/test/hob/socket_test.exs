@@ -55,6 +55,8 @@ defmodule Hob.SocketTest do
     assert_raise ArgumentError, fn -> Socket.open_window(socket, :a, Scripted, %{}, [:no]) end
     assert_raise ArgumentError, fn -> Socket.open_window(socket, :a, Scripted, %{}, size: 1) end
     assert_raise ArgumentError, fn -> Socket.focus_window(socket, 0) end
+    assert_raise ArgumentError, fn -> Socket.focus(socket, "") end
+    assert_raise ArgumentError, fn -> Socket.focus(socket, :field) end
     assert_raise ArgumentError, fn -> Socket.close_window(socket, "") end
   end
 
@@ -87,12 +89,48 @@ defmodule Hob.SocketTest do
     end
   end
 
+  test "what can't be read aloud in an announcement is replaced, as in a shown text" do
+    socket = Socket.announce(Socket.new(Scripted), <<"caf", 233, 0, "!">>)
+    assert {[{:announce, "caf\uFFFD\uFFFD!", :polite}], _socket} = Socket.take_requests(socket)
+  end
+
+  test "a dialog or an announcement that can't be is refused where it is asked for" do
+    socket = Socket.new(Scripted)
+
+    for {message, ask} <- [
+          {"open_files/3 needs a tag", &Socket.open_files(&1, nil)},
+          {"unknown", &Socket.open_files(&1, :a, name: "x")},
+          {"unknown", &Socket.save_file(&1, :a, multiple: true)},
+          {":multiple of open_folders/3 must be true or false",
+           &Socket.open_folders(&1, :a, multiple: 1)},
+          {":start of save_file/3 must be a path", &Socket.save_file(&1, :a, start: "")},
+          {"unknown", &Socket.open_folders(&1, :a, types: [])},
+          {":types of open_files/3 must be a list", &Socket.open_files(&1, :a, types: ["pdf"])},
+          {"no dot", &Socket.open_files(&1, :a, types: [{"PDF", [".pdf"]}])},
+          {":types of", &Socket.open_files(&1, :a, types: [{"PDF", []}])},
+          {":name of save_file/3 must be UTF-8", &Socket.save_file(&1, :a, name: <<255>>)},
+          {":name of save_file/3 must be UTF-8", &Socket.save_file(&1, :a, name: "a\0b")},
+          {"a text to announce", &Socket.announce(&1, "")},
+          {"a text to announce", &Socket.announce(&1, :saved)}
+        ] do
+      error = assert_raise ArgumentError, fn -> ask.(socket) end
+      assert error.message =~ message
+    end
+
+    path = <<"/caf", 0xE9>>
+    asked = Socket.save_file(socket, :a, start: path, types: [{"C++", ["c++", "h"]}])
+
+    assert {[{:ask_for_paths, :save_file, :a, %{start: ^path}}], _} =
+             Socket.take_requests(asked)
+  end
+
   property "requests are taken in the order they were made, and once" do
     fun = fn -> :ok end
 
     request =
       one_of([
         tuple({constant(:open_window), WindowGenerators.window_name()}),
+        tuple({constant(:focus), string(:printable, min_length: 1)}),
         tuple({constant(:focus_window), WindowGenerators.window_name()}),
         tuple({constant(:close_window), WindowGenerators.window_name()}),
         tuple({constant(:start_async), resize(term(), 10)}),

@@ -10,6 +10,19 @@ use smol::stream::StreamExt;
 
 use gpui::{BackgroundExecutor, Task, WindowAppearance};
 
+// HOB PATCH: whether the desktop was asked if it is dark and hasn't answered yet, so that hob can
+// open its first window with the right colours. No answer to come counts as one.
+static APPEARANCE_PENDING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+pub fn appearance_pending() -> bool {
+    APPEARANCE_PENDING.load(std::sync::atomic::Ordering::Acquire)
+}
+
+fn set_appearance_pending(pending: bool) {
+    APPEARANCE_PENDING.store(pending, std::sync::atomic::Ordering::Release);
+}
+
 pub enum Event {
     WindowAppearance(WindowAppearance),
     #[cfg_attr(feature = "x11", allow(dead_code))]
@@ -33,6 +46,8 @@ pub struct XDPEventSource {
 impl XDPEventSource {
     pub fn new(executor: &BackgroundExecutor) -> Self {
         let (sender, channel) = calloop::channel::channel();
+        // HOB PATCH: see `appearance_pending`.
+        set_appearance_pending(true);
         let listener = executor.spawn(async move {
             if let Err(error) = listen(sender).await {
                 log::debug!("stopped listening to desktop portal settings: {error:#}");
@@ -48,10 +63,30 @@ impl XDPEventSource {
 async fn listen(sender: Sender<Event>) -> anyhow::Result<()> {
     let settings = Settings::new().await?;
 
+    // HOB PATCH: what listens to changes is there before the first answer is asked for. Upstream asks
+    // for five settings first, and loses a change meanwhile: a portal can take a second for each.
+    const INTERFACE: &str = "org.gnome.desktop.interface";
+    let cursor_theme_changed = settings
+        .receive_setting_changed_with_args(INTERFACE, "cursor-theme")
+        .await;
+    let cursor_size_changed = settings
+        .receive_setting_changed_with_args::<i32>(INTERFACE, "cursor-size")
+        .await;
+    let button_layout_changed = settings
+        .receive_setting_changed_with_args("org.gnome.desktop.wm.preferences", "button-layout")
+        .await;
+    let text_scale_changed = settings
+        .receive_setting_changed_with_args::<f64>(INTERFACE, "text-scaling-factor")
+        .await;
+    let appearance_changed = settings.receive_color_scheme_changed().await;
+
     if let Ok(initial_appearance) = settings.color_scheme().await {
         sender.send(Event::WindowAppearance(
             window_appearance_from_color_scheme(initial_appearance),
         ))?;
+    } else {
+        // HOB PATCH: see `appearance_pending`.
+        set_appearance_pending(false);
     }
     if let Ok(initial_theme) = settings
         .read::<String>("org.gnome.desktop.interface", "cursor-theme")
@@ -88,10 +123,7 @@ async fn listen(sender: Sender<Event>) -> anyhow::Result<()> {
     // spawned, so that cancelling this future cancels them all.
     let mut listeners: Vec<BoxFuture<'_, anyhow::Result<()>>> = Vec::new();
 
-    if let Ok(mut cursor_theme_changed) = settings
-        .receive_setting_changed_with_args("org.gnome.desktop.interface", "cursor-theme")
-        .await
-    {
+    if let Ok(mut cursor_theme_changed) = cursor_theme_changed {
         let sender = sender.clone();
         listeners.push(Box::pin(async move {
             while let Some(theme) = cursor_theme_changed.next().await {
@@ -101,10 +133,7 @@ async fn listen(sender: Sender<Event>) -> anyhow::Result<()> {
         }));
     }
 
-    if let Ok(mut cursor_size_changed) = settings
-        .receive_setting_changed_with_args::<i32>("org.gnome.desktop.interface", "cursor-size")
-        .await
-    {
+    if let Ok(mut cursor_size_changed) = cursor_size_changed {
         let sender = sender.clone();
         listeners.push(Box::pin(async move {
             while let Some(size) = cursor_size_changed.next().await {
@@ -114,10 +143,7 @@ async fn listen(sender: Sender<Event>) -> anyhow::Result<()> {
         }));
     }
 
-    if let Ok(mut button_layout_changed) = settings
-        .receive_setting_changed_with_args("org.gnome.desktop.wm.preferences", "button-layout")
-        .await
-    {
+    if let Ok(mut button_layout_changed) = button_layout_changed {
         let sender = sender.clone();
         listeners.push(Box::pin(async move {
             while let Some(layout) = button_layout_changed.next().await {
@@ -127,13 +153,7 @@ async fn listen(sender: Sender<Event>) -> anyhow::Result<()> {
         }));
     }
 
-    if let Ok(mut text_scale_changed) = settings
-        .receive_setting_changed_with_args::<f64>(
-            "org.gnome.desktop.interface",
-            "text-scaling-factor",
-        )
-        .await
-    {
+    if let Ok(mut text_scale_changed) = text_scale_changed {
         let sender = sender.clone();
         listeners.push(Box::pin(async move {
             while let Some(scale) = text_scale_changed.next().await {
@@ -145,7 +165,7 @@ async fn listen(sender: Sender<Event>) -> anyhow::Result<()> {
         }));
     }
 
-    let mut appearance_changed = settings.receive_color_scheme_changed().await?;
+    let mut appearance_changed = appearance_changed?;
     listeners.push(Box::pin(async move {
         while let Some(scheme) = appearance_changed.next().await {
             sender.send(Event::WindowAppearance(
@@ -176,10 +196,16 @@ impl EventSource for XDPEventSource {
     where
         F: FnMut(Self::Event, &mut Self::Metadata) -> Self::Ret,
     {
-        self.channel.process_events(readiness, token, |evt, _| {
-            if let calloop::channel::Event::Msg(msg) = evt {
-                (callback)(msg, &mut ())
+        // HOB PATCH: see `appearance_pending`. Only once the client has taken it.
+        self.channel.process_events(readiness, token, |evt, _| match evt {
+            calloop::channel::Event::Msg(msg) => {
+                let appearance = matches!(msg, Event::WindowAppearance(_));
+                (callback)(msg, &mut ());
+                if appearance {
+                    set_appearance_pending(false);
+                }
             }
+            calloop::channel::Event::Closed => set_appearance_pending(false),
         })?;
 
         Ok(PostAction::Continue)

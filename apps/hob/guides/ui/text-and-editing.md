@@ -45,7 +45,7 @@ defmodule MyApp.MessageWindow do
         text={@text}
         runs={@runs}
         on_link={:open}
-        class="leading-6"
+        class="leading-[24px]"
       />
       <text :if={@followed}>Followed: {@followed}</text>
     </div>

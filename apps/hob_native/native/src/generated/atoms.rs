@@ -42,16 +42,17 @@ mod atoms {
         "gpui_component", group = "group", handle = "handle", hard_tabs = "hard_tabs",
         header_height = "header_height", headless = "headless", height = "height",
         hit_test = "hit_test", hob_close_request = "hob_close_request", hob_events =
-        "hob_events", hob_focus = "hob_focus", hoverable = "hoverable", id = "id",
-        indeterminate = "indeterminate", inline_projections = "inline_projections", inset
-        = "inset", inset_x = "inset_x", inset_y = "inset_y", invalid_position =
-        "invalid_position", invalid_range = "invalid_range", invalid_selection =
-        "invalid_selection", invalid_tree = "invalid_tree", invalid_ui_scale =
-        "invalid_ui_scale", item_drag_end = "item_drag_end", item_drag_over =
-        "item_drag_over", item_drag_start = "item_drag_start", item_drop = "item_drop",
-        item_height = "item_height", justify_content = "justify_content", keyboard =
-        "keyboard", keydown = "keydown", keyup = "keyup", kind = "kind", label = "label",
-        last = "last", left = "left", level = "level", light = "light", line_height =
+        "hob_events", hob_focus = "hob_focus", hob_quit = "hob_quit", hoverable =
+        "hoverable", id = "id", indeterminate = "indeterminate", inline_projections =
+        "inline_projections", inset = "inset", inset_x = "inset_x", inset_y = "inset_y",
+        invalid_position = "invalid_position", invalid_range = "invalid_range",
+        invalid_selection = "invalid_selection", invalid_shortcut = "invalid_shortcut",
+        invalid_tree = "invalid_tree", invalid_ui_scale = "invalid_ui_scale",
+        item_drag_end = "item_drag_end", item_drag_over = "item_drag_over",
+        item_drag_start = "item_drag_start", item_drop = "item_drop", item_height =
+        "item_height", justify_content = "justify_content", keyboard = "keyboard",
+        keydown = "keydown", keyup = "keyup", kind = "kind", label = "label", last =
+        "last", left = "left", level = "level", light = "light", line_height =
         "line_height", link = "link", loading = "loading", margin = "margin",
         margin_bottom = "margin_bottom", margin_left = "margin_left", margin_right =
         "margin_right", margin_top = "margin_top", margin_x = "margin_x", margin_y =
@@ -69,13 +70,14 @@ mod atoms {
         nothing_to_redo = "nothing_to_redo", nothing_to_undo = "nothing_to_undo",
         notify_is_dead = "notify_is_dead", number = "number", offset = "offset", offset_x
         = "offset_x", offset_y = "offset_y", ok = "ok", opacity = "opacity", open =
-        "open", operation_id = "operation_id", options = "options", orientation =
-        "orientation", outline = "outline", overdraw = "overdraw", overflow = "overflow",
-        overlapping_edits = "overlapping_edits", overlay = "overlay", overscan =
-        "overscan", padding = "padding", padding_bottom = "padding_bottom", padding_left
-        = "padding_left", padding_right = "padding_right", padding_top = "padding_top",
-        padding_x = "padding_x", padding_y = "padding_y", pan_x = "pan_x", pan_y =
-        "pan_y", parent_id = "parent_id", phx_activate = "phx-activate", phx_blur =
+        "open", open_files = "open_files", open_folders = "open_folders", operation_id =
+        "operation_id", options = "options", orientation = "orientation", outline =
+        "outline", overdraw = "overdraw", overflow = "overflow", overlapping_edits =
+        "overlapping_edits", overlay = "overlay", overscan = "overscan", padding =
+        "padding", padding_bottom = "padding_bottom", padding_left = "padding_left",
+        padding_right = "padding_right", padding_top = "padding_top", padding_x =
+        "padding_x", padding_y = "padding_y", pan_x = "pan_x", pan_y = "pan_y", parent_id
+        = "parent_id", paths = "paths", phx_activate = "phx-activate", phx_blur =
         "phx-blur", phx_bounds_change = "phx-bounds-change", phx_cell_change =
         "phx-cell-change", phx_change = "phx-change", phx_click = "phx-click",
         phx_clipboard_read = "phx-clipboard-read", phx_clipboard_write =
@@ -112,16 +114,17 @@ mod atoms {
         "sort_arrow", sort_column = "sort_column", sort_direction = "sort_direction",
         sortable = "sortable", stale_revision = "stale_revision", states = "states",
         status = "status", step = "step", stride = "stride", style = "style", style_runs
-        = "style_runs", submit = "submit", submit_policy = "submit_policy", tab_size =
-        "tab_size", tab_width = "tab_width", text = "text", text_align = "text_align",
-        text_buffer_lock_failed = "text_buffer_lock_failed", text_overflow =
-        "text_overflow", title = "title", toggle = "toggle", top = "top", total_count =
-        "total_count", transaction = "transaction", transaction_conflict =
+        = "style_runs", submit = "submit", submit_policy = "submit_policy", system =
+        "system", tab_size = "tab_size", tab_width = "tab_width", text = "text",
+        text_align = "text_align", text_buffer_lock_failed = "text_buffer_lock_failed",
+        text_overflow = "text_overflow", title = "title", toggle = "toggle", top = "top",
+        total_count = "total_count", transaction = "transaction", transaction_conflict =
         "transaction_conflict", truncate = "truncate", type_atom = "type", unknown_window
-        = "unknown_window", value = "value", vanilla = "vanilla", variant = "variant",
-        viewport = "viewport", visibility = "visibility", white_space = "white_space",
-        width = "width", window_blur = "window_blur", window_close_request =
-        "window_close_request", window_closed = "window_closed", window_control =
-        "window_control", window_focus = "window_focus", window_id = "window_id"
+        = "unknown_window", user = "user", value = "value", vanilla = "vanilla", variant
+        = "variant", viewport = "viewport", visibility = "visibility", white_space =
+        "white_space", width = "width", window_blur = "window_blur", window_close_request
+        = "window_close_request", window_closed = "window_closed", window_control =
+        "window_control", window_focus = "window_focus", window_id = "window_id",
+        window_place = "window_place"
     }
 }

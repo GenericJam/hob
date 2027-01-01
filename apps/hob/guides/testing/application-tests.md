@@ -98,13 +98,18 @@ is missing. `Hob.Test.Native` stands there, so nothing native is built or loaded
 | Helper | What it does |
 |---|---|
 | `open_window!(module, args, opts)` | Opens a window; `args`, a map, go to `mount/3`, and `:session` and `:title` are options |
-| `click(window, tag)`, `change(window, tag, value)` | What `on_click={tag}` and `on_change={tag}` send. Menu items are clicked by their tag too |
+| `click(window, tag)`, `change(window, tag, value)` | What `on_click={tag}` and `on_change={tag}` send. Menu items and shortcuts are clicked by their tag too |
+| `press_shortcut(window, "primary-s")` | Presses a shortcut, of `shortcuts/1` or of a menu item |
 | `dispatch(window, {:change, tag, value})` | Any event an element sends, in the shape `handle_info/2` gets |
 | `send_view(window, message)` | An ordinary message, as from a timer or `Phoenix.PubSub` |
 | `assigns(window)`, `text(window)`, `tree(window)` | The state, the words, and the elements, for `find/2`, `find!/2` and `all/2` |
 | `await_async(window)` | Waits until the tasks of `start_async/3` have ended |
 | `await_window(window, &(&1.count > 2))` | Waits for something another process causes |
 | `close_window(window)` | The close button: `:closed`, or `:open` if `handle_close/1` refused |
+| `focused(window)` | The element `focus/2` gave the focus |
+| `answer_dialog(window, tag, {:ok, paths})` | What the user does in the dialog of `open_files/3`, `open_folders/3` or `save_file/3`; also `:cancelled` |
+| `announced(window)` | What `announce/3` had screen readers say |
+| `quit_app(window)` | Quit in the menus: `:quit`, or `:open` if a window refused; with `by: :system` the end of the session |
 | `window!(window, name)` | Another window of the app, such as one a click has opened |
 
 What to know:
@@ -120,6 +125,8 @@ What to know:
   in it raises and says what is closed. So open it first, as a person would. `tree/1` still has it.
   What the pointer makes visible, as with `invisible group-hover:visible`, isn't text, and can be
   clicked.
+- **Behind an open dialog the window's shortcuts and menu items rest,** as on the screen, unless they have
+  `in_dialog: true`. `press_shortcut/2` and `click/3` raise for them.
 - **An event must be one the element sends.** `dispatch(window, {:keydown, :find, "k"})` raises and says
   that it is `%{key: "k"}`. A choice must be offered and enabled, a row must be there, and a checkbox
   only changes to what it isn't. `select` in a menu also sends the `{:change, tag, false}` with which

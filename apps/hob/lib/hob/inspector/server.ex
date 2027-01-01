@@ -1146,20 +1146,21 @@ defmodule Hob.Inspector.Server do
     %{
       name: "menus",
       description:
-        "The application menu bar: each menu's name and items (label, command, shortcut). Needs HOB_INSPECT=1.",
-      args: %{}
+        "The application menu bar: each menu's name and items (label, command, shortcut). Needs " <>
+          "HOB_INSPECT=1. In an app of Hob.Windows each window has its own.",
+      args: %{"window" => @window}
     },
     %{
       name: "menu",
       description:
         ~s(Choose a menu item by path [menu, item], e.g. ["File", "Save"] \(case-insensitive\); ) <>
-          "its command reaches the window as choosing it from the menu bar does. #{@action_result}",
+          "its command reaches the window as choosing it from the menu bar does. In an app of " <>
+          "Hob.Windows the path may go deeper: [menu, menu in it, item]. #{@action_result}",
       args: %{
         "path" => %{
           "type" => "array",
           "items" => %{"type" => "string"},
-          "minItems" => 2,
-          "maxItems" => 2
+          "minItems" => 2
         },
         "window" => @window
       },
@@ -1366,7 +1367,8 @@ defmodule Hob.Inspector.Server do
         "The light or dark appearance the app's windows report. mode light or dark makes " <>
           "every window report it as if the system's appearance changed (views hear " <>
           ":appearance, themes that follow it follow); system goes back to the system's; " <>
-          "none reads it. The OS setting is never touched. Returns {appearance, simulated} " <>
+          "none reads it. The OS setting is never touched. Returns {appearance, simulated, " <>
+          "drawn}, drawn being the theme now (an app can fix its own), " <>
           "once the app is quiet and drawn.",
       args: %{"mode" => %{"type" => "string", "enum" => ~w(light dark system)}}
     },

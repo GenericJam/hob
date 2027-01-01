@@ -33,7 +33,7 @@ dismissal, focus, or menu behavior. It is not a replacement for `relative`,
   margin={8}
   priority={10}
 >
-  <div class="w-[320px] rounded-md bg-slate-800">...</div>
+  <div class="w-[320px] rounded-md bg-muted">...</div>
 </layer>
 ```
 
@@ -298,8 +298,14 @@ layout explicitly with classes. `<span>` is likewise a neutral container.
 Use the semantic `<scroll>` element for scrolling. An overflow utility is not
 accepted as a substitute because GPUI scrolling requires native scroll state and
 behavior. Unsupported variants and CSS expressions, such as `disabled:*`,
-`mx-auto`, or `w-[calc(...)]`, follow `Hob.Tailwind`'s configured unknown-class
-policy instead of being silently reinterpreted. Programmatic trees explicitly
+`mx-auto`, or `w-[calc(...)]`, are not silently reinterpreted. A class that hob
+doesn't know and that stands in a template is a warning of the compiler, which
+says what hob has in its place, if there is something. One that is only known
+when the window is drawn is logged in development, in the same words.
+`config :hob, :unknown_classes` sets `:warn`, `:error` or `:keep` for both. It
+holds for the packages an app uses as well, so `:error` can stop at a template
+that isn't yours. An app that wants to be strict with itself compiles with
+`mix compile --warnings-as-errors`. Programmatic trees explicitly
 import helpers such as `Hob.Builder.style/3`, `Hob.Builder.px/1`, and
 `Hob.Builder.rgb/1`.
 
@@ -333,9 +339,9 @@ policy with what a variant accepts. An element follows one group for
 without the row changing size, as Zed's row actions do:
 
 ```elixir
-<div class="group/row flex items-center gap-2 px-2 h-[32px] hover:bg-slate-100">
+<div class="group/row flex items-center gap-2 px-2 h-[32px] hover:bg-muted">
   <text class="flex-1 truncate">{@name}</text>
-  <button class="invisible group-hover/row:visible hover:bg-slate-200 active:bg-slate-300"
+  <button class="invisible group-hover/row:visible hover:bg-secondary active:bg-accent"
           phx-click="remove">Remove</button>
 </div>
 ```
@@ -370,33 +376,80 @@ now in `interaction`; `hover`, `down` / `up`, Tab and `focus` drive them and
 
 ## Themes
 
-The component theme belongs to the process-global native display environment and
-refreshes every open native window:
+### Light and dark
+
+An app of `Hob.Windows` is light or dark as the system is, and changes with it while it runs. Say
+nothing and that is what you get. Write with the colours that have a name, as in shadcn:
 
 ```elixir
-{:ok, display} = Hob.Display.Native.start_link(theme: :dark)
+<div class="flex flex-col gap-2 p-4 rounded-lg border border-border bg-card text-card-foreground">
+  <text class="font-semibold">{@title}</text>
+  <text class="text-muted-foreground">{@note}</text>
+</div>
+```
+
+`bg-`, `text-` and `border-` take them, with an opacity (`bg-primary/90`) and after `hover:` and the
+other states. `Hob.Theme` lists them. A name stays one until it is drawn, so all windows change at
+once, without a new `render/1`. The window's background and its text have `background` and
+`foreground` without a class.
+
+To fix it, or to let the person choose:
+
+```elixir
+{Hob.Windows, name: MyApp.Windows, native: Hob.Native.GPUI, appearance: :dark}
+
+:ok = Hob.Windows.set_appearance(MyApp.Windows, :system)
+%{chosen: :system, drawn: :dark} = Hob.Windows.appearance(MyApp.Windows)
+```
+
+A window hears how it is drawn as `{:window, :appearance, :dark}`, for what has no name. With a fixed
+appearance a change of the system is no news, and isn't told.
+
+What changes by itself: everything with a named colour, the components with `UI.code_viewer` and
+`UI.data_table`, tooltips, the keyboard focus ring, marked text, the scrollbar of `<scroll>`, and the
+edges of `UI.edge_fade`. What stays:
+
+- colours you write as such: `bg-white`, `bg-slate-900`, `bg-[#0f172a]`, `{:rgb, 0x0F172A}`;
+- pictures, icons among them, and what a surface or a stream draws;
+- colours given as numbers: the runs of rich text and text surfaces, and what `UI.paint` paints.
+
+So write `bg-card` or `bg-background`, not `bg-white`: on white a text without a colour turns light in the
+dark, and so does the label of a checkbox or a plain button, whatever colour the text around it has. For an
+app that is to stay light there is `appearance: :light`. A text colour beside it (`bg-white text-slate-900`)
+is enough only where no control stands on it. In development the log names the class at fault.
+
+In a test the system is light, and `Hob.Test.system_appearance/2` turns it.
+
+An app of `Hob.View` keeps the light theme until it asks for another. `:system` follows the system:
+
+```elixir
+{:ok, display} = Hob.Display.Native.start_link(theme: :system)
 :ok = Hob.Display.Native.set_theme(display, :light)
 ```
 
+There is one theme for all windows of the app. If it has both a `Hob.Windows` and a display with a
+`:theme`, the last one to set it wins.
+
 ### Your own colours
 
-`theme_colors` replaces colours of the light and the dark theme, so tables, inputs,
-dialogs, progress bars and scrollbars match the app:
+`theme_colors` replaces colours of the light and the dark theme, for the named colours and
+so that tables, inputs, dialogs, progress bars and scrollbars match the app:
 
 ```elixir
-display_opts: [
-  theme: :light,
-  theme_colors: %{
-    light: %{primary: 0x0F766E, input: 0x99B8B4, table_selected: 0x0F766E},
-    dark: %{primary: 0x2DD4BF, input: 0x3F5F5B, table_selected: 0x134E4A}
-  }
-]
+{Hob.Windows,
+ name: MyApp.Windows,
+ native: Hob.Native.GPUI,
+ theme_colors: %{
+   light: %{primary: 0x0F766E, input: 0x99B8B4, table_selected: 0x0F766E},
+   dark: %{primary: 0x2DD4BF, input: 0x3F5F5B, table_selected: 0x134E4A}
+ }}
 ```
 
-The display keeps both sets: `set_theme/2` applies the ones of the mode it switches to,
-in windows that are already open too. A colour you don't give stays the theme's own.
-Values are `0xRRGGBB`. An unknown name, or a value outside `0..0xFFFFFF`, stops the
-display from starting with an error that names it.
+An app of `Hob.View` has the same in its `display_opts`.
+
+Both sets are kept, and the ones of the mode that is drawn are used, in windows that are
+already open too. A colour you don't give stays the theme's own. Values are `0xRRGGBB`. With an
+unknown name, or a value outside `0..0xFFFFFF`, nothing starts, and the error names it.
 
 The theme is shared by every native window in the VM, whichever display opened it: the
 last display to apply a theme sets the colours for all of them, and they stay after it
@@ -406,15 +459,17 @@ a display started with neither option keeps the ones in use.
 | Name | Colours |
 | --- | --- |
 | `background`, `foreground` | windows, dialogs, accordions and light-mode inputs, and their text; also the sidebar, status bar and selected tab |
+| `card`, `card_foreground` | `bg-card` and `text-card-foreground`; `background` and `foreground` when not given |
 | `border` | borders of dialogs, menus, tooltips, tabs, accordions, the sidebar and status bar, separators, and table lines without a `table_row_border` |
 | `input` | borders of inputs, selects, checkboxes and default buttons, and in dark mode the tint inside them |
 | `ring` | the border of a focused input and the keyboard focus ring |
-| `caret`, `selection` | an input's caret and selected text; the selection is drawn see-through (at most 30 %) |
+| `caret`, `selection` | an input's caret and selected text, also in rich text; the selection is drawn see-through (at most 30 %) |
 | `primary`, `primary_foreground` | primary buttons, checked checkboxes, switches and radios, sliders, links |
 | `secondary`, `secondary_foreground` | secondary buttons, switches that are off, the item the pointer is over in menus, selects and the sidebar, and the table header without a `table_head` |
 | `muted`, `muted_foreground` | the bar behind tabs; placeholders, descriptions and other quiet text |
+| `accent`, `accent_foreground` | the item the pointer is over in menus and selects, and `bg-accent`; `secondary` and `secondary_foreground` when only those are given |
 | `popover`, `popover_foreground` | menus, select and combobox lists, the text typed in a combobox's search field, and tooltips |
-| `danger`, `danger_foreground` | danger buttons: a tint of `danger` with `danger` text. `danger_foreground` is text on solid `danger`, which no `Hob.UI` component draws today |
+| `danger`, `danger_foreground` (or `destructive`, `destructive_foreground`) | danger buttons: a tint of `danger` with `danger` text. In a class it is `destructive`, and `text-destructive-foreground` is for text on `bg-destructive` |
 | `progress_bar` | progress bars; `primary` when not given |
 | `overlay` | the layer behind a dialog, as see-through as the theme's own without an `overlay_opacity` |
 | `scrollbar`, `scrollbar_thumb`, `scrollbar_thumb_hover` | the track of scrollbars, `<scroll>`'s too (see-through when not given), their thumb, and the thumb under the pointer (`scrollbar_thumb` when only that is given) |

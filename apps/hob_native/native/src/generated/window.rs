@@ -321,6 +321,21 @@ fn capture_support<'a>(env: Env<'a>) -> NifResult<Term<'a>> {
 }
 #[rustler::nif(schedule = "DirtyIo")]
 #[allow(unused_variables)]
+fn app_theme<'a>(
+    env: Env<'a>,
+    appearance: String,
+    light: (Vec<(String, u32)>, Option<f64>),
+    dark: (Vec<(String, u32)>, Option<f64>),
+) -> NifResult<Term<'a>> {
+    app_theme_impl(env, appearance, light, dark)
+}
+#[rustler::nif]
+#[allow(unused_variables)]
+fn app_theme_drawn<'a>(env: Env<'a>) -> NifResult<Term<'a>> {
+    app_theme_drawn_impl(env)
+}
+#[rustler::nif(schedule = "DirtyIo")]
+#[allow(unused_variables)]
 fn appearance<'a>(
     env: Env<'a>,
     runtime: ResourceArc<RuntimeResource>,
@@ -373,8 +388,18 @@ fn os_accessibility<'a>(
 }
 #[rustler::nif(schedule = "DirtyIo")]
 #[allow(unused_variables)]
-fn window_process_open<'a>(env: Env<'a>, window: Term<'a>) -> NifResult<Term<'a>> {
-    window_process_open_impl(env, window)
+fn window_process_open<'a>(
+    env: Env<'a>,
+    window: Term<'a>,
+    place: Term<'a>,
+    menus: Term<'a>,
+) -> NifResult<Term<'a>> {
+    window_process_open_impl(env, window, place, menus)
+}
+#[rustler::nif(schedule = "DirtyIo")]
+#[allow(unused_variables)]
+fn window_process_displays<'a>(env: Env<'a>) -> NifResult<Term<'a>> {
+    window_process_displays_impl(env)
 }
 #[rustler::nif(schedule = "DirtyCpu")]
 #[allow(unused_variables)]
@@ -382,8 +407,10 @@ fn window_process_update<'a>(
     env: Env<'a>,
     window_id: u64,
     tree: Term<'a>,
+    commands: Vec<(String, String, bool, bool)>,
+    menus: Term<'a>,
 ) -> NifResult<Term<'a>> {
-    window_process_update_impl(env, window_id, tree)
+    window_process_update_impl(env, window_id, tree, commands, menus)
 }
 #[rustler::nif]
 #[allow(unused_variables)]
@@ -394,6 +421,39 @@ fn window_process_drain<'a>(env: Env<'a>, window_id: u64) -> NifResult<Term<'a>>
 #[allow(unused_variables)]
 fn window_process_focus<'a>(env: Env<'a>, window_id: u64) -> NifResult<Term<'a>> {
     window_process_focus_impl(env, window_id)
+}
+#[rustler::nif]
+#[allow(unused_variables)]
+fn window_process_focus_element<'a>(
+    env: Env<'a>,
+    window_id: u64,
+    id: String,
+) -> NifResult<Term<'a>> {
+    window_process_focus_element_impl(env, window_id, id)
+}
+#[rustler::nif]
+#[allow(unused_variables)]
+fn window_process_ask_for_paths<'a>(
+    env: Env<'a>,
+    window_id: u64,
+    request: Term<'a>,
+) -> NifResult<Term<'a>> {
+    window_process_ask_for_paths_impl(env, window_id, request)
+}
+#[rustler::nif]
+#[allow(unused_variables)]
+fn window_process_announce<'a>(
+    env: Env<'a>,
+    window_id: u64,
+    text: String,
+    assertive: bool,
+) -> NifResult<Term<'a>> {
+    window_process_announce_impl(env, window_id, text, assertive)
+}
+#[rustler::nif(schedule = "DirtyIo")]
+#[allow(unused_variables)]
+fn window_process_quit_answer<'a>(env: Env<'a>, yes: bool) -> NifResult<Term<'a>> {
+    window_process_quit_answer_impl(env, yes)
 }
 #[rustler::nif]
 #[allow(unused_variables)]

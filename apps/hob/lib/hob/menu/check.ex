@@ -13,7 +13,16 @@ defmodule Hob.Menu.Check do
   @standard [:edit, :window, :help]
   @systems [:macos, :windows, :linux, :other]
   @defaults %{
-    item: %{key: nil, checked: false, disabled: false, icon: nil, letter: nil, os_action: nil},
+    item: %{
+      key: nil,
+      checked: false,
+      disabled: false,
+      icon: nil,
+      letter: nil,
+      os_action: nil,
+      in_dialog: false,
+      repeat: false
+    },
     submenu: %{disabled: false, icon: nil, letter: nil},
     menu: %{letter: nil}
   }
@@ -240,6 +249,8 @@ defmodule Hob.Menu.Check do
 
   defp option(:checked, value), do: boolean(value, :checked, :bad_checked)
   defp option(:disabled, value), do: boolean(value, :disabled, :bad_disabled)
+  defp option(:in_dialog, value), do: boolean(value, :in_dialog, :bad_in_dialog)
+  defp option(:repeat, value), do: boolean(value, :repeat, :bad_repeat)
 
   defp option(:icon, icon) do
     if icon?(icon),

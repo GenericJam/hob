@@ -7,7 +7,8 @@ defmodule Hob.Native.GPUI do
   A window's `c:Hob.Window.render/1` returns what `~HOB` makes, with `on_click={tag}`,
   `on_change={tag}` and the others of `t:Hob.Native.element_event/0`. GPUI starts with the first window that opens. It is one per
   VM, and `Hob.Display.Native` uses the same: started beside the windows, without a window of its
-  own, that sets the app's theme, fonts, name and icon for these windows too.
+  own, that sets the app's fonts, name and icon for these windows too. The theme is that of `Hob.Windows`:
+  there is one for the app, and who sets it last wins.
 
   `HOB_HEADLESS=1` works as `Hob.Display.Native.headless?/0` says.
 
@@ -24,22 +25,19 @@ defmodule Hob.Native.GPUI do
 
   ### Menus and dialogs
 
-  What `c:Hob.Window.menus/1` returns is checked, but not shown, and its shortcuts do nothing. A
-  warning says so once, when a window first has some. There are no file dialogs, and no
-  announcements to screen readers.
-
-  ### Word of the window
-
-  A window isn't told that the system went dark, or that it was minimized or moved.
+  A menu bar on Windows and Linux in a build without the component library; the shortcuts of its items
+  work. The icons of menu items. A warning says so once.
 
   ### Tools
 
-  `Hob.Inspector` and `mix hob.inspect` see these windows, and drive them. They have no menus and no
-  file dialogs to work with.
+  `Hob.Inspector` and `mix hob.inspect` see these windows, and drive them. They can't answer a file
+  dialog.
 
   ### Quitting
 
-  Nobody is told that the last window has closed. A window whose process hangs without dying can't
+  The system isn't held back when the session ends, so `:system` is never said: on macOS and Windows
+  the app is ended at once, on Linux it stops in order without asking the windows. Nobody is told that
+  the last window has closed. A window whose process hangs without dying can't
   be closed.
   """
 
@@ -53,6 +51,10 @@ defmodule Hob.Native.GPUI do
   alias Hob.Native.Environment
   alias Hob.Native.GPUI.Events
   alias Hob.Native.GPUI.Gaps
+  alias Hob.Native.GPUI.Menus
+  alias Hob.Native.GPUI.Paths
+  alias Hob.Native.GPUI.Places
+  alias Hob.Native.GPUI.Shortcuts
   alias Hob.Native.Tools
 
   @default_size {800, 600}
@@ -61,21 +63,46 @@ defmodule Hob.Native.GPUI do
   def open(window_id, options, frame, notify) when notify == self() do
     :ok = Environment.put()
 
+    {size, place} = Places.to_native(options, @default_size)
+
     window = %{
       id: window_id,
       title: options.title,
-      size: Tuple.to_list(options.size || @default_size),
+      size: Tuple.to_list(size),
       min_size: options.min_size && Tuple.to_list(options.min_size),
       resizable: options.resizable,
       chrome: options.chrome,
-      lifecycle: [:close_request],
-      commands: [],
+      lifecycle: [:close_request, :appearance, :state],
+      commands: Shortcuts.to_payload(frame),
       release_focus: true,
       root: %{tree: frame.tree}
     }
 
-    with :ok <- window |> Backend.window_process_open() |> name_controls(frame.tree),
-         do: Gaps.warn_of_menus(window_id, frame.menus)
+    opened = Backend.window_process_open(window, place, Menus.to_payload(frame.menus))
+
+    with :ok <- name_controls(opened, frame.tree),
+         do: Gaps.warn_of_icons(window_id, frame.menus)
+  end
+
+  @impl Hob.Native
+  def displays, do: Backend.window_process_displays()
+
+  @impl Hob.Native
+  def set_theme(appearance, colors) do
+    given = fn mode -> {mode.colors, mode.overlay_opacity} end
+    appearance = Atom.to_string(appearance)
+
+    with {:ok, _done} <- Backend.app_theme(appearance, given.(colors.light), given.(colors.dark)),
+         do: :ok
+  end
+
+  @impl Hob.Native
+  def appearance do
+    case Backend.app_theme_drawn() do
+      {:ok, {"light", _colors}} -> :light
+      {:ok, {"dark", _colors}} -> :dark
+      {:ok, nil} -> nil
+    end
   end
 
   @impl Hob.Native
@@ -83,10 +110,13 @@ defmodule Hob.Native.GPUI do
 
   @impl Hob.Native
   def update(window_id, frame) do
-    drawn = Backend.window_process_update(window_id, frame.tree)
+    menus = Menus.to_payload(frame.menus)
+
+    drawn =
+      Backend.window_process_update(window_id, frame.tree, Shortcuts.to_payload(frame), menus)
 
     with :ok <- name_controls(drawn, frame.tree),
-         do: Gaps.warn_of_menus(window_id, frame.menus)
+         do: Gaps.warn_of_icons(window_id, frame.menus)
   end
 
   @impl Hob.Native
@@ -97,6 +127,20 @@ defmodule Hob.Native.GPUI do
 
   @impl Hob.Native
   def focus(window_id), do: Backend.window_process_focus(window_id)
+
+  @impl Hob.Native
+  def focus_element(window_id, id), do: Backend.window_process_focus_element(window_id, id)
+
+  @impl Hob.Native
+  def ask_for_paths(window_id, kind, tag, options),
+    do: Backend.window_process_ask_for_paths(window_id, Paths.to_payload(kind, tag, options))
+
+  @impl Hob.Native
+  def announce(window_id, text, politeness),
+    do: Backend.window_process_announce(window_id, text, politeness == :assertive)
+
+  @impl Hob.Native
+  def quit_answer(answer), do: Backend.window_process_quit_answer(answer == :yes)
 
   @impl Hob.Native
   def follow_focus(pid), do: Backend.window_process_follow_focus(pid)

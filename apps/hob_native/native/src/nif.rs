@@ -4,7 +4,7 @@ mod generated_test_operations {
     #[cfg(feature = "native-test")]
     use crate::native_test::{
         accessibility, advance, bounds, click, click_at, drag, events, focus, hover, idle, input,
-        key, render, resize, scroll, start, stop,
+        key, render, resize, scroll, start, stop, theme,
     };
     use crate::*;
     use rustler::Error;
@@ -15,7 +15,7 @@ pub(crate) use generated_test_operations::{
     native_test_click_at_impl, native_test_click_impl, native_test_drag_impl,
     native_test_events_impl, native_test_focus_impl, native_test_hover_impl, native_test_idle_impl,
     native_test_input_impl, native_test_key_impl, native_test_render_impl, native_test_resize_impl,
-    native_test_scroll_impl, native_test_start_impl, native_test_stop_impl,
+    native_test_scroll_impl, native_test_start_impl, native_test_stop_impl, native_test_theme_impl,
 };
 
 pub(crate) fn host_info_impl<'a>(env: Env<'a>) -> NifResult<Term<'a>> {
@@ -601,17 +601,17 @@ pub(crate) fn set_theme_impl<'a>(
     colors: Vec<(String, u32)>,
     overlay_opacity: Option<f64>,
 ) -> NifResult<Term<'a>> {
-    let (native_mode, encoded_mode) = match mode {
-        Theme::Light => (NativeThemeMode::Light, atoms::light()),
-        Theme::Dark => (NativeThemeMode::Dark, atoms::dark()),
+    let (dark, encoded_mode) = match mode {
+        Theme::Light => (false, atoms::light()),
+        Theme::Dark => (true, atoms::dark()),
     };
+    crate::app_theme::stop_following();
     let (reply, receiver) = std::sync::mpsc::sync_channel(1);
-    let command = WindowCommand::SetTheme {
-        mode: native_mode,
+    let given = crate::app_theme::Given {
         colors,
         overlay_opacity,
-        reply,
     };
+    let command = WindowCommand::SetTheme { dark, given, reply };
 
     encode_command_result(
         env,

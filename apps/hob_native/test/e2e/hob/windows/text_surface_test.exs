@@ -4,6 +4,8 @@ defmodule Hob.Windows.TextSurfaceE2ETest do
   import Hob.Template, only: [sigil_HOB: 2]
   import Hob.TestSupport.Desktop.EventCase
 
+  alias Hob.Native.Backend
+  alias Hob.Native.GPUI
   alias Hob.Text.Buffer
   alias Hob.Text.CaretGeometry
   alias Hob.Text.Edit
@@ -150,6 +152,86 @@ defmodule Hob.Windows.TextSurfaceE2ETest do
       assert {:ok, %{text: unquote(typed)}} = Buffer.snapshot(second)
       assert {:ok, %{text: "onea"}} = Buffer.snapshot(first)
     end
+  end
+
+  # A key can go up between an edit of the app's and its drawing. The caret of the text before was
+  # taken for one in the new text then, and the next letters came in there.
+  @tag x11()
+  test "a key released over an edit of the app's leaves the caret where it is", %{
+    windows: windows
+  } do
+    {:ok, buffer} = Buffer.new("one")
+
+    live =
+      live(windows, %{buffer: buffer, count: 0}, &note/1, fn event, assigns ->
+        if event == :draw, do: %{count: assigns.count + 1}, else: %{}
+      end)
+
+    click(live, "page", {150, 12})
+    drawn(windows, live.id)
+
+    {_output, 0} = System.cmd("xdotool", ["keydown", "a"])
+    assert_receive {:told, {:transaction, :edit, _typed}}, 30_000
+    drawn(windows, live.id)
+    put_at_start(buffer, "##")
+    {_output, 0} = System.cmd("xdotool", ["keyup", "a"])
+
+    send(Windows.whereis(windows, :live), :draw)
+    assert_receive {:told, :draw}, 30_000
+    keys(live, ["b", "c", "d"])
+    for _letter <- 1..3, do: assert_receive({:told, {:transaction, :edit, _typed}}, 30_000)
+    assert {:ok, %{text: "##oneabcd"}} = Buffer.snapshot(buffer)
+  end
+
+  @tag x11()
+  test "a selection that is being dragged ends with its document", %{windows: windows} do
+    {:ok, first} = Buffer.new("one two three")
+    {:ok, second} = Buffer.new("four five six")
+
+    live =
+      live(windows, %{buffer: first, count: 0}, &note/1, fn {:open, buffer}, _assigns ->
+        %{buffer: buffer}
+      end)
+
+    press = &mouse(live, &1, &2)
+
+    press.("down", 2.0)
+    press.("move", 40.0)
+    send(Windows.whereis(windows, :live), {:open, second})
+    drawn(windows, live.id)
+    press.("move", 90.0)
+    press.("up", 90.0)
+    drawn(windows, live.id)
+    assert {:ok, %{selections: [%{anchor: place, head: place}]}} = Buffer.snapshot(second)
+  end
+
+  defp note(assigns) do
+    ~HOB"""
+    <div id="page" class="w-full h-full bg-white text-black">
+      <text_surface id="note" class="w-full h-[100px]" buffer={@buffer} on_transaction={:edit} />
+      <text id="count">{@count}</text>
+    </div>
+    """
+  end
+
+  defp mouse(live, kind, x) do
+    {:ok, runtime} = GPUI.runtime(live.id)
+    button = [kind, "left", ""]
+    {:ok, _ok} = Backend.inject_input(runtime, live.id, button, [x, 12.0, 0.0, 0.0, 1.0], [])
+    :ok
+  end
+
+  # The app says where the caret is afterwards, so it goes along.
+  defp put_at_start(buffer, text) do
+    {:ok, %{selections: [%{head: %{utf16_offset: offset}}]} = snapshot} = Buffer.snapshot(buffer)
+    edits = [Edit.insert(Position.new(0, 0), text)]
+
+    caret = [
+      Selection.caret("primary", Position.new(0, offset + String.length(text)), primary: true)
+    ]
+
+    change = Transaction.new(snapshot, id: "app", edits: edits, selections: caret)
+    {:ok, _result} = Buffer.transact(buffer, change)
   end
 
   @tag x11()

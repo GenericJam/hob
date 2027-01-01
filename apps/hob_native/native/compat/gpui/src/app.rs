@@ -2320,6 +2320,15 @@ impl App {
         self.platform.prompt_for_paths(options)
     }
 
+    // HOB PATCH: see `Platform::path_dialog`.
+    /// Shows the system's dialog for files. `None` is a dialog that was cancelled.
+    pub fn path_dialog(
+        &self,
+        dialog: crate::PathDialog,
+    ) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
+        self.platform.path_dialog(dialog)
+    }
+
     /// Displays a platform modal for selecting a new path where a file can be saved.
     ///
     /// The provided directory will be used to set the initial location.

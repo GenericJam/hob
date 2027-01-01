@@ -200,9 +200,23 @@ defmodule Hob.Native.Backend do
   def capture_support, do: call(:capture_support, [])
 
   @doc """
+  What the app should look like from now on (`Hob.Windows`): `appearance` is "system", "light" or
+  "dark", `light` and `dark` the colours and the overlay's opacity for each. Doesn't start the
+  native application.
+  """
+  def app_theme(appearance, light, dark), do: call(:app_theme, [appearance, light, dark])
+
+  @doc """
+  What it looks like now: `{"light" | "dark", [{name, 0xRRGGBBAA}]}` with the colours templates
+  name, or `nil` before the first theme.
+  """
+  def app_theme_drawn, do: call(:app_theme_drawn, [])
+
+  @doc """
   The light or dark appearance the app's windows report (`Hob.Inspector.appearance/2`):
   `mode` `""` reads it, `"light"` or `"dark"` simulates it, `"system"` follows the
-  system's again. Returns `{:ok, {"light" | "dark", simulated}}`.
+  system's again. Returns `{:ok, {"light" | "dark", simulated, drawn}}`, `drawn` being "light" or
+  "dark" as the app's theme is.
   """
   def appearance(runtime, mode), do: call(:appearance, [runtime, mode])
 
@@ -301,19 +315,44 @@ defmodule Hob.Native.Backend do
 
   @doc """
   Opens a window for the calling process, which gets `{:hob_events, id}` when events wait
-  (`Hob.Native.GPUI`). `window` is what `open_window/2` takes.
+  (`Hob.Native.GPUI`). `window` is what `open_window/2` takes, and `place` where it was before,
+  `%{x:, y:, maximized:, display:}` with the display's ID, or nil.
   """
-  def window_process_open(window), do: call(:window_process_open, [window])
+  def window_process_open(window, place, menus),
+    do: call(:window_process_open, [window, place, menus])
 
-  @doc "Gives the calling process's window a new tree, without waiting until it is drawn."
-  def window_process_update(window_id, tree),
-    do: call(:window_process_update, [window_id, tree])
+  @doc "The displays there are, the primary one first. Starts the native application."
+  def window_process_displays, do: call(:window_process_displays, [])
+
+  @doc """
+  Gives the calling process's window a new tree, without waiting until it is drawn, and the
+  commands that go with it: `{tag, shortcut, window_priority?, repeat?}`, and its menus
+  (`Hob.Native.GPUI.Menus`).
+  """
+  def window_process_update(window_id, tree, commands, menus),
+    do: call(:window_process_update, [window_id, tree, commands, menus])
 
   @doc "Takes the events of the calling process's window."
   def window_process_drain(window_id), do: call(:window_process_drain, [window_id])
 
   @doc "Asks for the focus for a window that has a process."
   def window_process_focus(window_id), do: call(:window_process_focus, [window_id])
+
+  @doc "Gives an element the focus once its window's newest tree is drawn."
+  @spec window_process_focus_element(pos_integer(), String.t()) :: :ok | {:error, term()}
+  def window_process_focus_element(window_id, id),
+    do: call(:window_process_focus_element, [window_id, id])
+
+  @doc "Shows a dialog for files, for the calling process's window. The answer is an event."
+  def window_process_ask_for_paths(window_id, request),
+    do: call(:window_process_ask_for_paths, [window_id, request])
+
+  @doc "Has screen readers say `text`, for the calling process's window."
+  def window_process_announce(window_id, text, assertive),
+    do: call(:window_process_announce, [window_id, text, assertive])
+
+  @doc "Tells the system whether the app lets the session end, if it waits for that."
+  def window_process_quit_answer(yes), do: call(:window_process_quit_answer, [yes])
 
   @doc "Has `pid` told which window that has a process gets the focus."
   def window_process_follow_focus(pid), do: call(:window_process_follow_focus, [pid])
@@ -360,6 +399,10 @@ defmodule Hob.Native.Backend do
   @doc "Resizes a deterministic native-test session."
   def native_test_resize(session, width, height),
     do: call(:native_test_resize, [session, width, height])
+
+  @doc "Draws a deterministic native-test session light or dark, with an app's own colours."
+  def native_test_theme(session, dark, colors, overlay_opacity),
+    do: call(:native_test_theme, [session, dark, colors, overlay_opacity])
 
   @doc "Returns target bounds from a deterministic native-test session."
   def native_test_bounds(session, target), do: call(:native_test_bounds, [session, target])

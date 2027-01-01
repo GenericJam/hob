@@ -57,7 +57,7 @@ defmodule Hob.TestSupport.Desktop.Linux do
   def type!(window_id, text),
     do: command!(["type", "--window", window_id, "--delay", "30", text])
 
-  # Taps keys by name (`"a"`, `"space"`, `"BackSpace"`) through XTest in the focused window, as a
+  # Taps keys by name (`"a"`, `"space"`, `"ctrl+shift+n"`, `"F5"`) through XTest in the focused window, as a
   # keyboard does: `delay` ms between them, 10 for about a hundred a second.
   def press_fast!(keys, delay), do: driver!("tap-keys", [to_string(delay) | keys])
 
@@ -283,13 +283,17 @@ defmodule Hob.TestSupport.Desktop.Linux do
     end
   end
 
+  @doc "The driver's Cargo.toml, for a test that runs it from another VM."
+  def driver_manifest, do: @driver_manifest
+
   # A running driver command (`window-manager`) whose output lines come to the caller as
   # port messages; a line on its input stops it.
-  def driver_port!(command, arguments \\ []) do
+  def driver_port!(command, arguments \\ [], env \\ []) do
     Port.open({:spawn_executable, System.find_executable("cargo")}, [
       :binary,
       :exit_status,
       line: 1_024,
+      env: env,
       args: ["run", "--quiet", "--manifest-path", @driver_manifest, "--", command | arguments]
     ])
   end

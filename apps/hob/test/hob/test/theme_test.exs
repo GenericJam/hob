@@ -1,0 +1,61 @@
+defmodule Hob.Test.ThemeTest do
+  use Hob.Test, async: true
+
+  alias Hob.Windows
+
+  defmodule Card do
+    @moduledoc false
+    use Hob.Window
+
+    @impl Hob.Window
+    def mount(_args, _session, socket), do: {:ok, Hob.Socket.assign(socket, :told, [])}
+
+    @impl Hob.Window
+    def render(assigns) do
+      ~HOB"""
+      <div id="card" class="bg-card hover:bg-muted">
+        <text id="note" class="text-muted-foreground/50">{inspect(@told)}</text>
+        <div id="plain" class="bg-white" />
+      </div>
+      """
+    end
+
+    @impl Hob.Window
+    def handle_info({:window, :appearance, appearance}, socket),
+      do: {:noreply, Hob.Socket.assign(socket, :told, [appearance | socket.assigns.told])}
+  end
+
+  test "the system is light until the test says otherwise, and the windows are told" do
+    window = open_window!(Card)
+    beside = open_window!(Card, %{}, in: window, name: :beside)
+    assert appearance(window) == :light
+    assert find!(tree(window), id: "card").attrs.colors == %{background: "card #ffffff"}
+
+    assert window |> system_appearance(:dark) |> appearance() == :dark
+    assert assigns(window).told == [:dark]
+    assert assigns(beside).told == [:dark]
+
+    tree = tree(window)
+    assert find!(tree, id: "card").attrs.colors == %{background: "card #0a0a0a"}
+    assert find!(tree, id: "note").attrs.colors == %{color: "muted-foreground/50 #a3a3a380"}
+    refute Map.has_key?(find!(tree, id: "plain").attrs, :colors)
+
+    system_appearance(window, :dark)
+    assert assigns(window).told == [:dark]
+
+    late = open_window!(Card, %{}, in: window, name: :late)
+    assert assigns(late).told == [:dark]
+  end
+
+  test "a fixed app stays as it is, and its windows hear nothing of the system" do
+    window = open_window!(Card)
+    :ok = Windows.set_appearance(window.windows, :light)
+    system_appearance(window, :dark)
+    assert appearance(window) == :light
+    assert assigns(window).told == []
+
+    :ok = Windows.set_appearance(window.windows, :system)
+    assert appearance(window) == :dark
+    assert assigns(window).told == [:dark]
+  end
+end

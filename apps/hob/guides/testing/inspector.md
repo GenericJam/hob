@@ -100,7 +100,9 @@ With `HOB_INSPECT=1`, queue the answer before the action that opens a file dialo
 system dialog opens. With nothing queued the system dialog opens as usual, and only a
 person can answer it. `file_chooser` alone lists the queued answers. An answer no dialog
 used stays queued for the next dialog; `file_chooser --clear` drops them all. `menus`
-lists the application menus and `menu File Save` chooses an item as the menu bar would.
+lists the application menus and `menu File Save` chooses an item as the menu bar would. In an app of
+`Hob.Windows` each window has its own menus (`--window`), and a path goes as deep as they do:
+`menu File Export PDF`.
 
 A text field's context menu (Cut, Copy, Paste, Select All, from a right-click) is drawn
 in the window while the inspector is on (`HOB_INSPECT=1`, `mix hob.server`, or once
@@ -847,12 +849,17 @@ window is quiet and drawn.
   display in the app that follows the system sees it; end it when you are done.
 - **`appearance`** makes every window report light or dark: views exporting
   `handle_window_event/3` hear `:appearance` with the new value, as for a change of the
-  system's setting, and whatever they derive from it (their theme) follows. The window
+  system's setting, and whatever they derive from it (their theme) follows. So do the theme and the
+  named colours of an app that follows the system. `drawn` in the answer is how the app is drawn: one
+  with a fixed appearance stays as it is, and its windows aren't told. The window
   frame the operating system draws keeps the system's look. It is the application's,
   for every window; `appearance system` follows the system again.
 - **`clipboard`** is the app's: headless, the process's own (nothing else sees it);
   otherwise the system's, which other apps share. Set it before the app pastes (its
   Cmd/Ctrl+V), read it after the app copies.
+
+An element with colours of `Hob.Theme` has them in `colors`, by name and as they are now
+(`%{background: "muted #262626"}`), and so have its `states`.
 
 The operating system's settings are never changed. `capabilities` says `environment:
 true` where the display supports these; others answer `{:error, :unsupported}`.
@@ -1162,8 +1169,7 @@ What differs:
 - **`settle` waits for one window**, the one it is given.
 - **`close` asks the window**, which can refuse in `handle_close/1`.
 - **`runtime` in `eval`** is the app's `Hob.Windows`: `Hob.Windows.whereis(runtime, :settings)`.
-- **Menus, file dialogs and the UI scale** aren't there yet in these windows. Their commands fail and
-  say so.
+- **File dialogs** of these windows can't be answered yet. Their commands fail and say so.
 
 ## Tracing
 

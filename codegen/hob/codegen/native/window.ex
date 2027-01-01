@@ -278,6 +278,21 @@ defmodule Hob.Codegen.Native.Window do
     capture_support_impl(nif_env())
   end
 
+  # What the app should look like: `appearance` is "system", "light" or "dark", and each mode's own
+  # colours and overlay opacity.
+  @nif schedule: :dirty_io
+  @spec app_theme(
+          String.t(),
+          {R.vec({String.t(), R.u32()}), R.option(R.f64())},
+          {R.vec({String.t(), R.u32()}), R.option(R.f64())}
+        ) :: R.nif_result(term())
+  defnif app_theme(appearance, light, dark) do
+    app_theme_impl(nif_env(), appearance, light, dark)
+  end
+
+  @spec app_theme_drawn() :: R.nif_result(term())
+  defnif(app_theme_drawn(), do: app_theme_drawn_impl(nif_env()))
+
   # The light or dark appearance the app's windows report: `mode` "" reads it, "light" or
   # "dark" simulates it, "system" follows the system's again. Returns `{mode, simulated}`.
   @nif schedule: :dirty_io
@@ -337,13 +352,24 @@ defmodule Hob.Codegen.Native.Window do
   # Windows with a process of their own (`Hob.Native.GPUI`, `src/window_process.rs`). Only
   # opening waits for the thread that draws; an update decodes a whole tree.
   @nif schedule: :dirty_io
-  @spec window_process_open(term()) :: R.nif_result(term())
-  defnif(window_process_open(window), do: window_process_open_impl(nif_env(), window))
+  @spec window_process_open(term(), term(), term()) :: R.nif_result(term())
+  defnif window_process_open(window, place, menus) do
+    window_process_open_impl(nif_env(), window, place, menus)
+  end
+
+  @nif schedule: :dirty_io
+  @spec window_process_displays() :: R.nif_result(term())
+  defnif(window_process_displays(), do: window_process_displays_impl(nif_env()))
 
   @nif schedule: :dirty_cpu
-  @spec window_process_update(R.u64(), term()) :: R.nif_result(term())
-  defnif window_process_update(window_id, tree) do
-    window_process_update_impl(nif_env(), window_id, tree)
+  @spec window_process_update(
+          R.u64(),
+          term(),
+          [{String.t(), String.t(), boolean(), boolean()}],
+          term()
+        ) :: R.nif_result(term())
+  defnif window_process_update(window_id, tree, commands, menus) do
+    window_process_update_impl(nif_env(), window_id, tree, commands, menus)
   end
 
   @spec window_process_drain(R.u64()) :: R.nif_result(term())
@@ -354,6 +380,27 @@ defmodule Hob.Codegen.Native.Window do
   @spec window_process_focus(R.u64()) :: R.nif_result(term())
   defnif(window_process_focus(window_id),
     do: window_process_focus_impl(nif_env(), window_id)
+  )
+
+  @spec window_process_focus_element(R.u64(), String.t()) :: R.nif_result(term())
+  defnif(window_process_focus_element(window_id, id),
+    do: window_process_focus_element_impl(nif_env(), window_id, id)
+  )
+
+  @spec window_process_ask_for_paths(R.u64(), term()) :: R.nif_result(term())
+  defnif(window_process_ask_for_paths(window_id, request),
+    do: window_process_ask_for_paths_impl(nif_env(), window_id, request)
+  )
+
+  @spec window_process_announce(R.u64(), String.t(), boolean()) :: R.nif_result(term())
+  defnif(window_process_announce(window_id, text, assertive),
+    do: window_process_announce_impl(nif_env(), window_id, text, assertive)
+  )
+
+  @nif schedule: :dirty_io
+  @spec window_process_quit_answer(boolean()) :: R.nif_result(term())
+  defnif(window_process_quit_answer(yes),
+    do: window_process_quit_answer_impl(nif_env(), yes)
   )
 
   @spec window_process_follow_focus(term()) :: R.nif_result(term())

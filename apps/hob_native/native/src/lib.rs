@@ -81,6 +81,14 @@ mod perf;
 #[cfg(feature = "real-gpui")]
 use perf::frame_times_impl;
 #[cfg(feature = "real-gpui")]
+mod file_dialogs;
+#[cfg(feature = "real-gpui")]
+mod menus;
+#[cfg(feature = "real-gpui")]
+mod quitting;
+#[cfg(feature = "real-gpui")]
+use quitting::window_process_quit_answer_impl;
+#[cfg(feature = "real-gpui")]
 mod record;
 #[cfg(feature = "real-gpui")]
 use record::observe_input_impl;
@@ -104,6 +112,8 @@ use system_text_scale::text_scale_impl;
 mod environment;
 #[cfg(feature = "real-gpui")]
 use environment::{appearance_impl, clipboard_impl};
+#[cfg(feature = "real-gpui")]
+mod app_theme;
 #[cfg(all(test, feature = "real-gpui"))]
 mod atlas_edge_tests;
 #[cfg(all(test, feature = "real-gpui"))]
@@ -117,6 +127,8 @@ mod rounded_clip_tests;
 mod text_buffer;
 #[cfg(feature = "components")]
 mod theme_colors;
+#[cfg(feature = "real-gpui")]
+use app_theme::{app_theme_drawn_impl, app_theme_impl};
 #[cfg(feature = "real-gpui")]
 mod ui_scale;
 #[cfg(feature = "real-gpui")]
@@ -187,7 +199,11 @@ mod nif;
 #[cfg(feature = "real-gpui")]
 mod window;
 #[cfg(feature = "real-gpui")]
+mod window_place;
+#[cfg(feature = "real-gpui")]
 mod window_process;
+#[cfg(all(feature = "real-gpui", target_os = "linux"))]
+mod x11;
 
 #[cfg(feature = "real-gpui")]
 use element::*;
@@ -198,10 +214,11 @@ use window::*;
 use window_codec::*;
 #[cfg(feature = "real-gpui")]
 use window_process::{
-    window_process_close_impl, window_process_drain_impl, window_process_dropped_impl,
-    window_process_focus_impl, window_process_follow_focus_impl, window_process_generation_impl,
-    window_process_keep_impl, window_process_open_impl, window_process_runtime_impl,
-    window_process_ui_scale_impl, window_process_update_impl,
+    window_process_announce_impl, window_process_ask_for_paths_impl, window_process_close_impl,
+    window_process_displays_impl, window_process_drain_impl, window_process_dropped_impl,
+    window_process_focus_element_impl, window_process_focus_impl, window_process_follow_focus_impl,
+    window_process_generation_impl, window_process_keep_impl, window_process_open_impl,
+    window_process_runtime_impl, window_process_ui_scale_impl, window_process_update_impl,
 };
 
 fn load(env: Env, _load_info: Term) -> bool {

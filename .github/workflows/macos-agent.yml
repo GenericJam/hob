@@ -19,6 +19,7 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
+      - ".github/scripts/**"
       - ".github/workflows/macos-agent.yml"
   workflow_dispatch:
 
@@ -113,6 +114,137 @@ jobs:
           sleep 2
           screencapture -x artifacts/screen.png || echo "no picture of the screen here"
           inspect health
+      - name: Menus, shortcuts and Quit
+        if: success() || failure()
+        run: |
+          set -uo pipefail
+          mkdir -p artifacts
+          HOB_INSPECT=1 mix run --no-halt .github/scripts/macos_menus.exs > artifacts/menus.log 2>&1 &
+          app=$!
+          trap 'kill $app 2> /dev/null || true; cat artifacts/menus.log' EXIT
+
+          inspect() { echo "+ hob.inspect $*"; mix hob.inspect "$@" 2>&1 | head -60; echo; }
+          front() { osascript -e "tell application \"System Events\" to tell (first process whose frontmost is true) to $1" 2>&1; }
+          picture() { screencapture -x "artifacts/$1.png" || echo "no picture $1"; }
+          enabled() { front "get enabled of menu item \"$1\" of menu 1 of menu bar item \"File\" of menu bar 1"; }
+          failed=0
+          check() { if eval "$2"; then echo "OK   $1"; else echo "FAIL $1"; failed=1; fi; }
+          heard() { mix hob.inspect aria_snapshot --window notes 2>&1 | grep -o 'Heard: [^"]*' | head -1; }
+
+          for _ in $(seq 1 90); do
+            if mix hob.inspect windows > /dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          inspect windows
+          inspect activate --window notes
+          sleep 2
+          picture menus-notes
+          echo "bar: $(front 'get name of every menu bar item of menu bar 1')"
+          for menu in File Edit Window Help; do
+            echo "$menu: $(front "get name of every menu item of menu 1 of menu bar item \"$menu\" of menu bar 1")"
+          done
+          (front 'click menu bar item "File" of menu bar 1' &) ; sleep 2
+          picture menus-file-open
+          front 'key code 53'; sleep 1
+
+          check "a disabled item is grey" '[ "$(enabled Save)" = false ]'
+          check "a disabled submenu is grey" '[ "$(enabled Share)" = false ]'
+          check "an enabled item is not grey" '[ "$(enabled "Save Automatically")" = true ]'
+          front 'keystroke "s" using command down'; sleep 1
+          check "the key of a disabled item does nothing ($(heard))" '[[ "$(heard)" == *nothing* ]]'
+          front 'keystroke "d" using command down'; sleep 2
+          check "items rest behind a dialog" '[ "$(enabled "Save Automatically")" = false ]'
+          (front 'click menu bar item "File" of menu bar 1' &) ; sleep 2
+          picture menus-behind-dialog
+          front 'key code 53'; sleep 1
+          front 'key code 53'; sleep 1
+          check "and wake when it is closed" '[ "$(enabled "Save Automatically")" = true ]'
+
+          front 'click menu item "PDF…" of menu 1 of menu item "Export" of menu 1 of menu bar item "File" of menu bar 1'; sleep 1
+          check "a submenu's item is heard ($(heard))" '[[ "$(heard)" == *export* ]]'
+
+          inspect click text --window notes; sleep 1
+          front 'keystroke "hello"'; sleep 1
+          check "typed text arrives" 'mix hob.inspect aria_snapshot --window notes 2>&1 | grep -q hello'
+          check "Save is enabled after typing" '[ "$(enabled Save)" = true ]'
+          front 'keystroke "a" using command down'; front 'keystroke "c" using command down'; sleep 1
+          check "Command+C copies once ($(pbpaste))" '[ "$(pbpaste)" = hello ]'
+          front 'key code 124'; front 'keystroke "v" using command down'; sleep 1
+          inspect aria_snapshot --window notes
+          picture menus-typed
+
+          front 'keystroke "q" using command down'; sleep 3
+          check "Quit is refused by the window with unsaved text ($(heard))" '[[ "$(heard)" == *stays* ]]'
+          check "both windows are still there" '[ "$(mix hob.inspect windows 2> /dev/null | jq length)" = 2 ]'
+          front 'keystroke "s" using command down'; sleep 1
+          check "Command+S is heard ($(heard))" '[[ "$(heard)" == *save* ]]'
+
+          check "both windows are there before the last Quit" '[ "$(mix hob.inspect windows 2> /dev/null | jq length)" = 2 ]'
+          inspect activate --window plain; sleep 2
+          picture menus-plain
+          echo "bar of the other window: $(front 'get name of every menu bar item of menu bar 1')"
+          front 'keystroke "q" using command down'
+          for _ in $(seq 1 15); do kill -0 $app 2> /dev/null || break; sleep 1; done
+          check "Quit ends the app once all agree" '! kill -0 $app 2> /dev/null'
+          exit $failed
+      - name: Dialogs for files
+        if: success() || failure()
+        run: |
+          set -uo pipefail
+          mkdir -p artifacts
+          export DIALOG_DIR="$HOME/hob-dialogs"
+          mkdir -p "$DIALOG_DIR"
+          for file in one.txt picture.png; do echo "$file" > "$DIALOG_DIR/$file"; done
+          echo kept > "$DIALOG_DIR/taken.txt"
+          HOB_INSPECT=1 mix run --no-halt .github/scripts/macos_dialogs.exs > artifacts/dialogs.log 2>&1 &
+          app=$!
+          trap 'kill $app 2> /dev/null || true; cat artifacts/dialogs.log' EXIT
+
+          front() { osascript -e "tell application \"System Events\" to tell (first process whose frontmost is true) to $1" 2>&1; }
+          picture() { screencapture -x "artifacts/$1.png" || echo "no picture $1"; }
+          sheets() { front "get count of sheets of window \"$1\""; }
+          heard() { mix hob.inspect aria_snapshot --window asker 2>&1 | grep -o 'Heard: .*' | head -1; }
+          failed=0
+          check() { if eval "$2"; then echo "OK   $1"; else echo "FAIL $1"; failed=1; fi; }
+
+          for _ in $(seq 1 90); do
+            if mix hob.inspect windows > /dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          mix hob.inspect activate --window asker; sleep 2
+
+          front 'keystroke "o" using command down'; sleep 4
+          picture dialogs-open
+          check "the dialog is a sheet on the window that asked ($(sheets Asker))" '[ "$(sheets Asker)" = 1 ]'
+          front 'keystroke "g" using {command down, shift down}'; sleep 2
+          front "keystroke \"$DIALOG_DIR/one.txt\""; sleep 2
+          front 'key code 36'; sleep 2
+          picture dialogs-chosen
+          front 'key code 36'; sleep 3
+          check "the file is heard ($(heard))" '[[ "$(heard)" == *:ok*one.txt* ]]'
+
+          front 'keystroke "o" using command down'; sleep 3
+          front 'key code 53'; sleep 2
+          check "cancelling is heard ($(heard))" '[[ "$(heard)" == *:cancelled* ]]'
+
+          front 'keystroke "l" using command down'; sleep 1
+          mix hob.inspect activate --window other; sleep 8
+          picture dialogs-other-in-front
+          check "it is on the window that asked, though another has the focus" '[ "$(sheets Asker)" = 1 ] && [ "$(sheets Other)" = 0 ]'
+          mix hob.inspect activate --window asker; sleep 2
+          front 'key code 53'; sleep 2
+          check "and is cancelled there ($(heard))" '[[ "$(heard)" == *:cancelled* ]]'
+
+          front 'keystroke "e" using command down'; sleep 4
+          picture dialogs-save
+          front 'key code 36'; sleep 3
+          picture dialogs-replace
+          check "nothing is heard while the system asks whether to replace ($(heard))" '[[ "$(heard)" != *save_file* ]]'
+          echo "buttons: $(front 'get name of every button of sheet 1 of sheet 1 of window "Asker"')"
+          front 'click button "Replace" of sheet 1 of sheet 1 of window "Asker"'; sleep 3
+          check "the name is heard after that ($(heard))" '[[ "$(heard)" == *save_file*:ok*taken.txt* ]]'
+          check "hob writes nothing itself" '[ "$(cat "$DIALOG_DIR/taken.txt")" = kept ]'
+          exit $failed
       - name: What the app said
         if: always()
         run: cat artifacts/app.log || true

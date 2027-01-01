@@ -114,7 +114,7 @@ defmodule Hob.Native.RichTranscriptE2ETest do
             text={assigns.text}
             runs={assigns.runs}
             phx-link="open-link"
-            class="w-full leading-6 text-slate-300"
+            class="w-full text-slate-300"
           />
         </div>
       </UI.virtual_item>

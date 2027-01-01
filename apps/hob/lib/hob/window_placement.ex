@@ -2,10 +2,10 @@ defmodule Hob.WindowPlacement do
   @moduledoc """
   Remembers where a window was: its size, position, display and whether it was maximised.
 
-  It is kept in `Hob.Settings`, so without a repo it is forgotten when the app stops.
+  A `Hob.Window` does this by itself when it is opened with `:remember` (`Hob.Window.Options`). An
+  app on `Hob.Runtime` can only use the size.
 
-  hob can't yet tell an app which displays there are, or open a window at a place. Until it can,
-  only the size is of use.
+  It is kept in `Hob.Settings`, so without a repo it is forgotten when the app stops.
 
   Displays come and go between two starts, so what was saved is not where the window should
   open. `restore/2` works that out from the displays there are now. What may surprise:
@@ -13,10 +13,18 @@ defmodule Hob.WindowPlacement do
     * The placement carries the whole display it was on, not only its ID. When a display is
       moved to another side of the main one, all coordinates on it change, and only the old
       rectangle tells where on the display the window was.
+    * All of it is in points of the screen, also the size, whatever the UI scale is
+      (`Hob.Windows.set_ui_scale/2`). So a window comes back as large as it was, though its contents may be
+      larger now. Give it as a place: `open(windows, :main, MyApp.Main, %{}, place: placement)`. With
+      `size: {placement.width, placement.height}` it would be multiplied by the scale, as every `size`.
+      If a window's `min_size` has become larger than the place, it wins, and the display wins over both.
     * A display's rectangle is the part windows can use, without menu bar and taskbar. A title
       bar under the menu bar can't be reached.
     * For a maximised window the rectangle is the one it returns to, not the whole screen.
     * The display's ID has to be one that stays the same over restarts.
+    * A name can be any term a window's name can be, as `{:note, 7}`, but for one with a process, a
+      reference, a port or a function in it: the next start makes others. `:main` and `"main"` are
+      one name here.
   """
 
   alias Hob.Settings
@@ -40,7 +48,7 @@ defmodule Hob.WindowPlacement do
           optional(atom()) => term()
         }
 
-  @typedoc "`x` and `y` are in the coordinates all displays share."
+  @typedoc "In points of the screen. `x` and `y` are in the coordinates all displays share."
   @type t :: %__MODULE__{
           x: number(),
           y: number(),
@@ -50,13 +58,18 @@ defmodule Hob.WindowPlacement do
           maximized: boolean()
         }
 
+  @doc "Whether a placement can be kept under `name`."
+  @spec valid_name?(term()) :: boolean()
+  def valid_name?(name),
+    do: name not in [nil, :self, ""] and not is_integer(name) and lasting?(name)
+
   @doc "Saves the placement of the window named `name`."
-  @spec save(atom() | String.t(), t()) :: :ok | {:error, term()}
+  @spec save(term(), t()) :: :ok | {:error, term()}
   def save(name, %__MODULE__{} = placement),
     do: Settings.put(key(name), Map.from_struct(placement))
 
   @doc "The placement saved for the window named `name`, as it was. See `restore/2`."
-  @spec load(atom() | String.t()) :: {:ok, t()} | :not_found
+  @spec load(term()) :: {:ok, t()} | :not_found
   def load(name) do
     name = key(name)
     # A window opens somewhere, also when the database can't be used.
@@ -66,6 +79,16 @@ defmodule Hob.WindowPlacement do
       do: {:ok, struct(__MODULE__, saved)},
       else: :not_found
   end
+
+  @doc """
+  Forgets the placement of the window named `name`, if there is one.
+
+  hob keeps every placement, so an app that remembers a window for each note, with
+  `remember: {:note, id}`, calls this when a note is deleted. Close its window first: a window saves
+  its place as it closes.
+  """
+  @spec forget(term()) :: :ok
+  def forget(name), do: Settings.delete(key(name))
 
   @doc """
   Where the window should open on `displays`, the ones there are now.
@@ -132,11 +155,34 @@ defmodule Hob.WindowPlacement do
 
   defp rectangle?(_other), do: false
 
-  defp key(name) when is_atom(name) and not is_nil(name), do: name |> Atom.to_string() |> key()
-  defp key(name) when is_binary(name) and name != "", do: "hob.window_placement." <> name
-
+  # The message doesn't quote the name: it can be the path of somebody's file.
   defp key(name) do
-    raise ArgumentError,
-          "expected a window's name, an atom or a string that isn't empty, got: #{inspect(name)}"
+    unless valid_name?(name) do
+      raise ArgumentError,
+            "expected a window's name: any term but nil, :self, an empty string and an integer, " <>
+              "with no process, reference, port or function in it"
+    end
+
+    "hob.window_placement." <> written(name)
   end
+
+  defp written(name) when is_atom(name), do: Atom.to_string(name)
+
+  defp written(name) do
+    if is_binary(name) and String.valid?(name),
+      do: name,
+      else: "term:" <> (name |> hash() |> Base.encode16(case: :lower))
+  end
+
+  # Of the same bytes in every run. A new major version of OTP may write a map in another order: then
+  # such a window opens once as if for the first time.
+  defp hash(name),
+    do: :crypto.hash(:sha256, :erlang.term_to_binary(name, [:deterministic, minor_version: 2]))
+
+  defp lasting?(name) when is_tuple(name), do: name |> Tuple.to_list() |> lasting?()
+  defp lasting?(name) when is_map(name), do: name |> :maps.to_list() |> lasting?()
+  defp lasting?([first | rest]), do: lasting?(first) and lasting?(rest)
+
+  defp lasting?(name),
+    do: not (is_pid(name) or is_reference(name) or is_port(name) or is_function(name))
 end

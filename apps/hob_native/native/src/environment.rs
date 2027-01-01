@@ -15,7 +15,8 @@ pub(crate) type Work = Box<dyn FnOnce(&mut gpui::App) + Send>;
 /// The `appearance` NIF: `mode` "" reads the appearance the windows report, "light" or
 /// "dark" makes them report it (`App::simulate_window_appearance`: appearance observers
 /// run as for a change of the system setting, so views watching `:appearance` hear it),
-/// "system" follows the system's again. Replies `{:ok, {"light" | "dark", simulated}}`.
+/// "system" follows the system's again. Replies `{:ok, {"light" | "dark", simulated,
+/// drawn}}`: what the system is for the app, and "light" or "dark" as the app is drawn.
 pub(crate) fn appearance_impl<'a>(
     env: Env<'a>,
     runtime: ResourceArc<RuntimeResource>,
@@ -36,7 +37,12 @@ pub(crate) fn appearance_impl<'a>(
             gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark => "dark",
             gpui::WindowAppearance::Light | gpui::WindowAppearance::VibrantLight => "light",
         };
-        (name, cx.simulated_window_appearance().is_some())
+        let drawn = if crate::app_theme::is_dark(cx) {
+            "dark"
+        } else {
+            "light"
+        };
+        (name, cx.simulated_window_appearance().is_some(), drawn)
     });
     encode_command_result(env, result)
 }
