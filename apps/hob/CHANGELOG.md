@@ -33,8 +33,19 @@
 ### Changed
 
 - An image whose pixels take more than 256 MiB is refused before memory is taken for it, with
-  `{:error, :too_large}`. `Hob.Image` said `:invalid_image` for some of these and made others. `Hob.Raster.new/4` raises for one, and `Hob.Stream.push/3` refuses such a
-  frame. (#64)
+  `{:error, :too_large}`. `Hob.Image` said `:invalid_image` for some of these and made others.
+  `Hob.Raster.new/4` raises for one, and `Hob.Stream.push/3` refuses such a frame. (#64)
+- A name that a control of `Hob.UI` or `Hob.UI.Overlay` doesn't have is a compile error at its line, as it is
+  for a lowercase tag: `a <UI.button> has no on_clck; did you mean on_click?`. So are an unknown slot, and a
+  control without an attribute, event, slot or content it can't be without. They raised when the window was
+  drawn. So did these, which are compile errors too: text beside the slots of a dialog, or inside a control
+  that shows none, two `<:content>`, and `on_change` with `phx-change` or `label=` with text if both values
+  stand in the template. Other values are still checked when the window is drawn. (#83)
+
+  **What an app may notice:** some names did nothing, and nobody heard of it. They are compile errors now:
+  `children=` on a control (put `{@children}` between the tags), `text=` on a tooltip, and on a slot any name
+  but `id`, `class`, `style`, and `value`, `disabled` and `checked` of a menu's `<:item>`.
+- A package with controls of its own gets the same: `Hob.Template.Control`. (#83)
 - The README and the guide "Your first application" begin with a `Hob.Window`. `Hob.Application` and
   `Hob.View` are described after it. (#83)
 - The guides about templates, forms, collections, files and text show a `Hob.Window`. What is different in a

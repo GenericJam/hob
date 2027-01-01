@@ -58,11 +58,13 @@ defmodule Hob.Schema.Component.Docs do
   end
 
   defp option_rows(component) do
+    required = Component.required_attrs(component)
+
     attrs =
       component.attrs
       |> Enum.reject(fn {name, _type} -> name in component.public_hidden_attrs end)
       |> Enum.map(fn {name, type} ->
-        required? = required_attr?(component, name, type)
+        required? = name in required
         {name, type, required?, if(required?, do: :none, else: default(type))}
       end)
 
@@ -89,15 +91,6 @@ defmodule Hob.Schema.Component.Docs do
 
     attrs ++ events ++ slots ++ common
   end
-
-  defp required_attr?(_component, :id, _type), do: true
-
-  defp required_attr?(component, name, type),
-    do: name in component.public_required_attrs or unwrap_default(type) == :required_string
-
-  defp unwrap_default({:default, type}), do: type
-  defp unwrap_default({:default, type, _value}), do: type
-  defp unwrap_default(type), do: type
 
   defp default({:default, _type, value}), do: {:value, value}
   defp default({:default, type}), do: scalar_default(type)

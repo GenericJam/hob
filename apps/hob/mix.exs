@@ -162,7 +162,8 @@ defmodule Hob.MixProject do
           Hob.Plugin,
           Hob.Plugin.Manifest,
           Hob.Plugin.Packaging,
-          Hob.Plugin.SelfTest
+          Hob.Plugin.SelfTest,
+          Hob.Template.Control
         ],
         Surfaces: [
           Hob.Surface,
@@ -329,6 +330,7 @@ defmodule Hob.MixProject do
       Hob.StateStyle,
       Hob.Tailwind,
       Hob.Template,
+      Hob.Template.Control,
       Hob.WindowSpec,
       Hob.Remote.Server,
       Hob.Remote.Client,

@@ -30,6 +30,5 @@ hob is going, but it is tried on Linux (X11) only, and lacks menus and file dial
 - The five guides about controls show a `Hob.Window` only. One sentence on how the names differ wasn't enough:
   files, the clipboard and drops have other names and other values in a `Hob.View`. Those stand in one part at
   the end of each guide, and `guides_test.exs` fails if one stands above it.
-- The same test uses each guide's first window, compiles every shorter example, and looks at the attributes of
-  the controls in them (`Hob.Maintainer.ControlAttributes`).
+- The same test uses each guide's first window and compiles every shorter example.
 - The examples set no background, so they can be read in the light and in the dark theme.

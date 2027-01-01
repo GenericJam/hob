@@ -104,8 +104,9 @@ nested. That goes for every element, control and slot that takes a class:
 ```
 
 - Any other value raises. `style=` wins over what a class says, as in HTML.
-- An attribute that a lowercase tag doesn't have (`<div colour="red">`) is a compile error, which names
-  the nearest one or the tags that have it. There is no `data-*` or `aria-*`: a test
+- An attribute that a lowercase tag or a control of `Hob.UI` doesn't have (`<div colour="red">`) is a compile
+  error, which names the nearest one or the tags that have it. So are an event or a slot that a control
+  doesn't have, and a missing `id`, `label` or other name it can't be without. There is no `data-*` or `aria-*`: a test
   finds an element by its `id`, accessibility has `accessibility_label` and others, and a value goes
   into the event (`on_click={{:open, @id}}`).
 - A value of the wrong shape raises when the element is drawn. An attribute that is `nil` counts as
@@ -256,9 +257,10 @@ Modifiers are listed in the order `:primary`, `:ctrl`, `:alt`, `:shift`.
 on macOS. A click without any, the keyboard and a screen reader bring `%{modifiers: []}`.
 `Hob.Test.click(window, {:page, 5}, modifiers: [:shift])` does the same in tests.
 
-Every native component requires a stable, non-empty string `id`. Component
-builders reject unknown options and validate schema-backed attributes and event
-names before a snapshot reaches any display, including `Hob.Test.Display`.
+Every native component requires a stable, non-empty `id`. The names in a template are
+checked when it is compiled, and the values when it is drawn, before a snapshot reaches any
+display, including `Hob.Test.Display`. A control called as a function, as in
+`UI.table_row(%{id: row.id})`, is checked when it is drawn.
 Invalid values raise an `ArgumentError` that names the component, attribute,
 expected type or enum, and received value—for example,
 `ui_button :disabled must be a boolean; got: "yes"`.
