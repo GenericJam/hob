@@ -171,9 +171,33 @@ runtime `<layer>` coordinates while keeping static presentation in classes.
 
 ## Scrolling
 
-`<scroll>` is the scrolling container: its content scrolls vertically with the
-wheel or trackpad, and a scrollbar shows while the content is taller than the
-view. The scrollbar takes a 10-point gutter on the right (UI-scaled) only then;
+An element with `overflow-y-auto` scrolls what is in it, as in a browser. In a column it
+takes the height that is left:
+
+```elixir
+<div class="flex flex-col h-full">
+  <text>Tasks</text>
+  <div class="flex flex-col flex-1 gap-1 overflow-y-auto">
+    <div :for={task <- @tasks} id={task.id}>{task.title}</div>
+  </div>
+</div>
+```
+
+- `overflow-x-auto` scrolls sideways, and `overflow-auto` both ways. `-scroll` is the same as
+  `-auto`. hob has no scrollbar for sideways.
+- It works on a `div`, `button`, `span`, `list` and `item`. On a control it does nothing, and the compiler
+  says so: a `UI.virtual_list` scrolls by itself, and in a dialog the element goes inside.
+- **It keeps its position without an `id`,** also when something before it comes or goes. Two from the same place
+  of a template need an `id` each, or an element with one around them. The log asks for it. So does an element that gets
+  the class from a caller (`<.panel class="overflow-y-auto">`, with `class={@class}` in the component).
+- A row with a height gives way when there is no room, as in a browser. `shrink-0` keeps it.
+- One in the other: the wheel moves the inner one until it is at its end.
+- A wheel that turns up and down doesn't move what only scrolls sideways: the page around it goes on. Shift and
+  the wheel do, or a touchpad.
+
+`<scroll>` is the element to use when the app steers the scrolling or hears of it: it has
+`on_scroll`, `scroll_request`, `scroll_to`, `scroll_top` and `scrollbar`. Its content scrolls
+vertically, and a scrollbar shows while the content is taller than the view. The scrollbar takes a 10-point gutter on the right (UI-scaled) only then;
 dragging its thumb scrolls, and a press above or below the thumb pages.
 `scrollbar={false}` leaves it out.
 
@@ -248,6 +272,10 @@ The sigil name replaces the leading `#`, and short literals expand each digit.
 They produce the same `{:rgb, value}` and `{:rgba, value}` values accepted by
 the canonical style schema.
 
+Names and sizes are those of Tailwind 4, so `rounded-sm` is 4 pixels and `shadow-sm` is what Tailwind 3
+called `shadow`. The colors are still those of 3.4.17, and the named line heights are pixels: `leading-tight`
+is 20 and `leading-normal` is 24. What is different from a browser is said below.
+
 Supported groups include:
 
 - flex display, direction, wrapping, alignment, growth, shrink, the
@@ -271,13 +299,25 @@ Supported groups include:
   or row gap alone) using Tailwind's numeric spacing convention where one unit
   is four pixels, including decimal values such as `gap-1.5`, or arbitrary
   pixels such as `gap-x-[10px]`;
+- margins also as `auto` (`mx-auto`, `ml-auto`), as a part, and negative (`-mt-2`);
+- `space-x-*` and `space-y-*`, which are `gap-x-*` and `gap-y-*` here. An element without a display of its own
+  becomes a flex row or column with them. No child gets a margin, so a hidden one leaves no space;
 - width, height, and minimum/maximum dimensions using spacing values, arbitrary
-  pixels, percentages, or fractions such as `w-1/2`;
-- borders, border colors, and radius, including exact arbitrary pixel radii;
+  pixels, `rem` (16 pixels), percentages, fractions such as `w-1/2`, or names such as `max-w-md`;
+  `aspect-square`, `aspect-video` and `aspect-3/2`;
+- grids: `grid` with `grid-cols-*` and `grid-rows-*`, and `col-span-*` and `row-span-*`, a number or `full`;
+- one child by itself: `self-start`, `self-end`, `self-center`, `self-baseline` and `self-stretch`;
+- borders, all around or on a side (`border`, `border-b`, `border-x-2`, `border-t-[3px]`), and `border-dashed`. An
+  element has one border color for all its sides. Without one a border has the theme's color `border` in a
+  `Hob.Window`. In a `Hob.View` it isn't drawn, so give it one: `border-b border-slate-200`;
+- radius, of all corners, those of a side, or one: `rounded-lg`, `rounded-t-lg`, `rounded-bl-[6px]`;
+- shadows from `shadow-2xs` to `shadow-2xl`. They keep their size at a larger UI scale;
+- `underline`, `line-through`, `no-underline` and `italic`. A text has one line, under it or through it;
+- `line-clamp-*`, a number of lines, after which a text ends in "…";
 - `tabular-nums`: digits of one width, so numbers line up in columns, in fonts that have
   them (the OpenType feature `tnum`); it holds for all text inside the element, rich text
   and inputs included, and `normal-nums` ends it; both leave other font features alone;
-- `shadow-none`: no shadow on a component that has one of its own (`UI.input`, a dialog);
+- `shadow-none`: no shadow, also on a component that has one of its own (`UI.input`, a dialog);
 - hidden overflow clipping and native cursor feedback. With `rounded-*`,
   `overflow-hidden` also rounds the corners of pictures and backgrounds that fill
   the element's corners and clips lines painted inside it (`UI.paint`) to its
@@ -296,10 +336,8 @@ Supported groups include:
 `<list>` and `<item>` carry no hidden flex, gap, or padding policy; declare
 layout explicitly with classes. `<span>` is likewise a neutral container.
 
-Use the semantic `<scroll>` element for scrolling. An overflow utility is not
-accepted as a substitute because GPUI scrolling requires native scroll state and
-behavior. Unsupported variants and CSS expressions, such as `disabled:*`,
-`mx-auto`, or `w-[calc(...)]`, are not silently reinterpreted. A class that hob
+Unsupported variants and CSS expressions, such as `disabled:*`
+or `w-[calc(...)]`, are not silently reinterpreted. A class that hob
 doesn't know and that stands in a template is a warning of the compiler, which
 says what hob has in its place, if there is something. One that is only known
 when the window is drawn is logged in development, in the same words.
@@ -330,7 +368,8 @@ states and don't take these.
 
 A variant takes one class that only paints: a background (`bg-*`), a text colour
 (`text-<colour>`, which the text inside inherits), a border colour
-(`border-<colour>`), `opacity-*`, or `visible` / `invisible`. A state never moves
+(`border-<colour>`), `opacity-*`, `underline`, `line-through`, `no-underline`, or
+`visible` / `invisible`. A state never moves
 anything, so layout classes in a variant (`hover:p-2`, `focus:border-2`,
 `active:text-sm`) are unsupported classes, reported under the unknown-class
 policy with what a variant accepts. An element follows one group for

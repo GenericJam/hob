@@ -770,6 +770,8 @@ defmodule Hob.Inspector.Model do
       element.tag == "text" -> "text"
       # An element answering clicks without a role reads as the button it acts as.
       "click" in element.features -> "button"
+      # By a class, as `<scroll>` does by its tag. A control that scrolls goes by its own name.
+      "scroll" in element.features and not String.starts_with?(element.tag, "ui_") -> "scrollable"
       true -> nil
     end
   end

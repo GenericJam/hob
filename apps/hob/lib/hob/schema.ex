@@ -122,6 +122,36 @@ defmodule Hob.Schema do
          ]}
     },
     %Style{
+      name: :align_self,
+      field: :align_self,
+      type: :atom_string,
+      render:
+        {:enum_methods,
+         [
+           {"start", :self_start},
+           {"end", :self_end},
+           {"center", :self_center},
+           {"baseline", :self_baseline},
+           {"stretch", :self_stretch}
+         ]}
+    },
+    %Style{
+      name: :align_content,
+      field: :align_content,
+      type: :atom_string,
+      render:
+        {:enum_methods,
+         [
+           {"start", :content_start},
+           {"end", :content_end},
+           {"center", :content_center},
+           {"between", :content_between},
+           {"around", :content_around},
+           {"evenly", :content_evenly},
+           {"stretch", :content_stretch}
+         ]}
+    },
+    %Style{
       name: :justify_content,
       field: :justify_content,
       type: :atom_string,
@@ -135,6 +165,42 @@ defmodule Hob.Schema do
            {"around", :justify_around},
            {"evenly", :justify_evenly}
          ]}
+    },
+    %Style{
+      name: :grid_columns,
+      field: :grid_columns,
+      type: :count,
+      render: {:option_method, :grid_cols, :count}
+    },
+    %Style{
+      name: :grid_rows,
+      field: :grid_rows,
+      type: :count,
+      render: {:option_method, :grid_rows, :count}
+    },
+    %Style{
+      name: :grid_column_span,
+      field: :grid_column_span,
+      type: :count,
+      render: {:option_method, :col_span, :count}
+    },
+    %Style{
+      name: :grid_column_span_full,
+      field: :grid_column_span_full,
+      type: {:atom_eq, true},
+      render: {:if_true, :col_span_full}
+    },
+    %Style{
+      name: :grid_row_span,
+      field: :grid_row_span,
+      type: :count,
+      render: {:option_method, :row_span, :count}
+    },
+    %Style{
+      name: :grid_row_span_full,
+      field: :grid_row_span_full,
+      type: {:atom_eq, true},
+      render: {:if_true, :row_span_full}
     },
     %Style{
       name: :flex_wrap,
@@ -162,6 +228,19 @@ defmodule Hob.Schema do
       type: :atom_string,
       render: {:enum_methods, [{"hidden", :overflow_hidden}]}
     },
+    # `:scroll` of these three is the container's (`element::render_container_primitive`).
+    %Style{
+      name: :overflow_x,
+      field: :overflow_x,
+      type: :atom_string,
+      render: {:enum_methods, [{"hidden", :overflow_x_hidden}]}
+    },
+    %Style{
+      name: :overflow_y,
+      field: :overflow_y,
+      type: :atom_string,
+      render: {:enum_methods, [{"hidden", :overflow_y_hidden}]}
+    },
     %Style{
       name: :white_space,
       field: :white_space,
@@ -181,7 +260,12 @@ defmodule Hob.Schema do
       render:
         {:enum_methods, [{"left", :text_left}, {"center", :text_center}, {"right", :text_right}]}
     },
-    %Style{name: :truncate, field: :truncate, type: {:atom_eq, true}, render: :truncate_if_true},
+    %Style{
+      name: :truncate,
+      field: :truncate,
+      type: {:atom_eq, true},
+      render: {:if_true, :truncate}
+    },
     %Style{
       name: :cursor,
       field: :cursor,
@@ -193,7 +277,25 @@ defmodule Hob.Schema do
            {"pointer", :cursor_pointer},
            {"text", :cursor_text},
            {"move", :cursor_move},
-           {"not_allowed", :cursor_not_allowed}
+           {"not_allowed", :cursor_not_allowed},
+           {"grab", :cursor_grab},
+           {"grabbing", :cursor_grabbing},
+           {"crosshair", :cursor_crosshair},
+           {"copy", :cursor_copy},
+           {"alias", :cursor_alias},
+           {"context_menu", :cursor_context_menu},
+           {"no_drop", :cursor_no_drop},
+           {"vertical_text", :cursor_vertical_text},
+           {"col_resize", :cursor_col_resize},
+           {"row_resize", :cursor_row_resize},
+           {"n_resize", :cursor_n_resize},
+           {"e_resize", :cursor_e_resize},
+           {"s_resize", :cursor_s_resize},
+           {"w_resize", :cursor_w_resize},
+           {"ew_resize", :cursor_ew_resize},
+           {"ns_resize", :cursor_ns_resize},
+           {"nesw_resize", :cursor_nesw_resize},
+           {"nwse_resize", :cursor_nwse_resize}
          ]}
     },
     %Style{
@@ -221,6 +323,8 @@ defmodule Hob.Schema do
       render:
         {:enum_values, :font_weight,
          [
+           {"thin", [:gpui, :FontWeight, :THIN]},
+           {"extra_light", [:gpui, :FontWeight, :EXTRA_LIGHT]},
            {"light", [:gpui, :FontWeight, :LIGHT]},
            {"normal", [:gpui, :FontWeight, :NORMAL]},
            {"medium", [:gpui, :FontWeight, :MEDIUM]},
@@ -237,10 +341,36 @@ defmodule Hob.Schema do
       render: {:enum_methods, [{"tabular_nums", :tabular_nums}, {"normal", :normal_nums}]}
     },
     %Style{
+      name: :font_style,
+      field: :font_style,
+      type: :atom_string,
+      render: {:enum_methods, [{"italic", :italic}, {"normal", :not_italic}]}
+    },
+    # One line at a time, as in CSS. The methods are ours (`hob_core::style::TextLines`): GPUI keeps two
+    # lines, and has no way to take one away again.
+    %Style{
+      name: :text_decoration,
+      field: :text_decoration,
+      type: :atom_string,
+      render:
+        {:enum_methods,
+         [
+           {"underline", :underlined},
+           {"line_through", :struck_through},
+           {"none", :without_lines}
+         ]}
+    },
+    %Style{
       name: :line_height,
       field: :line_height,
       type: :px,
       render: {:option_method, :line_height, :px}
+    },
+    %Style{
+      name: :line_clamp,
+      field: :line_clamp,
+      type: :count,
+      render: {:option_method, :clamped_lines, :count}
     },
     %Style{
       name: :opacity,
@@ -278,27 +408,47 @@ defmodule Hob.Schema do
       type: :px,
       render: {:option_method, :pl, :px}
     },
-    %Style{name: :margin, field: :margin, type: :px, render: {:option_method, :m, :px}},
-    %Style{name: :margin_x, field: :margin_x, type: :px, render: {:option_method, :mx, :px}},
-    %Style{name: :margin_y, field: :margin_y, type: :px, render: {:option_method, :my, :px}},
-    %Style{name: :margin_top, field: :margin_top, type: :px, render: {:option_method, :mt, :px}},
+    %Style{
+      name: :margin,
+      field: :margin,
+      type: :position_length,
+      render: {:option_method, :m, :position_length}
+    },
+    %Style{
+      name: :margin_x,
+      field: :margin_x,
+      type: :position_length,
+      render: {:option_method, :mx, :position_length}
+    },
+    %Style{
+      name: :margin_y,
+      field: :margin_y,
+      type: :position_length,
+      render: {:option_method, :my, :position_length}
+    },
+    %Style{
+      name: :margin_top,
+      field: :margin_top,
+      type: :position_length,
+      render: {:option_method, :mt, :position_length}
+    },
     %Style{
       name: :margin_right,
       field: :margin_right,
-      type: :px,
-      render: {:option_method, :mr, :px}
+      type: :position_length,
+      render: {:option_method, :mr, :position_length}
     },
     %Style{
       name: :margin_bottom,
       field: :margin_bottom,
-      type: :px,
-      render: {:option_method, :mb, :px}
+      type: :position_length,
+      render: {:option_method, :mb, :position_length}
     },
     %Style{
       name: :margin_left,
       field: :margin_left,
-      type: :px,
-      render: {:option_method, :ml, :px}
+      type: :position_length,
+      render: {:option_method, :ml, :position_length}
     },
     %Style{name: :width, field: :width, type: :length, render: {:option_method, :w, :length}},
     %Style{name: :height, field: :height, type: :length, render: {:option_method, :h, :length}},
@@ -327,16 +477,114 @@ defmodule Hob.Schema do
       render: {:option_method, :max_h, :length}
     },
     %Style{
+      name: :aspect_ratio,
+      field: :aspect_ratio,
+      type: :number,
+      render: {:option_method, :aspect_ratio, :f32}
+    },
+    %Style{
       name: :border_radius,
       field: :border_radius,
       type: :radius,
       render: {:option_method, :rounded, :px}
+    },
+    # Two corners of a side, then one.
+    %Style{
+      name: :border_radius_top,
+      field: :border_radius_top,
+      type: :radius,
+      render: {:option_method, :rounded_t, :px}
+    },
+    %Style{
+      name: :border_radius_right,
+      field: :border_radius_right,
+      type: :radius,
+      render: {:option_method, :rounded_r, :px}
+    },
+    %Style{
+      name: :border_radius_bottom,
+      field: :border_radius_bottom,
+      type: :radius,
+      render: {:option_method, :rounded_b, :px}
+    },
+    %Style{
+      name: :border_radius_left,
+      field: :border_radius_left,
+      type: :radius,
+      render: {:option_method, :rounded_l, :px}
+    },
+    %Style{
+      name: :border_radius_top_left,
+      field: :border_radius_top_left,
+      type: :radius,
+      render: {:option_method, :rounded_tl, :px}
+    },
+    %Style{
+      name: :border_radius_top_right,
+      field: :border_radius_top_right,
+      type: :radius,
+      render: {:option_method, :rounded_tr, :px}
+    },
+    %Style{
+      name: :border_radius_bottom_right,
+      field: :border_radius_bottom_right,
+      type: :radius,
+      render: {:option_method, :rounded_br, :px}
+    },
+    %Style{
+      name: :border_radius_bottom_left,
+      field: :border_radius_bottom_left,
+      type: :radius,
+      render: {:option_method, :rounded_bl, :px}
     },
     %Style{
       name: :border_width,
       field: :border_width,
       type: :px,
       render: {:option_method, :border, :px}
+    },
+    # A side after the whole, and after both of its kind, whatever their order in the class.
+    %Style{
+      name: :border_x_width,
+      field: :border_x_width,
+      type: :px,
+      render: {:option_method, :border_x, :px}
+    },
+    %Style{
+      name: :border_y_width,
+      field: :border_y_width,
+      type: :px,
+      render: {:option_method, :border_y, :px}
+    },
+    %Style{
+      name: :border_top_width,
+      field: :border_top_width,
+      type: :px,
+      render: {:option_method, :border_t, :px}
+    },
+    %Style{
+      name: :border_right_width,
+      field: :border_right_width,
+      type: :px,
+      render: {:option_method, :border_r, :px}
+    },
+    %Style{
+      name: :border_bottom_width,
+      field: :border_bottom_width,
+      type: :px,
+      render: {:option_method, :border_b, :px}
+    },
+    %Style{
+      name: :border_left_width,
+      field: :border_left_width,
+      type: :px,
+      render: {:option_method, :border_l, :px}
+    },
+    %Style{
+      name: :border_style,
+      field: :border_style,
+      type: :atom_string,
+      render: {:enum_methods, [{"dashed", :border_dashed}]}
     },
     %Style{
       name: :border_color,
@@ -348,7 +596,18 @@ defmodule Hob.Schema do
       name: :shadow,
       field: :shadow,
       type: :atom_string,
-      render: {:enum_methods, [{"none", :shadow_none}]}
+      render:
+        {:enum_methods,
+         [
+           {"none", :shadow_none},
+           {"2xs", :shadow_2xs},
+           {"xs", :shadow_xs},
+           {"sm", :shadow_sm},
+           {"md", :shadow_md},
+           {"lg", :shadow_lg},
+           {"xl", :shadow_xl},
+           {"2xl", :shadow_2xl}
+         ]}
     },
     %Style{
       name: :visibility,

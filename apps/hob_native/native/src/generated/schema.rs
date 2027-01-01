@@ -84,6 +84,13 @@ pub(crate) fn number_value<'a>(term: Term<'a>) -> Option<f32> {
     }
 }
 #[cfg(feature = "real-gpui")]
+pub(crate) fn count_value<'a>(term: Term<'a>) -> Option<u16> {
+    match term.decode::<u16>() {
+        Ok(value) => if value > 0 { Some(value) } else { None }
+        Err(_reason) => None,
+    }
+}
+#[cfg(feature = "real-gpui")]
 pub(crate) fn px_value<'a>(term: Term<'a>) -> Option<f32> {
     match term.decode::<(Term<'a>, Term<'a>)>() {
         Ok((unit, value)) => if atom_eq(unit, "px") { points_value(value) } else { None }
@@ -264,6 +271,14 @@ pub(crate) fn component_number_attr<'a>(
     }
 }
 #[cfg(feature = "real-gpui")]
+pub(crate) fn place_attr<'a>(term: Term<'a>) -> NifResult<u32> {
+    match component_attr(term, atoms::__place__()) {
+        Ok(Some(value)) => Ok(value.decode::<u32>()?),
+        Ok(None) => Ok(0),
+        Err(reason) => Err(reason),
+    }
+}
+#[cfg(feature = "real-gpui")]
 pub(crate) fn component_positive_number_attr<'a>(
     term: Term<'a>,
     attr: Atom,
@@ -439,6 +454,7 @@ pub(crate) struct ContainerNode {
     pub(crate) tag: GeneratedElementTag,
     pub(crate) style: StyleAttrs,
     pub(crate) id: Option<String>,
+    pub(crate) place: u32,
     pub(crate) accessibility: AccessibilitySemantics,
     pub(crate) children: Vec<ElementNode>,
     pub(crate) click: Option<String>,
@@ -694,6 +710,7 @@ pub(crate) fn decode_container_node<'a>(
             tag: element_tag,
             style: decode_style(term)?,
             id: non_empty_string_attr(term, atoms::id()),
+            place: place_attr(term)?,
             accessibility: decode_accessibility(term)?,
             children: decode_children(term)?,
             click: string_attr(term, atoms::phx_click()),
@@ -1012,8 +1029,8 @@ pub(crate) fn decode_text_node<'a>(
 #[derive(Clone, Debug, Default)]
 #[cfg(feature = "real-gpui")]
 pub(crate) struct StyleAttrs {
-    pub(crate) display: Option<String>,
-    pub(crate) position: Option<String>,
+    pub(crate) display: Option<Word>,
+    pub(crate) position: Option<Word>,
     pub(crate) inset: Option<gpui::Length>,
     pub(crate) inset_x: Option<gpui::Length>,
     pub(crate) inset_y: Option<gpui::Length>,
@@ -1021,26 +1038,39 @@ pub(crate) struct StyleAttrs {
     pub(crate) right: Option<gpui::Length>,
     pub(crate) bottom: Option<gpui::Length>,
     pub(crate) left: Option<gpui::Length>,
-    pub(crate) flex: Option<String>,
+    pub(crate) flex: Option<Word>,
     pub(crate) flex_basis: Option<gpui::Length>,
-    pub(crate) flex_direction: Option<String>,
-    pub(crate) align_items: Option<String>,
-    pub(crate) justify_content: Option<String>,
-    pub(crate) flex_wrap: Option<String>,
+    pub(crate) flex_direction: Option<Word>,
+    pub(crate) align_items: Option<Word>,
+    pub(crate) align_self: Option<Word>,
+    pub(crate) align_content: Option<Word>,
+    pub(crate) justify_content: Option<Word>,
+    pub(crate) grid_columns: Option<u16>,
+    pub(crate) grid_rows: Option<u16>,
+    pub(crate) grid_column_span: Option<u16>,
+    pub(crate) grid_column_span_full: bool,
+    pub(crate) grid_row_span: Option<u16>,
+    pub(crate) grid_row_span_full: bool,
+    pub(crate) flex_wrap: Option<Word>,
     pub(crate) flex_grow: Option<f32>,
     pub(crate) flex_shrink: Option<f32>,
-    pub(crate) overflow: Option<String>,
-    pub(crate) white_space: Option<String>,
-    pub(crate) text_overflow: Option<String>,
-    pub(crate) text_align: Option<String>,
+    pub(crate) overflow: Option<Word>,
+    pub(crate) overflow_x: Option<Word>,
+    pub(crate) overflow_y: Option<Word>,
+    pub(crate) white_space: Option<Word>,
+    pub(crate) text_overflow: Option<Word>,
+    pub(crate) text_align: Option<Word>,
     pub(crate) truncate: bool,
-    pub(crate) cursor: Option<String>,
+    pub(crate) cursor: Option<Word>,
     pub(crate) background: Option<StyleColor>,
     pub(crate) color: Option<StyleColor>,
     pub(crate) font_size: Option<f32>,
-    pub(crate) font_weight: Option<String>,
-    pub(crate) font_variant_numeric: Option<String>,
+    pub(crate) font_weight: Option<Word>,
+    pub(crate) font_variant_numeric: Option<Word>,
+    pub(crate) font_style: Option<Word>,
+    pub(crate) text_decoration: Option<Word>,
     pub(crate) line_height: Option<f32>,
+    pub(crate) line_clamp: Option<u16>,
     pub(crate) opacity: Option<f32>,
     pub(crate) gap: Option<f32>,
     pub(crate) gap_x: Option<f32>,
@@ -1052,24 +1082,40 @@ pub(crate) struct StyleAttrs {
     pub(crate) padding_right: Option<f32>,
     pub(crate) padding_bottom: Option<f32>,
     pub(crate) padding_left: Option<f32>,
-    pub(crate) margin: Option<f32>,
-    pub(crate) margin_x: Option<f32>,
-    pub(crate) margin_y: Option<f32>,
-    pub(crate) margin_top: Option<f32>,
-    pub(crate) margin_right: Option<f32>,
-    pub(crate) margin_bottom: Option<f32>,
-    pub(crate) margin_left: Option<f32>,
+    pub(crate) margin: Option<gpui::Length>,
+    pub(crate) margin_x: Option<gpui::Length>,
+    pub(crate) margin_y: Option<gpui::Length>,
+    pub(crate) margin_top: Option<gpui::Length>,
+    pub(crate) margin_right: Option<gpui::Length>,
+    pub(crate) margin_bottom: Option<gpui::Length>,
+    pub(crate) margin_left: Option<gpui::Length>,
     pub(crate) width: Option<gpui::DefiniteLength>,
     pub(crate) height: Option<gpui::DefiniteLength>,
     pub(crate) min_width: Option<gpui::DefiniteLength>,
     pub(crate) max_width: Option<gpui::DefiniteLength>,
     pub(crate) min_height: Option<gpui::DefiniteLength>,
     pub(crate) max_height: Option<gpui::DefiniteLength>,
+    pub(crate) aspect_ratio: Option<f32>,
     pub(crate) border_radius: Option<f32>,
+    pub(crate) border_radius_top: Option<f32>,
+    pub(crate) border_radius_right: Option<f32>,
+    pub(crate) border_radius_bottom: Option<f32>,
+    pub(crate) border_radius_left: Option<f32>,
+    pub(crate) border_radius_top_left: Option<f32>,
+    pub(crate) border_radius_top_right: Option<f32>,
+    pub(crate) border_radius_bottom_right: Option<f32>,
+    pub(crate) border_radius_bottom_left: Option<f32>,
     pub(crate) border_width: Option<f32>,
+    pub(crate) border_x_width: Option<f32>,
+    pub(crate) border_y_width: Option<f32>,
+    pub(crate) border_top_width: Option<f32>,
+    pub(crate) border_right_width: Option<f32>,
+    pub(crate) border_bottom_width: Option<f32>,
+    pub(crate) border_left_width: Option<f32>,
+    pub(crate) border_style: Option<Word>,
     pub(crate) border_color: Option<StyleColor>,
-    pub(crate) shadow: Option<String>,
-    pub(crate) visibility: Option<String>,
+    pub(crate) shadow: Option<Word>,
+    pub(crate) visibility: Option<Word>,
     pub(crate) group: Option<String>,
     pub(crate) states: Option<StateStyles>,
 }
@@ -1101,13 +1147,13 @@ pub(crate) fn apply_generated_style_attr<'a>(
 ) -> bool {
     match key {
         value if value == atoms::display() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.display = value;
             valid
         }
         value if value == atoms::position() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.position = value;
             valid
@@ -1155,7 +1201,7 @@ pub(crate) fn apply_generated_style_attr<'a>(
             valid
         }
         value if value == atoms::flex() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.flex = value;
             valid
@@ -1167,25 +1213,73 @@ pub(crate) fn apply_generated_style_attr<'a>(
             valid
         }
         value if value == atoms::flex_direction() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.flex_direction = value;
             valid
         }
         value if value == atoms::align_items() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.align_items = value;
             valid
         }
+        value if value == atoms::align_self() => {
+            let value = word_value(term);
+            let valid = value.is_some();
+            attrs.align_self = value;
+            valid
+        }
+        value if value == atoms::align_content() => {
+            let value = word_value(term);
+            let valid = value.is_some();
+            attrs.align_content = value;
+            valid
+        }
         value if value == atoms::justify_content() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.justify_content = value;
             valid
         }
+        value if value == atoms::grid_columns() => {
+            let value = count_value(term);
+            let valid = value.is_some();
+            attrs.grid_columns = value;
+            valid
+        }
+        value if value == atoms::grid_rows() => {
+            let value = count_value(term);
+            let valid = value.is_some();
+            attrs.grid_rows = value;
+            valid
+        }
+        value if value == atoms::grid_column_span() => {
+            let value = count_value(term);
+            let valid = value.is_some();
+            attrs.grid_column_span = value;
+            valid
+        }
+        value if value == atoms::grid_column_span_full() => {
+            let value = atom_eq(term, "true");
+            let valid = value;
+            attrs.grid_column_span_full = value;
+            valid
+        }
+        value if value == atoms::grid_row_span() => {
+            let value = count_value(term);
+            let valid = value.is_some();
+            attrs.grid_row_span = value;
+            valid
+        }
+        value if value == atoms::grid_row_span_full() => {
+            let value = atom_eq(term, "true");
+            let valid = value;
+            attrs.grid_row_span_full = value;
+            valid
+        }
         value if value == atoms::flex_wrap() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.flex_wrap = value;
             valid
@@ -1203,25 +1297,37 @@ pub(crate) fn apply_generated_style_attr<'a>(
             valid
         }
         value if value == atoms::overflow() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.overflow = value;
             valid
         }
+        value if value == atoms::overflow_x() => {
+            let value = word_value(term);
+            let valid = value.is_some();
+            attrs.overflow_x = value;
+            valid
+        }
+        value if value == atoms::overflow_y() => {
+            let value = word_value(term);
+            let valid = value.is_some();
+            attrs.overflow_y = value;
+            valid
+        }
         value if value == atoms::white_space() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.white_space = value;
             valid
         }
         value if value == atoms::text_overflow() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.text_overflow = value;
             valid
         }
         value if value == atoms::text_align() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.text_align = value;
             valid
@@ -1233,7 +1339,7 @@ pub(crate) fn apply_generated_style_attr<'a>(
             valid
         }
         value if value == atoms::cursor() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.cursor = value;
             valid
@@ -1257,21 +1363,39 @@ pub(crate) fn apply_generated_style_attr<'a>(
             valid
         }
         value if value == atoms::font_weight() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.font_weight = value;
             valid
         }
         value if value == atoms::font_variant_numeric() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.font_variant_numeric = value;
+            valid
+        }
+        value if value == atoms::font_style() => {
+            let value = word_value(term);
+            let valid = value.is_some();
+            attrs.font_style = value;
+            valid
+        }
+        value if value == atoms::text_decoration() => {
+            let value = word_value(term);
+            let valid = value.is_some();
+            attrs.text_decoration = value;
             valid
         }
         value if value == atoms::line_height() => {
             let value = px_value(term);
             let valid = value.is_some();
             attrs.line_height = value;
+            valid
+        }
+        value if value == atoms::line_clamp() => {
+            let value = count_value(term);
+            let valid = value.is_some();
+            attrs.line_clamp = value;
             valid
         }
         value if value == atoms::opacity() => {
@@ -1341,81 +1465,93 @@ pub(crate) fn apply_generated_style_attr<'a>(
             valid
         }
         value if value == atoms::margin() => {
-            let value = px_value(term);
+            let value = position_length_value(term);
             let valid = value.is_some();
             attrs.margin = value;
             valid
         }
         value if value == atoms::margin_x() => {
-            let value = px_value(term);
+            let value = position_length_value(term);
             let valid = value.is_some();
             attrs.margin_x = value;
             valid
         }
         value if value == atoms::margin_y() => {
-            let value = px_value(term);
+            let value = position_length_value(term);
             let valid = value.is_some();
             attrs.margin_y = value;
             valid
         }
         value if value == atoms::margin_top() => {
-            let value = px_value(term);
+            let value = position_length_value(term);
             let valid = value.is_some();
             attrs.margin_top = value;
             valid
         }
         value if value == atoms::margin_right() => {
-            let value = px_value(term);
+            let value = position_length_value(term);
             let valid = value.is_some();
             attrs.margin_right = value;
             valid
         }
         value if value == atoms::margin_bottom() => {
-            let value = px_value(term);
+            let value = position_length_value(term);
             let valid = value.is_some();
             attrs.margin_bottom = value;
             valid
         }
         value if value == atoms::margin_left() => {
-            let value = px_value(term);
+            let value = position_length_value(term);
             let valid = value.is_some();
             attrs.margin_left = value;
             valid
         }
         value if value == atoms::width() => {
             let value = length_value(term);
-            let valid = value.is_some();
+            let valid = value.is_some() || atom_eq(term, "auto")
+                || atom_eq(term, "none");
             attrs.width = value;
             valid
         }
         value if value == atoms::height() => {
             let value = length_value(term);
-            let valid = value.is_some();
+            let valid = value.is_some() || atom_eq(term, "auto")
+                || atom_eq(term, "none");
             attrs.height = value;
             valid
         }
         value if value == atoms::min_width() => {
             let value = length_value(term);
-            let valid = value.is_some();
+            let valid = value.is_some() || atom_eq(term, "auto")
+                || atom_eq(term, "none");
             attrs.min_width = value;
             valid
         }
         value if value == atoms::max_width() => {
             let value = length_value(term);
-            let valid = value.is_some();
+            let valid = value.is_some() || atom_eq(term, "auto")
+                || atom_eq(term, "none");
             attrs.max_width = value;
             valid
         }
         value if value == atoms::min_height() => {
             let value = length_value(term);
-            let valid = value.is_some();
+            let valid = value.is_some() || atom_eq(term, "auto")
+                || atom_eq(term, "none");
             attrs.min_height = value;
             valid
         }
         value if value == atoms::max_height() => {
             let value = length_value(term);
-            let valid = value.is_some();
+            let valid = value.is_some() || atom_eq(term, "auto")
+                || atom_eq(term, "none");
             attrs.max_height = value;
+            valid
+        }
+        value if value == atoms::aspect_ratio() => {
+            let value = number_value(term);
+            let valid = value.is_some();
+            attrs.aspect_ratio = value;
             valid
         }
         value if value == atoms::border_radius() => {
@@ -1424,10 +1560,100 @@ pub(crate) fn apply_generated_style_attr<'a>(
             attrs.border_radius = value;
             valid
         }
+        value if value == atoms::border_radius_top() => {
+            let value = radius_value(term);
+            let valid = value.is_some();
+            attrs.border_radius_top = value;
+            valid
+        }
+        value if value == atoms::border_radius_right() => {
+            let value = radius_value(term);
+            let valid = value.is_some();
+            attrs.border_radius_right = value;
+            valid
+        }
+        value if value == atoms::border_radius_bottom() => {
+            let value = radius_value(term);
+            let valid = value.is_some();
+            attrs.border_radius_bottom = value;
+            valid
+        }
+        value if value == atoms::border_radius_left() => {
+            let value = radius_value(term);
+            let valid = value.is_some();
+            attrs.border_radius_left = value;
+            valid
+        }
+        value if value == atoms::border_radius_top_left() => {
+            let value = radius_value(term);
+            let valid = value.is_some();
+            attrs.border_radius_top_left = value;
+            valid
+        }
+        value if value == atoms::border_radius_top_right() => {
+            let value = radius_value(term);
+            let valid = value.is_some();
+            attrs.border_radius_top_right = value;
+            valid
+        }
+        value if value == atoms::border_radius_bottom_right() => {
+            let value = radius_value(term);
+            let valid = value.is_some();
+            attrs.border_radius_bottom_right = value;
+            valid
+        }
+        value if value == atoms::border_radius_bottom_left() => {
+            let value = radius_value(term);
+            let valid = value.is_some();
+            attrs.border_radius_bottom_left = value;
+            valid
+        }
         value if value == atoms::border_width() => {
             let value = px_value(term);
             let valid = value.is_some();
             attrs.border_width = value;
+            valid
+        }
+        value if value == atoms::border_x_width() => {
+            let value = px_value(term);
+            let valid = value.is_some();
+            attrs.border_x_width = value;
+            valid
+        }
+        value if value == atoms::border_y_width() => {
+            let value = px_value(term);
+            let valid = value.is_some();
+            attrs.border_y_width = value;
+            valid
+        }
+        value if value == atoms::border_top_width() => {
+            let value = px_value(term);
+            let valid = value.is_some();
+            attrs.border_top_width = value;
+            valid
+        }
+        value if value == atoms::border_right_width() => {
+            let value = px_value(term);
+            let valid = value.is_some();
+            attrs.border_right_width = value;
+            valid
+        }
+        value if value == atoms::border_bottom_width() => {
+            let value = px_value(term);
+            let valid = value.is_some();
+            attrs.border_bottom_width = value;
+            valid
+        }
+        value if value == atoms::border_left_width() => {
+            let value = px_value(term);
+            let valid = value.is_some();
+            attrs.border_left_width = value;
+            valid
+        }
+        value if value == atoms::border_style() => {
+            let value = word_value(term);
+            let valid = value.is_some();
+            attrs.border_style = value;
             valid
         }
         value if value == atoms::border_color() => {
@@ -1437,13 +1663,13 @@ pub(crate) fn apply_generated_style_attr<'a>(
             valid
         }
         value if value == atoms::shadow() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.shadow = value;
             valid
         }
         value if value == atoms::visibility() => {
-            let value = atom_string(term);
+            let value = word_value(term);
             let valid = value.is_some();
             attrs.visibility = value;
             valid
@@ -1596,6 +1822,48 @@ pub(crate) fn apply_generated_render_styles(
         }
         _ => {}
     };
+    match style.align_self.as_deref() {
+        Some("start") => {
+            element = element.self_start();
+        }
+        Some("end") => {
+            element = element.self_end();
+        }
+        Some("center") => {
+            element = element.self_center();
+        }
+        Some("baseline") => {
+            element = element.self_baseline();
+        }
+        Some("stretch") => {
+            element = element.self_stretch();
+        }
+        _ => {}
+    };
+    match style.align_content.as_deref() {
+        Some("start") => {
+            element = element.content_start();
+        }
+        Some("end") => {
+            element = element.content_end();
+        }
+        Some("center") => {
+            element = element.content_center();
+        }
+        Some("between") => {
+            element = element.content_between();
+        }
+        Some("around") => {
+            element = element.content_around();
+        }
+        Some("evenly") => {
+            element = element.content_evenly();
+        }
+        Some("stretch") => {
+            element = element.content_stretch();
+        }
+        _ => {}
+    };
     match style.justify_content.as_deref() {
         Some("center") => {
             element = element.justify_center();
@@ -1617,6 +1885,36 @@ pub(crate) fn apply_generated_render_styles(
         }
         _ => {}
     };
+    match style.grid_columns {
+        Some(value) => {
+            element = element.grid_cols(value);
+        }
+        _ => {}
+    };
+    match style.grid_rows {
+        Some(value) => {
+            element = element.grid_rows(value);
+        }
+        _ => {}
+    };
+    match style.grid_column_span {
+        Some(value) => {
+            element = element.col_span(value);
+        }
+        _ => {}
+    };
+    if style.grid_column_span_full {
+        element = element.col_span_full();
+    }
+    match style.grid_row_span {
+        Some(value) => {
+            element = element.row_span(value);
+        }
+        _ => {}
+    };
+    if style.grid_row_span_full {
+        element = element.row_span_full();
+    }
     match style.flex_wrap.as_deref() {
         Some("wrap") => {
             element = element.flex_wrap();
@@ -1644,6 +1942,18 @@ pub(crate) fn apply_generated_render_styles(
     match style.overflow.as_deref() {
         Some("hidden") => {
             element = element.overflow_hidden();
+        }
+        _ => {}
+    };
+    match style.overflow_x.as_deref() {
+        Some("hidden") => {
+            element = element.overflow_x_hidden();
+        }
+        _ => {}
+    };
+    match style.overflow_y.as_deref() {
+        Some("hidden") => {
+            element = element.overflow_y_hidden();
         }
         _ => {}
     };
@@ -1693,6 +2003,60 @@ pub(crate) fn apply_generated_render_styles(
         Some("not_allowed") => {
             element = element.cursor_not_allowed();
         }
+        Some("grab") => {
+            element = element.cursor_grab();
+        }
+        Some("grabbing") => {
+            element = element.cursor_grabbing();
+        }
+        Some("crosshair") => {
+            element = element.cursor_crosshair();
+        }
+        Some("copy") => {
+            element = element.cursor_copy();
+        }
+        Some("alias") => {
+            element = element.cursor_alias();
+        }
+        Some("context_menu") => {
+            element = element.cursor_context_menu();
+        }
+        Some("no_drop") => {
+            element = element.cursor_no_drop();
+        }
+        Some("vertical_text") => {
+            element = element.cursor_vertical_text();
+        }
+        Some("col_resize") => {
+            element = element.cursor_col_resize();
+        }
+        Some("row_resize") => {
+            element = element.cursor_row_resize();
+        }
+        Some("n_resize") => {
+            element = element.cursor_n_resize();
+        }
+        Some("e_resize") => {
+            element = element.cursor_e_resize();
+        }
+        Some("s_resize") => {
+            element = element.cursor_s_resize();
+        }
+        Some("w_resize") => {
+            element = element.cursor_w_resize();
+        }
+        Some("ew_resize") => {
+            element = element.cursor_ew_resize();
+        }
+        Some("ns_resize") => {
+            element = element.cursor_ns_resize();
+        }
+        Some("nesw_resize") => {
+            element = element.cursor_nesw_resize();
+        }
+        Some("nwse_resize") => {
+            element = element.cursor_nwse_resize();
+        }
         _ => {}
     };
     match style.background {
@@ -1714,6 +2078,12 @@ pub(crate) fn apply_generated_render_styles(
         _ => {}
     };
     match style.font_weight.as_deref() {
+        Some("thin") => {
+            element = element.font_weight(gpui::FontWeight::THIN);
+        }
+        Some("extra_light") => {
+            element = element.font_weight(gpui::FontWeight::EXTRA_LIGHT);
+        }
         Some("light") => {
             element = element.font_weight(gpui::FontWeight::LIGHT);
         }
@@ -1746,9 +2116,36 @@ pub(crate) fn apply_generated_render_styles(
         }
         _ => {}
     };
+    match style.font_style.as_deref() {
+        Some("italic") => {
+            element = element.italic();
+        }
+        Some("normal") => {
+            element = element.not_italic();
+        }
+        _ => {}
+    };
+    match style.text_decoration.as_deref() {
+        Some("underline") => {
+            element = element.underlined();
+        }
+        Some("line_through") => {
+            element = element.struck_through();
+        }
+        Some("none") => {
+            element = element.without_lines();
+        }
+        _ => {}
+    };
     match style.line_height {
         Some(value) => {
             element = element.line_height(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.line_clamp {
+        Some(value) => {
+            element = element.clamped_lines(value);
         }
         _ => {}
     };
@@ -1820,43 +2217,43 @@ pub(crate) fn apply_generated_render_styles(
     };
     match style.margin {
         Some(value) => {
-            element = element.m(gpui::px(value));
+            element = element.m(value);
         }
         _ => {}
     };
     match style.margin_x {
         Some(value) => {
-            element = element.mx(gpui::px(value));
+            element = element.mx(value);
         }
         _ => {}
     };
     match style.margin_y {
         Some(value) => {
-            element = element.my(gpui::px(value));
+            element = element.my(value);
         }
         _ => {}
     };
     match style.margin_top {
         Some(value) => {
-            element = element.mt(gpui::px(value));
+            element = element.mt(value);
         }
         _ => {}
     };
     match style.margin_right {
         Some(value) => {
-            element = element.mr(gpui::px(value));
+            element = element.mr(value);
         }
         _ => {}
     };
     match style.margin_bottom {
         Some(value) => {
-            element = element.mb(gpui::px(value));
+            element = element.mb(value);
         }
         _ => {}
     };
     match style.margin_left {
         Some(value) => {
-            element = element.ml(gpui::px(value));
+            element = element.ml(value);
         }
         _ => {}
     };
@@ -1896,15 +2293,111 @@ pub(crate) fn apply_generated_render_styles(
         }
         _ => {}
     };
+    match style.aspect_ratio {
+        Some(value) => {
+            element = element.aspect_ratio(value);
+        }
+        _ => {}
+    };
     match style.border_radius {
         Some(value) => {
             element = element.rounded(gpui::px(value));
         }
         _ => {}
     };
+    match style.border_radius_top {
+        Some(value) => {
+            element = element.rounded_t(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_right {
+        Some(value) => {
+            element = element.rounded_r(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_bottom {
+        Some(value) => {
+            element = element.rounded_b(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_left {
+        Some(value) => {
+            element = element.rounded_l(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_top_left {
+        Some(value) => {
+            element = element.rounded_tl(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_top_right {
+        Some(value) => {
+            element = element.rounded_tr(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_bottom_right {
+        Some(value) => {
+            element = element.rounded_br(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_radius_bottom_left {
+        Some(value) => {
+            element = element.rounded_bl(gpui::px(value));
+        }
+        _ => {}
+    };
     match style.border_width {
         Some(value) => {
             element = element.border(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_x_width {
+        Some(value) => {
+            element = element.border_x(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_y_width {
+        Some(value) => {
+            element = element.border_y(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_top_width {
+        Some(value) => {
+            element = element.border_t(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_right_width {
+        Some(value) => {
+            element = element.border_r(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_bottom_width {
+        Some(value) => {
+            element = element.border_b(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_left_width {
+        Some(value) => {
+            element = element.border_l(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.border_style.as_deref() {
+        Some("dashed") => {
+            element = element.border_dashed();
         }
         _ => {}
     };
@@ -1917,6 +2410,27 @@ pub(crate) fn apply_generated_render_styles(
     match style.shadow.as_deref() {
         Some("none") => {
             element = element.shadow_none();
+        }
+        Some("2xs") => {
+            element = element.shadow_2xs();
+        }
+        Some("xs") => {
+            element = element.shadow_xs();
+        }
+        Some("sm") => {
+            element = element.shadow_sm();
+        }
+        Some("md") => {
+            element = element.shadow_md();
+        }
+        Some("lg") => {
+            element = element.shadow_lg();
+        }
+        Some("xl") => {
+            element = element.shadow_xl();
+        }
+        Some("2xl") => {
+            element = element.shadow_2xl();
         }
         _ => {}
     };
