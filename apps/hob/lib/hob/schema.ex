@@ -576,7 +576,7 @@ defmodule Hob.Schema do
   template asks when it is compiled, so that no window finds out. Of an event it has the name that
   counts where the template is `drawn_by`.
   """
-  @spec unknown_attribute(atom(), String.t(), Events.drawn_by()) :: String.t() | nil
+  @spec unknown_attribute(atom(), String.t(), :window | :view | nil) :: String.t() | nil
   def unknown_attribute(tag, name, drawn_by \\ nil) do
     case @known_attributes do
       %{^tag => names} ->
