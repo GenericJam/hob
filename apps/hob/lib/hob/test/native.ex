@@ -38,6 +38,7 @@ defmodule Hob.Test.Native do
              announced: [String.t()],
              async_count: non_neg_integer(),
              frames: non_neg_integer(),
+             theme: {:light | :dark, Hob.Theme.t()},
              steps: non_neg_integer()
            }}
           | :closed
@@ -82,6 +83,12 @@ defmodule Hob.Test.Native do
   # `message` is how `Hob.Windows` is asked to quit.
   @spec quit(pid(), tuple(), timeout()) :: {:quit | :open, [tuple()]}
   def quit(screen, message, timeout), do: GenServer.call(screen, {:quit, message}, timeout)
+
+  @doc false
+  # As if the system had turned light or dark.
+  @spec system_appearance(pid(), :light | :dark) :: :ok
+  def system_appearance(screen, appearance),
+    do: GenServer.call(screen, {:system_appearance, appearance})
 
   @doc false
   @spec take_failures(pid()) :: [tuple()]
@@ -136,6 +143,13 @@ defmodule Hob.Test.Native do
   @impl Hob.Native
   def displays, do: {:ok, []}
 
+  # The system is light until `Hob.Test.system_appearance/2`, whatever the desktop here is.
+  @impl Hob.Native
+  def set_theme(appearance, colors), do: ask({:set_theme, {appearance, colors}})
+
+  @impl Hob.Native
+  def appearance, do: ask(:appearance)
+
   @impl Hob.Native
   def quit_answer(_answer), do: :ok
 
@@ -166,6 +180,9 @@ defmodule Hob.Test.Native do
        ui_scale: 1.0,
        # The windows that have had the focus, the one that has it first.
        focus: [],
+       system: :light,
+       # As `c:Hob.Native.set_theme/2` got it.
+       theme: {:system, nil},
        # What went wrong and nobody was told of yet, newest first.
        failures: [],
        # The calls that wait for a window to answer, as
@@ -249,9 +266,23 @@ defmodule Hob.Test.Native do
           announced: []
         }
 
+        # The real one tells every new window. Here only what a test has changed is news.
+        window =
+          if drawn(state) == :light,
+            do: window,
+            else: give(window, id, {:events, [{:window, :appearance, drawn(state)}]})
+
         {:reply, :ok, put(state, id, window)}
     end
   end
+
+  def handle_call({:set_theme, theme}, _from, state),
+    do: {:reply, :ok, tell_appearance(%{state | theme: theme}, drawn(state))}
+
+  def handle_call({:system_appearance, appearance}, _from, state),
+    do: {:reply, :ok, tell_appearance(%{state | system: appearance}, drawn(state))}
+
+  def handle_call(:appearance, _from, state), do: {:reply, drawn(state), state}
 
   def handle_call({request, id}, {caller, _tag}, state), do: of_window(request, id, caller, state)
 
@@ -324,7 +355,8 @@ defmodule Hob.Test.Native do
   def handle_info(message, state) do
     case :gen_server.check_response(message, state.asked, true) do
       {{:reply, info}, {id, _process, from}, asked} ->
-        {:noreply, answer(%{state | asked: asked}, from, how_it_is(info, state.windows[id]))}
+        {:noreply,
+         answer(%{state | asked: asked}, from, how_it_is(info, state.windows[id], state))}
 
       {{:error, {:noproc, _server}}, {id, process, from}, asked} ->
         {:noreply, ask_the_next(%{state | asked: asked}, id, process, from)}
@@ -334,6 +366,28 @@ defmodule Hob.Test.Native do
 
       _no_answer ->
         {:noreply, state}
+    end
+  end
+
+  defp drawn(%{theme: {:system, _colors}, system: system}), do: system
+  defp drawn(%{theme: {fixed, _colors}}), do: fixed
+
+  defp tell_appearance(state, before) do
+    case drawn(state) do
+      ^before ->
+        state
+
+      appearance ->
+        windows =
+          Map.new(state.windows, fn
+            {id, %{process: nil} = window} ->
+              {id, window}
+
+            {id, window} ->
+              {id, give(window, id, {:events, [{:window, :appearance, appearance}]})}
+          end)
+
+        %{state | windows: windows}
     end
   end
 
@@ -384,12 +438,16 @@ defmodule Hob.Test.Native do
   end
 
   # It answered and has closed since.
-  defp how_it_is(_info, nil), do: :closed
+  defp how_it_is(_info, nil, _state), do: :closed
 
-  defp how_it_is(info, window),
-    do:
-      {:ok,
-       Map.merge(info, Map.take(window, [:frames, :steps, :asked_focus, :dialogs, :announced]))}
+  defp how_it_is(info, window, state) do
+    {_chosen, colors} = state.theme
+
+    {:ok,
+     info
+     |> Map.merge(Map.take(window, [:frames, :steps, :asked_focus, :dialogs, :announced]))
+     |> Map.put(:theme, {drawn(state), colors})}
+  end
 
   defp ended(_reason, nil), do: :closed
 

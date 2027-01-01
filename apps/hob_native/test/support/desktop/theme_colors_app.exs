@@ -59,9 +59,9 @@ defmodule Hob.TestSupport.ThemeColorsApp do
   end
 
   # Every accepted name, so that each is one the native library knows; those the test reads
-  # differ by mode.
+  # differ by mode. Without `accent` what the pointer is over has the secondary colours.
   def theme_colors do
-    all = Map.new(Hob.Display.Native.ThemeColors.names(), &{&1, 0x808080})
+    all = Map.new(Hob.Theme.option_names() -- [:accent, :accent_foreground], &{&1, 0x808080})
 
     %{
       light:

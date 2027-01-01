@@ -90,8 +90,9 @@ defmodule Hob.Test.NativeSession do
   def show_window(%UI{} = ui, window), do: request(ui, {:show_window, window})
 
   @doc "Draws frame number `frame` of the window, unless it is there already, and drains the events."
-  @spec draw(UI.t(), pos_integer(), term()) :: [Hob.Native.event()]
-  def draw(%UI{} = ui, frame, tree), do: request(ui, {:draw, frame, tree})
+  @spec draw(UI.t(), pos_integer(), term(), {:light | :dark, Hob.Theme.t()}) ::
+          [Hob.Native.event()]
+  def draw(%UI{} = ui, frame, tree, theme), do: request(ui, {:draw, frame, tree, theme})
 
   @impl GenServer
   def init(opts) do
@@ -116,7 +117,7 @@ defmodule Hob.Test.NativeSession do
 
     ref = make_ref()
     Process.monitor(owner)
-    {:ok, %{session: session, owner: owner, ref: ref, window: nil, frame: 0}}
+    {:ok, %{session: session, owner: owner, ref: ref, window: nil, frame: 0, theme: nil}}
   end
 
   @impl GenServer
@@ -130,14 +131,13 @@ defmodule Hob.Test.NativeSession do
   def handle_call({:show_window, ref, window}, _from, %{ref: ref} = state),
     do: {:reply, :ok, %{state | window: window}}
 
-  def handle_call({:draw, ref, frame, tree}, _from, %{ref: ref} = state) do
-    case draw_new(frame, tree, state) do
-      :ok ->
-        events = native!(state, :events, nil, NativeTest.events(state.session))
-        {:reply, Events.from_native(events), %{state | frame: frame}}
-
-      {:error, error} ->
-        {:reply, {:error, error}, state}
+  def handle_call({:draw, ref, frame, tree, theme}, _from, %{ref: ref} = state) do
+    with {:ok, state} <- draw_theme(theme, state),
+         :ok <- draw_new(frame, tree, state) do
+      events = native!(state, :events, nil, NativeTest.events(state.session))
+      {:reply, Events.from_native(events), %{state | frame: frame}}
+    else
+      {:error, error} -> {:reply, {:error, error}, state}
     end
   end
 
@@ -265,6 +265,16 @@ defmodule Hob.Test.NativeSession do
     ui = handle(state)
     Enum.each(events, &send(state.owner, {:hob, ui, {:event, &1}}))
     state
+  end
+
+  defp draw_theme(theme, %{theme: theme} = state), do: {:ok, state}
+
+  defp draw_theme({appearance, colors} = theme, state) do
+    %{colors: given, overlay_opacity: opacity} = colors[appearance]
+    drawn = NativeTest.theme(state.session, appearance == :dark, given, opacity)
+
+    with {:ok, _drawn} <- native_result(state, :theme, appearance, drawn),
+         do: {:ok, %{state | theme: theme}}
   end
 
   defp draw_new(frame, _tree, %{frame: frame}), do: :ok

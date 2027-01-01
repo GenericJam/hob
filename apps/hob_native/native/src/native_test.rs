@@ -65,6 +65,11 @@ enum TestCommand {
         height: f32,
         reply: TestCommandReply<()>,
     },
+    Theme {
+        dark: bool,
+        given: crate::app_theme::Given,
+        reply: TestCommandReply<()>,
+    },
     Bounds {
         element_id: &'static str,
         reply: TestCommandReply<TestBounds>,
@@ -519,6 +524,13 @@ fn handle_non_stop_command(session: &mut TestSession, command: TestCommand) {
             session.context.run_until_parked();
             let _ = reply.send(Ok(()));
         }
+        TestCommand::Theme { dark, given, reply } => {
+            let applied = session
+                .context
+                .update(|_window, cx| crate::app_theme::apply_here(dark, &given, cx));
+            session.context.run_until_parked();
+            let _ = reply.send(applied.map(|_palette| ()));
+        }
         TestCommand::Scroll {
             element_id,
             delta_x,
@@ -715,6 +727,19 @@ pub(crate) fn input(
     text: String,
 ) -> Result<(), String> {
     execute(session, |reply| TestCommand::Input { text, reply })
+}
+#[cfg(feature = "native-test")]
+pub(crate) fn theme(
+    session: &rustler::ResourceArc<NativeTestSessionResource>,
+    dark: bool,
+    colors: Vec<(String, u32)>,
+    overlay_opacity: Option<f64>,
+) -> Result<(), String> {
+    let given = crate::app_theme::Given {
+        colors,
+        overlay_opacity,
+    };
+    execute(session, |reply| TestCommand::Theme { dark, given, reply })
 }
 #[cfg(feature = "native-test")]
 pub(crate) fn resize(

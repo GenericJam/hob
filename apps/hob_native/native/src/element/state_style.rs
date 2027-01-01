@@ -13,17 +13,18 @@ use crate::*;
 /// empty, so it is distinct from all of them.
 const UNNAMED_GROUP: &str = "";
 
-/// The default keyboard focus ring's colour, unless the application gives its own `ring`.
-const FOCUS_RING_COLOR: u32 = 0x60a5fa;
+/// The default keyboard focus ring's colour in the light and in the dark, unless the application
+/// gives its own `ring`. `theme_colors.rs` tests that it is seen on each surface.
+pub(crate) const FOCUS_RING_COLORS: [u32; 2] = [0x2563EB, 0x3B82F6];
 const FOCUS_RING_WIDTH: f32 = 2.0;
 
 /// What one state paints differently. Extending it: add the field, decode it in
 /// `refinement_value` and paint it in `refine`, and list it in `Hob.StateStyle`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct StateRefinement {
-    pub(crate) background: Option<u32>,
-    pub(crate) color: Option<u32>,
-    pub(crate) border_color: Option<u32>,
+    pub(crate) background: Option<StyleColor>,
+    pub(crate) color: Option<StyleColor>,
+    pub(crate) border_color: Option<StyleColor>,
     pub(crate) opacity: Option<f32>,
     pub(crate) visible: Option<bool>,
 }
@@ -35,13 +36,13 @@ impl StateRefinement {
         use gpui::Styled;
 
         if let Some(background) = self.background {
-            style = style.bg(gpui::rgba(background));
+            style = style.bg(gpui::rgba(background.drawn()));
         }
         if let Some(color) = self.color {
-            style = style.text_color(gpui::rgba(color));
+            style = style.text_color(gpui::rgba(color.drawn()));
         }
         if let Some(border_color) = self.border_color {
-            style = style.border_color(gpui::rgba(border_color));
+            style = style.border_color(gpui::rgba(border_color.drawn()));
         }
         if let Some(opacity) = self.opacity {
             style = style.opacity(opacity);
@@ -87,6 +88,29 @@ impl StateStyles {
             active: self.active.clone(),
             group_active: self.group_active.clone(),
         }
+    }
+}
+
+/// A colour of a style: `{:rgb, 0xRRGGBB}`, `{:rgba, 0xRRGGBBAA}`, or one of the theme,
+/// `{:theme, name, percent}`. Lists of the same are taken too: that is how attributes travel.
+pub(crate) fn color_value(term: Term<'_>) -> Option<StyleColor> {
+    let parts = rustler::types::tuple::get_tuple(term)
+        .or_else(|_not_a_tuple| term.decode::<Vec<Term<'_>>>())
+        .ok()?;
+    let number = |term: Term<'_>| term.decode::<u32>().ok();
+    match parts.as_slice() {
+        [unit, value] if atom_eq(*unit, "rgb") => number(*value)
+            .filter(|rgb| *rgb <= 0xFFFFFF)
+            .map(|rgb| StyleColor::Rgba(rgb << 8 | 0xFF)),
+        [unit, value] if atom_eq(*unit, "rgba") => number(*value).map(StyleColor::Rgba),
+        [unit, name, percent] if atom_eq(*unit, "theme") => Some(StyleColor::Theme(
+            hob_core::theme::ThemeColor::from_name(&atom_string(*name)?)?,
+            percent
+                .decode::<u8>()
+                .ok()
+                .filter(|percent| *percent <= 100)?,
+        )),
+        _other => None,
     }
 }
 
@@ -192,14 +216,10 @@ pub(crate) fn focus_ring(
 ) -> impl Fn(gpui::StyleRefinement) -> gpui::StyleRefinement + 'static {
     use gpui::Styled;
 
+    let dark = crate::app_theme::is_dark(cx);
+    let color = gpui::Hsla::from(gpui::rgb(FOCUS_RING_COLORS[usize::from(dark)]));
     #[cfg(feature = "components")]
-    let given = crate::theme_colors::AppColors::of(cx).ring;
-    #[cfg(not(feature = "components"))]
-    let given = {
-        let _ = cx;
-        None
-    };
-    let color = given.unwrap_or_else(|| gpui::rgb(FOCUS_RING_COLOR).into());
+    let color = crate::theme_colors::AppColors::of(cx).ring.unwrap_or(color);
     move |style| {
         style.shadow(vec![gpui::BoxShadow::new(
             gpui::px(0.),

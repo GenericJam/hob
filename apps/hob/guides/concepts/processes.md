@@ -118,7 +118,8 @@ where it was when it was last closed, on the displays there are. Opening a name 
   `{"primary-r", :refresh}` sends `{:click, :refresh, info}`.
 - **A window is told how it is:** `{:window, :appearance, :dark}`, `{:window, :state, state}` and
   `{:window, :place, placement}` come when it is on the screen and with each change. Leave out the
-  clauses you don't need.
+  clauses you don't need. Classes like `bg-background` and `text-muted-foreground` turn dark without it
+  ([Light and dark](../ui/layout-styling-and-presentation.md#light-and-dark)).
 - **To refuse an edit, change nothing.** After a `{:change, tag, value}` the tree is sent even
   if it is the same, and the field goes back to it.
 - **Windows are as large as the user wants text to be.** Someone who has set larger text for all apps

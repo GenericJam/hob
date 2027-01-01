@@ -344,6 +344,9 @@ defmodule Hob.Element do
        when is_integer(color) and color in 0..0xFFFFFFFF,
        do: [:rgba, color]
 
+  defp attr_value_to_payload(named) when is_tuple(named) and elem(named, 0) == :theme,
+    do: named |> Hob.Theme.check!() |> Tuple.to_list()
+
   defp attr_value_to_payload(%Hob.Picture{} = picture), do: Hob.Picture.to_payload(picture)
   defp attr_value_to_payload(%Hob.Raster{} = raster), do: Hob.Raster.to_payload(raster)
   defp attr_value_to_payload(%Hob.ResourceRef{} = ref), do: Hob.ResourceRef.to_payload(ref)
@@ -408,12 +411,21 @@ defmodule Hob.Element do
 
   # An option of a select, or a paint command.
   defp attr_value_to_payload(value) when is_map(value) and not is_struct(value) do
-    Map.new(value, fn {key, item} ->
-      {key, if(is_binary(item), do: ShownText.new(item), else: item)}
-    end)
+    Map.new(value, fn {key, item} -> {key, item_to_payload(item)} end)
   end
 
   defp attr_value_to_payload(value), do: value
+
+  # A state of a style is a map again. Its colours go as they are, but a wrong name is told.
+  defp item_to_payload(item) when is_binary(item), do: ShownText.new(item)
+
+  defp item_to_payload(item) when is_tuple(item) and elem(item, 0) == :theme,
+    do: Hob.Theme.check!(item)
+
+  defp item_to_payload(item) when is_map(item) and not is_struct(item),
+    do: Map.new(item, fn {key, item} -> {key, item_to_payload(item)} end)
+
+  defp item_to_payload(item), do: item
 
   defp map_struct_values(struct) do
     struct
