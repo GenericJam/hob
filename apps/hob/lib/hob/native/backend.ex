@@ -357,6 +357,13 @@ defmodule Hob.Native.Backend do
   def window_process_announce(window_id, text, assertive),
     do: call(:window_process_announce, [window_id, text, assertive])
 
+  @doc """
+  Asks the user whether to close a window that doesn't answer. `texts` are `%{title:, text:, wait:,
+  close:}`, or nil to take the question away.
+  """
+  def window_process_question(window_id, texts),
+    do: call(:window_process_question, [window_id, texts])
+
   @doc "Tells the system whether the app lets the session end, if it waits for that."
   def window_process_quit_answer(yes), do: call(:window_process_quit_answer, [yes])
 

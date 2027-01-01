@@ -216,6 +216,10 @@ pub(crate) fn push_event(runtime: &SharedRuntime, event: NativeEvent) -> NifResu
 /// (`crate::window_process::Notice`).
 #[cfg(feature = "real-gpui")]
 pub(crate) fn push_event_sequenced(runtime: &SharedRuntime, event: NativeEvent) -> NifResult<u64> {
+    if let (NativeEvent::WindowCloseRequest { .. }, Some(window_id)) = (&event, runtime.own_window)
+    {
+        crate::unanswered::tell_close_clicked(window_id);
+    }
     let pushed = queue_event(runtime, event)?;
     if let Some(notice) = crate::window_process::Notice::of(runtime, &pushed) {
         notice.send();

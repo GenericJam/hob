@@ -38,8 +38,7 @@ defmodule Hob.Native.GPUI do
   ### Quitting
 
   On macOS the system is held back when the session ends (`:system`), for up to 30 seconds. On Windows
-  the app is ended at once, and on Linux it stops in order: neither asks the windows. A window
-  whose process hangs without dying can't be closed.
+  the app is ended at once, and on Linux it stops in order: neither asks the windows.
   """
 
   @behaviour Hob.Native
@@ -148,6 +147,9 @@ defmodule Hob.Native.GPUI do
   @impl Hob.Native
   def announce(window_id, text, politeness),
     do: Backend.window_process_announce(window_id, text, politeness == :assertive)
+
+  @impl Hob.Native
+  def ask_unanswered(window_id, texts), do: Backend.window_process_question(window_id, texts)
 
   @impl Hob.Native
   def quit_answer(answer), do: Backend.window_process_quit_answer(answer == :yes)

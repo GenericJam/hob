@@ -422,14 +422,16 @@ defmodule Hob.Inspector.Windows do
   defp entry(window, keeper) do
     case GenServer.call(keeper, {:kept, window.id}) do
       %{assigns: assigns, tree: tree} -> busy(window, assigns, tree)
-      nil when window.status == :busy -> busy(window, nil, nil)
+      nil when window.status in [:busy, :not_responding] -> busy(window, nil, nil)
       # It was never shown.
       nil -> nil
     end
   end
 
-  defp busy(window, assigns, tree),
-    do: window |> entry(assigns, tree) |> Map.put(:busy, true)
+  defp busy(window, assigns, tree) do
+    entry = window |> entry(assigns, tree) |> Map.put(:busy, true)
+    if window.status == :not_responding, do: Map.put(entry, :not_responding, true), else: entry
+  end
 
   defp entry(window, assigns, tree) do
     %{

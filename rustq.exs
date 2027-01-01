@@ -317,6 +317,8 @@ generate "native-stubs", "apps/hob/lib/hob/native/generated.ex" do
             MetaAST.function!(Hob.Codegen.Native.Window, :window_process_open_external),
           window_process_announce:
             MetaAST.function!(Hob.Codegen.Native.Window, :window_process_announce),
+          window_process_question:
+            MetaAST.function!(Hob.Codegen.Native.Window, :window_process_question),
           window_process_follow_focus:
             MetaAST.function!(Hob.Codegen.Native.Window, :window_process_follow_focus),
           window_process_keep: MetaAST.function!(Hob.Codegen.Native.Window, :window_process_keep),

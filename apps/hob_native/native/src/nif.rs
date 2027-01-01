@@ -966,6 +966,10 @@ pub(crate) fn inject_event_impl<'a>(
         },
     };
 
+    #[cfg(feature = "real-gpui")]
+    if let (InjectKind::WindowCloseRequest, Some(window_id)) = (kind, runtime.state.own_window) {
+        crate::unanswered::tell_close_clicked_from(env, window_id);
+    }
     let pushed = queue_event(&runtime.state, event)?;
     #[cfg(feature = "real-gpui")]
     if let Some(notice) = crate::window_process::Notice::of(&runtime.state, &pushed) {

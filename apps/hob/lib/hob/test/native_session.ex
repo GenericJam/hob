@@ -94,6 +94,15 @@ defmodule Hob.Test.NativeSession do
           [Hob.Native.event()]
   def draw(%UI{} = ui, frame, tree, theme), do: request(ui, {:draw, frame, tree, theme})
 
+  @doc "The tree of the window it shows, or of the view rendered last."
+  @spec tree(UI.t()) :: Hob.Tree.element_node()
+  def tree(%UI{} = ui) do
+    case request(ui, :window) do
+      nil -> request(ui, :tree)
+      window -> Window.tree(window)
+    end
+  end
+
   @impl GenServer
   def init(opts) do
     owner = Keyword.fetch!(opts, :owner)
@@ -117,13 +126,17 @@ defmodule Hob.Test.NativeSession do
 
     ref = make_ref()
     Process.monitor(owner)
-    {:ok, %{session: session, owner: owner, ref: ref, window: nil, frame: 0, theme: nil}}
+
+    {:ok,
+     %{session: session, owner: owner, ref: ref, window: nil, tree: nil, frame: 0, theme: nil}}
   end
 
   @impl GenServer
   def handle_call(:ui, _from, state), do: {:reply, handle(state), state}
 
   def handle_call({:window, ref}, _from, %{ref: ref} = state), do: {:reply, state.window, state}
+
+  def handle_call({:tree, ref}, _from, %{ref: ref} = state), do: {:reply, state.tree, state}
 
   def handle_call({:show_window, ref, _window}, _from, %{ref: ref, window: %Window{}} = state),
     do: {:reply, {:error, error(state, :show_window, nil, "it shows a window already")}, state}
@@ -146,6 +159,7 @@ defmodule Hob.Test.NativeSession do
 
   def handle_call({:render, ref, view, assigns}, _from, %{ref: ref} = state) do
     tree = view |> Hob.Test.render(assigns) |> Hob.Element.to_payload()
+    state = %{state | tree: tree}
     reply(state, :render, view, NativeTest.render(state.session, viewport(tree)))
   end
 

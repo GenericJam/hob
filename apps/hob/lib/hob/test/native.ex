@@ -163,6 +163,10 @@ defmodule Hob.Test.Native do
   @impl Hob.Native
   def quit_answer(_answer), do: :ok
 
+  # Nobody waits for a window here: a test that closes one gets its answer.
+  @impl Hob.Native
+  def ask_unanswered(_window_id, _texts), do: :ok
+
   @impl Hob.Native
   def close(window_id), do: ask({:close, window_id})
 

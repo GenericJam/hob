@@ -799,6 +799,8 @@ layout_style! {
     display: crate::Display,
     overflow: Point<crate::Overflow>,
     scrollbar_width: AbsoluteLength,
+    no_scrollbar_x: bool,
+    no_scrollbar_y: bool,
     position: crate::Position,
     inset: Edges<Length>,
     size: Size<Length>,
@@ -872,7 +874,18 @@ impl LayoutStyle {
 
         taffy::style::Style {
             display: self.display.into(),
-            overflow: self.overflow.into(),
+            // HOB PATCH: without space for its bar `Scroll` is laid out as `Hidden`.
+            overflow: {
+                let along = |overflow, without| match overflow {
+                    crate::Overflow::Scroll if without => crate::Overflow::Hidden,
+                    overflow => overflow,
+                };
+                crate::Point {
+                    x: along(self.overflow.x, self.no_scrollbar_x),
+                    y: along(self.overflow.y, self.no_scrollbar_y),
+                }
+                .into()
+            },
             scrollbar_width: self.scrollbar_width.to_taffy(rem_size, scale_factor),
             position: self.position.into(),
             inset: self.inset.to_taffy(rem_size, scale_factor),

@@ -80,7 +80,7 @@ defmodule MyApp.CounterTest do
 
   test "saves the name, and stays open while there is one" do
     window = open_window!(MyApp.Counter)
-    assert find!(tree(window), id: "save").attrs.disabled
+    assert find!(window, id: "save").attrs.disabled
 
     window |> change(:name, "Ada") |> click(:save) |> await_async()
     assert assigns(window).saved == "ADA"
@@ -98,11 +98,15 @@ is missing. `Hob.Test.Native` stands there, so nothing native is built or loaded
 | Helper | What it does |
 |---|---|
 | `open_window!(module, args, opts)` | Opens a window; `args`, a map, go to `mount/3`, and `:session` and `:title` are options |
-| `click(window, tag)`, `change(window, tag, value)` | What `on_click={tag}` and `on_change={tag}` send. Menu items and shortcuts are clicked by their tag too |
+| `click(window, tag)`, `change(window, tag, value)`, `submit(window, tag, text)` | What `on_click={tag}`, `on_change={tag}` and `on_submit={tag}` send. Menu items and shortcuts are clicked by their tag too |
+| `click(window, text: "Save")`, `change(window, [id: "name"], "Ada")` | The same, with the element named as a person or the template would |
+| `text(window)`, `text(window, id: "status")` | The words in the window, or those of one element |
+| `has_element?(window, id: "status", text: "Saved")` | Whether that is on the screen |
+| `find!(window, id: "save")`, `find/2`, `all/2` | The element itself, for its `attrs` |
 | `press_shortcut(window, "primary-s")` | Presses a shortcut, of `shortcuts/1` or of a menu item |
 | `dispatch(window, {:change, tag, value})` | Any event an element sends, in the shape `handle_info/2` gets |
 | `send_view(window, message)` | An ordinary message, as from a timer or `Phoenix.PubSub` |
-| `assigns(window)`, `text(window)`, `tree(window)` | The state, the words, and the elements, for `find/2`, `find!/2` and `all/2` |
+| `assigns(window)`, `tree(window)` | The state, and all the elements |
 | `await_async(window)` | Waits until the tasks of `start_async/4` have ended, also those that outlive a closed window |
 | `ended_tasks(window)` | The names of the tasks that were cut off as the window closed. One that writes needs `on_close: :finish` |
 | `await_window(window, &(&1.count > 2))` | Waits for something another process causes |
@@ -121,13 +125,27 @@ What to know:
   need no `Process.sleep/1`. What a task or another process does later has to be waited for, with
   `await_async/2` or `await_window/3`.
 - **The tag must be there.** `click(window, :sav)` raises, and lists the tags the window has. So does a
-  click on something that is disabled. To click what a person would look for, give the element:
-  `click(window, find!(tree(window), id: "save"))`.
+  click on something that is disabled.
+- **An element has one kind of name, in every helper: keywords.** `id:`, `type:` and any other attribute are as
+  in the template, without `class:` and `options:`. `type:` is `:button` for a `<button>` and `:ui_button` for
+  a `<UI.button>`. A name or a value that no element can have raises: `refute has_element?(window, txt: "Saved")`
+  would pass whatever is there.
+- **`text:` is what an element says on the screen**: its label, the text in it, the labels of tabs and of the
+  chosen option, a line of code. It is a part of that, or a regex. Not what was typed into a field: that is
+  `value:`. Nor the text of a tooltip.
+  `click/3`, `change/3` and `submit/3` mean only elements with that event, so `click(window, text: "Buy milk")`
+  clicks the row with that text if the row has the `on_click`. If only a field or a tab has
+  the text, or a checkbox in such a row, the helper raises and names `change/3`.
+- **If several fit, the helper raises and lists them,** and if none does, those that come near. An element that says
+  exactly the text is meant before those that say more. So `text: "Save"` is the button "Save" and not
+  "Save as", but if "Save" is gone, it is "Save as": `text: ~r/^Save$/` is never that. Two keywords narrow it, as
+  in `click(window, id: "delete-2", text: "Delete")`. There are no CSS selectors.
 - **What is shut can't be read or clicked**: the content of a closed dialog, popover or menu, a folded
   part of an accordion, a sidebar that is away, anything `hidden`. `text/1` leaves it out, and a click
   in it raises and says what is closed. So open it first, as a person would. `tree/1` still has it.
   What the pointer makes visible, as with `invisible group-hover:visible`, isn't text, and can be
-  clicked.
+  clicked. `has_element?/2` and `text:` count that too, and
+  nothing that is shut. `find!(window, id: "ask")` finds that as well.
 - **Behind an open dialog the window's shortcuts and menu items rest,** as on the screen, unless they have
   `in_dialog: true`. `press_shortcut/2` and `click/3` raise for them.
 - **An event must be one the element sends.** `dispatch(window, {:keydown, :find, "k"})` raises and says
@@ -178,6 +196,29 @@ end
 
 Then `window!(MyApp.Windows, :main)` is the app's own window. Such tests share it, so they
 can't be `async: true`.
+
+### If you know `Phoenix.LiveViewTest`
+
+| `Phoenix.LiveViewTest` | Here |
+|---|---|
+| `{:ok, view, html} = live(conn, "/")` | `window = open_window!(MyApp.Main)`: the window alone, without `:ok` |
+| `view \|> element("#add") \|> render_click()` | `click(window, id: "add")` |
+| `view \|> element("button", "Add") \|> render_click()` | `click(window, text: "Add")` |
+| `render_click(view, "add")` | `click(window, :add)` |
+| `view \|> form("#new", task: %{title: "Milk"}) \|> render_change()` | `change(window, [id: "title"], "Milk")`, a field at a time |
+| `view \|> form("#new", …) \|> render_submit()` | `submit(window, [id: "title"], "Milk")`, which is Enter in the field |
+| `render_keydown(view, "key", %{"key" => "k"})` | `dispatch(window, {:keydown, :key, %{key: "k"}})`; for a shortcut `press_shortcut(window, "primary-k")` |
+| `render(view) =~ "Saved"` | `text(window) =~ "Saved"` |
+| `view \|> element("#status") \|> render()` | `text(window, id: "status")`; its attributes are in `find!(window, id: "status").attrs` |
+| `has_element?(view, "#status", "Saved")` | `has_element?(window, id: "status", text: "Saved")` |
+| `render_async(view)` | `await_async(window)` |
+| `send(view.pid, :tick)` and `render(view)` | `send_view(window, :tick)` |
+| – | `assigns(window)`: the state can be read directly |
+
+The helpers return the window and not its HTML, so they can be piped. In a test with `use Hob.Test` the
+words on the left raise and name those on the right. If the test module has a helper of its own with such a name,
+or imports one, that one is called. With an `import` inside a `test` or `describe`, leave hob's out:
+`use Hob.Test, except: [element: 2]`.
 
 ## Test an application of views
 

@@ -610,7 +610,7 @@ defmodule Hob.Inspector.Server do
           "focus, focus-visible, focus-within, group-hover[/name], group-active[/name]); one a " <>
           "state hides is not visible. A scrollable area has scroll: offset and max " <>
           "([x, y] points) and its scrollbar's thumb [x, y, width, height] (drag it to " <>
-          "scroll). A string query matches id, label, name or " <>
+          "scroll), thumb_x that of the one at the bottom. A string query matches id, label, name or " <>
           "text by case-insensitive substring; a selector object matches as targets do: every " <>
           "match, or with nth only that one ([] when there is no nth match). Returns the " <>
           "array of elements itself, not an object.",

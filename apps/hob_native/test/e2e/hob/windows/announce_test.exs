@@ -3,14 +3,7 @@ defmodule Hob.Windows.AnnounceE2ETest do
   # desktop, so a driver says it, to a VM on a bus of its own.
   use Hob.TestSupport.Desktop.WindowCase, async: false
 
-  alias Hob.TestSupport.Desktop.Linux
   alias Hob.TestSupport.Desktop.OwnVM
-
-  @registry Enum.find(
-              ~w(/usr/libexec/at-spi2-registryd /usr/lib/at-spi2-core/at-spi2-registryd
-                 /usr/lib/at-spi2-registryd),
-              &File.exists?/1
-            )
 
   @script """
   defmodule Says do
@@ -61,24 +54,8 @@ defmodule Hob.Windows.AnnounceE2ETest do
   """
 
   @tag :tmp_dir
-  @tag skip: is_nil(@registry) && "needs at-spi2-core"
+  @tag screen_reader()
   test "a screen reader finds each text, and then only the next ones", %{tmp_dir: home} do
-    bus = {"DBUS_SESSION_BUS_ADDRESS", OwnVM.session_bus!()}
-    driver = Linux.driver_port!("screen-reader", [], charlists([bus]))
-    OwnVM.kill_at_exit(driver)
-    assert_receive {^driver, {:data, {:eol, "ready"}}}, 120_000
-
-    registry =
-      Port.open({:spawn_executable, @registry}, [
-        :binary,
-        :stderr_to_stdout,
-        env: charlists([bus, {"GSETTINGS_BACKEND", "memory"}, {"XDG_CONFIG_HOME", home}])
-      ])
-
-    OwnVM.kill_at_exit(registry)
-    assert OwnVM.run!(@script, [bus]) =~ "all as expected"
+    assert OwnVM.run!(@script, OwnVM.screen_reader!(home)) =~ "all as expected"
   end
-
-  defp charlists(env),
-    do: for({name, value} <- env, do: {to_charlist(name), to_charlist(value)})
 end

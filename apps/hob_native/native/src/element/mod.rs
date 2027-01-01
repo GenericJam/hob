@@ -1831,12 +1831,21 @@ pub(crate) fn render_container_primitive(
     let scroll_handle = scroll_state
         .as_ref()
         .map(|state| state.borrow().handle.clone());
-    let scrollbar = scroll_state
-        .as_ref()
-        .filter(|_state| scroll_y)
-        .map_or(scroll::Scrollbar::Hidden, |state| {
-            scroll::scrollbar(state, scrollbar, scrollbar_always, runtime.ui_scale())
-        });
+    let bar = |axis, scrolls: bool| {
+        scroll_state
+            .as_ref()
+            .filter(|_state| scrolls)
+            .map_or(scroll::Scrollbar::Hidden, |state| {
+                scroll::scrollbar(state, axis, scrollbar, scrollbar_always, runtime.ui_scale())
+            })
+    };
+    let bars = scroll::Bars {
+        right: bar(gpui::Axis::Vertical, scroll_y),
+        bottom: bar(gpui::Axis::Horizontal, scroll_x),
+    };
+    if let Some(state) = &scroll_state {
+        scroll::show(state, bars, scroll_x);
+    }
     // State styles are interactivity rather than style: applied below (`state_style`).
     let mut style = style;
     let extents = context.extents.take();
@@ -2083,7 +2092,7 @@ pub(crate) fn render_container_primitive(
             pan_zoom: None,
             scroll: scroll_handle
                 .clone()
-                .map(|handle| crate::inspect::InspectScroll::Handle { handle, scrollbar }),
+                .map(|handle| crate::inspect::InspectScroll::Handle { handle, bars }),
         };
         element = element.child(if probed {
             crate::inspect::interaction_observer(meta, probe, runtime.clone(), window_id)
@@ -2127,7 +2136,9 @@ pub(crate) fn render_container_primitive(
         && context.window.is_a11y_active())
     .then(|| std::mem::replace(&mut context.said, accessibility.label.clone()));
     // What a scrollbar drawn over the content covers.
-    let covered = (scrollbar == scroll::Scrollbar::Over).then(scroll::Content::default);
+    let covered = [bars.right, bars.bottom]
+        .contains(&scroll::Scrollbar::Over)
+        .then(scroll::Content::default);
     if let Some(content) = &covered {
         element = element.child(content.before());
         children_before += 1;
@@ -2261,19 +2272,22 @@ pub(crate) fn render_container_primitive(
     // Last, so the scrollbar is drawn over the content.
     let scrolling = scroll_state.map(|state| {
         let handle = state.borrow().handle.clone();
-        let overlay = scroll_y.then(|| {
+        let overlay = |axis, event| {
             scroll::overlay(scroll::Overlay {
-                state,
+                state: state.clone(),
+                axis,
+                bars,
                 columns: None,
-                event: scroll_event,
-                scrollbar,
-                content: covered,
+                event,
+                content: covered.clone(),
                 runtime: runtime.clone(),
                 window_id,
             })
-        });
+        };
+        let right = scroll_y.then(|| overlay(gpui::Axis::Vertical, scroll_event));
+        let bottom = scroll_x.then(|| overlay(gpui::Axis::Horizontal, None));
         (
-            overlay,
+            [right, bottom],
             scroll::Scrolling {
                 handle,
                 scroll_x,
@@ -2282,12 +2296,13 @@ pub(crate) fn render_container_primitive(
         )
     });
     let (element, scrolling) = match scrolling {
-        Some((overlay, scrolling)) => {
+        Some((overlays, scrolling)) => {
             use gpui::Styled;
 
             let element = element
-                .children(overlay)
-                .scrollbar_width(gpui::px(scrollbar.gutter()));
+                .children(overlays.into_iter().flatten())
+                .scrollbar_width(gpui::px(bars.right.gutter().max(bars.bottom.gutter())))
+                .scrollbars(bars.bottom.gutter() > 0.0, bars.right.gutter() > 0.0);
             (element, Some(scrolling))
         }
         None => (element, None),

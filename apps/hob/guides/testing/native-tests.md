@@ -76,7 +76,9 @@ assert %{width: width, height: height} = bounds(ui, "notifications")
 settle(ui)
 ```
 
-Stable targets come from declarative `id` attributes. `click/2` targets the
+Stable targets come from declarative `id` attributes. `click/2`, `hover/2`, `focus/2`, `bounds/2` and
+`scroll/3` also take the keywords of `find!/2`, as in `click(ui, text: "Save")`, for an element that has an
+`id`. `click/2` targets the
 center of rendered bounds or an explicit `{x, y}` logical point. `bounds/2`
 returns `%{x:, y:, width:, height:}` in logical pixels. `drag/3` simulates a
 left-button press, movement, and release between two logical points and settles

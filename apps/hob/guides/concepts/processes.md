@@ -162,6 +162,8 @@ where it was when it was last closed, on the displays there are. Opening a name 
   on without one, as with an icon in the tray, there is `on_last_window_closed: :stay`.
 - **The system decides which window has the focus.** `focus_window` asks for it, and the window that gets it
   is sent `{:window, :focus}`.
+- **A window that doesn't answer its close button for 5 seconds** has the user asked whether to wait or to
+  close it. Close kills its process without `terminate/2`, so what wasn't saved is lost.
 - **Slow work belongs in `start_async/4`.** A slow handler delays no other window, but its own
   window doesn't answer until it is done. What is quick stays in the handler: a short write to SQLite
   takes a millisecond or two, and then it is done for certain.

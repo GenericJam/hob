@@ -519,6 +519,23 @@ pub(crate) fn window_process_announce_impl(
     Ok(atoms::ok().encode(env))
 }
 
+/// Asks the user whether to close a window whose process doesn't answer, or takes the question away
+/// (`crate::unanswered`). Whoever calls.
+pub(crate) fn window_process_question_impl<'a>(
+    env: Env<'a>,
+    window_id: u64,
+    texts: Term<'a>,
+) -> NifResult<Term<'a>> {
+    let texts = texts.decode::<Option<crate::unanswered::Texts>>()?;
+    let window = find(window_id)?;
+    window.command(WindowCommand::Question {
+        runtime_id: window.runtime.id,
+        window_id,
+        texts,
+    })?;
+    Ok(atoms::ok().encode(env))
+}
+
 /// Keeps the window of a process that has died for the next one. The calling process is told if
 /// the user asks to close it until then.
 pub(crate) fn window_process_keep_impl(env: Env, id: u64) -> NifResult<Term> {
