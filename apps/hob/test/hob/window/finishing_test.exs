@@ -378,6 +378,43 @@ defmodule Hob.Window.FinishingTest do
     end
   end
 
+  # A script may not have started hob's application, and an app that doesn't name it may stop later.
+  @tag :unix
+  @tag :tmp_dir
+  test "without hob's application Quit works, and a task to finish is refused by name", %{
+    tmp_dir: tmp_dir
+  } do
+    script = Path.join(tmp_dir, "quits.exs")
+
+    File.write!(script, """
+    defmodule Writer do
+      use Hob.Window
+      def render(_assigns), do: %Hob.Element{type: :div}
+      def handle_async(_name, _outcome, socket), do: {:noreply, socket}
+    end
+
+    main = self()
+    quit = fn -> send(main, :quit) end
+    {:ok, windows} = Hob.Windows.start_link(native: Hob.Test.Native, on_quit: quit)
+    Hob.Windows.quit(windows)
+    receive do: (:quit -> IO.puts("quit"))
+
+    try do
+      Hob.Socket.start_async(Hob.Socket.new(Writer), :save, fn -> :ok end, on_close: :finish)
+    rescue
+      error -> IO.puts(Exception.message(error))
+    end
+
+    IO.puts("still there: \#{Process.alive?(windows)}")
+    """)
+
+    paths = Enum.flat_map(:code.get_path(), &["-pa", to_string(&1)])
+    args = paths ++ ["--erl", "-kernel logger_level error", script]
+    {output, 0} = System.cmd(System.find_executable("elixir"), args, stderr_to_stdout: true)
+    assert ["quit", refused, "still there: true"] = String.split(output, "\n", trim: true)
+    assert refused =~ "needs hob's application, which isn't started"
+  end
+
   describe "a task that doesn't finish" do
     test "ends with its window: the test can ask, and the log says it once for each name" do
       window = open!()
