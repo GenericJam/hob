@@ -89,12 +89,19 @@ stops all the others.
 `assign`, `update`, `assign_new`, `start_async`, `cancel_async`, `focus`, `open_files`, `open_folders`,
 `save_file`, `announce`, `open_window`, `focus_window` and `close_window` from `Hob.Socket`.
 
-Start one `Hob.Windows` under your supervisor (a second one isn't started) and open windows by name:
+An app has one module with `use Hob.Windows`, which says who it is. Its supervisor starts it with the
+windows to open first, and anyone opens more by name:
 
 ```elixir
-{:ok, windows} = Hob.Windows.start_link(native: Hob.Native.GPUI, app_name: "Notes")
-{:ok, _id, _pid} = Hob.Windows.open(windows, :note, MyApp.Note, %{path: "note.txt"})
-{:ok, _id, _pid} = Hob.Windows.open(windows, {:note, "b.txt"}, MyApp.Note, %{path: "b.txt"}, title: "b.txt")
+defmodule MyApp.Windows do
+  use Hob.Windows, otp_app: :my_app, name: "Notes", id: "com.example.my-app"
+end
+
+# In MyApp.Application
+children = [{MyApp.Windows, open: [{:note, MyApp.Note, %{path: "note.txt"}}]}]
+
+# Anywhere
+{:ok, _id, _pid} = MyApp.Windows.open({:note, "b.txt"}, MyApp.Note, %{path: "b.txt"}, title: "b.txt")
 ```
 
 A name is any term, as a tag is, but no integer: that is a window's ID. The options given here win
@@ -145,7 +152,7 @@ where it was when it was last closed, on the displays there are. Opening a name 
   `types: [{"Pictures", ["png", "jpg"]}]` offers only those, which checks nothing: look at what you got.
 - **`announce(socket, "3 files copied")` has screen readers say it,** for what a user who can't see the
   window would miss.
-- **`Hob.Windows.quit(MyApp.Windows)` asks every window,** through `handle_close/1`, and closes none
+- **`MyApp.Windows.quit()` asks every window,** through `handle_close/1`, and closes none
   before all have agreed. Then the app stops. While developing it only says so in the log
   (`:on_quit`).
 - **The system decides which window has the focus.** `focus_window` asks for it, and the window that gets it
@@ -172,6 +179,7 @@ where it was when it was last closed, on the displays there are. Opening a name 
 | The process dies | The window stays where it is, with the focus and its last picture. A new process takes it over with the window's name, ID and arguments. **Its assigns are lost,** and so are events it hadn't handled. If it was being asked to close, the window closes |
 | The user acts before the new process shows something | Nothing hears of it. The close button closes the window as soon as the old process has ended, and `terminate/2` with it |
 | The native side doesn't take a tree | The newest one is sent again, six times over about 3 seconds. Then one error is logged, and the window shows an old state until its next change |
+| `MyApp.Windows` itself dies | All windows close. The supervisor starts it again, and it opens those in `open:` with the arguments given there. Windows that were opened later don't come back |
 | It dies again and again | After 5 restarts in 10 seconds the window is closed for good, and the log says so |
 
 In development and tests, the log says what went wrong in full, and names the window as you did. **In

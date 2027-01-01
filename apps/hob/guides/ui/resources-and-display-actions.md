@@ -265,7 +265,8 @@ assign is `nil` the `img` keeps its place and draws nothing.
 - **To free it, drop it.** Take it out of the assigns, the map or the cache it is in. It goes once
   no process holds it and no window shows it.
 - **Two windows share one** by a message, or by a cache process that both ask. It isn't copied.
-- **Icons that every window uses** can sit in `:persistent_term`, put there as the app starts.
+- **Pictures that every window uses** can sit in `:persistent_term`, put there as the app starts. For icons in
+  one colour there is [`<.icon>`](icons.html).
 - **Pixels you compute** (a chart, a QR code) go through `Hob.Raster.new/4` and `Hob.Picture.new/1`.
 
 Decode in a task, as above, because the calling process waits: 400 ms for a photo of 25 megapixels.

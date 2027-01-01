@@ -420,7 +420,12 @@ defmodule Hob.Test do
   @spec drag(UI.t(), {number(), number()}, {number(), number()}) :: UI.t()
   def drag(%UI{} = ui, from, to), do: Hob.Test.NativeSession.drag(ui, from, to)
 
-  @doc "Clicks a stable element ID or logical point in an interactive deterministic UI."
+  @doc """
+  Clicks an element, by its ID, or a point `{x, y}` in an interactive deterministic UI.
+
+  What scrolls around the element scrolls until it is in view first, as a person would see to. If
+  that doesn't bring it into view, because something hides it that can't scroll, it raises.
+  """
   @spec click(UI.t(), String.t() | integer() | {number(), number()}) :: UI.t()
   def click(%UI{} = ui, target), do: Hob.Test.NativeSession.click(ui, target)
 

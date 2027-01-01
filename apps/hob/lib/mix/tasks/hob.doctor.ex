@@ -20,9 +20,9 @@ defmodule Mix.Tasks.Hob.Doctor do
     3. **Build** — the `hob_native` libraries in `_build` (a source build's or a
        downloaded precompiled release's), whether the one this build loads is older than
        the native sources (source builds), and whether it loads.
-    4. **Project** — the application module (`use Hob.Application`), its identity and its
-       icon, `priv/branding/icon.png` (and optional `priv/branding/icon-small.png` when
-       present), checked as `mix hob.icon` checks them.
+    4. **Project** — the module that says who the app is (`use Hob.Windows` or `use
+       Hob.Application`), its identity and its icon, `priv/branding/icon.png` (and optional
+       `priv/branding/icon-small.png` when present), checked as `mix hob.icon` checks them.
 
   Each check prints ✓ (fine), ⚠ (works, with a limit or a risk) or ✗ (fails); ⚠ and ✗
   are followed by the fix. Exits non-zero if any check fails, so it can be used in
@@ -34,6 +34,8 @@ defmodule Mix.Tasks.Hob.Doctor do
   """
 
   use Mix.Task
+
+  alias Hob.Windows.App
 
   # hob_native depends on hob, so its modules are there only when an application
   # includes it and has compiled it; the `:missing_build_tools` probe is `nil` otherwise.
@@ -734,8 +736,8 @@ defmodule Mix.Tasks.Hob.Doctor do
 
       {:ok, []} ->
         [
-          {:warn, "application", "no module in #{app} uses Hob.Application",
-           "Define one with `use Hob.Application` (guide: Your first application)"}
+          {:warn, "application", "no module in #{app} says who the app is",
+           "Define one with `use Hob.Windows, otp_app: #{inspect(app)}` (guide: Your first application)"}
         ]
 
       {:ok, applications} ->
@@ -748,18 +750,12 @@ defmodule Mix.Tasks.Hob.Doctor do
 
     case identity(module) do
       {:ok, nil} ->
-        [
-          {:ok, "application", name, nil},
-          {:warn, "identity",
-           "#{name} defines no identity/0 — the windows go by the Erlang VM's name and icon",
-           ~s|def identity, do: Hob.Application.Identity.new!(id: "com.example.app", name: "App")|},
-          default_icon_check(probes)
-        ]
+        [{:ok, "application", name, nil}, no_identity(module), default_icon_check(probes)]
 
       {:ok, identity} ->
         [
           {:ok, "application", name, nil},
-          {:ok, "identity", "#{identity.id} (#{identity.name})", nil},
+          identity_check(identity),
           icon_check(identity.icon, module, probes)
         ]
 
@@ -770,6 +766,29 @@ defmodule Mix.Tasks.Hob.Doctor do
            "Fix the identity; see Hob.Application.Identity"}
         ]
     end
+  end
+
+  defp no_identity(module) do
+    case App.of(module) do
+      nil ->
+        {:warn, "identity",
+         "#{inspect(module)} defines no identity/0 — the windows go by the Erlang VM's name and icon",
+         ~s|def identity, do: Hob.Application.Identity.new!(id: "com.example.app", name: "App")|}
+
+      app ->
+        {:warn, "identity",
+         "#{inspect(module)} has no id — the system can't tell the app from others",
+         App.line_with_id(app) <> ". " <> App.id_advice()}
+    end
+  end
+
+  defp identity_check(identity) do
+    if App.example_id?(identity.id),
+      do:
+        {:warn, "identity",
+         "#{identity.id} (#{identity.name}) — com.example is for examples, and no app can be shipped with it",
+         App.id_advice()},
+      else: {:ok, "identity", "#{identity.id} (#{identity.name})", nil}
   end
 
   # identity/0 is the application's own code, so it can raise anything (besides what
