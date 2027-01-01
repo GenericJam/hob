@@ -63,6 +63,8 @@ pub(crate) struct InspectElement {
     pub(crate) scroll: Option<Vec<f64>>,
     /// A scroll container's scrollbar thumb, `[x, y, width, height]`, while it is drawn.
     pub(crate) scrollbar: Option<Vec<f64>>,
+    /// The thumb of the one at the bottom.
+    pub(crate) scrollbar_x: Option<Vec<f64>>,
     /// The interaction states that hold now for a container with state styles or a group
     /// (`element::state_style::InteractionProbe`): `hover`, `active`, `focus`,
     /// `focus-visible`, `focus-within`.
@@ -76,7 +78,7 @@ pub(crate) enum InspectScroll {
     /// container's own are recorded inside its scrolled content and move with it).
     Handle {
         handle: gpui::ScrollHandle,
-        scrollbar: crate::element::scroll::Scrollbar,
+        bars: crate::element::scroll::Bars,
     },
     /// A virtual collection's list (`UI.virtual_collection`): its bounds are the list's
     /// viewport, once it has been laid out.
@@ -121,39 +123,41 @@ impl InspectScroll {
         use crate::element::scroll;
 
         let view = self.view(bounds);
-        let (rows, columns, scrollbar) = match self {
-            Self::Handle { handle, scrollbar } => (handle, None, *scrollbar),
+        let (rows, columns, bars) = match self {
+            Self::Handle { handle, bars } => (handle, None, *bars),
             // The rows scroll down, the columns sideways.
             Self::Grid {
                 rows,
                 columns,
                 scrollbar,
-            } => (rows, Some(columns), *scrollbar),
+            } => {
+                let bars = scroll::Bars {
+                    right: *scrollbar,
+                    ..scroll::Bars::NONE
+                };
+                (rows, Some(columns), bars)
+            }
             Self::List(list) => {
                 return DrawnScroll {
                     view,
                     scroll: list_scroll(list),
-                    thumb: None,
+                    thumbs: [None, None],
                 }
             }
         };
         let (offset, max) = scroll::position(rows);
         let sideways = columns.unwrap_or(rows);
         let positive = |value: f32| if value > 0.0 { value as f64 } else { 0.0 };
-        let thumb = scroll::thumb(
-            scroll::view(rows, columns),
-            offset,
-            max,
-            scrollbar,
-            ui_scale,
-        )
-        .map(|(_track, thumb)| {
-            vec![
+        let bar_view = scroll::view(rows, columns);
+        let thumbs = [gpui::Axis::Vertical, gpui::Axis::Horizontal].map(|axis| {
+            let (_track, thumb) = bars.drawn(axis, rows, bar_view, ui_scale)?;
+            let thumb = scroll::upright(axis, thumb);
+            Some(vec![
                 f32::from(thumb.origin.x - origin.x) as f64,
                 f32::from(thumb.origin.y - origin.y) as f64,
                 f32::from(thumb.size.width) as f64,
                 f32::from(thumb.size.height) as f64,
-            ]
+            ])
         });
         DrawnScroll {
             view,
@@ -163,7 +167,7 @@ impl InspectScroll {
                 positive(f32::from(sideways.max_offset().x)),
                 max as f64,
             ],
-            thumb,
+            thumbs,
         }
     }
 }
@@ -172,8 +176,8 @@ struct DrawnScroll {
     view: gpui::Bounds<gpui::Pixels>,
     /// `InspectElement::scroll`.
     scroll: Vec<f64>,
-    /// `InspectElement::scrollbar`.
-    thumb: Option<Vec<f64>>,
+    /// `InspectElement::scrollbar` and `scrollbar_x`.
+    thumbs: [Option<Vec<f64>>; 2],
 }
 
 /// What an element contributes to the layout, besides its bounds.
@@ -216,6 +220,7 @@ struct Observed {
     truncated: bool,
     scroll: Option<Vec<f64>>,
     scrollbar: Option<Vec<f64>>,
+    scrollbar_x: Option<Vec<f64>>,
     interaction: Vec<String>,
 }
 
@@ -493,6 +498,7 @@ impl Inspector {
                 pan_zoom: meta.pan_zoom.clone(),
                 scroll: observed.scroll,
                 scrollbar: observed.scrollbar,
+                scrollbar_x: observed.scrollbar_x,
                 interaction: observed.interaction,
             });
         }
@@ -529,7 +535,7 @@ impl Inspector {
         index: u32,
         bounds: gpui::Bounds<gpui::Pixels>,
         scroll: Vec<f64>,
-        thumb: Option<Vec<f64>>,
+        thumbs: [Option<Vec<f64>>; 2],
     ) {
         if let Ok(mut layers) = self.layers.lock() {
             if let Some(layout) = layers.get_mut(&key) {
@@ -548,7 +554,7 @@ impl Inspector {
                     element.width = f32::from(bounds.size.width) as f64;
                     element.height = f32::from(bounds.size.height) as f64;
                     element.scroll = Some(scroll);
-                    element.scrollbar = thumb;
+                    [element.scrollbar, element.scrollbar_x] = thumbs;
                 }
             }
         }
@@ -889,12 +895,12 @@ fn observe(
         (Some(drawn), Some(text)) => drawn.text() != *text,
         _ => false,
     };
-    let (bounds, scroll, scrollbar) = match &meta.scroll {
+    let (bounds, scroll, [scrollbar, scrollbar_x]) = match &meta.scroll {
         Some(view) => {
             let drawn = view.drawn(bounds, origin, runtime.ui_scale());
-            (drawn.view, Some(drawn.scroll), drawn.thumb)
+            (drawn.view, Some(drawn.scroll), drawn.thumbs)
         }
-        None => (bounds, None, None),
+        None => (bounds, None, [None, None]),
     };
     runtime.inspector.record(
         key,
@@ -911,6 +917,7 @@ fn observe(
             truncated,
             scroll,
             scrollbar,
+            scrollbar_x,
             interaction,
         },
     );
@@ -1073,7 +1080,7 @@ pub(crate) fn layer_observer(
                         size: drawn.view.size,
                     },
                     drawn.scroll,
-                    drawn.thumb,
+                    drawn.thumbs,
                 );
             }
         },
@@ -2053,6 +2060,7 @@ mod tests {
             truncated: false,
             scroll: None,
             scrollbar: None,
+            scrollbar_x: None,
             interaction: Vec::new(),
         }
     }

@@ -4,6 +4,8 @@
 
 ### Added
 
+- What is wider than its view has a scrollbar at the bottom (`overflow-x-auto`, `overflow-auto`), to drag and to page
+  with. It takes 10 points of the height while there is something to scroll; `<scroll scrollbar={false}>` has none. (#139)
 - What scrolls, `<scroll>` or an element with `overflow-y-auto`, can be scrolled with the keyboard: arrows, Page Up
   and Down, Home, End, and Space once it has the focus. Tab stops at it if it has more than it shows and nothing in it
   takes the focus. A menu item, shortcut or command of the app on one of these keys goes first. (#140, #188)

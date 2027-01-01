@@ -190,6 +190,10 @@ pub struct Style {
     pub overflow: Point<Overflow>,
     /// How much space (in points) should be reserved for the scrollbars of `Overflow::Scroll` and `Overflow::Auto` nodes.
     pub scrollbar_width: AbsoluteLength,
+    /// HOB PATCH: no space is reserved for the scrollbar at the bottom (`x`), or at the right (`y`).
+    pub no_scrollbar_x: bool,
+    /// See `no_scrollbar_x`.
+    pub no_scrollbar_y: bool,
     /// Whether both x and y axis should be scrollable at the same time.
     pub allow_concurrent_scroll: bool,
     /// Whether scrolling should be restricted to the input gesture's axis.
@@ -783,6 +787,8 @@ impl Default for Style {
             allow_concurrent_scroll: false,
             restrict_scroll_to_axis: false,
             scrollbar_width: AbsoluteLength::default(),
+            no_scrollbar_x: false,
+            no_scrollbar_y: false,
             position: Position::Relative,
             inset: Edges::auto(),
             margin: Edges::<Length>::zero(),

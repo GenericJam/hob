@@ -173,9 +173,10 @@ defmodule Hob.Test.Native.ScrollKeysTest do
 
     press(ui, "tab")
     assert move.("right") == {-40.0, 0.0, 100.0}
-    assert move.("end") == {-40.0, -50.0, 100.0}
-    assert move.("down") == {-40.0, -90.0, 60.0}
-    assert move.("up") == {-40.0, -50.0, 60.0}
+    # 150 of rows in a view of 100, 10 of which the scrollbar at the bottom takes.
+    assert move.("end") == {-40.0, -60.0, 100.0}
+    assert move.("down") == {-40.0, -100.0, 60.0}
+    assert move.("up") == {-40.0, -60.0, 60.0}
     assert move.("home") == {-40.0, -40.0, 60.0}
     assert move.("home") == {-40.0, 0.0, 100.0}
   end
@@ -201,6 +202,41 @@ defmodule Hob.Test.Native.ScrollKeysTest do
   defp nested(ui, assigns \\ []) do
     render(ui, Nested, Keyword.merge([rows: 5, wide: true], assigns))
     settle(ui)
+  end
+
+  defmodule Below do
+    @moduledoc false
+    # A list far below the edge of a page that scrolls.
+    use Hob.View
+
+    @impl Hob.View
+    def render(assigns) do
+      ~HOB"""
+      <div class="w-full h-full overflow-y-auto">
+        <button id="first" phx-click="first" class="h-[30px]">First</button>
+        <div class="h-[600px]" />
+        <div id="list" class="h-[100px] overflow-y-auto">
+          <div :for={n <- 1..10} id={"line-#{n}"} class="h-[30px]" />
+        </div>
+      </div>
+      """
+    end
+  end
+
+  test "Tab brings one that is out of sight into view", %{ui: ui} do
+    render(ui, Below, [])
+    focus(ui, "first")
+    settle(ui)
+    assert bounds(ui, "line-1").y == 630.0
+
+    press(ui, "tab")
+    settle(ui)
+    top = bounds(ui, "line-1").y
+    assert top >= 0 and top + 100 <= 240
+
+    press(ui, "down")
+    settle(ui)
+    assert bounds(ui, "line-1").y == top - 40
   end
 
   test "a screen reader knows that it has the focus", %{ui: ui} do
