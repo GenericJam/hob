@@ -250,7 +250,8 @@ defmodule Hob.Runtime do
 
   @doc """
   The display's native UI while inspection is on: menus, file prompts and what the app
-  opened (see `c:Hob.Display.native_ui/2` and `Hob.Inspector`).
+  opened (see `c:Hob.Display.native_ui/2` and `Hob.Inspector`). `:menus` and `:menu_item` are for a window of
+  a `Hob.Windows`, and it takes only those.
   """
   @spec native_ui(
           GenServer.server(),
@@ -259,6 +260,8 @@ defmodule Hob.Runtime do
           | :take_opened
           | :take_answered
           | {:queue_answer, [String.t()] | :cancel}
+          | {:menus, pos_integer()}
+          | {:menu_item, pos_integer(), [String.t()]}
         ) ::
           {:ok, map()} | {:error, term()}
   def native_ui(runtime, request),
@@ -360,7 +363,7 @@ defmodule Hob.Runtime do
   def announce(runtime, window, text, politeness \\ :polite)
       when (is_binary(window) or (is_integer(window) and window > 0)) and is_binary(text) and
              text != "" and politeness in [:polite, :assertive],
-      do: GenServer.cast(runtime, {:announce, window, text, politeness})
+      do: GenServer.cast(runtime, {:announce, window, Hob.ShownText.new(text), politeness})
 
   @impl GenServer
   def init(opts) do

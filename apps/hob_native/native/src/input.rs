@@ -407,7 +407,9 @@ impl NativeTextInput {
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            self.replace_text_in_range(None, &text.replace('\n', " "), window, cx);
+            // A zero byte as `Hob.ShownText` has it.
+            let text = text.replace('\n', " ").replace('\0', "\u{FFFD}");
+            self.replace_text_in_range(None, &text, window, cx);
         }
     }
 

@@ -416,7 +416,7 @@ defmodule Mix.Tasks.Hob.Inspect do
   defp command_args("resize", [width, height], _opts),
     do: %{width: number(width), height: number(height)}
 
-  defp command_args("menu", [_menu, _item] = path, _opts), do: %{path: path}
+  defp command_args("menu", [_menu, _item | _deeper] = path, _opts), do: %{path: path}
 
   defp command_args("file_chooser", paths, opts) do
     cond do

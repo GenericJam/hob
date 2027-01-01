@@ -20,6 +20,9 @@ It runs on x86-64 Linux, Apple silicon macOS and x86-64 Windows. See
 
 ## Your first window
 
+> **Not on Hex yet.** What follows is for the next release. The one on Hex, 0.1.0-rc.1, doesn't have
+> these templates: to use it now, follow [its README](https://github.com/GenericJam/hob/blob/v0.1.0-rc.1/apps/hob/README.md).
+
 You need Elixir 1.20 or later. Make a project with a supervision tree, `mix new counter --sup`, and
 change three files.
 
@@ -28,9 +31,9 @@ change three files.
 ```elixir
 defp deps do
   [
-    {:hob, "~> 0.1.0-rc.2"},
-    {:hob_components, "~> 0.1.0-rc.2"},
-    {:hob_native, "~> 0.1.0-rc.2"}
+    {:hob, "~> 0.1.0-rc.1"},
+    {:hob_components, "~> 0.1.0-rc.1"},
+    {:hob_native, "~> 0.1.0-rc.1"}
   ]
 end
 ```
@@ -92,9 +95,6 @@ end
 ```
 
 `mix deps.get` and then `mix run --no-halt` opens the window.
-
-**This needs the version after 0.1.0-rc.2.** That one and 0.1.0-rc.1 don't have these templates yet; what
-they run is in [their README](https://github.com/GenericJam/hob/blob/v0.1.0-rc.2/apps/hob/README.md#your-first-window).
 
 The window is a process. Its state is in its assigns, a click arrives as a message in `handle_info/2`,
 and the window is drawn again from what the callback returns. Every window has a process of its own, so
