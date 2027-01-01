@@ -57,6 +57,11 @@ in `../gpui-base`. Seeing the changes: `diff -r` against the published crate.
 - **Text colours on popovers**: menu items (`src/menu/menu_item.rs`), options
   (`src/searchable_list/item.rs`) and the search field (`src/list/list.rs`) are drawn in the
   popover's text colour. Upstream draws them in the window's `foreground`.
+- **Lengths in rems** (`sizing::scaled`, `sizing::scaled_px` in `src/sizing.rs`): a window's rem grows
+  with hob's UI scale, and so does what upstream gives in rems. What it gives in pixels didn't: the
+  padding of fields, lists and table cells, a dialog's padding, the default widths of a sidebar, a
+  vertical slider's height, the gap between a dropdown and its field, and where the tick of a checkbox is.
+  One-pixel borders and the corner radii of the theme stay.
 - `Cargo.toml`: the test target `hob`.
 
 Not on the clock: hover and tooltip delays, the clipboard button's feedback, type-to-select,

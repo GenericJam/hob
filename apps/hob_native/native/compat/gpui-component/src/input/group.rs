@@ -407,7 +407,8 @@ impl InputGroupAddon {
         // a compact button has from its top and bottom; block addons share the
         // control's horizontal inset so a leading icon or a trailing button
         // lines up with the text.
-        let block_px = presentation.size.input_px();
+        // HOB PATCH: in rems, so that it grows with the window's.
+        let block_px = crate::sizing::scaled(presentation.size.input_px());
         h_flex()
             .flex_row_dir(cx)
             .id(self.id)

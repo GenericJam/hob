@@ -32,6 +32,7 @@ defmodule Hob.Codegen.Native.Event.ContractTest do
              :WindowClosed,
              :WindowAppearance,
              :WindowState,
+             :UiScale,
              :VirtualRange,
              :FileDialog,
              :MissingResource

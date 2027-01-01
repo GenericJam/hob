@@ -49,7 +49,7 @@ defmodule Hob.Codegen.Native.Elements do
           required(:window_control) => R.option(String.t()),
           required(:drag_id) => R.option(String.t()),
           required(:drag_label) => R.option(String.t()),
-          required(:drag_image) => R.option(String.t()),
+          required(:drag_image) => ImageData.t(),
           required(:drop_axis) => String.t(),
           required(:item_drag_start) => R.option(String.t()),
           required(:item_drag_end) => R.option(String.t()),
@@ -324,7 +324,7 @@ defmodule Hob.Codegen.Native.Elements do
          window_control: string_attr(term, Atoms.window_control()),
          drag_id: non_empty_string_attr(term, Atoms.drag_id()),
          drag_label: non_empty_string_attr(term, Atoms.drag_label()),
-         drag_image: non_empty_string_attr(term, Atoms.drag_image()),
+         drag_image: unwrap!(decode_picture_attr(term, Atoms.drag_image())),
          drop_axis: string_attr(term, Atoms.drop_axis()).unwrap_or("horizontal".to_string()),
          item_drag_start: string_attr(term, Atoms.phx_item_drag_start()),
          item_drag_end: string_attr(term, Atoms.phx_item_drag_end()),
@@ -369,29 +369,11 @@ defmodule Hob.Codegen.Native.Elements do
      )}
   end
 
-  @spec decode_image_data(term()) :: R.nif_result(ImageData.t())
-  defrustp decode_image_data(raster) do
-    resource_ref =
-      case raster.map_get(Atoms.__type__()) do
-        {:ok, type_term} -> atom_eq(type_term, "resource_ref")
-        {:error, _missing} -> false
-      end
-
-    if resource_ref do
-      {:ok, enum_variant(ImageData, :ref, unwrap!(decode_resource_ref(raster)))}
-    else
-      raster = unwrap!(decode_raster_resource(raster))
-      unwrap!(raster.validate())
-      {:ok, enum_variant(ImageData, :raster, raster)}
-    end
-  end
-
   @allow Clippy.redundant_field_names()
   @spec decode_image_node(term(), GeneratedElementTag.t()) ::
           R.nif_result(ElementNode.t())
   defrust decode_image_node(term, _tag) do
-    attrs = unwrap!(decode_element_attrs(term))
-    image = unwrap!(decode_image_data(unwrap!(attrs.map_get(Atoms.raster()))))
+    image = unwrap!(decode_picture_attr(term, Atoms.raster()))
 
     # The text alternative: `label`, else `alt` (an empty `alt` marks it decorative).
     label =

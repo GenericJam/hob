@@ -245,8 +245,9 @@ pub(crate) fn checkbox_check_icon(
 
     svg()
         .absolute()
-        .top_px()
-        .left_px()
+        // HOB PATCH: grows with the rem, as the box does, or the tick isn't in its middle.
+        .top(crate::sizing::scaled(gpui::px(1.)))
+        .left(crate::sizing::scaled(gpui::px(1.)))
         .map(|this| match size {
             Size::XSmall => this.size_2(),
             Size::Small => this.size_2p5(),

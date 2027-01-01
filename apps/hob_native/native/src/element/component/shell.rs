@@ -435,8 +435,8 @@ pub(crate) fn render_sidebar_group_component(
         .flex_col()
         .child(
             gpui::div()
-                .h(gpui::px(32.0))
-                .px(gpui::px(8.0))
+                .h(gpui::px(context.points(32.0)))
+                .px(gpui::px(context.points(8.0)))
                 .flex()
                 .items_center()
                 .child(node.label),
@@ -512,7 +512,7 @@ pub(crate) fn render_status_item_component(
     apply_component_styles(gpui::div(), node.style)
         .flex()
         .items_center()
-        .gap(gpui::px(8.0))
+        .gap(gpui::px(context.points(8.0)))
         .children(render_children(node.children, context))
         .into_any_element()
 }

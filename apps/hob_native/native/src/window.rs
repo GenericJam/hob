@@ -2229,20 +2229,10 @@ fn redraw_stream(
     cx: &mut gpui::App,
 ) {
     for (&(runtime_id, window_id), window) in windows {
-        if runtime_id != redraw.runtime_id
-            || redraw
-                .windows
-                .as_ref()
-                .is_some_and(|ids| !ids.contains(&window_id))
-        {
+        if !redraw.is_for(runtime_id, &window.runtime, window_id) {
             continue;
         }
-        let released: Vec<_> = redraw
-            .release
-            .iter()
-            .filter(|(id, _image)| *id == window_id)
-            .map(|(_id, image)| image.clone())
-            .collect();
+        let released = redraw.released(&window.runtime, window_id);
         let view = window.view.clone();
         let _ = window.handle.update(cx, |_root, native_window, cx| {
             view.update(cx, |_view, cx| cx.notify());
