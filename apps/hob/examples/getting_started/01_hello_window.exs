@@ -1,11 +1,10 @@
-# Run from the Hob repository with:
+# Run from the repository root with:
 #   RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/01_hello_window.exs
 
 Code.require_file("support/hello_window.exs", __DIR__)
 
-children = [GettingStarted.HelloWindow.App]
-{:ok, supervisor} = Supervisor.start_link(children, strategy: :one_for_one)
-[{_, runtime, _, _}] = Supervisor.which_children(supervisor)
+{:ok, windows} = Hob.Windows.start_link(native: Hob.Native.GPUI, app_name: "Hello")
+{:ok, _id, _pid} = Hob.Windows.open(windows, :main, GettingStarted.HelloWindow)
 
-IO.puts("Hello Hob is running. Press Ctrl+C twice to exit.")
-Hob.Dev.Reload.wait(runtime, files: [Path.join(__DIR__, "support/hello_window.exs")])
+IO.puts("Hello is open. Press Ctrl+C twice to end it.")
+Process.sleep(:infinity)

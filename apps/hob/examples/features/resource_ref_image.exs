@@ -1,4 +1,4 @@
-# Run from the Hob repository with:
+# Run from the repository root with:
 #   RUST_FONTCONFIG_DLOPEN=1 mix run examples/features/resource_ref_image.exs
 
 Code.require_file("support/resource_ref_image.exs", __DIR__)

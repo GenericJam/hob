@@ -1,4 +1,4 @@
-# Run from the Hob repository with:
+# Run from the repository root with:
 #   RUST_FONTCONFIG_DLOPEN=1 mix run examples/features/run_rich_transcript.exs
 
 Code.require_file("rich_transcript.exs", __DIR__)

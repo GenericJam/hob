@@ -1114,7 +1114,7 @@ wherever the inspector has them.
 Reading turns the app's accessibility on, as a screen reader does. A window that last
 drew with it off is drawn again first, and accessibility stays on afterwards.
 
-Sample: in the controlled-form example (`apps/hob/examples/getting_started/04_controlled_form.exs`),
+Sample: in the controlled-form example (`apps/hob/examples/with_views/controlled_form.exs`),
 each piece of standalone text (the heading, the field's visible label, the status line)
 is a UI Automation Text element named by its text, as `aria_snapshot` lists it. Before
 #102, Hob's plain `<text>` had no AccessKit node, and `os_a11y` reported these three

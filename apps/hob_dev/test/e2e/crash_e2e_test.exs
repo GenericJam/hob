@@ -13,7 +13,7 @@ defmodule Hob.DevServer.CrashE2ETest do
   @moduletag timeout: 900_000
 
   @root Path.expand("../../../..", __DIR__)
-  @command "mix run --no-halt apps/hob/examples/getting_started/04_controlled_form.exs"
+  @command "mix run --no-halt apps/hob/examples/with_views/controlled_form.exs"
 
   setup %{tmp_dir: tmp} do
     start_supervised!({Phoenix.PubSub, name: Hob.DevServer.PubSub})

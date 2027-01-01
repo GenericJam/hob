@@ -7,7 +7,7 @@ defmodule Hob.TestSupport.Visual.HelloWindow.Scenario do
   def id, do: :hello_window
 
   @impl Hob.Maintainer.Visual.Scenario
-  def app, do: GettingStarted.HelloWindow.App
+  def app, do: WithViews.HelloWindow.App
 
   @impl Hob.Maintainer.Visual.Scenario
   def args(_theme), do: %{}

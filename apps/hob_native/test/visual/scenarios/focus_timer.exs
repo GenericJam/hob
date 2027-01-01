@@ -7,7 +7,7 @@ defmodule Hob.TestSupport.Visual.FocusTimer.Scenario do
   def id, do: :focus_timer
 
   @impl Hob.Maintainer.Visual.Scenario
-  def app, do: GettingStarted.FocusTimer.App
+  def app, do: WithViews.FocusTimer.App
 
   @impl Hob.Maintainer.Visual.Scenario
   def args(_theme), do: %{seconds: 2}

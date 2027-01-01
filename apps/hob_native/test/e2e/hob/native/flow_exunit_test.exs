@@ -15,7 +15,7 @@ defmodule Hob.Native.FlowExUnitE2ETest do
   @umbrella_root Path.expand("../..", @project_root)
   @example Path.join(
              @umbrella_root,
-             "apps/hob/examples/getting_started/support/controlled_form.exs"
+             "apps/hob/examples/with_views/support/controlled_form.exs"
            )
 
   # Loads the app and the generated test files given, runs them and exits with ExUnit's
@@ -66,7 +66,7 @@ defmodule Hob.Native.FlowExUnitE2ETest do
 
   # The steps of the hob_dev smoke E2E's "save profile", traced on the example app.
   defp record!(tmp) do
-    runtime = start_supervised!(GettingStarted.ControlledForm.App)
+    runtime = start_supervised!(WithViews.ControlledForm.App)
     trace_dir = Path.join(tmp, "trace")
     {:ok, trace} = Trace.start(runtime, path: trace_dir, name: "save profile", screenshots: false)
 
@@ -83,7 +83,7 @@ defmodule Hob.Native.FlowExUnitE2ETest do
     })
 
     %{flow: flow_file} = Trace.stop(trace)
-    stop_supervised!(GettingStarted.ControlledForm.App)
+    stop_supervised!(WithViews.ControlledForm.App)
     {:ok, flow} = Flow.load(flow_file)
     flow
   end
@@ -99,7 +99,7 @@ defmodule Hob.Native.FlowExUnitE2ETest do
   end
 
   defp generate(flow, module),
-    do: Codegen.to_exunit(flow, app: GettingStarted.ControlledForm.App, module: module)
+    do: Codegen.to_exunit(flow, app: WithViews.ControlledForm.App, module: module)
 
   # Headless in its own OS process (`mix run`, this MIX_ENV, already compiled), as a
   # project runs its end-to-end tests.
