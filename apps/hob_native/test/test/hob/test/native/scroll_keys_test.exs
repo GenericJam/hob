@@ -204,6 +204,41 @@ defmodule Hob.Test.Native.ScrollKeysTest do
     settle(ui)
   end
 
+  defmodule Below do
+    @moduledoc false
+    # A list far below the edge of a page that scrolls.
+    use Hob.View
+
+    @impl Hob.View
+    def render(assigns) do
+      ~HOB"""
+      <div class="w-full h-full overflow-y-auto">
+        <button id="first" phx-click="first" class="h-[30px]">First</button>
+        <div class="h-[600px]" />
+        <div id="list" class="h-[100px] overflow-y-auto">
+          <div :for={n <- 1..10} id={"line-#{n}"} class="h-[30px]" />
+        </div>
+      </div>
+      """
+    end
+  end
+
+  test "Tab brings one that is out of sight into view", %{ui: ui} do
+    render(ui, Below, [])
+    focus(ui, "first")
+    settle(ui)
+    assert bounds(ui, "line-1").y == 630.0
+
+    press(ui, "tab")
+    settle(ui)
+    top = bounds(ui, "line-1").y
+    assert top >= 0 and top + 100 <= 240
+
+    press(ui, "down")
+    settle(ui)
+    assert bounds(ui, "line-1").y == top - 40
+  end
+
   test "a screen reader knows that it has the focus", %{ui: ui} do
     show(ui)
     role = if match?({:unix, :darwin}, :os.type()), do: "group", else: "scrollview"
