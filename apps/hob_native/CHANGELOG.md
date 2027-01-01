@@ -29,6 +29,10 @@
 - A program that drags something over a window on Linux (X11) can't fill the app's memory, stop its drops
   for good or pass a text off as files. At most 100,000 files and 16 MiB are read, within 10 seconds, and only from
   the program whose drag it is. (#63)
+- A `UI.virtual_collection` with `alignment="bottom"` tells the rows on the screen in `on_range` and
+  `phx-range`. It told an empty range, such as 40 to 40 of 40 items, so a chat couldn't load older messages.
+  A collection whose items don't fill it no longer tells one more than it has when somebody
+  scrolls, and after a scroll the rows before it aren't told first. (#104)
 - A list asks for its rows again when its `phx-range` has another name, and places (`phx-bounds-change`,
   `phx-scroll` and those of a `text_surface`) are told again. (#63)
 
