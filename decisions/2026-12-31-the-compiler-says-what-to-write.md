@@ -23,7 +23,10 @@ People and models that know LiveView and Tailwind write all three.
   listed in other errors are those that count there.
 - **Any other module may be drawn by both.** A function component there can't know by whom, so it is refused when it
   is drawn: by `Hob.Window.Tree` with a `RefusedError`, by a view as before.
-- **The attributes of one's own components are left alone.** They have any name their author likes.
+- **The attributes of one's own components are left alone.** They have any name their author likes, and `class` may
+  be anything there. Only the names in `Hob.Event.Tag` are events: a package's own `phx-zoom` stays.
+- **A component that stands in the module of the other kind is refused too**, though it worked. It goes into a module
+  of its own. The message says so.
 - **An unknown tag names the tags there are**, and for those of HTML what to write in place.
 - **An unknown class in a template is a warning, not an error.** hob's list of classes grows, and the element is
   drawn without it. The message has what hob does instead, or the nearest class if it is very near. The log
@@ -31,7 +34,8 @@ People and models that know LiveView and Tailwind write all three.
 - **Only whole texts are looked at:** the attribute, the entries of a list, and the branches of `if`, `case`,
   `cond`, `&&` and `||`. What is joined from parts or handed to a function is left to drawing.
 - **The setting `:unknown_classes` holds for the compiler too.** Without it the compiler warns in every
-  environment, and the log speaks in development only, as before.
+  environment, and the log speaks in development only, as before. `:error` holds for packages as well, whose
+  templates an app can't change; `--warnings-as-errors` doesn't.
 
 Turned down:
 

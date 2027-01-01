@@ -27,6 +27,8 @@ defmodule Hob.Tailwind.UnknownClass do
     {~w(mt-auto mb-auto), ~s(put <div class="flex-1" /> beside it in a class="flex flex-col")},
     {~w(self justify-self), ~s(give it a parent of its own, as with class="flex justify-end")},
     {~w(place-items place-content), ~s(write class="flex items-center justify-center")},
+    {~w(text-wrap), ~s(write class="whitespace-normal")},
+    {~w(text-nowrap), ~s(write class="whitespace-nowrap")},
     {~w(italic underline line-through overline not-italic no-underline),
      "UI.rich_text has runs with font_style, underline and strikethrough"},
     {~w(uppercase), "write String.upcase(...)"},
@@ -87,8 +89,11 @@ defmodule Hob.Tailwind.UnknownClass do
 
   # ── States ────────────────────────────────────────────────────────────────
 
-  defp variant(class, "disabled", inner),
-    do: say(class, ~s(write class={[@disabled && "#{inner}"]}))
+  defp variant(class, "disabled", inner) do
+    if Tailwind.normalize(inner).unknown == [],
+      do: say(class, ~s(write class={[@disabled && "#{inner}"]})),
+      else: message(inner)
+  end
 
   defp variant(class, variant, inner) do
     with %{unknown: [^inner]} <- Tailwind.normalize(inner),
@@ -114,10 +119,11 @@ defmodule Hob.Tailwind.UnknownClass do
   defp hint(class), do: instead(class) || value(class) || nearest(class)
 
   defp instead(class) do
-    Enum.find_value(@instead, fn {names, hint} ->
-      if Enum.any?(names, &(class == &1 or String.starts_with?(class, &1 <> "-"))), do: hint
-    end)
+    Enum.find_value(@instead, fn {names, hint} -> if of_tailwind?(class, names), do: hint end)
   end
+
+  defp of_tailwind?(class, names),
+    do: Enum.any?(names, &(class == &1 or String.starts_with?(class, &1 <> "-")))
 
   # The name before the value is one that hob has.
   defp value(class) do
@@ -192,9 +198,18 @@ defmodule Hob.Tailwind.UnknownClass do
   defp besides("border"), do: "a width of 0, 2, 4 or 8 pixels, or "
   defp besides("bg"), do: ""
 
+  # Names of Tailwind that hob has nothing for. What looks like them is something else.
+  @others ~w(
+    justify-stretch justify-normal justify-items whitespace-pre whitespace-break-spaces font-thin
+    font-extralight font-sans font-serif font-mono cursor-auto cursor-none cursor-wait cursor-help
+    cursor-progress cursor-cell cursor-crosshair cursor-copy cursor-alias cursor-grab cursor-grabbing
+    cursor-zoom cursor-context-menu cursor-no-drop cursor-vertical-text cursor-all-scroll cursor-row-resize
+    cursor-col-resize grow shrink overflow-clip content
+  )
+
   # Nearer than for other names: many classes look alike, and have little to do with each other.
   defp nearest(class) do
-    nearest = Hob.Nearest.find(class, Tailwind.fixed())
+    nearest = if not of_tailwind?(class, @others), do: Hob.Nearest.find(class, Tailwind.fixed())
 
     if nearest && String.jaro_distance(class, nearest) >= 0.85, do: {:meant, nearest}
   end

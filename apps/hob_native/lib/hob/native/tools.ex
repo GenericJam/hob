@@ -116,7 +116,7 @@ defmodule Hob.Native.Tools do
 
   defp clock_caret(caret) when caret in [:hide, :initial], do: Atom.to_string(caret)
 
-  @doc "The requests of `Hob.Display.environment/2` but those about the UI scale, which is a display's."
+  @doc "The requests of `Hob.Display.environment/2` but those about the UI scale, which each of the two keeps in its own way."
   @spec environment(runtime(), request :: term()) :: {:ok, map()} | {:error, term()}
   def environment(_runtime, :text_scale), do: text_scale("read", 0.0)
   def environment(_runtime, {:text_scale, :system}), do: text_scale("simulate", 0.0)

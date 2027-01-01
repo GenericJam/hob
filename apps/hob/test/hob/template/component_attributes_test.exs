@@ -103,14 +103,13 @@ defmodule Hob.Template.ComponentAttributesTest do
              "a <.given> has no attribute children. Put {@children} between the tags"
   end
 
-  # The element in a property is another each time, so it is compiled here. A class hob doesn't know is no
-  # matter of this test.
+  # The element in a property is another each time, so it is compiled here.
   defp component(template) do
+    # No module: an async test may run while its own is still being closed, and a template looks into it.
+    env = %{__ENV__ | module: nil}
+
     {assigns, _binding} =
-      ExUnit.CaptureIO.with_io(:stderr, fn ->
-        template |> Hob.Template.compile(__ENV__) |> Code.eval_quoted([assigns: %{}], __ENV__)
-      end)
-      |> elem(0)
+      template |> Hob.Template.compile(env) |> Code.eval_quoted([assigns: %{}], env)
 
     assigns
   end

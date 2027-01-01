@@ -1,37 +1,116 @@
 defmodule Hob.UI.UnknownTagTest do
-  use ExUnit.Case, async: true
+  # Compiles modules.
+  use ExUnit.Case, async: false
 
   @html ~w(
-    a article aside b br canvas code details dialog em fieldset figure footer form h1 h2 h3 h4 h5 h6 header hr i
-    input label li main nav ol option p pre progress section select small strong svg table tbody td textarea th
-    thead tr u ul
+    a article aside b body br canvas code details dialog em fieldset figure footer form h1 h2 h3 h4 h5 h6 header
+    hr i input label li main nav ol option p pre progress section select small strong svg table tbody td
+    textarea th thead tr u ul
   )
 
-  test "a tag of HTML is refused with what to write, and that is there" do
-    for name <- @html do
-      message = message(name)
-      assert message =~ ~r/hob has no <#{name}>: .*Its tags are <button>, <div>, /
-      [_all, instead] = Regex.run(~r/: (.*) Its tags are/, message)
+  # What the message for a tag proposes, filled in with what the compiler then asks for. EVENT is how the
+  # message writes an event.
+  @filled %{
+    "<.button>" => ~S|<.button id="a" label="A" />|,
+    "<.input>" => ~S|<.input id="a" label="A" CHANGE />|,
+    ~S|<.input multiline submit_policy="newline">| =>
+      ~S|<.input multiline submit_policy="newline" id="a" label="A" CHANGE />|,
+    "<.checkbox>" => ~S|<.checkbox id="a" label="A" CHANGE />|,
+    "<.radio_group>" =>
+      ~S|<.radio_group id="a" label="A" value="A" options={[{"a", "A"}]} CHANGE />|,
+    "<.slider>" => ~S|<.slider id="a" label="A" CHANGE />|,
+    "<.select>" => ~S|<.select id="a" label="A" options={[{"a", "A"}]} CHANGE />|,
+    "<.progress>" => ~S|<.progress id="a" label="A" value={1} />|,
+    "<.separator>" => ~S|<.separator id="a" />|,
+    "<.paint>" => ~S|<.paint id="a" commands={[]} />|,
+    "<.rich_text>" => ~S|<.rich_text id="a" label="A" text="A" runs={[]} />|,
+    "<.code_viewer>" =>
+      ~S(<.code_viewer id="a" label="A"><.code_line id="b" text="A" /></.code_viewer>),
+    "<.accordion>" =>
+      ~S|<.accordion id="a" CHANGE><.accordion_item id="b" title="B">b</.accordion_item></.accordion>|,
+    "<.data_table>" =>
+      ~S|<.data_table id="a" label="A"><.table_column id="b" label="B" /></.data_table>|,
+    "<.dialog>" => ~S|<.dialog id="a" title="A" open CHANGE><:content>a</:content></.dialog>|,
+    "<img raster={...}>" => ~S|<img label="A" raster={Hob.Raster.new(1, 1, <<0, 0, 0, 0>>)} />|
+  }
 
-      for [_all, control] <- Regex.scan(~r/<\.(\w+)/, instead) do
-        module = if instead =~ "Hob.UI.Overlay", do: Hob.UI.Overlay, else: Hob.UI
-        assert is_map_key(module.__controls__(), String.to_existing_atom(control)), instead
+  for name <- @html, kind <- ["Hob.Window", "Hob.View"] do
+    test "<#{name}> in a #{kind}: what the message says to write compiles, and is drawn" do
+      {:error, message} = compile(unquote(kind), "<#{unquote(name)} />")
+      assert message =~ ~r/^hob has no <#{unquote(name)}>: .*\. Its tags are <button>, <div>, /
+      [_all, proposal] = Regex.run(~r/: (.*)\. Its tags are/, message)
+
+      event =
+        case Regex.run(~r/(on_\w+=\{...\}|phx-[a-z-]+="...")/, proposal) do
+          [_all, event] -> event
+          nil -> nil
+        end
+
+      if unquote(kind) == "Hob.Window",
+        do: refute(proposal =~ "phx-"),
+        else: refute(proposal =~ "on_")
+
+      for [tag] <- Regex.scan(~r/<[^>]+>/, proposal) do
+        written = @filled[tag] || String.replace(tag, ">", ~s| id="a" EVENT>A</#{element(tag)}>|)
+        change = if unquote(kind) == "Hob.Window", do: "on_change={:a}", else: ~S|phx-change="a"|
+
+        # A <form> is a <div>, and the event is its fields'.
+        on = if (tag == "<div>" and event) && event =~ "click", do: fill(event), else: ""
+        written = written |> String.replace("EVENT", on) |> String.replace("CHANGE", change)
+        assert {:ok, tree} = compile(unquote(kind), written), written
+
+        drawn =
+          if unquote(kind) == "Hob.Window",
+            do: Hob.Window.Tree.encode(tree),
+            else: Hob.Element.to_payload(tree)
+
+        assert drawn.type == tree.type
       end
-
-      for [_all, tag] <- Regex.scan(~r/<([a-z]+)/, instead),
-          do: assert(String.to_existing_atom(tag) in Hob.Schema.tags(), instead)
-
-      for [_all, classes] <- Regex.scan(~r/class="([^"]*)"/, instead),
-          do: assert(Hob.Tailwind.normalize(classes).unknown == [])
     end
   end
 
-  test "a mistyped tag is refused with the nearest" do
-    assert message("buton") =~ "hob has no <buton>; did you mean <button>? Its tags are"
-    assert message("bogus") =~ "hob has no <bogus>. Its tags are"
+  test "where it isn't known who draws it, both names of an event are there" do
+    message =
+      assert_raise(CompileError, fn -> Hob.Template.compile("<a />", __ENV__) end).description
+
+    assert message =~ ~s(a <div> with on_click={...}, or phx-click="..." in a Hob.View)
   end
 
-  defp message(name) do
-    assert_raise(CompileError, fn -> Hob.Template.compile("<#{name} />", __ENV__) end).description
+  test "a mistyped tag is refused with the nearest, and another of HTML with the tags there are" do
+    for {name, said} <- [
+          {"buton", "hob has no <buton>; did you mean <button>? Its tags are"},
+          {"bogus", "hob has no <bogus>. Its tags are"},
+          {"time", "hob has no <time>. Its tags are"},
+          {"col", "hob has no <col>. Its tags are"}
+        ] do
+      assert {:error, message} = compile("Hob.Window", "<#{name} />")
+      assert String.starts_with?(message, said)
+    end
+  end
+
+  defp element(tag), do: ~r/\w+/ |> Regex.run(tag) |> hd()
+
+  defp fill(event), do: event |> String.replace("{...}", "{:a}") |> String.replace("...", "a")
+
+  # What the compiler says, or the tree.
+  defp compile(kind, template) do
+    [{module, _code}] =
+      Code.compile_string("""
+      defmodule Hob.UI.UnknownTagTest.Probe do
+        use #{kind}
+        import Hob.UI, warn: false
+        import Hob.UI.Overlay, warn: false
+
+        def render(assigns), do: ~HOB|#{template}|
+        def mount(_args, state), do: {:ok, state}
+      end
+      """)
+
+    {:ok, module.render(%{})}
+  rescue
+    error in CompileError -> {:error, error.description}
+  after
+    :code.purge(Hob.UI.UnknownTagTest.Probe)
+    :code.delete(Hob.UI.UnknownTagTest.Probe)
   end
 end

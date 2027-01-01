@@ -69,6 +69,14 @@ defmodule Hob.TestSupport.Desktop.EventCase do
     Linux.scroll!(live.window, x, y, 0, dy)
   end
 
+  @doc "What the system sends while files are dragged over the window, at a point of it."
+  def drag_files(live, kind, x, y, paths) do
+    {:ok, runtime} = GPUI.runtime(live.id)
+    numbers = [x, y, 0.0, 0.0, 0.0]
+    {:ok, _ok} = Backend.inject_input(runtime, live.id, [kind, "", "" | paths], numbers, [])
+    drawn(live.windows, live.id)
+  end
+
   @doc "Presses keys by their X11 names, once what came before is on the screen."
   def keys(live, keys) do
     drawn(live.windows, live.id)

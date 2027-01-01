@@ -27,6 +27,19 @@ defmodule Hob.Tailwind.UnknownClassTest do
     end
   end
 
+  test "a class of Tailwind isn't taken for another that looks like it" do
+    for class <- ~w(
+          whitespace-pre whitespace-pre-wrap justify-items-center justify-stretch font-thin font-mono
+          cursor-auto cursor-none cursor-context-menu grow-3 shrink-3 shadow content-center order-1 inline
+        ),
+        do: refute(UnknownClass.message(class) =~ "did you mean")
+  end
+
+  test "disabled: has a way of its own, if hob knows the class behind it" do
+    assert UnknownClass.message("disabled:flex") =~ ~s(write class={[@disabled && "flex"]})
+    assert UnknownClass.message("disabled:foo") == "hob has no class foo"
+  end
+
   test "it says what was meant, if that is likely" do
     for {class, meant} <- [
           {"itms-center", "items-center"},

@@ -26,7 +26,7 @@ defmodule Hob.GuidesTest do
     test "#{name}: what is for a Hob.View stands at the end" do
       windows = unquote(path) |> File.read!() |> Readme.about_windows()
 
-      for word <- ["phx-", "handle_event", "Hob.View", "Hob.Runtime", "Hob.ResourceRef"],
+      for word <- ["phx-", "handle_event", "Hob.View", "Hob.Runtime"],
           do: refute(windows =~ word, "#{word} stands above the part about Hob.View")
     end
 

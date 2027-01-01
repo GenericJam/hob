@@ -73,7 +73,8 @@ defmodule Hob.Window do
   @doc """
   Handles native input or any other message.
 
-  `{:window, :focus}` says that this window got the focus. It needs no clause.
+  `{:window, :focus}` says that this window got the focus, and `{:window, :ui_scale, scale}` that
+  windows are drawn at another UI scale (`Hob.Windows.set_ui_scale/2`). Neither needs a clause.
   """
   @callback handle_info(message :: term(), socket()) :: {:noreply, socket()}
 

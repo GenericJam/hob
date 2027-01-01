@@ -43,16 +43,18 @@ defmodule Hob.Template.Events do
           nil
 
         {:window, on} ->
-          "#{name} on a #{called}: in a Hob.Window write #{on}={...}. It arrives as #{message(on)}"
+          "#{name} on a #{called}: in a Hob.Window write #{on}={...}. It arrives as #{message(on)}. " <>
+            elsewhere("Hob.View")
 
         {:view, native} ->
-          ~s(#{name} on a #{called} is for a Hob.Window; in a Hob.View write #{native}="...")
+          ~s(#{name} on a #{called} is for a Hob.Window; in a Hob.View write #{native}="...". ) <>
+            elsewhere("Hob.Window")
       end
     end
   end
 
-  defp other?("phx-value-" <> _name, _drawn_by), do: false
-  defp other?("phx-" <> _name, :window), do: true
+  # A package's control may have a name of its own, as `phx-zoom`. That is no event of hob.
+  defp other?("phx-" <> _name = name, :window), do: other_names(name) != []
   defp other?("on_" <> _name = name, :view), do: other_names(name) != []
   defp other?(_name, _drawn_by), do: false
 
@@ -62,6 +64,14 @@ defmodule Hob.Template.Events do
         Atom.to_string(one) == name,
         do: Atom.to_string(other)
   end
+
+  defp elsewhere(kind), do: "A component for a #{kind} goes into a module of its own"
+
+  @doc "How an event is written there: `on_click={...}`, or both ways if it isn't known where."
+  @spec written(atom(), drawn_by()) :: String.t()
+  def written(on, :window), do: "#{on}={...}"
+  def written(on, :view), do: ~s(#{Tag.native_name(on, :div)}="...")
+  def written(on, nil), do: "#{written(on, :window)}, or #{written(on, :view)} in a Hob.View"
 
   defp message("on_" <> kind) do
     brings =

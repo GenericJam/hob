@@ -302,7 +302,10 @@ behavior. Unsupported variants and CSS expressions, such as `disabled:*`,
 doesn't know and that stands in a template is a warning of the compiler, which
 says what hob has in its place, if there is something. One that is only known
 when the window is drawn is logged in development, in the same words.
-`config :hob, :unknown_classes` sets `:warn`, `:error` or `:keep` for both. Programmatic trees explicitly
+`config :hob, :unknown_classes` sets `:warn`, `:error` or `:keep` for both. It
+holds for the packages an app uses as well, so `:error` can stop at a template
+that isn't yours. An app that wants to be strict with itself compiles with
+`mix compile --warnings-as-errors`. Programmatic trees explicitly
 import helpers such as `Hob.Builder.style/3`, `Hob.Builder.px/1`, and
 `Hob.Builder.rgb/1`.
 

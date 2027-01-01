@@ -2991,6 +2991,13 @@ impl Interactivity {
                     .and_then(|state| state.hover_state.as_ref())
                     .cloned()
             });
+            // HOB PATCH: remember what is painted now, not only what a move changed. An element
+            // that appeared under a resting pointer is painted hovered, and stayed so when the
+            // pointer left: "not hovered" was compared with "not hovered".
+            if let Some(hover_state) = &hover_state {
+                hover_state.borrow_mut().element =
+                    !window.last_input_was_touch() && hitbox.is_hovered(window);
+            }
             let current_view = window.current_view();
 
             window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {

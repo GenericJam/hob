@@ -805,11 +805,15 @@ impl RenderOnce for TabBar {
             target: window.use_keyed_state(format!("{}-reveal", self.id), cx, |_, _| None),
             scroll_handle: scroll_handle.clone(),
             view: window.current_view(),
-            peek: match self.size {
-                Size::XSmall | Size::Small => px(24.),
-                Size::Large => px(40.),
-                _ => px(32.),
-            },
+            // HOB PATCH: in rems, so that it grows with the window's.
+            peek: crate::sizing::scaled_px(
+                match self.size {
+                    Size::XSmall | Size::Small => px(24.),
+                    Size::Large => px(40.),
+                    _ => px(32.),
+                },
+                window,
+            ),
             num_tabs,
             rtl,
             leading: usize::from(rtl && has_suffix_or_menu),

@@ -54,7 +54,40 @@ defmodule Hob.Template.ClassesTest do
         do: assert(warnings("<div class=#{written} />") == "", written)
   end
 
-  test "it is found on controls and slots too, and the element keeps it" do
+  test "the warning points at the class, and says it once" do
+    for {template, line, column} <- [
+          {~S|<div id="a" class="p-4 nope nope" />|, 10, 24},
+          {~S|<div class={["p-4", "nope"]} />|, 10, 22},
+          {~S|<div class={["p-4",\n  "flex nope"]} />|, 11, 9},
+          {~S|<div class={~w(p-4 nope)} />|, 10, 20},
+          {~S|<div class="p-4\n  nope" />|, 11, nil}
+        ] do
+      template = String.replace(template, "\\n", "\n")
+      {_compiled, warned} = Code.with_diagnostics(fn -> compile(template) end)
+
+      assert [%{severity: :warning, message: "hob has no class nope", position: at}] = warned
+      assert at == if(column, do: {line, column}, else: line)
+    end
+  end
+
+  test "a space that isn't one to Tailwind belongs to the class" do
+    assert warnings("<div class=\"nope\u2003 p-4\" />") =~ "no class nope"
+  end
+
+  test "the compiler's own warnings of the expression come once" do
+    template = "<div class={if @on, do: to_string('p-4')} />"
+    {_compiled, warned} = Code.with_diagnostics(fn -> compile(template) end)
+    assert length(warned) == 1
+  end
+
+  test "on an app's own component `class` may be anything" do
+    for written <- [~S|"wide"|, ~S|{["wide"]}|, ~S|{if @on, do: "wide"}|] do
+      assert warnings("<.card class=#{written} />") == ""
+      assert warnings("<.card><:row class=#{written} /></.card>") == ""
+    end
+  end
+
+  test "it is found on controls and slots too" do
     assert warnings(~S|<Hob.UI.button id="a" label="A" class="nope" />|) =~ "no class nope"
 
     assert warnings(~S"""
@@ -77,7 +110,14 @@ defmodule Hob.Template.ClassesTest do
   defp policy(policy), do: Application.put_env(:hob, :unknown_classes, policy)
 
   defp warnings(template) do
-    env = %{__ENV__ | file: "probe.ex", versioned_vars: %{{:assigns, nil} => 1}}
-    capture_io(:stderr, fn -> Hob.Template.compile(template, env, line: 10) end)
+    capture_io(:stderr, fn -> compile(template) end)
   end
+
+  defp compile(template) do
+    env = %{__ENV__ | file: "probe.ex", versioned_vars: %{{:assigns, nil} => 1}}
+    Hob.Template.compile(template, env, line: 10)
+  end
+
+  # For `<.card>`: the templates here are compiled, and not run.
+  def card(assigns), do: assigns
 end

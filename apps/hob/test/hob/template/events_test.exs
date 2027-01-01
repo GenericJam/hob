@@ -17,9 +17,13 @@ defmodule Hob.Template.EventsTest do
 
     @impl true
     def __controls__ do
-      %{dial: %Control{attributes: [:id, :on_change, :on_click], required: [:id, :on_change]}}
+      %{
+        dial: %Control{attributes: [:id, :on_change, :on_click], required: [:id, :on_change]},
+        map: %Control{attributes: [:id, :"phx-zoom"], required: [:"phx-zoom"]}
+      }
     end
 
+    def map(assigns), do: ~HOB|<div id={assigns[:id]} />|
     def dial(assigns), do: ~HOB|<div id={@id} on_click={assigns[:on_click]} />|
   end
 
@@ -29,10 +33,12 @@ defmodule Hob.Template.EventsTest do
 
       assert compile("Hob.Window", ~s|<#{tag} id="a" phx-click="x" #{change} />|) ==
                "phx-click on a <#{tag}>: in a Hob.Window write on_click={...}. " <>
-                 "It arrives as {:click, tag, info}"
+                 "It arrives as {:click, tag, info}. " <>
+                 "A component for a Hob.View goes into a module of its own"
 
       assert compile("Hob.View", ~s|<#{tag} id="a" on_click={:x} />|) ==
-               "on_click on a <#{tag}> is for a Hob.Window; in a Hob.View write phx-click=\"...\""
+               "on_click on a <#{tag}> is for a Hob.Window; in a Hob.View write phx-click=\"...\". " <>
+                 "A component for a Hob.Window goes into a module of its own"
 
       assert :compiles == compile("Hob.Window", ~s|<#{tag} id="a" on_click={:x} #{change} />|)
     end
@@ -54,6 +60,15 @@ defmodule Hob.Template.EventsTest do
              "It has class, id, phx-change, phx-click, style"
 
     refute compile("Hob.Window", ~s|<button wattage={1} />|) =~ "phx-"
+  end
+
+  test "a package's own name that only looks like an event is left alone" do
+    map = &~s|<Hob.Template.EventsTest.Dials.map #{&1} />|
+
+    for behaviour <- ["Hob.Window", "Hob.View", nil] do
+      assert :compiles == compile(behaviour, map.(~s|phx-zoom="1"|))
+      assert compile(behaviour, map.("")) =~ ~r/needs phx-zoom$/
+    end
   end
 
   test "another module may be drawn by both, so there it is seen when it is drawn" do

@@ -5,26 +5,10 @@ defmodule Hob.Display.Native.Stream do
 
   @behaviour Hob.Stream
 
-  alias Hob.Native.Backend
-
-  @reasons Map.new(
-             ~w(closed timeout unknown_frame invalid_jpeg invalid_frame_size odd_frame_size
-                invalid_frame_stride frame_data_too_short hob_runtime_stopped)a,
-             &{Atom.to_string(&1), &1}
-           )
+  alias Hob.Stream.Native
 
   @impl Hob.Stream
-  def push({_display, stream}, data, %{
-        format: format,
-        width: width,
-        height: height,
-        stride: stride
-      }) do
-    case Backend.stream_push(stream, data, Atom.to_string(format), width, height, stride) do
-      {:ok, seq} -> {:ok, seq}
-      {:error, reason} -> {:error, reason(reason)}
-    end
-  end
+  def push({_display, stream}, data, frame), do: Native.push(stream, data, frame)
 
   @impl Hob.Stream
   # The display lets go of the stream (and stops watching its owner) as it closes it; a
@@ -36,19 +20,9 @@ defmodule Hob.Display.Native.Stream do
   end
 
   @impl Hob.Stream
-  def stats({_display, stream}) do
-    with {:ok, stats} <- Backend.stream_stats(stream),
-         do: {:ok, Map.update!(stats, :last_error, &(&1 && reason(&1)))}
-  end
+  def stats({_display, stream}), do: Native.stats(stream)
 
   @impl Hob.Stream
-  def await_presented({_display, stream}, seq, timeout) do
-    case Backend.stream_await(stream, seq, timeout) do
-      {:ok, _seq} -> :ok
-      {:error, reason} -> {:error, reason(reason)}
-    end
-  end
-
-  @doc false
-  def reason(reason), do: Map.get(@reasons, reason, reason)
+  def await_presented({_display, stream}, seq, timeout),
+    do: Native.await_presented(stream, seq, timeout)
 end
