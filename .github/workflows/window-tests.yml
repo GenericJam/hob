@@ -89,6 +89,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        attempt: [1, 2, 3, 4, 5, 6]
+        name: [windows, the rest]
         include:
           - name: windows
             groups: --group windows
@@ -132,6 +134,6 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: window-tests-failed-${{ matrix.name }}
+          name: window-tests-failed-${{ matrix.name }}-${{ matrix.attempt }}
           path: artifacts/
           retention-days: 7
