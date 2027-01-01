@@ -14,4 +14,5 @@ gpui = { path = "compat/gpui" }
 gpui-base = { path = "compat/gpui-base" }
 gpui-component = { path = "compat/gpui-component" }
 gpui_platform_linux = { path = "compat/gpui_platform_linux" }
+gpui_platform_windows = { path = "compat/gpui_platform_windows" }
 gpui_renderer_wgpu = { path = "compat/gpui_renderer_wgpu" }

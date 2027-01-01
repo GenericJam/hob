@@ -93,6 +93,7 @@ Copies of these crates are in `apps/hob_native/native/compat` of hob's repositor
 | gpui-base | 1.2.0 | Apache-2.0 | Apache-2.0 | https://crates.io/crates/gpui-base/1.2.0 | [ta9759f0019](#ta9759f0019) [t561de405df](#t561de405df) [t1cd654cc83](#t1cd654cc83) [tcce10f1fd3](#tcce10f1fd3) |
 | gpui-component | 1.2.0 | Apache-2.0 | Apache-2.0 | https://crates.io/crates/gpui-component/1.2.0 | [ta9759f0019](#ta9759f0019) |
 | gpui_platform_linux | 0.3.0 | Apache-2.0 | Apache-2.0 | https://crates.io/crates/gpui_platform_linux/0.3.0 | [ta467000b54](#ta467000b54) [t91a61eea82](#t91a61eea82) |
+| gpui_platform_windows | 0.3.0 | Apache-2.0 | Apache-2.0 | https://crates.io/crates/gpui_platform_windows/0.3.0 | [ta467000b54](#ta467000b54) |
 | gpui_renderer_wgpu | 0.3.0 | Apache-2.0 | Apache-2.0 | https://crates.io/crates/gpui_renderer_wgpu/0.3.0 | [ta467000b54](#ta467000b54) [t535d75ee11](#t535d75ee11) [tb53fdef837](#tb53fdef837) |
 
 ## Crates
@@ -277,7 +278,6 @@ In the library as their authors published them.
 | gpui_platform | 0.3.0 | Apache-2.0 | Apache-2.0 | https://crates.io/crates/gpui_platform/0.3.0 | [ta467000b54](#ta467000b54) |
 | gpui_platform_apple | 0.3.0 | Apache-2.0 | Apache-2.0 | https://crates.io/crates/gpui_platform_apple/0.3.0 | [ta467000b54](#ta467000b54) [tb53fdef837](#tb53fdef837) |
 | gpui_platform_macos | 0.3.0 | Apache-2.0 | Apache-2.0 | https://crates.io/crates/gpui_platform_macos/0.3.0 | [ta467000b54](#ta467000b54) [tfe2a981798](#tfe2a981798) |
-| gpui_platform_windows | 0.3.0 | Apache-2.0 | Apache-2.0 | https://crates.io/crates/gpui_platform_windows/0.3.0 | [ta467000b54](#ta467000b54) |
 | gpui_refineable | 0.3.0 | Apache-2.0 | Apache-2.0 | https://crates.io/crates/gpui_refineable/0.3.0 | [ta467000b54](#ta467000b54) |
 | gpui_renderer_d3d11 | 0.3.0 | Apache-2.0 | Apache-2.0 | https://crates.io/crates/gpui_renderer_d3d11/0.3.0 | [ta467000b54](#ta467000b54) [t535d75ee11](#t535d75ee11) [tb53fdef837](#tb53fdef837) |
 | gpui_scheduler | 0.3.0 | Apache-2.0 | Apache-2.0 | https://crates.io/crates/gpui_scheduler/0.3.0 | [ta467000b54](#ta467000b54) |
@@ -9212,7 +9212,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### ta467000b54
 
-gpui 0.3.0, gpui_platform_linux 0.3.0, gpui_renderer_wgpu 0.3.0, accesskit 0.24.1, accesskit_atspi_common 0.19.1, accesskit_consumer 0.38.0, accesskit_macos 0.26.3, accesskit_unix 0.22.1, accesskit_windows 0.34.0, dispatch2 0.3.1, gpui-kit-assets 1.2.0, gpui-macros 0.3.0, gpui-pre-macros 0.3.16, gpui_derive_refineable 0.3.0, gpui_http_client 0.3.0, gpui_platform 0.3.0, gpui_platform_apple 0.3.0, gpui_platform_macos 0.3.0, gpui_platform_windows 0.3.0, gpui_refineable 0.3.0, gpui_renderer_d3d11 0.3.0, gpui_scheduler 0.3.0, gpui_shared_string 0.3.0, gpui_sum_tree 0.3.0, gpui_util 0.3.0, granit-parser 0.0.7, lyon_geom 1.0.19, lyon_path 1.0.19, mac 0.1.1, objc2-app-kit 0.3.2, objc2-cloud-kit 0.3.2, objc2-core-data 0.3.2, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2, objc2-core-image 0.3.2, objc2-core-services 0.3.2, objc2-core-text 0.3.2, objc2-core-video 0.3.2, objc2-metal 0.3.2, objc2-quartz-core 0.3.2, objc2-security 0.3.2, objc2-uniform-type-identifiers 0.3.2, objc2-user-notifications 0.3.2, pathfinder_geometry 0.5.1, pathfinder_simd 0.5.6, profiling 1.0.18, profiling-procmacros 1.0.18, rustler 0.38.0, rustler_codegen 0.38.0, siphasher 1.0.3, spirv 0.4.0+sdk-1.4.341.0, svg_fmt 0.4.5, zune-inflate 0.2.54, wasip1 1.0.0, wasip2 1.0.2+wasi-0.2.9, wasip3 0.4.0+wasi-0.3.0-rc-2026-01-06, wasm-encoder 0.244.0, wasm-metadata 0.244.0, wasmparser 0.235.0, wasmparser 0.244.0, wasmprinter 0.235.0, wit-component 0.244.0, wit-parser 0.244.0, db_connection 2.10.3, ecto 3.15.0, ecto_sql 3.15.0, file_system 1.1.1, jason 1.4.5, mime 2.0.7, nimble_pool 1.2.0, plug 1.21.0, plug_crypto 2.2.1, rustler_precompiled 0.9.0
+gpui 0.3.0, gpui_platform_linux 0.3.0, gpui_platform_windows 0.3.0, gpui_renderer_wgpu 0.3.0, accesskit 0.24.1, accesskit_atspi_common 0.19.1, accesskit_consumer 0.38.0, accesskit_macos 0.26.3, accesskit_unix 0.22.1, accesskit_windows 0.34.0, dispatch2 0.3.1, gpui-kit-assets 1.2.0, gpui-macros 0.3.0, gpui-pre-macros 0.3.16, gpui_derive_refineable 0.3.0, gpui_http_client 0.3.0, gpui_platform 0.3.0, gpui_platform_apple 0.3.0, gpui_platform_macos 0.3.0, gpui_refineable 0.3.0, gpui_renderer_d3d11 0.3.0, gpui_scheduler 0.3.0, gpui_shared_string 0.3.0, gpui_sum_tree 0.3.0, gpui_util 0.3.0, granit-parser 0.0.7, lyon_geom 1.0.19, lyon_path 1.0.19, mac 0.1.1, objc2-app-kit 0.3.2, objc2-cloud-kit 0.3.2, objc2-core-data 0.3.2, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2, objc2-core-image 0.3.2, objc2-core-services 0.3.2, objc2-core-text 0.3.2, objc2-core-video 0.3.2, objc2-metal 0.3.2, objc2-quartz-core 0.3.2, objc2-security 0.3.2, objc2-uniform-type-identifiers 0.3.2, objc2-user-notifications 0.3.2, pathfinder_geometry 0.5.1, pathfinder_simd 0.5.6, profiling 1.0.18, profiling-procmacros 1.0.18, rustler 0.38.0, rustler_codegen 0.38.0, siphasher 1.0.3, spirv 0.4.0+sdk-1.4.341.0, svg_fmt 0.4.5, zune-inflate 0.2.54, wasip1 1.0.0, wasip2 1.0.2+wasi-0.2.9, wasip3 0.4.0+wasi-0.3.0-rc-2026-01-06, wasm-encoder 0.244.0, wasm-metadata 0.244.0, wasmparser 0.235.0, wasmparser 0.244.0, wasmprinter 0.235.0, wit-component 0.244.0, wit-parser 0.244.0, db_connection 2.10.3, ecto 3.15.0, ecto_sql 3.15.0, file_system 1.1.1, jason 1.4.5, mime 2.0.7, nimble_pool 1.2.0, plug 1.21.0, plug_crypto 2.2.1, rustler_precompiled 0.9.0
 
 ~~~~~~~~text
 Copyright 2022 - 2025 Zed Industries, Inc.
@@ -14104,4 +14104,4 @@ accesskit_unix 0.22.1
  the LICENSE-MIT file), at your option.
 ~~~~~~~~
 
-<!-- contents 69de89288d087dc480a089822186644b1c2c013fe300ca38b8c00ddea8a3164f made from 2eef3f963e2a42dcdb96848209dc71c6917e2c94ae76a410e98b6fa47b9f1fcc -->
+<!-- contents dfac5d5b249c8a9db0b1d11508c7cc9c8d7159dc51f692d93f66fe23f441c864 made from 2c2bde60a6e60465baff0356e64157bd92d54f2c374277f48c5954f5d9985788 -->
