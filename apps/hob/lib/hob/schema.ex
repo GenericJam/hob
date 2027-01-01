@@ -211,7 +211,7 @@ defmodule Hob.Schema do
     %Style{
       name: :font_size,
       field: :font_size,
-      type: :px,
+      type: :text_size,
       render: {:option_method, :text_size, :px}
     },
     %Style{

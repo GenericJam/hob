@@ -91,6 +91,26 @@ impl StateStyles {
     }
 }
 
+/// The largest text, in window points, so with the UI scale in it. A display has up to 4 pixels for a
+/// point; over 16,384 pixels a glyph has no place on the graphics card, and over some 30,000 the
+/// rasterizer counts wrong and panics.
+pub(crate) const LARGEST_TEXT: f32 = 2000.0;
+
+/// The size of a text. What is larger is drawn at the limit, which is said once.
+pub(crate) fn text_size_value(term: Term<'_>) -> Option<f32> {
+    static SAID: std::sync::Once = std::sync::Once::new();
+
+    let size = px_value(term)?;
+    if size > LARGEST_TEXT {
+        SAID.call_once(|| {
+            eprintln!(
+                "hob: a text of {size} points, with the UI scale, is drawn at {LARGEST_TEXT}, the largest there is"
+            );
+        });
+    }
+    Some(size.min(LARGEST_TEXT))
+}
+
 /// A colour of a style: `{:rgb, 0xRRGGBB}`, `{:rgba, 0xRRGGBBAA}`, or one of the theme,
 /// `{:theme, name, percent}`. Lists of the same are taken too: that is how attributes travel.
 pub(crate) fn color_value(term: Term<'_>) -> Option<StyleColor> {

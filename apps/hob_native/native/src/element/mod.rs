@@ -33,7 +33,7 @@ pub(crate) const TEXT_SURFACE_CONTEXT: &str = "HobTextSurface";
 #[cfg(feature = "real-gpui")]
 pub(crate) use hob_core::theme::StyleColor;
 pub(crate) use state_style::{
-    color_value, group_value, states_value, InteractionProbe, StateStyles,
+    color_value, group_value, states_value, text_size_value, InteractionProbe, StateStyles,
 };
 
 #[cfg(feature = "real-gpui")]

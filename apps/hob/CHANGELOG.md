@@ -177,6 +177,8 @@
 
 ### Fixed
 
+- A very large text size, such as `text-[99999px]`, ended the program with all its windows. A text is drawn at 2,000
+  points at most now, with the UI scale counted in, and the first larger one is told on standard error. (#155)
 - On a Mac a disabled menu item is grey and can't be chosen, also in the menus of a `Hob.Runtime`. It looked
   like any other. (#65)
 - At a UI scale other than 1 the controls of `Hob.UI` take as much room as they are drawn with. Fields,

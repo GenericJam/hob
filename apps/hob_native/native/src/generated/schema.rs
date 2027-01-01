@@ -1251,7 +1251,7 @@ pub(crate) fn apply_generated_style_attr<'a>(
             valid
         }
         value if value == atoms::font_size() => {
-            let value = px_value(term);
+            let value = text_size_value(term);
             let valid = value.is_some();
             attrs.font_size = value;
             valid

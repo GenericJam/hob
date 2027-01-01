@@ -9,6 +9,7 @@ defmodule Hob.Schema.Style do
           | :color
           | :number
           | :px
+          | :text_size
           | :length
           | :position_length
           | :flex_basis
