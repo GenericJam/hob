@@ -98,8 +98,11 @@ jobs:
               --group controls
     steps:
       - uses: actions/checkout@v4
-      # The tests start their X11 driver with `cargo run`.
+      # The tests start their X11 driver with `cargo run`. Without the components rust-toolchain.toml
+      # names, rustup would load them in the middle of a test.
       - uses: dtolnay/rust-toolchain@1.100.0
+        with:
+          components: clippy,rustfmt
       - uses: elixir-vibe/actions/setup-elixir@v1
         with:
           otp-version: ${{ env.OTP }}
