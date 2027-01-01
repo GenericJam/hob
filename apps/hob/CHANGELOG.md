@@ -47,6 +47,13 @@
   read once the system is dark, or light. (#109)
 - `Hob.Test` has `system_appearance/2` and `appearance/1`, and `tree/1` and the inspector say what a named
   colour is now. (#109)
+- The app ends when its last window is closed. On macOS it stays, and a click on the Dock opens the first
+  windows again. `:on_last_window_closed` of `Hob.Windows` changes it. (#67)
+- `Hob.Windows.reopen/1` and `reopen/0` open the windows of `open:` that aren't open. (#67)
+- `config :hob, :stay_running, true` keeps the VM running after Quit and after the last window, for a program
+  that runs the app. (#67)
+- `Hob.Windows.list/2` has the status `:restarting`, and a window whose process has just died is no longer
+  missing from it, nor from the inspector. (#67)
 - `shortcuts/1`: a window's shortcuts described from its assigns. Each sends a click with its
   tag, and so does the shortcut of a menu item. (#62)
 - A window is told when the system goes dark, when it is minimized, maximized or fullscreen, and
@@ -135,6 +142,12 @@
   lengths in `rem`, and more cursors. The guide "Layout, styling and presentation" has them all. (#83)
 - A border without a colour has the theme's in a `Hob.Window`, light and dark, and was invisible. It still is in a
   `Hob.View`. (#83)
+- **What an app may notice:** the outermost element of a `Hob.Window` fills the window, as with `w-full h-full`. So
+  `flex-1` and `overflow-y-auto` in it work, and its background reaches the edges. A size of its own stays:
+  `h-auto` is as it was. In a row (`flex`) its children become as high as the window too, and `items-center` is
+  the middle of the window; `items-start` or `h-auto` keep a tool bar at the top. (#83)
+- In development the log says once if the content of a `Hob.Window` is larger than the window and nothing scrolls:
+  by how much, and which element to give `overflow-y-auto`. Before, the rest was out of reach without a word. (#83)
 - **What an app may notice:** `rounded-sm` is 4 pixels, as in Tailwind 4, and was 2. What was `rounded-sm` is
   `rounded-xs`. (#83)
 - A component that `Hob.UI` doesn't have, as `<Hob.UI.row>` or `<UI.Button>`, is a compile error that says what to
@@ -225,6 +238,8 @@
 
 ### Fixed
 
+- A window that crashed and came back hears the answer to a dialog for files it opens at once. The answer was
+  lost if it came before the window was drawn again. (#197)
 - A very large text size, such as `text-[99999px]`, ended the program with all its windows. A text is drawn at 2,000
   points at most now, with the UI scale counted in, and the first larger one is told on standard error. A very high `ui_scale` of a display did the same. (#155)
 - What gets the focus by Tab or another key, or by `Hob.Socket.focus/2`, is scrolled into view. The focus

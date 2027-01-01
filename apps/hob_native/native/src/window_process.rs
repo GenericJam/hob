@@ -316,6 +316,7 @@ fn open<'a>(
     let state = Arc::new(
         WindowState::new(tree, commands)
             .with_release_focus(config.release_focus)
+            .telling_overflow(config.overflow)
             .with_menus(menus)
             .opening_at(place),
     );
@@ -477,7 +478,7 @@ pub(crate) fn window_process_ask_for_paths_impl<'a>(
     window.command(WindowCommand::AskForPaths {
         runtime_id: window.runtime.id,
         window_id,
-        owner: window.owner,
+        asker: env.pid(),
         asked,
     })?;
     Ok(atoms::ok().encode(env))

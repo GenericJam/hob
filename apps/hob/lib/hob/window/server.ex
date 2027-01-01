@@ -34,6 +34,7 @@ defmodule Hob.Window.Server do
   alias Hob.Window.CrashReport
   alias Hob.Window.External
   alias Hob.Window.FixedColors
+  alias Hob.Window.Overflow
   alias Hob.Window.Pictures
   alias Hob.Window.Place
   alias Hob.Window.Resting
@@ -393,6 +394,8 @@ defmodule Hob.Window.Server do
 
     {options, place} = Place.restore(options, state.native)
 
+    options = if state.dev_warnings, do: Map.put(options, :tells_overflow, true), else: options
+
     with :ok <- state.native.open(state.window_id, options, frame, self()) do
       state =
         %{state | place: place} |> Map.merge(read) |> warn_of_problems() |> warn_of_colors(frame)
@@ -493,7 +496,9 @@ defmodule Hob.Window.Server do
   # ── Handling and rendering ────────────────────────────────────────────────
 
   defp native_inputs(events) do
-    Enum.map(events, fn
+    events
+    |> Enum.reject(&match?({:window, :overflow, _excess}, &1))
+    |> Enum.map(fn
       {:window, :close_request} -> :close_button
       {:window, :focus_missed, id} -> {:focus_missed, id}
       {kind, nil, answer} when kind in @external -> {:untagged, kind, answer}
@@ -510,6 +515,9 @@ defmodule Hob.Window.Server do
   end
 
   defp handle_all(inputs, events, state) do
+    {overflows, events} = Enum.split_with(events, &match?({:window, :overflow, _excess}, &1))
+    Enum.each(overflows, &warn_of_overflow(&1, state))
+
     state = %{
       state
       | send_due?: state.send_due? or Enum.any?(events, &answered?/1),
@@ -752,6 +760,12 @@ defmodule Hob.Window.Server do
   end
 
   defp warn_of_colors(state, _frame), do: state
+
+  # Only a window that was opened with `tells_overflow` hears of it.
+  defp warn_of_overflow({:window, :overflow, excess}, state) do
+    for sentence <- Overflow.sentences(state.frame.tree, excess),
+        do: Logger.warning("[hob] window #{inspect(state.module)}: #{sentence}")
+  end
 
   defp problems(callback, problems, explain) do
     told = if proper_list?(problems), do: problems, else: [problems]

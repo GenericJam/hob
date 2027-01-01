@@ -171,6 +171,39 @@ defmodule Hob.Windows.FileDialogsE2ETest do
   end
 
   @tag x11()
+  test "a window that came back hears the answer to what it asks at once" do
+    assert run!("""
+           open.(windows, :main)
+
+           again = fn again, old ->
+             case Hob.Windows.whereis(windows, :main) do
+               new when is_pid(new) and new != old -> new
+               _ -> Process.sleep(1) && again.(again, old)
+             end
+           end
+
+           # Four are fewer than a window is restarted in a row. The portal answers before the window has drawn anything for its new process.
+           heard =
+             for n <- 1..4 do
+               old = Hob.Windows.whereis(windows, :main)
+               Process.exit(old, :kill)
+               new = again.(again, old)
+               send(new, {:run, &Hob.Socket.open_files(&1, n)})
+               "ask " <> _ = line.()
+               answer.("\#{n} 0 file:///a")
+
+               receive do
+                 {:heard, :main, {:open_files, ^n, {:ok, ["/a"]}}} -> n
+               after
+                 2_000 -> nil
+               end
+             end
+
+           true = Enum.to_list(1..4) == heard || raise inspect(heard)
+           """) =~ "all as expected"
+  end
+
+  @tag x11()
   test "without a portal the window is told why" do
     assert OwnVM.run!(
              @window <>

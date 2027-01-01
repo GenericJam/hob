@@ -223,6 +223,17 @@ pub(crate) fn push_event_sequenced(runtime: &SharedRuntime, event: NativeEvent) 
     Ok(pushed.sequence)
 }
 
+/// Queues the answer to something the process `asker` asked for, and tells it. It comes to nothing if
+/// that has the window no more. Only for the thread that draws.
+#[cfg(feature = "real-gpui")]
+pub(crate) fn push_answer(runtime: &SharedRuntime, event: NativeEvent, asker: rustler::LocalPid) {
+    if let Ok(pushed) = runtime.events.push_answer(event, asker) {
+        if let Some(notice) = crate::window_process::Notice::of(runtime, &pushed) {
+            notice.send();
+        }
+    }
+}
+
 /// Queues `event` and tells nobody.
 pub(crate) fn queue_event(runtime: &SharedRuntime, event: NativeEvent) -> NifResult<Pushed> {
     runtime.events.push(event).map_err(|Unheard| {
@@ -230,6 +241,35 @@ pub(crate) fn queue_event(runtime: &SharedRuntime, event: NativeEvent) -> NifRes
         crate::window_process::count_dropped(1);
         rustler::Error::Term(Box::new("event_dropped"))
     })
+}
+
+/// The content of a window is larger than the window (`crate::overflow`): `{points, before, index}`
+/// each way.
+#[cfg(feature = "real-gpui")]
+pub(crate) fn encode_content_overflow_event(
+    env: Env,
+    window_id: u64,
+    across: Option<(f64, f64, u64)>,
+    down: Option<(f64, f64, u64)>,
+) -> NifResult<Term> {
+    let value = encode_event_map(
+        env,
+        vec![
+            (Atom::from_str(env, "across")?, across.encode(env)),
+            (Atom::from_str(env, "down")?, down.encode(env)),
+        ],
+    )?;
+    encode_event_map(
+        env,
+        vec![
+            (
+                atoms::type_atom(),
+                Atom::from_str(env, "content_overflow")?.to_term(env),
+            ),
+            (atoms::window_id(), window_id.encode(env)),
+            (atoms::value(), value),
+        ],
+    )
 }
 
 /// `id` was to get the focus and isn't there to take it (`WindowCommand::FocusElement`).

@@ -178,6 +178,10 @@ defmodule Hob.Windows.App do
             }
       def appearance, do: Hob.Windows.appearance(__MODULE__)
 
+      @doc "See `Hob.Windows.reopen/1`."
+      @spec reopen() :: :ok
+      def reopen, do: Hob.Windows.reopen(__MODULE__)
+
       @doc "See `Hob.Windows.quit/1`."
       @spec quit() :: :ok
       def quit, do: Hob.Windows.quit(__MODULE__)
