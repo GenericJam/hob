@@ -32,6 +32,8 @@ defmodule Hob.Test.Native do
              assigns: map(),
              tree: term(),
              menus: [map()],
+             shortcuts: [Hob.Window.Shortcuts.shortcut()],
+             asked_focus: String.t() | nil,
              async_count: non_neg_integer(),
              frames: non_neg_integer(),
              steps: non_neg_integer()
@@ -68,6 +70,11 @@ defmodule Hob.Test.Native do
   catch
     :exit, {:timeout, _call} -> :timeout
   end
+
+  @doc false
+  # `message` is how `Hob.Windows` is asked to quit.
+  @spec quit(pid(), tuple(), timeout()) :: {:quit | :open, [tuple()]}
+  def quit(screen, message, timeout), do: GenServer.call(screen, {:quit, message}, timeout)
 
   @doc false
   @spec take_failures(pid()) :: [tuple()]
@@ -109,6 +116,16 @@ defmodule Hob.Test.Native do
   def focus(window_id), do: ask({:focus, window_id})
 
   @impl Hob.Native
+  def focus_element(window_id, id), do: ask({{:focus_element, id}, window_id})
+
+  # A window opens where the system likes.
+  @impl Hob.Native
+  def displays, do: {:ok, []}
+
+  @impl Hob.Native
+  def quit_answer(_answer), do: :ok
+
+  @impl Hob.Native
   def close(window_id), do: ask({:close, window_id})
 
   # Whoever has no screen comes after the coordinator has gone, and all windows with it.
@@ -141,7 +158,9 @@ defmodule Hob.Test.Native do
        # `{window_id, process, from}`.
        asked: :gen_server.reqids_new(),
        # The calls that wait for a window's next step, as `{window_id, from}`.
-       awaiting: []
+       awaiting: [],
+       # The calls that wait for what the windows say to quitting.
+       quitting: []
      }}
   end
 
@@ -164,6 +183,11 @@ defmodule Hob.Test.Native do
       %{^id => %{steps: ^steps}} -> {:noreply, %{state | awaiting: [{id, from} | state.awaiting]}}
       _more_or_closed -> {:reply, :ok, state}
     end
+  end
+
+  def handle_call({:quit, message}, from, state) do
+    send(state.coordinator, message)
+    {:noreply, %{state | quitting: [from | state.quitting]}}
   end
 
   def handle_call(:take_failures, _from, state),
@@ -199,7 +223,15 @@ defmodule Hob.Test.Native do
         {:reply, {:error, :already_open}, state}
 
       _new ->
-        window = %{process: process, queue: [], frames: 1, steps: 0, later: []}
+        window = %{
+          process: process,
+          queue: [],
+          frames: 1,
+          steps: 0,
+          later: [],
+          asked_focus: nil
+        }
+
         {:reply, :ok, put(state, id, window)}
     end
   end
@@ -225,6 +257,9 @@ defmodule Hob.Test.Native do
 
   defp of_window(:focus, id, _caller, state),
     do: {:reply, :ok, give_focus(state, [id | List.delete(state.focus, id)])}
+
+  defp of_window({:focus_element, element}, id, _caller, state),
+    do: {:reply, :ok, put(state, id, %{state.windows[id] | asked_focus: element})}
 
   defp of_window(:close, id, _caller, state) do
     {window, windows} = Map.pop!(state.windows, id)
@@ -254,6 +289,11 @@ defmodule Hob.Test.Native do
 
   def handle_info({:hob_window, id, _pid, went_wrong}, state),
     do: {:noreply, %{state | failures: [{id, went_wrong} | state.failures]}}
+
+  def handle_info({:hob_quit_ended, outcome}, state) do
+    state = Enum.reduce(state.quitting, state, &answer(&2, &1, outcome))
+    {:noreply, %{state | quitting: []}}
+  end
 
   def handle_info({:DOWN, _monitor, :process, pid, _reason}, %{coordinator: pid} = state),
     do: {:stop, :normal, state}
@@ -317,7 +357,9 @@ defmodule Hob.Test.Native do
 
   # It answered and has closed since.
   defp how_it_is(_info, nil), do: :closed
-  defp how_it_is(info, window), do: {:ok, Map.merge(info, Map.take(window, [:frames, :steps]))}
+
+  defp how_it_is(info, window),
+    do: {:ok, Map.merge(info, Map.take(window, [:frames, :steps, :asked_focus]))}
 
   defp ended(_reason, nil), do: :closed
 

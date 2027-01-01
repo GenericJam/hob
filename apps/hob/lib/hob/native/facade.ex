@@ -201,12 +201,21 @@ defmodule Hob.Native.Facade do
         apply(Hob.Native.Backend.module(), :os_accessibility, [_runtime, _window_id])
       end
 
-      def window_process_open(_window) do
-        apply(Hob.Native.Backend.module(), :window_process_open, [_window])
+      def window_process_open(_window, _place, _menus) do
+        apply(Hob.Native.Backend.module(), :window_process_open, [_window, _place, _menus])
       end
 
-      def window_process_update(_window_id, _tree) do
-        apply(Hob.Native.Backend.module(), :window_process_update, [_window_id, _tree])
+      def window_process_displays() do
+        apply(Hob.Native.Backend.module(), :window_process_displays, [])
+      end
+
+      def window_process_update(_window_id, _tree, _commands, _menus) do
+        apply(Hob.Native.Backend.module(), :window_process_update, [
+          _window_id,
+          _tree,
+          _commands,
+          _menus
+        ])
       end
 
       def window_process_drain(_window_id) do
@@ -215,6 +224,14 @@ defmodule Hob.Native.Facade do
 
       def window_process_focus(_window_id) do
         apply(Hob.Native.Backend.module(), :window_process_focus, [_window_id])
+      end
+
+      def window_process_focus_element(_window_id, _id) do
+        apply(Hob.Native.Backend.module(), :window_process_focus_element, [_window_id, _id])
+      end
+
+      def window_process_quit_answer(_yes) do
+        apply(Hob.Native.Backend.module(), :window_process_quit_answer, [_yes])
       end
 
       def window_process_follow_focus(_process) do
