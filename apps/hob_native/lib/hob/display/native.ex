@@ -55,6 +55,7 @@ defmodule Hob.Display.Native do
   require Logger
 
   alias Hob.Inspector.NativeUI
+  alias Hob.Native.AppIdentity
   alias Hob.Native.Environment
   alias Hob.Native.Tools
   alias Hob.Theme
@@ -838,46 +839,14 @@ defmodule Hob.Display.Native do
 
   defp initialize_identity(nil), do: :ok
 
-  defp initialize_identity(%Hob.Application.Identity{id: id, name: name}) do
-    case Hob.Native.Backend.set_app_identity(id, name) do
-      {:ok, _value} ->
-        :ok
+  defp initialize_identity(%Hob.Application.Identity{id: id, name: name}),
+    do: AppIdentity.put(id, name)
 
-      {:error, "application_identity_conflict"} ->
-        {:error, {:application_identity_conflict, %{id: id, name: name}}}
-
-      {:error, reason} ->
-        {:error, {:application_identity_failed, reason}}
-    end
-  end
-
-  # The icon is cosmetic: one that can't be found or decoded is a warning, and the
-  # windows keep the platform's icon.
   defp initialize_icon(nil, _application), do: :ok
   defp initialize_icon(_identity, nil), do: :ok
 
-  defp initialize_icon(%Hob.Application.Identity{icon: icon}, application) do
-    with {:ok, files} <- Hob.Application.Icon.files(icon, application),
-         {:ok, small_path} <- small_icon_file(icon, application),
-         {:ok, _value} <- Hob.Native.Backend.set_app_icon(files, small_path) do
-      :ok
-    else
-      :none ->
-        :ok
-
-      {:error, reason} ->
-        Logger.warning("Hob: the application icon was not applied: #{inspect(reason)}")
-        :ok
-    end
-  end
-
-  defp small_icon_file(icon, application) do
-    case Hob.Application.Icon.small_file(icon, application) do
-      {:ok, path} -> {:ok, path}
-      :none -> {:ok, nil}
-      {:error, reason} -> {:error, reason}
-    end
-  end
+  defp initialize_icon(%Hob.Application.Identity{icon: icon}, application),
+    do: AppIdentity.put_icon(icon, application)
 
   # Without a theme or colours the process keeps the theme it has.
   defp initialize_theme(runtime, nil, colors) do

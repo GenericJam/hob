@@ -62,6 +62,10 @@
 - What somebody types into a `text_surface` while the app edits the same text stays, and so does the app's edit.
   A letter typed before the edit was drawn was lost. An edit of the app's is drawn by itself, also if no
   assign of the window changed.
+- An edit of the app's in a `text_surface` no longer takes back an arrow key pressed just before, and no longer
+  scrolls a reader to the caret: what is in view stays there.
+- What is typed into one `text_surface` is drawn in the others with the same buffer, and each keeps its own
+  caret. They showed the old text until something else drew them.
 
 ## 0.1.0-rc.2 - 2026-12-31
 

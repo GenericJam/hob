@@ -8,13 +8,25 @@ defmodule Mix.Tasks.Hob.DoctorTest do
 
   defmodule WithIdentity do
     use Hob.Application
-    def identity, do: Hob.Application.Identity.new!(id: "com.example.doctor", name: "Doctor")
+    def identity, do: Hob.Application.Identity.new!(id: "org.hob.doctor", name: "Doctor")
     def mount(_args), do: {:ok, []}
   end
 
   defmodule WithoutIdentity do
     use Hob.Application
     def mount(_args), do: {:ok, []}
+  end
+
+  defmodule WindowsWithoutId do
+    use Hob.Windows, otp_app: :my_notes
+  end
+
+  defmodule WindowsWithExample do
+    use Hob.Windows, otp_app: :notes, id: "com.example.notes"
+  end
+
+  defmodule WindowsWithId do
+    use Hob.Windows, otp_app: :notes, id: "org.notes.app"
   end
 
   defmodule BadIdentity do
@@ -151,7 +163,7 @@ defmodule Mix.Tasks.Hob.DoctorTest do
     assert {:ok, "line endings", "LF (core.autocrlf=unset)", nil} =
              check(probes, "Repository", "line endings")
 
-    assert {:ok, "identity", "com.example.doctor (Doctor)", nil} =
+    assert {:ok, "identity", "org.hob.doctor (Doctor)", nil} =
              check(probes, "Project", "identity")
   end
 
@@ -723,10 +735,30 @@ defmodule Mix.Tasks.Hob.DoctorTest do
       end
     end
 
+    test "an app with Hob.Windows is shown the line with an id, and not let off with an example",
+         %{
+           probes: probes
+         } do
+      check = fn module ->
+        probes = Keyword.put(probes, :application_modules, fn _app -> {:ok, [module]} end)
+        check(probes, "Project", "identity")
+      end
+
+      assert {:warn, "identity", _detail, fix} = check.(WindowsWithoutId)
+
+      assert fix =~
+               ~s|use Hob.Windows, otp_app: :my_notes, id: "com.example.my-notes". Put a domain|
+
+      assert {:warn, "identity", "com.example.notes (Notes)" <> _, "Put a domain" <> _} =
+               check.(WindowsWithExample)
+
+      assert {:ok, "identity", "org.notes.app (Notes)", nil} = check.(WindowsWithId)
+    end
+
     test "says when there is no application module to check", %{probes: probes} do
       none = Keyword.put(probes, :application_modules, fn _app -> {:ok, []} end)
 
-      assert [{:warn, "application", "no module in doctor_app uses Hob.Application", _fix}] =
+      assert [{:warn, "application", "no module in doctor_app says who the app is", _fix}] =
                checks(none, "Project")
 
       uncompiled = Keyword.put(probes, :application_modules, fn _app -> :not_compiled end)

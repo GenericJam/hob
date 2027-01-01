@@ -7,7 +7,8 @@ defmodule Hob.Inspector.Flow.Codegen do
 
   The test starts the app the way the repository's desktop tests do, as a supervised
   `Hob.Runtime` on the native display (`start_supervised!/1` with the app's
-  `child_spec`), and makes one call per step in the flow's order:
+  `child_spec`), and makes one call per step in the flow's order. With `:otp_app` it starts
+  the whole OTP application again instead, with its `Hob.Windows` on the native display:
 
     * actions become the `Hob.Inspector` function of the same name with the step's
       target written as the same locator: an id, label or text stays a string, `[x, y]`
@@ -72,13 +73,15 @@ defmodule Hob.Inspector.Flow.Codegen do
   @clock_actions %{"pause" => :pause, "resume" => :resume, "finish" => :finish}
 
   @typedoc """
-  Options: `:app` (required), the `Hob.Application` module the test starts; `:args`,
+  Options: `:app` (required), the `Hob.Application` module the test starts, or with
+  `:otp_app`, its OTP application, the module with `use Hob.Windows`; `:args`,
   Elixir source for its mount argument (`"%{title: \\"Test\\"}"`), none by default;
   `:module`, the test module's name (default: the app's top namespace and the flow's
   name, `MyApp.SaveProfileTest`); `:source`, the flow file's path, named in the header.
   """
   @type option ::
           {:app, module() | String.t()}
+          | {:otp_app, atom()}
           | {:args, String.t()}
           | {:module, module() | String.t()}
           | {:source, Path.t()}
@@ -111,7 +114,7 @@ defmodule Hob.Inspector.Flow.Codegen do
       @moduletag :e2e
 
       setup do
-        %{runtime: start_supervised!(#{child_spec(app, opts[:args])})}
+        #{start(app, opts[:otp_app], opts[:args])}
       end
 
       test #{inspect(name)}, %{runtime: runtime} do
@@ -168,6 +171,34 @@ defmodule Hob.Inspector.Flow.Codegen do
 
   defp run_hint,
     do: "# Run it with the windows kept off the screen: HOB_HEADLESS=1 mix test --only e2e"
+
+  defp start(app, nil, args), do: "%{runtime: start_supervised!(#{child_spec(app, args)})}"
+
+  defp start(_app, _otp_app, args) when args != nil do
+    raise ArgumentError,
+          "args are for a Hob.Application; the windows of a module with use Hob.Windows get theirs " <>
+            "from its supervisor"
+  end
+
+  # Its windows need what the application starts before them, and there is one process of its name.
+  defp start(app, otp_app, nil) do
+    otp_app = inspect(otp_app)
+
+    """
+    config = Application.get_env(#{otp_app}, #{app}, [])
+
+    restart = fn config ->
+      Application.stop(#{otp_app})
+      Application.put_env(#{otp_app}, #{app}, config)
+      {:ok, _started} = Application.ensure_all_started(#{otp_app})
+    end
+
+    on_exit(fn -> restart.(config) end)
+    # The real windows, whatever the config for tests says.
+    restart.(Keyword.put(config, :native, Hob.Native.GPUI))
+    %{runtime: #{app}}
+    """
+  end
 
   defp child_spec(app, nil), do: app
 

@@ -10,15 +10,18 @@ defmodule Hob.ReadmeTest do
   @guide "apps/hob/guides/getting-started/first-application.md"
 
   # The guide's own test becomes one of this suite, as it would in the reader's project.
-  [window, application] = Readme.elixir_blocks(File.read!(Path.join(@root, @guide)), "A window")
+  [window, windows, application] =
+    Readme.elixir_blocks(File.read!(Path.join(@root, @guide)), "A window")
+
   [test, _config] = Readme.elixir_blocks(File.read!(Path.join(@root, @guide)), "Test it")
-  Readme.compile!([window, application, test], @guide)
+  Readme.compile!([window, windows, application, test], @guide)
 
   test "the README's first window counts its buttons' clicks" do
-    [_deps, window, application] = blocks("apps/hob/README.md", "Your first window")
-    assert application =~ "native: Hob.Native.GPUI,"
-    application = String.replace(application, "Hob.Native.GPUI", "Hob.Test.Native")
-    Readme.compile!([window, application], "apps/hob/README.md")
+    [_deps, window, windows, application] = blocks("apps/hob/README.md", "Your first window")
+    Readme.compile!([window, windows, application], "apps/hob/README.md")
+    counter = Module.concat(["Counter.Windows"])
+    Application.put_env(:counter, counter, native: Hob.Test.Native)
+    on_exit(fn -> Application.delete_env(:counter, counter) end)
 
     window = start_app!("Counter")
     assert text(window) =~ "Count: 0"
@@ -31,9 +34,9 @@ defmodule Hob.ReadmeTest do
   test "the first guide's application opens its window, with the configuration it gives for tests" do
     [_test, config] = blocks(@guide, "Test it")
     config = Config.Reader.eval!("config.exs", "import Config\n" <> config, env: :test)
-    assert config == [todo: [native: Hob.Test.Native]]
+    assert config == [todo: [{Todo.Windows, native: Hob.Test.Native}]]
     Application.put_all_env(config)
-    on_exit(fn -> Application.delete_env(:todo, :native) end)
+    on_exit(fn -> Application.delete_env(:todo, Todo.Windows) end)
 
     assert text(start_app!("Todo")) =~ "Nothing to do"
   end

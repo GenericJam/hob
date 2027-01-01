@@ -1,7 +1,7 @@
 defmodule Hob.Maintainer.Readme do
   @moduledoc "Reads the code a new user copies from a README or a guide."
 
-  @doc "The Elixir blocks of hob's README under \"Your first window\": the dependencies, the window and the application."
+  @doc "The Elixir blocks of hob's README under \"Your first window\": the dependencies, the window, the app's windows and the application."
   @spec first_window(String.t()) :: [String.t()]
   def first_window(readme), do: elixir_blocks(readme, "Your first window")
 
