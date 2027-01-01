@@ -93,14 +93,21 @@ defmodule Hob.GuidesTest do
 
   test "overlays and menus: a picture is deleted once the dialog was answered" do
     window = open("Pictures")
-    window |> change({:menu, "cat.jpg"}, true) |> dispatch({:select, {:picture, "cat.jpg"}, "delete"})
+
+    window
+    |> change({:menu, "cat.jpg"}, true)
+    |> dispatch({:select, {:picture, "cat.jpg"}, "delete"})
+
     assert %{asking: "cat.jpg", menu: nil} = assigns(window)
     assert text(window) =~ "cat.jpg can't be brought back"
 
     click(window, id: "no")
     assert %{asking: nil, pictures: ["beach.jpg", "cat.jpg"]} = assigns(window)
 
-    window |> change({:menu, "cat.jpg"}, true) |> dispatch({:select, {:picture, "cat.jpg"}, "delete"})
+    window
+    |> change({:menu, "cat.jpg"}, true)
+    |> dispatch({:select, {:picture, "cat.jpg"}, "delete"})
+
     dispatch(window, {:confirm, :delete, %{}})
     assert %{asking: nil, pictures: ["beach.jpg"]} = assigns(window)
   end
