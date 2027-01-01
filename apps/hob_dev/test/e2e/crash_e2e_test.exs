@@ -8,16 +8,14 @@ defmodule Hob.DevServer.CrashE2ETest do
   alias Hob.Inspector.Client
 
   @moduletag :e2e
+  @moduletag :tmp_dir
   @moduletag :capture_log
   @moduletag timeout: 900_000
 
   @root Path.expand("../../../..", __DIR__)
   @command "mix run --no-halt apps/hob/examples/with_views/controlled_form.exs"
 
-  setup do
-    tmp = Path.join(System.tmp_dir!(), "hob-crash-e2e-#{System.unique_integer([:positive])}")
-    on_exit(fn -> File.rm_rf(tmp) end)
-
+  setup %{tmp_dir: tmp} do
     start_supervised!({Phoenix.PubSub, name: Hob.DevServer.PubSub})
     start_supervised!(Traces)
     start_supervised!(Launcher)

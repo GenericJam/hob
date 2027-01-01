@@ -436,8 +436,11 @@ defmodule Hob.Surface.ProgramTest do
       end
     end
 
-    test "keeps its status also with a PATH of its own that has no system directories" do
-      tmp = own_tmp_dir()
+    @tag :tmp_dir
+    test "keeps its status also with a PATH of its own that has no system directories", %{
+      tmp_dir: tmp
+    } do
+      tmp = own_tmp_dir(tmp)
 
       log =
         capture_log(fn ->
@@ -449,14 +452,16 @@ defmodule Hob.Surface.ProgramTest do
       assert Enum.filter(File.ls!(tmp), &String.starts_with?(&1, "hob-surface-")) == []
     end
 
-    test "starts though its guard is slow, as after a computer has stood still" do
-      with_mkfifo("sleep 6")
+    @tag :tmp_dir
+    test "starts though its guard is slow, as after a computer has stood still", %{tmp_dir: tmp} do
+      with_mkfifo(tmp, "sleep 6")
       assert parrot(max_restarts: 0) |> await_running()
     end
 
-    test "says so when its guard doesn't answer, and leaves nothing behind" do
-      tmp = own_tmp_dir()
-      with_mkfifo("sleep 1")
+    @tag :tmp_dir
+    test "says so when its guard doesn't answer, and leaves nothing behind", %{tmp_dir: tmp} do
+      with_mkfifo(tmp, "sleep 1")
+      tmp = own_tmp_dir(tmp)
       Process.flag(:trap_exit, true)
       limits = %{max_frame_bytes: 1_000, max_message_bytes: 1_000}
       reader = Reader.start_link(["true"], [guard_timeout: 100], limits)
@@ -486,8 +491,11 @@ defmodule Hob.Surface.ProgramTest do
       assert Program.info(surface).restarts == 1
     end
 
-    test "isn't started again for ever when no guard answers, however far apart that is" do
-      with_mkfifo("sleep 5")
+    @tag :tmp_dir
+    test "isn't started again for ever when no guard answers, however far apart that is", %{
+      tmp_dir: tmp
+    } do
+      with_mkfifo(tmp, "sleep 5")
       surface = parrot(max_restarts: 2)
 
       for _ <- 1..2 do
@@ -505,8 +513,9 @@ defmodule Hob.Surface.ProgramTest do
       assert Program.info(surface).restarts == 2
     end
 
-    test "counts guards that didn't answer from the start when one has" do
-      with_mkfifo("sleep 5")
+    @tag :tmp_dir
+    test "counts guards that didn't answer from the start when one has", %{tmp_dir: tmp} do
+      with_mkfifo(tmp, "sleep 5")
       surface = parrot(max_restarts: 1)
       no_answer(surface)
       assert await(surface, &(&1 == {:status, :starting}))
@@ -517,8 +526,9 @@ defmodule Hob.Surface.ProgramTest do
       assert await(surface, &(&1 == {:status, :starting}))
     end
 
-    test "blames the guard when that is what took longer than :start_timeout" do
-      with_mkfifo("sleep 5")
+    @tag :tmp_dir
+    test "blames the guard when that is what took longer than :start_timeout", %{tmp_dir: tmp} do
+      with_mkfifo(tmp, "sleep 5")
 
       log =
         capture_log(fn ->
@@ -536,15 +546,11 @@ defmodule Hob.Surface.ProgramTest do
       do: send(surface, {:sys.get_state(surface).reader, {:not_started, :guard_timeout}})
 
     # Guards take `mkfifo` from the PATH. This one does `first` before what it should.
-    defp with_mkfifo(first) do
+    defp with_mkfifo(tmp, first) do
       path = System.get_env("PATH")
-      dir = Path.join(System.tmp_dir!(), "mkfifo-#{System.unique_integer([:positive])}")
-      File.mkdir_p!(dir)
-
-      on_exit(fn ->
-        System.put_env("PATH", path)
-        File.rm_rf!(dir)
-      end)
+      dir = Path.join(tmp, "bin")
+      File.mkdir!(dir)
+      on_exit(fn -> System.put_env("PATH", path) end)
 
       script = "#!/bin/sh\n#{first}\nexec #{System.find_executable("mkfifo")} \"$@\"\n"
       File.write!(Path.join(dir, "mkfifo"), script)
@@ -553,10 +559,9 @@ defmodule Hob.Surface.ProgramTest do
     end
 
     # Where no guard of an earlier test is still ending.
-    defp own_tmp_dir do
-      dir = Path.join(System.tmp_dir!(), "own-#{System.unique_integer([:positive])}")
-      File.mkdir_p!(dir)
-      on_exit(fn -> File.rm_rf!(dir) end)
+    defp own_tmp_dir(tmp) do
+      dir = Path.join(tmp, "own")
+      File.mkdir!(dir)
       restore_tmp_dir()
       System.put_env("TMPDIR", dir)
       dir
@@ -785,8 +790,9 @@ defmodule Hob.Surface.ProgramTest do
   end
 
   describe "the end of the window" do
-    test "doesn't wait for a program that hasn't started" do
-      with_mkfifo("sleep 3")
+    @tag :tmp_dir
+    test "doesn't wait for a program that hasn't started", %{tmp_dir: tmp} do
+      with_mkfifo(tmp, "sleep 3")
       surface = parrot(close_timeout: 20_000)
       :sys.get_state(surface)
       {took, :ok} = :timer.tc(fn -> GenServer.stop(surface) end, :millisecond)
