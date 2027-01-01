@@ -140,3 +140,7 @@ corners before it gets there, the same on every system:
 - Cutting triangles: paths are curves now.
 - The rewritten `Cargo.toml` and the copied licence: the published ones stand by themselves. Ours
   adds one `[[test]]`.
+- **`Platform::path_dialog`, `PathDialog`** (`src/platform.rs`, `src/app.rs`): one call for the
+  system's dialogs for files, with the window that asks, the types of file and the folder to start in,
+  which `prompt_for_paths` and `prompt_for_new_path` don't pass on. A platform without it shows its
+  own, without those.
