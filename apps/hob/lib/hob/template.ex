@@ -604,14 +604,14 @@ defmodule Hob.Template do
   defp compile_element({:block, component_type, name, attrs, children, meta, _close}, caller) do
     {slots, children} = Enum.split_with(children, &slot_node?/1)
     children = drop_spaces(children, :trim, :nothing)
-    check_control!({component_type, name, meta}, attrs, slots, children, caller)
+    attrs = check_control!({component_type, name, meta}, attrs, slots, children, caller)
     children = flat_children(children, :nothing, caller)
     slots = compile_slots(slots, caller)
     component_call({component_type, name, meta}, attrs, children, slots, caller)
   end
 
   defp compile_element({:self_close, component_type, name, attrs, meta}, caller) do
-    check_control!({component_type, name, meta}, attrs, [], [], caller)
+    attrs = check_control!({component_type, name, meta}, attrs, [], [], caller)
     component_call({component_type, name, meta}, attrs, [], [], caller)
   end
 
@@ -896,7 +896,7 @@ defmodule Hob.Template do
   end
 
   # A module that says which controls it has (`Hob.Template.Control`) has them checked here, as the
-  # lowercase tags are: no window has to find out.
+  # lowercase tags are: no window has to find out. Gives the attributes, with the icons looked up.
   defp check_control!({type, name, meta}, attrs, slots, children, caller) do
     with {prefix, function, %{} = controls} <- controls(type, name, caller),
          %Control{} = control <- controls[function] do
@@ -914,10 +914,75 @@ defmodule Hob.Template do
         |> Control.problem("<:#{slot_name}> of #{called}", written(attrs, [], children))
         |> control_error!(attrs, [], slot_meta(slot), caller)
       end
-    end
 
-    :ok
+      one_icon!(attrs, control, called, caller)
+      Enum.map(attrs, &look_up_icon(&1, control, caller))
+    else
+      _no_control -> attrs
+    end
   end
+
+  defp one_icon!(attrs, control, called, caller) do
+    names = Enum.map(control.icons ++ control.icon_files, &Atom.to_string/1)
+
+    with [{one, _, _}, {other, _, meta} | _] <- Enum.filter(attrs, &(elem(&1, 0) in names)) do
+      directive_error!(meta, caller, "a #{called} has both #{one} and #{other}; give it one")
+    end
+  end
+
+  # An icon whose name stands in the template is a part of the compiled module.
+  defp look_up_icon({name, value, meta} = attr, control, caller) do
+    cond do
+      name in Enum.map(control.icons, &Atom.to_string/1) ->
+        case literal(value) do
+          {:ok, text} when is_binary(text) -> icon!(attr, Hob.Icon.fetch(text), caller)
+          _known_when_it_is_drawn -> attr
+        end
+
+      name in Enum.map(control.icon_files, &Atom.to_string/1) ->
+        case literal(value) do
+          {:ok, path} when is_binary(path) ->
+            depend_on(path, caller)
+            icon!(attr, Hob.Icon.read(path), caller)
+
+          {:ok, nil} ->
+            attr
+
+          _not_a_path ->
+            directive_error!(
+              meta,
+              caller,
+              "#{name} takes a path that stands in the template, as in " <>
+                "#{name}=\"priv/icons/logo.svg\": the file is read while the app is compiled"
+            )
+        end
+
+      true ->
+        attr
+    end
+  end
+
+  defp icon!({name, _value, meta}, {:ok, icon}, _caller),
+    do: {name, {:quoted, Macro.escape(icon)}, meta}
+
+  defp icon!({_name, _value, meta}, {:error, message}, caller),
+    do: directive_error!(meta, caller, message)
+
+  defp depend_on(path, %{module: module}) do
+    if module != nil and Module.open?(module),
+      do: Module.put_attribute(module, :external_resource, Path.expand(path))
+  end
+
+  defp literal({:string, text, _meta}), do: {:ok, text}
+
+  defp literal({:expr, code, _meta}) do
+    case Code.string_to_quoted(code) do
+      {:ok, value} when is_binary(value) or is_nil(value) -> {:ok, value}
+      _an_expression -> :error
+    end
+  end
+
+  defp literal(_no_text), do: :error
 
   defp control_error!(nil, _attrs, _slots, _meta, _caller), do: :ok
 

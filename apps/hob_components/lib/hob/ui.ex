@@ -1196,9 +1196,14 @@ defmodule Hob.UI do
     "Hob.UI.#{name}/1"
   end
 
-  # `field/1` is put together from elements, so the schema doesn't have it.
+  @doc "An icon by its name, or from the app's own file: see `Hob.Icon`."
+  @spec icon(map()) :: Element.t()
+  defdelegate icon(assigns), to: Hob.Icon
+
+  # `field/1` is put together from elements, so the schema doesn't have it. `icon/1` isn't a control.
   @controls __MODULE__
             |> ComponentsSchema.controls()
+            |> Map.merge(Hob.Icon.__controls__())
             |> Map.put(:field, %Control{
               attributes: [:label, :help, :error, :required],
               required: [:label],

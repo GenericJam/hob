@@ -710,6 +710,8 @@ defmodule Hob.Inspector.Model do
       explicit -> explicit |> to_string() |> String.downcase() |> String.replace("_", "")
       # `alt=""`: a decorative image, left out of the accessibility tree.
       type == :img and attrs[:alt] == "" and is_nil(filled(attrs[:label])) -> nil
+      # An icon without a label is decoration too.
+      type == :ui_icon -> if(filled(attrs[:label]), do: "img")
       role = @tag_roles[type] -> role
       element.tag == "text" -> "text"
       # An element answering clicks without a role reads as the button it acts as.

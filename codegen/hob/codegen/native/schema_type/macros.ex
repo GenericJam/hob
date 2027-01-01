@@ -24,6 +24,7 @@ defmodule Hob.Codegen.Native.SchemaType.Macros do
          end)) ++
         [
           image: [quote(do: ImageNode.t())],
+          icon: [quote(do: IconNode.t())],
           text: [quote(do: TextNode.t())]
         ]
 

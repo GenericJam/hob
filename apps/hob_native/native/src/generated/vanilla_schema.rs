@@ -8,6 +8,7 @@ pub enum GeneratedComponentKind {
     TextSurface,
     Input,
     Image,
+    Icon,
     Text,
     EdgeFadeComponent,
     FrostComponent,
@@ -431,6 +432,13 @@ pub(crate) struct ContainerNode {
 }
 #[derive(Clone, Debug)]
 #[cfg(feature = "real-gpui")]
+pub(crate) struct IconNode {
+    pub(crate) drawing: IconDrawing,
+    pub(crate) style: StyleAttrs,
+    pub(crate) label: Option<String>,
+}
+#[derive(Clone, Debug)]
+#[cfg(feature = "real-gpui")]
 pub(crate) struct ImageNode {
     pub(crate) image: ImageData,
     pub(crate) style: StyleAttrs,
@@ -757,6 +765,19 @@ pub(crate) fn decode_image_node<'a>(
             image,
             style: decode_style(term)?,
             label,
+        }),
+    )
+}
+#[cfg(feature = "real-gpui")]
+pub(crate) fn decode_icon_node<'a>(
+    term: Term<'a>,
+    _tag: GeneratedElementTag,
+) -> NifResult<ElementNode> {
+    Ok(
+        ElementNode::Icon(IconNode {
+            drawing: decode_drawing_attr(term, atoms::drawing())?,
+            style: decode_style(term)?,
+            label: non_empty_string_attr(term, atoms::label()),
         }),
     )
 }
@@ -2267,6 +2288,7 @@ pub(crate) enum ElementNode {
     FrostComponent(FrostComponentNode),
     PaintComponent(PaintComponentNode),
     Image(ImageNode),
+    Icon(IconNode),
     Text(TextNode),
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -2282,6 +2304,7 @@ pub enum GeneratedElementTag {
     TextSurface,
     TextInput,
     Img,
+    UiIcon,
     Text,
     UiEdgeFade,
     UiFrost,
@@ -2301,6 +2324,7 @@ pub fn decode_generated_element_tag(tag: &str) -> GeneratedElementTag {
         "text_surface" => GeneratedElementTag::TextSurface,
         "text_input" => GeneratedElementTag::TextInput,
         "img" => GeneratedElementTag::Img,
+        "ui_icon" => GeneratedElementTag::UiIcon,
         "text" => GeneratedElementTag::Text,
         "ui_edge_fade" => GeneratedElementTag::UiEdgeFade,
         "ui_frost" => GeneratedElementTag::UiFrost,
@@ -2321,6 +2345,7 @@ pub fn generated_component_kind(tag: GeneratedElementTag) -> GeneratedComponentK
         GeneratedElementTag::TextSurface => GeneratedComponentKind::TextSurface,
         GeneratedElementTag::TextInput => GeneratedComponentKind::Input,
         GeneratedElementTag::Img => GeneratedComponentKind::Image,
+        GeneratedElementTag::UiIcon => GeneratedComponentKind::Icon,
         GeneratedElementTag::Text => GeneratedComponentKind::Text,
         GeneratedElementTag::UiEdgeFade => GeneratedComponentKind::EdgeFadeComponent,
         GeneratedElementTag::UiFrost => GeneratedComponentKind::FrostComponent,
@@ -2341,6 +2366,7 @@ pub(crate) fn decode_generated_element_node<'a>(
         GeneratedComponentKind::TextSurface => decode_text_surface_node(term, tag),
         GeneratedComponentKind::Input => decode_input_node(term, tag),
         GeneratedComponentKind::Image => decode_image_node(term, tag),
+        GeneratedComponentKind::Icon => decode_icon_node(term, tag),
         GeneratedComponentKind::Text => decode_text_node(term, tag),
         GeneratedComponentKind::EdgeFadeComponent => {
             decode_generated_edge_fade_component(term)

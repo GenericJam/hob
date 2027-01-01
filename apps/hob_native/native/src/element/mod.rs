@@ -227,6 +227,24 @@ impl ElementNode {
                     observer,
                 )
             }
+            Self::Icon(node) => {
+                let observer = inspecting.then(|| {
+                    observe(crate::inspect::InspectMeta::leaf(
+                        tree_index,
+                        crate::inspect::ICON,
+                        node.label.clone(),
+                        None,
+                    ))
+                });
+                crate::icon::element(
+                    node.drawing,
+                    node.style,
+                    node.label,
+                    format!("{}-icon-{element_id}", context.id_namespace),
+                    context,
+                    observer,
+                )
+            }
             Self::Input(input) => render_input_primitive(element_id, tree_index, input, context),
             Self::AnchoredLayer(layer) => render_anchored_layer_primitive(layer, context),
             Self::TextSurface(surface) => {
@@ -324,6 +342,7 @@ impl ElementNode {
             | Self::TabsComponent(_)
             | Self::SliderComponent(_)
             | Self::Image(_)
+            | Self::Icon(_)
             | Self::Text(_) => &[],
         }
     }
@@ -340,6 +359,7 @@ impl ElementNode {
             | Self::Input(_)
             | Self::PaintComponent(_)
             | Self::Image(_)
+            | Self::Icon(_)
             | Self::Text(_) => &[],
         }
     }
