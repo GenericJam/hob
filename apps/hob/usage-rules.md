@@ -93,6 +93,9 @@ end
   done, start no other under that name, and let `handle_close/1` return `{:stay, socket}`. Set it back
   when the write failed too, in a last clause `handle_async(_name, _failed, socket)`: otherwise the window
   can never be closed.
+- **A short write, such as one row, belongs straight into `handle_info/2`.** There the window can't close
+  in the middle of it, and none of the above is needed. The window stands still meanwhile: up to 5 seconds
+  if another copy of the app is writing.
 - Files that can block, such as on a network drive: `File.write(path, data, [:raw])`. Without `:raw` a
   write that hangs stops every other use of files in the app.
 - A process that dies keeps its window on the screen, and **loses its assigns**. What mustn't be lost
