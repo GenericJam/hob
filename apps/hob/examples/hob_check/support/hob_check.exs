@@ -21,7 +21,7 @@ defmodule Examples.HobCheck.View do
   def render(assigns) do
     ~HOB"""
     <div class="flex grow flex-row gap-6 p-6">
-      <div class="flex flex-col w-[600px] gap-2">
+      <div class="flex flex-col w-[720px] gap-2">
         <text class="text-xl font-semibold">Hob check</text>
         {for {step, number} <- Enum.with_index(@steps, 1), do: step(step, number, @answers)}
       </div>
@@ -37,6 +37,17 @@ defmodule Examples.HobCheck.View do
           <UI.button id="save" label="Save" variant="primary" phx-click="save" />
         </div>
         {notes(@selected)}
+        <div class="flex gap-3">
+          <UI.combobox id="framework" label="Framework" value={@framework} options={["Phoenix", "LiveView", "Ash"]} phx-change="framework" class="w-[200px]" />
+          <Overlay.dropdown_menu id="menu" label="Note" open={@menu} phx-change="menu" phx-select="menu:selected">
+            <:trigger><UI.button id="open-menu" label="Menu" phx-click="menu:open" /></:trigger>
+            <:item value="pinned" checked={@pinned}>Pinned</:item>
+            <:item value="archive">Archive</:item>
+          </Overlay.dropdown_menu>
+        </div>
+        <UI.accordion id="sections" expanded={@expanded} phx-change="sections">
+          <UI.accordion_item id="details" title="Details"><text class="text-sm">Written on Monday.</text></UI.accordion_item>
+        </UI.accordion>
         <text class="text-sm font-semibold">Anything odd? Write it here</text>
         <UI.input id="remarks" label="Anything odd? Write it here" value={@remarks} multiline={true} phx-change="typed:remarks" class="h-[90px]" />
         <text class="text-sm">{"Your answers are kept in #{@results}"}</text>
@@ -75,7 +86,7 @@ defmodule Examples.HobCheck.View do
       selected: selected,
       item_height: 32,
       "phx-change": "selected",
-      class: "h-[180px]",
+      class: "h-[130px]",
       children:
         for(
           number <- 1..60,
@@ -111,6 +122,22 @@ defmodule Examples.HobCheck.View do
     {:noreply, assigns}
   end
 
+  def handle_event("framework", %{value: value}, assigns),
+    do: {:noreply, %{assigns | framework: value}}
+
+  def handle_event("sections", %{value: value}, assigns),
+    do: {:noreply, %{assigns | expanded: value}}
+
+  def handle_event("menu:open", _event, assigns), do: {:noreply, %{assigns | menu: true}}
+
+  def handle_event("menu:selected", %{value: value}, assigns) do
+    pinned = if value == "pinned", do: not assigns.pinned, else: assigns.pinned
+    {:noreply, %{assigns | menu: false, pinned: pinned}}
+  end
+
+  def handle_event("menu", %{value: value}, assigns),
+    do: {:noreply, %{assigns | menu: value in ["menu", true]}}
+
   def handle_event("selected", %{value: id}, assigns), do: {:noreply, %{assigns | selected: id}}
 
   @impl Hob.View
@@ -127,7 +154,7 @@ defmodule Examples.HobCheck.App do
     {:ok,
      [
        window "Hob check" do
-         size(1110, 920)
+         size(1230, 940)
 
          root(Examples.HobCheck.View,
            steps: Keyword.fetch!(args, :steps),
@@ -140,7 +167,11 @@ defmodule Examples.HobCheck.App do
            remarks: "",
            name: "Untitled",
            selected: nil,
-           open: false
+           open: false,
+           framework: "Phoenix",
+           menu: false,
+           pinned: true,
+           expanded: []
          )
        end
      ]}

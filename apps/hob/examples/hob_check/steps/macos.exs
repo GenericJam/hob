@@ -10,6 +10,8 @@
    "With VoiceOver on, press Open dialog. It should say the title and stay inside the dialog. Escape closes it and returns you to where you were."},
   {"list", "List",
    "Go to the list and use the arrow keys. It should read each item as you reach it."},
+  {"controls", "More controls",
+   "With VoiceOver on, go to Details and press Space: it should say that it is collapsed, then expanded. The box Framework should say its name and Phoenix. Open Menu: at Pinned it should say that it is checked, at Archive not."},
   {"announcement", "Announcement",
    "Press Save. Without moving, you should hear: Saved, 3 notes. Then turn VoiceOver off with Command-F5."},
   {"scrolling", "Scrolling",
