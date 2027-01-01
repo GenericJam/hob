@@ -113,14 +113,14 @@ pub(crate) fn render(
                 label: column.label,
                 width: context.points(column.width),
                 align: column.align.unwrap_or_else(|| "left".to_string()),
-                sortable: column.sortable,
+                sortable: column.sortable && !node.disabled,
                 style: column.style,
             }),
             ElementNode::TableRowComponent(row) => rows.push(TableRow {
                 id: row.id,
                 index,
                 cell_indexes: crate::element::child_positions(index, &row.children),
-                disabled: row.disabled,
+                disabled: row.disabled || node.disabled,
                 style: row.style,
                 cells: row.children,
             }),
@@ -308,6 +308,8 @@ pub(crate) fn render(
     let key_rows = keys.clone();
     let key_columns = columns.clone();
     let key_scroll = vertical_scroll.clone();
+    let key_sideways = horizontal_scroll.clone();
+    let key_row = context.points(node.item_height).max(1.0);
     let key_focus = focus_handle.clone();
     let selected_position =
         selected_index.and_then(|index| keys.iter().position(|key| key.index == index));
@@ -330,22 +332,32 @@ pub(crate) fn render(
             context,
         )
     });
-    let container = apply_generated_render_styles(gpui::div(), node.style).id(table_id.clone());
+    let container =
+        apply_generated_render_styles(super::uniform_collection::base(disabled), node.style)
+            .id(table_id.clone());
     crate::element::register_test_target(container, table_id, Some(focus_handle.clone()), context)
         .role(Role::Grid)
+        .a11y_synthetic_children(super::uniform_collection::say_disabled(disabled))
         .aria_label(node.label.unwrap_or_else(|| "Data table".to_string()))
         .aria_row_count(total_count.saturating_add(1))
         .aria_column_count(columns.len())
         .child(clicks.observer())
         .children(observer)
-        .track_focus(&focus_handle.tab_stop(!disabled))
+        .track_focus(&focus_handle.tab_stop(true))
         .on_key_down(move |event, window, cx| {
             // A control in a row keeps its keys.
-            if disabled
-                || !key_focus.is_focused(window)
-                || key_rows.is_empty()
-                || key_columns.is_empty()
-            {
+            if !key_focus.is_focused(window) || key_rows.is_empty() || key_columns.is_empty() {
+                return;
+            }
+            if disabled {
+                super::uniform_collection::scroll_by_key(
+                    event,
+                    &key_scroll.0.borrow().base_handle,
+                    Some(&key_sideways),
+                    key_row,
+                    window,
+                    cx,
+                );
                 return;
             }
             let key = event.keystroke.key.as_str();
@@ -622,6 +634,7 @@ fn render_visible_rows(
             .h(gpui::px(table.item_height))
             .flex()
             .role(Role::Row)
+            .a11y_synthetic_children(super::uniform_collection::say_disabled(row_disabled))
             .aria_row_index(index.saturating_add(2))
             .aria_selected(selected)
             .border_b_1()
