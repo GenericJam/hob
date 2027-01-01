@@ -1,4 +1,3 @@
-accordion | state | button "Account" #account: NSAccessibility gives its state as expanded false
 data_table | extra | text "184 ms": NSAccessibility exposes it; the inspector has no such node
 data_table | extra | text "38 ms": NSAccessibility exposes it; the inspector has no such node
 data_table | extra | text "54 ms": NSAccessibility exposes it; the inspector has no such node
