@@ -60,6 +60,8 @@ The published crate `gpui_platform_linux` 0.3.0 from crates.io, substituted thro
   `src/gpui_platform_linux.rs`): whether the desktop portal has yet to say if the desktop is dark.
   `hob_nif`'s `window.rs` holds the first window for the answer, a moment at most: upstream opens
   it light and turns it dark.
+- **Changes of the desktop's settings** (`src/linux/xdg_desktop_portal.rs`): hob listens before it asks for
+  the first values. Upstream asks for five first, and misses a change that comes meanwhile.
 - **Files dragged over X11** (`src/linux/x11/xdnd.rs`, which is wholly ours; `client.rs`; `INCR` in
   `window.rs`): upstream reads the first 4 KB of the list of files a drag brings, asks for the list again at
   each move until it is there, takes nothing from a source that sends it in pieces (INCR), forgets a drop

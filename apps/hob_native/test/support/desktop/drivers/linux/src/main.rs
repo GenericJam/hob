@@ -49,6 +49,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         [command, delay] if command == "dark-portal" => dark_portal(delay.parse()?),
         [command] if command == "file-portal" => file_portal(),
         [command] if command == "screen-reader" => screen_reader(),
+        [command, delay] if command == "turning-portal" => turning_portal(delay.parse()?),
+        [command] if command == "window-colors" => window_colors(),
         [command, window, x, y, list, how @ ..] if command == "drag-files" => drag::files(
             window.parse()?,
             (x.parse()?, y.parse()?),
@@ -60,7 +62,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             "usage: hob-e2e-driver close-window WINDOW_ID | minimum-size WINDOW_ID | \
              capture-window WINDOW_ID PATH | window-manager | stale-window-manager | \
              clear-window-manager | keys (down|up KEY)... | watch-keys WINDOW_ID | \
-             tap-keys DELAY_MS KEY... | dark-portal DELAY_MS | file-portal | screen-reader | \
+             tap-keys DELAY_MS KEY... | dark-portal DELAY_MS | turning-portal DELAY_MS | window-colors | \
+              file-portal | screen-reader | \
              drag-files WINDOW_ID X Y LIST_PATH [HOW]",
         )
         .into()),
@@ -73,7 +76,10 @@ fn main() -> Result<(), Box<dyn Error>> {
 /// 431 pixels wide is `open` by then, or `none`. Stays until it is killed.
 fn dark_portal(delay: u64) -> Result<(), Box<dyn Error>> {
     let _connection = zbus::blocking::connection::Builder::session()?
-        .serve_at("/org/freedesktop/portal/desktop", DarkSettings { delay })?
+        .serve_at(
+            "/org/freedesktop/portal/desktop",
+            DarkSettings { delay, turns: None },
+        )?
         .name("org.freedesktop.portal.Desktop")?
         .build()?;
     println!("ready");
@@ -82,19 +88,64 @@ fn dark_portal(delay: u64) -> Result<(), Box<dyn Error>> {
     }
 }
 
+/// The same of a desktop that is light when it is asked, and turns dark right after it has said so.
+fn turning_portal(delay: u64) -> Result<(), Box<dyn Error>> {
+    let (turn, turned) = std::sync::mpsc::channel();
+    let connection = zbus::blocking::connection::Builder::session()?
+        .serve_at(
+            "/org/freedesktop/portal/desktop",
+            DarkSettings {
+                delay,
+                turns: Some(std::sync::Mutex::new(turn)),
+            },
+        )?
+        .name("org.freedesktop.portal.Desktop")?
+        .build()?;
+    println!("ready");
+    while turned.recv().is_ok() {
+        thread::sleep(Duration::from_millis(50));
+        connection.emit_signal(
+            None::<&str>,
+            "/org/freedesktop/portal/desktop",
+            "org.freedesktop.portal.Settings",
+            "SettingChanged",
+            &(
+                "org.freedesktop.appearance",
+                "color-scheme",
+                zbus::zvariant::Value::from(1_u32),
+            ),
+        )?;
+    }
+    Ok(())
+}
+
 struct DarkSettings {
     delay: u64,
+    turns: Option<std::sync::Mutex<std::sync::mpsc::Sender<()>>>,
 }
 
 #[zbus::interface(name = "org.freedesktop.portal.Settings")]
 impl DarkSettings {
     fn read(&self, namespace: &str, key: &str) -> zbus::fdo::Result<zbus::zvariant::OwnedValue> {
         match (namespace, key) {
+            // Here every answer is slow, or the app would listen before the change comes.
+            (_namespace, key) if self.turns.is_some() => {
+                thread::sleep(Duration::from_millis(self.delay));
+                if key != "color-scheme" {
+                    return Err(zbus::fdo::Error::Failed("no such setting".into()));
+                }
+                if let Some(Ok(turns)) = self.turns.as_ref().map(std::sync::Mutex::lock) {
+                    let _ = turns.send(());
+                }
+                Ok(0_u32.into())
+            }
             ("org.freedesktop.appearance", "color-scheme") => {
                 thread::sleep(Duration::from_millis(self.delay));
-                let open = window_as_wide_as(431)
+                let (connection, screen) = x11rb::connect(None)
                     .map_err(|error| zbus::fdo::Error::Failed(error.to_string()))?;
-                println!("{}", if open { "open" } else { "none" });
+                let window = window_as_wide_as(&connection, screen, 431)
+                    .map_err(|error| zbus::fdo::Error::Failed(error.to_string()))?;
+                println!("{}", if window.is_some() { "open" } else { "none" });
                 Ok(1_u32.into())
             }
             _ => Err(zbus::fdo::Error::Failed("no such setting".into())),
@@ -284,14 +335,51 @@ impl FilePortal {
     }
 }
 
-fn window_as_wide_as(width: u16) -> Result<bool, Box<dyn Error>> {
-    let (connection, screen) = x11rb::connect(None)?;
+fn window_as_wide_as(
+    connection: &RustConnection,
+    screen: usize,
+    width: u16,
+) -> Result<Option<u32>, Box<dyn Error>> {
     let root = connection.setup().roots[screen].root;
     let windows = connection.query_tree(root)?.reply()?.children;
-    Ok(windows.into_iter().any(|window| {
-        let geometry = connection.get_geometry(window).map(|asked| asked.reply());
+    Ok(windows.into_iter().find(|window| {
+        let geometry = connection.get_geometry(*window).map(|asked| asked.reply());
         matches!(geometry, Ok(Ok(geometry)) if geometry.width == width)
     }))
+}
+
+/// Prints `ready`, and then each colour the middle of a window 431 pixels wide takes on, as RRGGBB, from
+/// its first moment on the screen until it is gone. It looks without a pause, so it sees each frame.
+fn window_colors() -> Result<(), Box<dyn Error>> {
+    let (connection, screen) = x11rb::connect(None)?;
+    println!("ready");
+    let window = loop {
+        if let Some(window) = window_as_wide_as(&connection, screen, 431)? {
+            break window;
+        }
+    };
+    let mut last = None;
+    loop {
+        let image = connection
+            .get_image(ImageFormat::Z_PIXMAP, window, 215, 150, 1, 1, u32::MAX)?
+            .reply();
+        match image {
+            Ok(image) => {
+                let color = match image.data[..] {
+                    [blue, green, red, ..] => (red, green, blue),
+                    _ => return Err("expected 32 bits for each pixel".into()),
+                };
+                if last.replace(color) != Some(color) {
+                    println!("{:02x}{:02x}{:02x}", color.0, color.1, color.2);
+                }
+            }
+            // It isn't on the screen yet, or not any more.
+            Err(_) if connection.get_geometry(window)?.reply().is_ok() => {}
+            Err(_) => break,
+        }
+    }
+    println!("gone");
+    Ok(())
 }
 
 fn close_window(window: u32) -> Result<(), Box<dyn Error>> {

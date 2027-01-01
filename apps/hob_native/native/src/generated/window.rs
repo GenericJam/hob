@@ -321,6 +321,21 @@ fn capture_support<'a>(env: Env<'a>) -> NifResult<Term<'a>> {
 }
 #[rustler::nif(schedule = "DirtyIo")]
 #[allow(unused_variables)]
+fn app_theme<'a>(
+    env: Env<'a>,
+    appearance: String,
+    light: (Vec<(String, u32)>, Option<f64>),
+    dark: (Vec<(String, u32)>, Option<f64>),
+) -> NifResult<Term<'a>> {
+    app_theme_impl(env, appearance, light, dark)
+}
+#[rustler::nif]
+#[allow(unused_variables)]
+fn app_theme_drawn<'a>(env: Env<'a>) -> NifResult<Term<'a>> {
+    app_theme_drawn_impl(env)
+}
+#[rustler::nif(schedule = "DirtyIo")]
+#[allow(unused_variables)]
 fn appearance<'a>(
     env: Env<'a>,
     runtime: ResourceArc<RuntimeResource>,
