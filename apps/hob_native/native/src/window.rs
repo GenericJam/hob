@@ -1459,7 +1459,7 @@ fn acknowledge_frame(
 
     // The window's latest one-off announcement, outside the app's tree.
     let announcement = content_root
-        .then(|| root.runtime.announcements.node(root.window_id))
+        .then(|| root.runtime.announcements.nodes(root.window_id))
         .flatten();
 
     root_div
@@ -2311,7 +2311,10 @@ fn handle_window_command(
         } => {
             if let Some(window) = windows.get(&(runtime_id, window_id)) {
                 let (state, runtime) = (window.state.clone(), window.runtime.clone());
-                crate::file_dialogs::ask_for_window(asked, window_id, owner, state, runtime, cx);
+                let parent = window.handle.into();
+                crate::file_dialogs::ask_for_window(
+                    asked, parent, window_id, owner, state, runtime, cx,
+                );
             }
         }
         WindowCommand::FocusMoved { since } => follow_focus(windows, since, cx),
@@ -3465,30 +3468,33 @@ fn prompt_path(
     request: PathRequest,
     cx: &mut gpui::App,
 ) -> Result<(), String> {
-    let runtime = windows
+    let window = windows
         .get(&key)
-        .ok_or_else(|| "unknown_window".to_string())?
-        .runtime
-        .clone();
+        .ok_or_else(|| "unknown_window".to_string())?;
+    let runtime = window.runtime.clone();
     let PathRequest {
         event,
         mode,
         directory,
         name,
     } = request;
-    let ask = match mode.as_str() {
-        "save" => crate::file_dialogs::Ask::Save {
-            directory: directory.into(),
-            name: (!name.is_empty()).then_some(name),
-        },
-        "open" | "open_many" | "folder" => crate::file_dialogs::Ask::Open {
-            folders: mode == "folder",
-            multiple: mode == "open_many",
-            button: None,
-        },
+    let kind = match mode.as_str() {
+        "save" => gpui::PathDialogKind::Save,
+        "folder" => gpui::PathDialogKind::Folders,
+        "open" | "open_many" => gpui::PathDialogKind::Files,
         other => return Err(format!("unknown_path_mode: {other}")),
     };
-    let chosen = crate::file_dialogs::show(ask, cx);
+    let saves = kind == gpui::PathDialogKind::Save;
+    let dialog = gpui::PathDialog {
+        parent: Some(window.handle.into()),
+        kind,
+        multiple: mode == "open_many",
+        button: None,
+        start: (saves && !directory.is_empty()).then(|| directory.into()),
+        name: (saves && !name.is_empty()).then_some(name),
+        types: Vec::new(),
+    };
+    let chosen = crate::file_dialogs::show(dialog, cx);
 
     let window_id = key.1;
     cx.foreground_executor()

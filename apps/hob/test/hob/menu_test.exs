@@ -383,7 +383,7 @@ defmodule Hob.MenuTest do
       kinds =
         ~w(not_a_list not_a_menu not_an_item menu_repeated menu_beside_standard no_label
            label_not_text label_not_utf8 label_unprintable bad_tag bad_options unknown_option
-           repeated_option bad_checked bad_disabled bad_in_dialog bad_icon bad_letter bad_os_action bad_key
+           repeated_option bad_checked bad_disabled bad_in_dialog bad_repeat bad_icon bad_letter bad_os_action bad_key
            bad_shortcut shortcut_of_system shortcut_one_key shortcut_types shortcut_altgr
            shortcut_edits_text
            shortcut_taken letter_taken letter_is_shortcut bad_system bad_app_name bad_settings)a
@@ -1073,7 +1073,7 @@ defmodule Hob.MenuTest do
         :menu -> [:items]
         :submenu -> [:disabled, :icon, :items]
         :system_menu -> [:type]
-        :item -> [:checked, :disabled, :icon, :in_dialog, :key, :os_action, :tag]
+        :item -> [:checked, :disabled, :icon, :in_dialog, :key, :os_action, :repeat, :tag]
       end
 
     assert Enum.sort(Map.keys(entry) -- [:kind, :label, :mnemonic, :mnemonic_at]) == fields

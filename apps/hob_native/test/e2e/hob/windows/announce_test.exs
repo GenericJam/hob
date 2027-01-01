@@ -50,15 +50,19 @@ defmodule Hob.Windows.AnnounceE2ETest do
   await.(await, "Files", 100)
   send(pid, {:run, &Hob.Socket.announce(&1, "3 files copied")})
   await.(await, "3 files copied", 50)
-  send(pid, {:run, &Hob.Socket.announce(&1, "The disk is full", :assertive)})
-  false = await.(await, "The disk is full", 50) =~ "3 files copied"
+  both = &(&1 |> Hob.Socket.announce("By the way") |> Hob.Socket.announce("The disk is full", :assertive))
+  send(pid, {:run, both})
+  found = await.(await, "By the way", 50)
+  false = found =~ "3 files copied"
+  # Both of one callback, and what can't wait first.
+  [_, _] = Regex.run(~r/The disk is full.*(By the way)/s, found)
   IO.puts("all as expected")
   System.halt(0)
   """
 
   @tag :tmp_dir
   @tag skip: is_nil(@registry) && "needs at-spi2-core"
-  test "a screen reader finds the text, and then only the next one", %{tmp_dir: home} do
+  test "a screen reader finds each text, and then only the next ones", %{tmp_dir: home} do
     bus = {"DBUS_SESSION_BUS_ADDRESS", OwnVM.session_bus!()}
     driver = Linux.driver_port!("screen-reader", [], charlists([bus]))
     OwnVM.kill_at_exit(driver)

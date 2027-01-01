@@ -98,20 +98,24 @@ defmodule Hob.SocketTest do
           {"unknown", &Socket.save_file(&1, :a, multiple: true)},
           {":multiple of open_folders/3 must be true or false",
            &Socket.open_folders(&1, :a, multiple: 1)},
-          {":directory of save_file/3 must be a path", &Socket.save_file(&1, :a, directory: "")},
+          {":start of save_file/3 must be a path", &Socket.save_file(&1, :a, start: "")},
+          {"unknown", &Socket.open_folders(&1, :a, types: [])},
+          {":types of open_files/3 must be a list", &Socket.open_files(&1, :a, types: ["pdf"])},
+          {"no dot", &Socket.open_files(&1, :a, types: [{"PDF", [".pdf"]}])},
+          {":types of", &Socket.open_files(&1, :a, types: [{"PDF", []}])},
           {":name of save_file/3 must be UTF-8", &Socket.save_file(&1, :a, name: <<255>>)},
           {":name of save_file/3 must be UTF-8", &Socket.save_file(&1, :a, name: "a\0b")},
-          {"a text to announce", &Socket.announce(&1, " ")},
-          {"a text to announce", &Socket.announce(&1, <<255>>)}
+          {"a text to announce", &Socket.announce(&1, "")},
+          {"a text to announce", &Socket.announce(&1, :saved)}
         ] do
       error = assert_raise ArgumentError, fn -> ask.(socket) end
       assert error.message =~ message
     end
 
     path = <<"/caf", 0xE9>>
-    asked = Socket.save_file(socket, :a, directory: path)
+    asked = Socket.save_file(socket, :a, start: path, types: [{"C++", ["c++", "h"]}])
 
-    assert {[{:ask_for_paths, :save_file, :a, %{directory: ^path}}], _} =
+    assert {[{:ask_for_paths, :save_file, :a, %{start: ^path}}], _} =
              Socket.take_requests(asked)
   end
 

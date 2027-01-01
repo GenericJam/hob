@@ -1,59 +1,25 @@
 //! The system's dialogs for files. They can be open for minutes, and more than one at once: nothing
 //! waits for them, and the answer is an event.
 
+use crate::gpui::{PathDialog, PathDialogKind};
 use crate::{atoms, gpui, push_event, NativeEvent, SharedRuntime, SharedWindow};
 use futures::future::BoxFuture;
 use rustler::{Atom, Binary, Encoder, Env, NifMap, NifResult, OwnedBinary, Term};
 use std::path::{Path, PathBuf};
 
-pub(crate) enum Ask {
-    Open {
-        folders: bool,
-        multiple: bool,
-        button: Option<String>,
-    },
-    Save {
-        directory: PathBuf,
-        name: Option<String>,
-    },
-}
-
 /// Shows the dialog. `None` is a dialog that was cancelled.
 pub(crate) fn show(
-    ask: Ask,
+    dialog: PathDialog,
     cx: &mut gpui::App,
 ) -> BoxFuture<'static, Result<Option<Vec<PathBuf>>, String>> {
-    match ask {
-        Ask::Save { directory, name } => {
-            let receiver = cx.prompt_for_new_path(&directory, name.as_deref());
-            Box::pin(async move {
-                match receiver.await {
-                    Ok(Ok(path)) => Ok(path.map(|path| vec![path])),
-                    Ok(Err(error)) => Err(error.to_string()),
-                    Err(error) => Err(error.to_string()),
-                }
-            })
+    let receiver = cx.path_dialog(dialog);
+    Box::pin(async move {
+        match receiver.await {
+            Ok(Ok(paths)) => Ok(paths),
+            Ok(Err(error)) => Err(error.to_string()),
+            Err(error) => Err(error.to_string()),
         }
-        Ask::Open {
-            folders,
-            multiple,
-            button,
-        } => {
-            let receiver = cx.prompt_for_paths(gpui::PathPromptOptions {
-                files: !folders,
-                directories: folders,
-                multiple,
-                prompt: button.map(Into::into),
-            });
-            Box::pin(async move {
-                match receiver.await {
-                    Ok(Ok(paths)) => Ok(paths),
-                    Ok(Err(error)) => Err(error.to_string()),
-                    Err(error) => Err(error.to_string()),
-                }
-            })
-        }
-    }
+    })
 }
 
 /// What a window with a process asks for (`Hob.Native`).
@@ -63,34 +29,38 @@ pub(crate) struct Request<'a> {
     tag: String,
     multiple: bool,
     button: Option<String>,
-    directory: Binary<'a>,
+    start: Option<Binary<'a>>,
     name: Option<String>,
+    types: Vec<(String, Vec<String>)>,
 }
 
 /// The request, off the BEAM's terms.
 pub(crate) struct Asked {
     tag: String,
-    ask: Ask,
+    dialog: PathDialog,
 }
 
 impl Request<'_> {
-    pub(crate) fn asked(self) -> NifResult<Asked> {
-        let open = |folders| Ask::Open {
-            folders,
-            multiple: self.multiple,
-            button: self.button.clone(),
-        };
-        let ask = if self.kind == atoms::open_files() {
-            open(false)
+    pub(crate) fn asked(self) -> Asked {
+        let kind = if self.kind == atoms::open_files() {
+            PathDialogKind::Files
         } else if self.kind == atoms::open_folders() {
-            open(true)
+            PathDialogKind::Folders
         } else {
-            Ask::Save {
-                directory: path_of(self.directory.as_slice()),
-                name: self.name.clone(),
-            }
+            PathDialogKind::Save
         };
-        Ok(Asked { tag: self.tag, ask })
+        Asked {
+            tag: self.tag,
+            dialog: PathDialog {
+                parent: None,
+                kind,
+                multiple: self.multiple,
+                button: self.button.map(Into::into),
+                start: self.start.map(|start| path_of(start.as_slice())),
+                name: self.name,
+                types: self.types,
+            },
+        }
     }
 }
 
@@ -101,25 +71,28 @@ pub(crate) enum Answer {
     Failed(String),
 }
 
-/// Shows the dialog for window `window_id` and tells its process the answer. `owner` is the process that
+/// Shows the dialog for window `window_id`, which it belongs to, and tells its process the answer. `owner` is the process that
 /// asked: another one that has the window by then doesn't know the tag.
 pub(crate) fn ask_for_window(
     asked: Asked,
+    parent: gpui::AnyWindowHandle,
     window_id: u64,
     owner: u64,
     state: SharedWindow,
     runtime: SharedRuntime,
     cx: &mut gpui::App,
 ) {
-    let chosen = show(asked.ask, cx);
+    let chosen = show(
+        PathDialog {
+            parent: Some(parent),
+            ..asked.dialog
+        },
+        cx,
+    );
     let event = asked.tag;
     cx.foreground_executor()
         .spawn(async move {
             let answer = match chosen.await {
-                // GPUI leaves out what has no path on this computer.
-                Ok(Some(paths)) if paths.is_empty() => {
-                    Answer::Failed("what was chosen has no path on this computer".to_string())
-                }
                 Ok(Some(paths)) => paths
                     .iter()
                     .map(|path| bytes_of(path))

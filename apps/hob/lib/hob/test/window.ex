@@ -368,8 +368,8 @@ defmodule Hob.Test.Window do
 
     unless answer?(answer, dialog) do
       raise ArgumentError,
-            "a dialog answers {:ok, paths}, :cancelled or {:error, text}, with one path unless it " <>
-              "has multiple: true; got #{inspect(answer)}"
+            "a dialog answers {:ok, paths}, :cancelled or {:error, text}, with full paths, and one " <>
+              "unless it has multiple: true; got #{inspect(answer)}"
     end
 
     perform!(window, {:answer, dialog, answer})
@@ -377,10 +377,12 @@ defmodule Hob.Test.Window do
   end
 
   defp answer?({:ok, [_ | more] = paths}, {_kind, _tag, options}),
-    do: Enum.all?(paths, &is_binary/1) and (more == [] or options.multiple)
+    do: Enum.all?(paths, &full_path?/1) and (more == [] or options.multiple)
 
   defp answer?({:error, reason}, _dialog), do: is_binary(reason)
   defp answer?(answer, _dialog), do: answer == :cancelled
+
+  defp full_path?(path), do: is_binary(path) and Path.type(path) == :absolute
 
   @doc false
   @spec quit(t(), :user | :system) :: :quit | :open

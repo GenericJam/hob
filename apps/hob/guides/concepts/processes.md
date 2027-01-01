@@ -136,6 +136,7 @@ where it was when it was last closed, on the displays there are. Opening a name 
 - **A dialog for files answers with a message.** `open_files(socket, :import)` shows it, and
   `{:open_files, :import, answer}` comes when the user is done: `{:ok, paths}`, `:cancelled` or
   `{:error, reason}`. The window goes on meanwhile. `open_folders/3` and `save_file/3` work the same.
+  `types: [{"Pictures", ["png", "jpg"]}]` offers only those, which checks nothing: look at what you got.
 - **`announce(socket, "3 files copied")` has screen readers say it,** for what a user who can't see the
   window would miss.
 - **`Hob.Windows.quit(MyApp.Windows)` asks every window,** through `handle_close/1`, and closes none

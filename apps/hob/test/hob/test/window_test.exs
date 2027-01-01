@@ -617,11 +617,18 @@ defmodule Hob.Test.WindowTest do
       window = Keys |> open_window!() |> send_view({:run, asks})
       paths = ["/a", <<"/", 255>>]
 
-      assert_raise ArgumentError, ~r/one path/, fn ->
+      assert_raise ArgumentError, ~r/and one unless/, fn ->
         answer_dialog(window, :one, {:ok, paths})
       end
 
-      assert_raise ArgumentError, ~r/one path/, fn -> answer_dialog(window, :one, {:ok, []}) end
+      assert_raise ArgumentError, ~r/and one unless/, fn ->
+        answer_dialog(window, :one, {:ok, []})
+      end
+
+      assert_raise ArgumentError, ~r/full path/, fn ->
+        answer_dialog(window, :one, {:ok, ["a"]})
+      end
+
       window |> answer_dialog({:many, 1}, {:ok, paths}) |> answer_dialog(:one, :cancelled)
       answers = [{:open_files, {:many, 1}, {:ok, paths}}, {:open_files, :one, :cancelled}]
       assert assigns(window).done == answers
@@ -631,7 +638,8 @@ defmodule Hob.Test.WindowTest do
     test "what screen readers were given" do
       says = &(&1 |> Socket.announce("Saved") |> Socket.announce("Full", :assertive))
       window = Keys |> open_window!() |> send_view({:run, says})
-      assert announced(window) == ["Saved", "Full"]
+      # What can't wait is said first.
+      assert announced(window) == ["Full", "Saved"]
     end
 
     test "every window is asked to quit" do

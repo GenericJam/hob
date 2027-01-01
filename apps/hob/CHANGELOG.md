@@ -8,6 +8,9 @@
   answer comes as `{:open_files, tag, answer}` with `{:ok, paths}`, `:cancelled` or `{:error, reason}`,
   and the window goes on meanwhile. `announce/3` has screen readers say a text. `Hob.Test` has
   `answer_dialog/3` and `announced/1` for them. (#65)
+- Those dialogs take `types: [{"Pictures", ["png", "jpg"]}]` and `start: folder`. (#114)
+- The key of a menu item of a `Hob.Window` no longer repeats while it is held, unless the item has
+  `repeat: true`. (#65)
 - `shortcuts/1`: a window's shortcuts described from its assigns. Each sends a click with its
   tag, and so does the shortcut of a menu item. (#62)
 - A window is told when the system goes dark, when it is minimized, maximized or fullscreen, and

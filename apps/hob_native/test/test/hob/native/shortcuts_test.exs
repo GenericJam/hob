@@ -20,6 +20,7 @@ defmodule Hob.Native.GPUI.ShortcutsTest do
       {"File",
        [
          item("Save", {:save, 1}, key: "primary-s"),
+         item("Next", :next, key: "primary-n", repeat: true),
          item("No key", :none),
          item("Print", :print, key: "primary-p", disabled: true),
          submenu("Export", [item("PDF", :pdf, key: "primary-e")]),
@@ -29,8 +30,9 @@ defmodule Hob.Native.GPUI.ShortcutsTest do
 
     assert payload(menus, [{"space", :mark, priority: :window}, {"left", :back, repeat: false}]) ==
              [
-               {{:save, 1}, "primary-s", false, true},
-               {:pdf, "primary-e", false, true},
+               {{:save, 1}, "primary-s", false, false},
+               {:next, "primary-n", false, true},
+               {:pdf, "primary-e", false, false},
                {:mark, "space", true, false},
                {:back, "left", false, false}
              ]

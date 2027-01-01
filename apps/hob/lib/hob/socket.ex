@@ -165,46 +165,61 @@ defmodule Hob.Socket do
 
   `answer` is `{:ok, paths}`, always a list, `:cancelled` or `{:error, reason}`, a text for the log. A
   path is a binary and needn't be UTF-8. The window goes on while the dialog is open, also for
-  minutes, and more than one can be open: the tag tells them apart. No answer comes if the window
-  closes or crashes first.
+  minutes, and more than one can be open: the tag tells them apart. While one with this tag is open,
+  another isn't shown. No answer comes if the window closes or crashes first. If something chosen has no
+  path on this computer, as a file on a server can, the answer is an error that says how many, and none
+  of the others comes.
 
-  Options: `:multiple`, whether more than one file can be chosen, `false` by default, and `:button`, the
-  text of the button that opens them.
+  Options:
+
+    * `:multiple` - whether more than one file can be chosen, `false` by default.
+    * `:types` - the types of file offered, as `[{"Pictures", ["png", "jpg"]}, {"PDF", ["pdf"]}]`. They
+      help the person, and check nothing: the system may let any file through, so look at what you got.
+      A Mac offers all types together and shows no labels.
+    * `:start` - the folder the dialog starts in. Else the system decides.
+    * `:button` - the text of the button that opens them.
+
+  The key for it is best a shortcut that doesn't repeat while it is held:
+  `{"primary-o", :open, repeat: false}`.
   """
   @spec open_files(t(), term(), keyword()) :: t()
   def open_files(%__MODULE__{} = socket, tag, opts \\ []),
-    do: ask_for_paths(socket, :open_files, tag, opts, [:multiple, :button])
+    do: ask_for_paths(socket, :open_files, tag, opts, [:multiple, :types, :start, :button])
 
-  @doc "As `open_files/3`, for folders. The answer is `{:open_folders, tag, answer}`."
+  @doc "As `open_files/3`, for folders, without `:types`. The answer is `{:open_folders, tag, answer}`."
   @spec open_folders(t(), term(), keyword()) :: t()
   def open_folders(%__MODULE__{} = socket, tag, opts \\ []),
-    do: ask_for_paths(socket, :open_folders, tag, opts, [:multiple, :button])
+    do: ask_for_paths(socket, :open_folders, tag, opts, [:multiple, :start, :button])
 
   @doc """
   Shows the system's dialog to choose where to save a file. The answer comes as
   `{:save_file, tag, answer}`, as for `open_files/3`, with one path in the list. The system has asked
   already whether to replace a file that is there. Nothing is written: that is for the app.
 
-  Options: `:directory`, where the dialog starts, the user's home by default, and `:name`, the name it
-  suggests.
+  Options: `:name`, the name it suggests, and `:types` and `:start` as for `open_files/3`. The first
+  ending is the one a name gets that is typed without one, where the system does that.
   """
   @spec save_file(t(), term(), keyword()) :: t()
   def save_file(%__MODULE__{} = socket, tag, opts \\ []),
-    do: ask_for_paths(socket, :save_file, tag, opts, [:directory, :name])
+    do: ask_for_paths(socket, :save_file, tag, opts, [:name, :types, :start])
 
   @doc """
   Has screen readers say `text`, for what happens without the focus moving there, as "3 files copied".
   They finish what they are saying first; with `:assertive` they are interrupted, for what can't wait.
-  Saying the same again is heard again.
+  Saying the same again is heard again. Of several from one callback all are said, the assertive ones
+  first.
+
+  It is said aloud, and programs that read the screen get it: never a password.
   """
   @spec announce(t(), String.t(), :polite | :assertive) :: t()
   def announce(%__MODULE__{} = socket, text, politeness \\ :polite)
       when politeness in [:polite, :assertive] do
-    unless is_binary(text) and String.valid?(text) and String.trim(text) != "" do
-      raise ArgumentError, "expected a text to announce, UTF-8 and not empty"
+    unless is_binary(text) and text != "" do
+      raise ArgumentError, "expected a text to announce that isn't empty"
     end
 
-    request(socket, {:announce, text, politeness})
+    # As a text on the screen: what can't be shown becomes a sign that can.
+    request(socket, {:announce, Hob.Element.to_payload(text), politeness})
   end
 
   @doc "Asks for the window with this name or ID, or `:self`, to be focused."
@@ -244,7 +259,7 @@ defmodule Hob.Socket do
 
   defp ask_for_paths(socket, kind, tag, opts, names) do
     :ok = Options.check_names!(opts, names)
-    defaults = %{multiple: false, button: nil, directory: nil, name: nil}
+    defaults = %{multiple: false, button: nil, start: nil, name: nil, types: []}
     options = Map.merge(defaults, Map.new(opts))
 
     # The values aren't quoted: they can come from the assigns.
@@ -257,15 +272,33 @@ defmodule Hob.Socket do
 
   defp path_option?(:multiple, value), do: is_boolean(value)
   defp path_option?(_name, nil), do: true
-  defp path_option?(:directory, value), do: is_binary(value) and value != "" and no_nul?(value)
+  defp path_option?(:start, value), do: is_binary(value) and value != "" and no_nul?(value)
 
-  defp path_option?(_name, value),
+  defp path_option?(:types, value),
+    do: is_list(value) and not List.improper?(value) and Enum.all?(value, &type_of_file?/1)
+
+  defp path_option?(_name, value), do: short_text?(value)
+
+  defp type_of_file?({label, [_ | _] = endings}),
+    do: short_text?(label) and not List.improper?(endings) and Enum.all?(endings, &ending?/1)
+
+  defp type_of_file?(_other), do: false
+
+  # Each system has signs of its own for a pattern.
+  defp ending?(ending), do: is_binary(ending) and ending =~ ~r/\A[A-Za-z0-9_+-]+\z/
+
+  defp short_text?(value),
     do: is_binary(value) and value != "" and String.valid?(value) and no_nul?(value)
 
   defp no_nul?(value), do: not String.contains?(value, <<0>>)
 
   defp expected(:multiple), do: "true or false"
-  defp expected(:directory), do: "a path"
+  defp expected(:start), do: "a path"
+
+  defp expected(:types) do
+    "a list of {label, endings}, as in [{\"Pictures\", [\"png\", \"jpg\"]}]; an ending has no dot in it"
+  end
+
   defp expected(_name), do: "UTF-8 text that isn't empty"
 
   defp valid_target!(target) do

@@ -54,6 +54,13 @@ defmodule Hob.Windows.FileDialogsE2ETest do
     end
   end
 
+  # What was asked for, and the window it belongs to.
+  ask = fn ->
+    asked = line.()
+    [with_parent, parent] = Regex.run(~r/ parent=(\\S*)/, asked)
+    {String.replace(asked, with_parent, ""), parent}
+  end
+
   answer = fn line -> Port.command(portal, line <> "\\n") end
   "ready" = line.()
   {:ok, windows} = Hob.Windows.start_link(native: Hob.Native.GPUI)
@@ -64,11 +71,11 @@ defmodule Hob.Windows.FileDialogsE2ETest do
     assert run!("""
            run = open.(windows, :main)
            run.(&Hob.Socket.open_files(&1, {:pictures, 1}, multiple: true, button: "Import"))
-           "ask 1 open accept_label=Import directory=false modal=true multiple=true" = line.()
+           {"ask 1 open accept_label=Import directory=false modal=true multiple=true", _} = ask.()
            run.(&Hob.Socket.open_folders(&1, :folder))
-           "ask 2 open directory=true modal=true multiple=false" = line.()
-           run.(&Hob.Socket.save_file(&1, "save", directory: "/srv", name: "é.txt"))
-           "ask 3 save current_folder=/srv current_name=é.txt modal=true" = line.()
+           {"ask 2 open directory=true modal=true multiple=false", _} = ask.()
+           run.(&Hob.Socket.save_file(&1, "save", start: "/srv", name: "é.txt"))
+           {"ask 3 save current_folder=/srv current_name=é.txt modal=true", _} = ask.()
 
            run.(fn socket ->
              send(self(), :goes_on)
@@ -84,6 +91,48 @@ defmodule Hob.Windows.FileDialogsE2ETest do
            answer.("1 0 file:///a/b.png file:///a/caf%E9.png")
            not_utf8 = <<"/a/caf", 0xE9, ".png">>
            {:main, {:open_files, {:pictures, 1}, {:ok, ["/a/b.png", ^not_utf8]}}} = next.()
+           """) =~ "all as expected"
+  end
+
+  @tag x11()
+  test "the types and the folder are passed on, and the dialog belongs to the window that asks" do
+    assert run!("""
+           a = open.(windows, :a)
+           b = open.(windows, :b)
+           Process.sleep(500)
+           types = [{"Pictures", ["png", "jpg"]}, {"PDF", ["pdf"]}]
+           # b has the focus.
+           a.(&Hob.Socket.open_files(&1, :one, types: types, start: "/srv"))
+
+           {"ask 1 open current_folder=/srv directory=false modal=true multiple=false " <>
+              "type=PDF:*.[pP][dD][fF] type=Pictures:*.[pP][nN][gG],*.[jJ][pP][gG]", "x11:" <> of_a} = ask.()
+
+           b.(&Hob.Socket.save_file(&1, :two, name: "a.pdf", types: [{"PDF", ["pdf"]}]))
+           {"ask 2 save current_name=a.pdf modal=true type=PDF:*.[pP][dD][fF]", "x11:" <> of_b} = ask.()
+           a.(&Hob.Socket.open_folders(&1, :three))
+           {_, "x11:" <> ^of_a} = ask.()
+           true = of_a != of_b
+           """) =~ "all as expected"
+  end
+
+  @tag x11()
+  test "an answer is all that was chosen, or says why not" do
+    assert run!("""
+           run = open.(windows, :main)
+           for tag <- [1, 2, 3, 4] do
+             run.(&Hob.Socket.open_files(&1, tag, multiple: true))
+             ask.()
+           end
+           answer.("1 0 file:///a smb://nas/b file:///c")
+           {:main, {:open_files, 1, {:error, text}}} = next.()
+           true = text =~ "1 of 3 chosen files have no path on this computer"
+           answer.("2 2")
+           {:main, {:open_files, 2, {:error, _ended_by_itself}}} = next.()
+           # The portal dies with two dialogs open.
+           answer.("die")
+           {:main, {:open_files, one, {:error, "the desktop's dialog has died"}}} = next.()
+           {:main, {:open_files, other, {:error, _}}} = next.()
+           [3, 4] = Enum.sort([one, other])
            """) =~ "all as expected"
   end
 

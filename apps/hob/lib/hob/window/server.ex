@@ -65,6 +65,8 @@ defmodule Hob.Window.Server do
     # The problems with the menus and shortcuts that were logged.
     problems: MapSet.new(),
     open?: false,
+    # The dialogs for files that are open, as `{kind, tag}`.
+    dialogs: MapSet.new(),
     # Who is told what the window handled (`Hob.Windows.observe/2`).
     observers: [],
     # The callback that runs was given what a person typed into a masked field.
@@ -458,7 +460,8 @@ defmodule Hob.Window.Server do
     state = %{
       state
       | send_due?: state.send_due? or Enum.any?(events, &edit?/1),
-        place: Place.note(state.place, events)
+        place: Place.note(state.place, events),
+        dialogs: Enum.reduce(events, state.dialogs, &answered/2)
     }
 
     inputs |> run([], state) |> finish(events, state)
@@ -483,6 +486,12 @@ defmodule Hob.Window.Server do
     send(state.coordinator, {:hob_quit_answer, state.window_id, self(), ref, answer})
     result
   end
+
+  defp answered({kind, tag, _answer}, dialogs)
+       when kind in [:open_files, :open_folders, :save_file],
+       do: MapSet.delete(dialogs, {kind, tag})
+
+  defp answered(_event, dialogs), do: dialogs
 
   # A window that is gone stops at once: what is still in its mailbox would run for nothing.
   defp shown(%{gone?: true} = state), do: {:stop, {:update_failed, :unknown_window}, state}
@@ -570,11 +579,17 @@ defmodule Hob.Window.Server do
     case newest_drawable(steps, state) do
       {{frame, read}, [{socket, _requests} | _older] = kept} ->
         state = %{state | socket: socket} |> Map.merge(read) |> warn_of_problems()
-        perform(requests(kept), send_frame(frame, state))
+        kept |> requests() |> urgent_first() |> perform(send_frame(frame, state))
 
       {nil, []} ->
         send_frame(state.frame, state)
     end
+  end
+
+  # Of the announcements the assertive ones, which don't wait for the others to be said.
+  defp urgent_first(requests) do
+    {said, others} = Enum.split_with(requests, &(elem(&1, 0) == :announce))
+    others ++ Enum.sort_by(said, &(elem(&1, 2) != :assertive))
   end
 
   defp drawable(steps, state) do
@@ -766,11 +781,25 @@ defmodule Hob.Window.Server do
         do: [closing | kept],
         else: [{newest_socket(kept, state), [{:close_window, :self}]} | kept]
 
-    steps |> requests() |> without_tasks() |> perform(%{state | socket: socket})
+    requests = requests(steps)
+
+    for {:ask_for_paths, kind, tag, _options} <- requests,
+        do: warn_of_dialog(kind, tag, "as it closed; nobody would hear the answer", state)
+
+    requests |> without_tasks() |> perform(%{state | socket: socket})
   end
 
   defp event?({kind, _event}), do: kind in [:message, :masked]
   defp event?(_other), do: false
+
+  defp warn_of_dialog(kind, tag, why, state) do
+    if state.dev_warnings do
+      Logger.warning(
+        "[hob] window #{inspect(state.module)} asked for #{kind} with the tag #{inspect(tag)} " <>
+          why
+      )
+    end
+  end
 
   # They would be stopped before they had done anything, and nothing is left to have the focus.
   defp without_tasks(requests) do
@@ -819,13 +848,23 @@ defmodule Hob.Window.Server do
   end
 
   defp perform_one({:ask_for_paths, kind, tag, options}, state) do
-    with {:error, reason} when reason != :unknown_window <-
-           state.native.ask_for_paths(state.window_id, kind, tag, options) do
-      # The window waits for an answer.
-      send(self(), {kind, tag, {:error, CrashReport.format(reason)}})
-    end
+    with false <- {kind, tag} in state.dialogs,
+         :ok <- state.native.ask_for_paths(state.window_id, kind, tag, options) do
+      %{state | dialogs: MapSet.put(state.dialogs, {kind, tag})}
+    else
+      # As with a key that is held down. hob can't close a dialog, so each would stay.
+      true ->
+        warn_of_dialog(kind, tag, "while one is open; no second one is shown", state)
+        state
 
-    state
+      {:error, :unknown_window} ->
+        state
+
+      {:error, reason} ->
+        # The window waits for an answer.
+        send(self(), {kind, tag, {:error, CrashReport.format(reason)}})
+        state
+    end
   end
 
   defp perform_one({:announce, text, politeness}, state) do

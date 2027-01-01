@@ -10,11 +10,9 @@ defmodule Hob.Native.GPUI.Paths do
       tag: Tag.encode(kind, tag),
       multiple: options.multiple,
       button: options.button,
-      directory: options.directory || home(),
-      name: options.name
+      start: options.start,
+      name: options.name,
+      types: options.types
     }
   end
-
-  # Only a dialog to save starts somewhere, and it has to.
-  defp home, do: System.user_home() || File.cwd!()
 end

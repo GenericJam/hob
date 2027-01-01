@@ -129,6 +129,10 @@ corners before it gets there, the same on every system:
   `Path::covers` is for tests.
 - Tested in the file (with a property over random paths, fills and strokes), in `hob_nif`'s
   `src/rounded_clip_tests.rs` and in `rounded_clip_test.exs` (E2E, pixels).
+- **`Platform::path_dialog`, `PathDialog`** (`src/platform.rs`, `src/app.rs`): one call for the
+  system's dialogs for files, with the window that asks, the types of file and the folder to start in,
+  which `prompt_for_paths` and `prompt_for_new_path` don't pass on. A platform without it shows its
+  own, without those.
 
 ## Dropped in the move from Zed `1662f5f` to 0.3.0
 
@@ -140,7 +144,3 @@ corners before it gets there, the same on every system:
 - Cutting triangles: paths are curves now.
 - The rewritten `Cargo.toml` and the copied licence: the published ones stand by themselves. Ours
   adds one `[[test]]`.
-- **`Platform::path_dialog`, `PathDialog`** (`src/platform.rs`, `src/app.rs`): one call for the
-  system's dialogs for files, with the window that asks, the types of file and the folder to start in,
-  which `prompt_for_paths` and `prompt_for_new_path` don't pass on. A platform without it shows its
-  own, without those.

@@ -348,7 +348,6 @@ defmodule Hob.Test.Native do
     %{window | queue: window.queue ++ events}
   end
 
-  # Of two with the same kind and tag the older one.
   defp give(window, id, {:answer, {kind, tag, _options} = dialog, answer}) do
     window = %{window | dialogs: List.delete(window.dialogs, dialog)}
     give(window, id, {:events, [{kind, tag, answer}]})

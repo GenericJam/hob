@@ -119,8 +119,8 @@ defmodule Hob.Native do
 
     * `{:open_files, tag, answer}`, `{:open_folders, tag, answer}` and `{:save_file, tag, answer}` - the
       answer to `c:ask_for_paths/4`: `{:ok, paths}`, `:cancelled` or `{:error, reason}`. Paths are
-      binaries and needn't be UTF-8. Every dialog gets one, unless the window closes first or another
-      process has it by then.
+      binaries and needn't be UTF-8. It is all that was chosen or an error, never a part without a word.
+      Every dialog gets one, unless the window closes first or another process has it by then.
 
   ### About the window
 
@@ -297,14 +297,16 @@ defmodule Hob.Native do
            {:ok, [binary()]} | :cancelled | {:error, reason :: String.t()}}
 
   @typedoc """
-  `multiple` and `button`, the text of the button, are for opening; `directory`, where the dialog
-  starts, and `name`, which it suggests, for saving. `nil` leaves it to the native side.
+  `multiple` and `button`, the text of the button, are for opening, and `name`, which the dialog
+  suggests, for saving. It starts in the folder `start`. `types` are the types of file it offers, each
+  a label and endings without the dot, and all files for `[]`. `nil` leaves it to the native side.
   """
   @type paths_options :: %{
           multiple: boolean(),
           button: String.t() | nil,
-          directory: binary() | nil,
-          name: String.t() | nil
+          start: binary() | nil,
+          name: String.t() | nil,
+          types: [{label :: String.t(), endings :: [String.t(), ...]}]
         }
 
   @type element_event ::

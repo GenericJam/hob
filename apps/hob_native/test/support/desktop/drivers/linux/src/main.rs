@@ -150,7 +150,8 @@ impl ScreenReaderOn {
 
 /// The dialogs for files of xdg-desktop-portal, without a dialog. Prints `ready`, and for each that is
 /// asked for `ask NUMBER METHOD KEY=VALUE...`, counted from 1. A line `NUMBER CODE URI...` on its input
-/// answers one: code 0 is chosen, 1 is cancelled. Ends with its input.
+/// answers one: code 0 is chosen, 1 is cancelled, 2 ended by itself. Ends with its input, or at once
+/// with the line `die`.
 fn file_portal() -> Result<(), Box<dyn Error>> {
     let asks = Arc::new(Mutex::new(Vec::new()));
     let portal = FilePortal { asks: asks.clone() };
@@ -161,6 +162,9 @@ fn file_portal() -> Result<(), Box<dyn Error>> {
     println!("ready");
     for line in io::stdin().lines() {
         let line = line?;
+        if line == "die" {
+            return Ok(());
+        }
         let mut words = line.split_whitespace();
         let number: usize = words.next().ok_or("no number")?.parse()?;
         let code: u32 = words.next().ok_or("no code")?.parse()?;
@@ -187,6 +191,7 @@ impl FilePortal {
     fn ask(
         &self,
         method: &str,
+        parent: &str,
         options: &HashMap<String, OwnedValue>,
         header: &zbus::message::Header<'_>,
     ) -> zbus::fdo::Result<OwnedObjectPath> {
@@ -200,7 +205,7 @@ impl FilePortal {
             "/org/freedesktop/portal/desktop/request/{}/{token}",
             sender.trim_start_matches(':').replace('.', "_")
         );
-        let mut told = Vec::new();
+        let mut told = vec![format!("parent={parent}")];
         for (key, value) in options {
             match &**value {
                 Value::Bool(value) => told.push(format!("{key}={value}")),
@@ -213,6 +218,11 @@ impl FilePortal {
                     let folder = String::from_utf8_lossy(&bytes);
                     told.push(format!("{key}={}", folder.trim_end_matches('\0')));
                 }
+                Value::Array(filters) if key == "filters" => {
+                    for filter in filters.iter() {
+                        told.push(format!("type={}", type_of_file(filter).unwrap_or_default()));
+                    }
+                }
                 _ => {}
             }
         }
@@ -224,26 +234,47 @@ impl FilePortal {
     }
 }
 
+/// `LABEL:PATTERN,PATTERN` of a type of file, `(sa(us))`.
+fn type_of_file(filter: &Value) -> Option<String> {
+    let Value::Structure(filter) = filter else {
+        return None;
+    };
+    let [Value::Str(label), Value::Array(patterns)] = filter.fields() else {
+        return None;
+    };
+    let patterns = patterns.iter().filter_map(|pattern| match pattern {
+        Value::Structure(pattern) => match pattern.fields() {
+            [Value::U32(0), Value::Str(glob)] => Some(glob.to_string()),
+            _ => None,
+        },
+        _ => None,
+    });
+    Some(format!(
+        "{label}:{}",
+        patterns.collect::<Vec<_>>().join(",")
+    ))
+}
+
 #[zbus::interface(name = "org.freedesktop.portal.FileChooser")]
 impl FilePortal {
     fn open_file(
         &self,
-        _parent: &str,
+        parent: &str,
         _title: &str,
         options: HashMap<String, OwnedValue>,
         #[zbus(header)] header: zbus::message::Header<'_>,
     ) -> zbus::fdo::Result<OwnedObjectPath> {
-        self.ask("open", &options, &header)
+        self.ask("open", parent, &options, &header)
     }
 
     fn save_file(
         &self,
-        _parent: &str,
+        parent: &str,
         _title: &str,
         options: HashMap<String, OwnedValue>,
         #[zbus(header)] header: zbus::message::Header<'_>,
     ) -> zbus::fdo::Result<OwnedObjectPath> {
-        self.ask("save", &options, &header)
+        self.ask("save", parent, &options, &header)
     }
 
     #[zbus(property)]

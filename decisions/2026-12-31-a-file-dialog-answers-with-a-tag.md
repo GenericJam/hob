@@ -22,8 +22,16 @@ dialog that was cancelled, for one the system couldn't show, and for a file whos
   question, and hears nothing.
 - **A path is a binary**, as for a drop (`2026-12-31-dropped-paths-are-binaries-without-a-count.md`). On
   Windows a name that is no valid text is an error, since as text it would name another file.
-- **`announce/3` has screen readers say a text**, polite unless told otherwise. It is the announcement
-  that `Hob.Runtime.announce/4` makes.
+- **An answer is all that was chosen or an error.** GPUI left out what has no path on this computer, so
+  whoever chose three files could get two and nobody was told.
+- **The dialog belongs to the window that asked**, not to the one that has the focus just then. On a Mac
+  it is a sheet on it.
+- **While a dialog of a kind and tag is open, another isn't shown.** A key that was held down for a second
+  opened fifteen, and hob can't close one.
+- **`types` are an aid and not a check**, because the system may let any file through.
+- **`announce/3` has screen readers say a text**, polite unless told otherwise, as
+  `Hob.Runtime.announce/4` does. Of several from one callback none is lost, and the assertive ones come
+  first.
 
 Turned down:
 
@@ -35,5 +43,6 @@ Turned down:
 
 - hob can't close a dialog. On Linux one stays open after its window has closed, and its answer goes to
   nobody.
-- On Linux a dialog that fails after it was shown reads as cancelled: GPUI doesn't tell them apart.
-- GPUI can't limit a dialog to some types of file, nor say where one to open starts.
+- GPUI is patched on each system (`Platform::path_dialog`). Its own two calls know neither the window,
+  nor types, nor a folder to start in, and on Linux they don't notice a portal that dies.
+- A Mac shows no labels for types, and offers all of them together.

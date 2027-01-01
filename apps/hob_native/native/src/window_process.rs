@@ -436,7 +436,7 @@ pub(crate) fn window_process_ask_for_paths_impl<'a>(
     window_id: u64,
     request: Term<'a>,
 ) -> NifResult<Term<'a>> {
-    let asked = request.decode::<crate::file_dialogs::Request>()?.asked()?;
+    let asked = request.decode::<crate::file_dialogs::Request>()?.asked();
     let window = own(env, window_id)?;
     window.command(WindowCommand::AskForPaths {
         runtime_id: window.runtime.id,
