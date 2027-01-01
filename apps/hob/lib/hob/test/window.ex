@@ -40,6 +40,8 @@ defmodule Hob.Test.Window do
   @doc false
   @spec start_windows!(keyword()) :: pid()
   def start_windows!(opts) do
+    # Else it would depend on Mix whether an app that quits ends the VM of the tests.
+    opts = Keyword.put_new(opts, :on_quit, fn -> :ok end)
     spec = Supervisor.child_spec({Windows, [native: Native] ++ opts}, id: {Windows, make_ref()})
     ExUnit.Callbacks.start_supervised!(spec)
   end
