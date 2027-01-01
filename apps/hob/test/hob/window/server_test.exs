@@ -143,6 +143,20 @@ defmodule Hob.Window.ServerTest do
       assert_receive {:hob_fake, :update, ^id, %{tree: %{info: %{modifiers: [:shift]}}}, 2}
     end
 
+    test "a new UI scale is answered with the tree, also one that nobody handles",
+         %{windows: windows} do
+      {id, pid} = open(windows, Minimal, %{label: "ready"})
+
+      log =
+        capture_log(fn ->
+          Fake.scale(id, 1.5)
+          assert_receive {:hob_fake, :update, ^id, %{tree: {:minimal, %{label: "ready"}}}, 1}
+        end)
+
+      refute log =~ "ui_scale"
+      assert Process.alive?(pid)
+    end
+
     test "an unchanged tree is not sent again", %{windows: windows} do
       {id, pid} = open(windows, Scripted, %{size: 1})
       Fake.click(id, & &1)

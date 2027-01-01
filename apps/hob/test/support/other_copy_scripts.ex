@@ -35,6 +35,15 @@ defmodule Hob.TestSupport.OtherCopy.Scripts do
     say(Storage.migrate(TestRepo, migrations_path: migrations))
   end
 
+  @doc "Goes back to the copy at the word go, as the older version of the app."
+  @spec restore(String.t()) :: :ok
+  def restore(migrations) do
+    {:error, problem} = Storage.migrate(TestRepo, migrations_path: migrations)
+    say(:ready)
+    wait()
+    say(Storage.solve(TestRepo, problem, :restore, migrations_path: migrations))
+  end
+
   @doc "Stays between the update and the start of the repo until it is killed."
   @spec migrate_and_wait(String.t()) :: :ok
   def migrate_and_wait(migrations) do
@@ -64,6 +73,33 @@ defmodule Hob.TestSupport.OtherCopy.Scripts do
         end)
 
       write_pairs(stop, written + 2)
+    end
+  end
+
+  @doc """
+  A program that isn't hob: it saves numbers in the table `notes` with one connection, each in a
+  transaction that takes a few milliseconds, until it can't. Then it says which are saved, and why it stopped.
+  """
+  @spec write_notes(String.t()) :: :ok
+  def write_notes(database) do
+    {:ok, db} = Exqlite.Sqlite3.open(database)
+    :ok = Exqlite.Sqlite3.set_busy_timeout(db, 10_000)
+    say(write_notes(db, 100))
+    :ok = Exqlite.Sqlite3.close(db)
+    say(:closed)
+  end
+
+  defp write_notes(db, number) do
+    if number == 110, do: say(:writing)
+
+    with :ok <-
+           Exqlite.Sqlite3.execute(db, "BEGIN IMMEDIATE; INSERT INTO notes VALUES (#{number})"),
+         :ok <- Process.sleep(5),
+         :ok <- Exqlite.Sqlite3.execute(db, "COMMIT") do
+      Process.sleep(5)
+      write_notes(db, number + 1)
+    else
+      {:error, reason} -> {:stopped, Enum.to_list(100..(number - 1)), reason}
     end
   end
 

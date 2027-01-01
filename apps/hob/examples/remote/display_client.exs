@@ -1,4 +1,4 @@
-# Run from the Hob repository with:
+# Run from the repository root with:
 #   HOB_APP_HOST=127.0.0.1 HOB_APP_PORT=5050 \
 #     RUST_FONTCONFIG_DLOPEN=1 mix run examples/remote/display_client.exs
 

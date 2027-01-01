@@ -336,6 +336,7 @@ defmodule Hob.Element do
   defp attr_value_to_payload(named) when is_tuple(named) and elem(named, 0) == :theme,
     do: named |> Hob.Theme.check!() |> Tuple.to_list()
 
+  defp attr_value_to_payload(%Hob.Picture{} = picture), do: Hob.Picture.to_payload(picture)
   defp attr_value_to_payload(%Hob.Raster{} = raster), do: Hob.Raster.to_payload(raster)
   defp attr_value_to_payload(%Hob.ResourceRef{} = ref), do: Hob.ResourceRef.to_payload(ref)
   defp attr_value_to_payload(%Hob.Text.Buffer{ref: ref}), do: ref

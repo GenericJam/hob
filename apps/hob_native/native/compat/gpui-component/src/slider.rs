@@ -378,7 +378,8 @@ impl RenderOnce for Slider {
             .flex_1()
             .items_center()
             .justify_center()
-            .when(axis.is_vertical(), |this| this.h(px(120.)))
+            // HOB PATCH: in rems, so that it grows with the window's.
+            .when(axis.is_vertical(), |this| this.h(crate::sizing::scaled(px(120.))))
             .when(axis.is_horizontal(), |this| this.w_full())
             .refine_style(&self.style)
             .bg(cx.theme().transparent)

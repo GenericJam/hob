@@ -97,6 +97,10 @@ defmodule Hob.Storage do
         do: Keyword.delete(config, :pool_size),
         else: config
 
+    # Exqlite can't do with it.
+    config =
+      if config[:busy_timeout] == nil, do: Keyword.delete(config, :busy_timeout), else: config
+
     Keyword.merge([database: database_path(app)] ++ default_options(), config)
   end
 
@@ -176,16 +180,21 @@ defmodule Hob.Storage do
   end
 
   defp replace_if_needed(place, problem, copy) do
-    if still?(problem, place) and (copy == nil or Files.whole(copy) == :ok),
-      do: Files.replace(place, copy),
-      else: :ok
+    with true <- still?(problem, place),
+         :ok <- if(copy, do: Files.whole(copy, place), else: :ok) do
+      Files.replace(place, copy)
+    else
+      false -> :ok
+      # What is wrong with the copy shows again, and with it what else can be done.
+      {:error, reason} -> if Files.busy?(reason), do: {:error, {:busy, reason, copy}}, else: :ok
+    end
   end
 
   defp still?(%Problem{kind: kind}, place) do
     case look(place) do
       {:error, {^kind, _detail}} -> true
       # Damage deep in the file shows only when all of it is read.
-      {:ok, _found} -> kind == :damaged and Files.whole(place.database) != :ok
+      {:ok, _found} -> kind == :damaged and Files.whole(place.database, place) != :ok
       {:error, _other} -> false
     end
   end
@@ -198,6 +207,12 @@ defmodule Hob.Storage do
             "#{inspect(repo)} is started already. Hob.Storage has to have the database to itself"
     end
 
+    unless repo.__adapter__() == Ecto.Adapters.SQLite3 do
+      raise ArgumentError,
+            "Hob.Storage is for Ecto.Adapters.SQLite3, and #{inspect(repo)} uses " <>
+              inspect(repo.__adapter__())
+    end
+
     config = repo.config()
     database = config[:database]
 
@@ -208,14 +223,12 @@ defmodule Hob.Storage do
     # The copy must never be mistaken for the database, nor the other way round.
     own = own_options("the copy")
 
-    if function_exported?(repo, :init, 2) do
-      {:ok, started_with} = repo.init(:supervisor, Keyword.merge(config, own))
+    options = started_with(repo, own)
 
-      if Keyword.take(started_with, Keyword.keys(own)) -- own != [] do
-        raise ArgumentError,
-              "#{inspect(repo)}.init/2 changes the options it is given. Have it return " <>
-                "{:ok, Hob.Storage.repo_config(__MODULE__, config)}"
-      end
+    if Keyword.take(options, Keyword.keys(own)) -- own != [] do
+      raise ArgumentError,
+            "#{inspect(repo)}.init/2 changes the options it is given. Have it return " <>
+              "{:ok, Hob.Storage.repo_config(__MODULE__, config)}"
     end
 
     migrations =
@@ -235,9 +248,22 @@ defmodule Hob.Storage do
       folder: folder,
       name: Path.basename(database, Path.extname(database)),
       backups: Path.join(folder, "backups"),
+      busy_timeout: Files.busy_timeout(options),
       table: Keyword.get(config, :migration_source, "schema_migrations"),
       files: Enum.sort(files)
     }
+  end
+
+  # The options Ecto gives the connections of a repo that is started with `own`.
+  defp started_with(repo, own) do
+    config = Keyword.merge(repo.config(), own)
+
+    if function_exported?(repo, :init, 2) do
+      {:ok, config} = repo.init(:supervisor, config)
+      config
+    else
+      config
+    end
   end
 
   defp newest_known(place),
@@ -304,9 +330,9 @@ defmodule Hob.Storage do
          do: {:error, {Files.why(reason, place, :unreadable), reason}}
   end
 
-  defp read_applied(%{database: database, table: table}) do
+  defp read_applied(%{database: database, table: table} = place) do
     case File.stat(database) do
-      {:ok, %{access: :read_write}} -> Files.open(database, &query_applied(&1, table))
+      {:ok, %{access: :read_write}} -> Files.open(database, place, &query_applied(&1, table))
       {:ok, _read_only} -> {:error, :eacces}
       {:error, :enoent} -> {:ok, nil}
       error -> error
@@ -381,7 +407,9 @@ defmodule Hob.Storage do
 
   defp run_here(%{repo: repo} = place, database, migrations, ending) do
     {:ok, _apps} = Application.ensure_all_started([:ecto_sql, :ecto_sqlite3])
-    {:ok, pid} = repo.start_link(own_options(database))
+    options = own_options(database)
+    with {:error, error} <- repo |> started_with(options) |> Files.connect(), do: raise(error)
+    {:ok, pid} = repo.start_link(options)
 
     try do
       # Ecto's migrator begins and commits a transaction for each migration, in a process of its
@@ -409,8 +437,27 @@ defmodule Hob.Storage do
   catch
     kind, value ->
       error = Exception.normalize(kind, value, __STACKTRACE__)
-      {:error, error, Exception.format(kind, error, __STACKTRACE__)}
+      detail = Exception.format(kind, error, __STACKTRACE__)
+      {:error, reason_behind(error, repo, database), detail}
   end
+
+  # Another program can have come between `Files.connect/1` and the repo. The pool doesn't say so, and
+  # the words of its error don't either, so the database is asked again.
+  defp reason_behind(error, repo, database) do
+    with true <- no_connection?(error),
+         {:error, reason} <- repo |> started_with(own_options(database)) |> Files.connect() do
+      reason
+    else
+      _something_else -> error
+    end
+  end
+
+  defp no_connection?(%{__struct__: DBConnection.ConnectionError}), do: true
+  # As `Sandbox.start_owner!/2` fails.
+  defp no_connection?(%MatchError{term: {:error, {error, _stacktrace}}}),
+    do: no_connection?(error)
+
+  defp no_connection?(_error), do: false
 
   defp own_options(database),
     do: [database: database, pool: Sandbox, pool_size: 1, foreign_keys: :off]
@@ -418,7 +465,7 @@ defmodule Hob.Storage do
   # A database that had such rows before can still be updated: they aren't this update's doing.
   defp check_references!(repo, place) do
     with {:ok, %{rows: [_ | _] = rows}} <- repo.query(@dangling_rows, [], log: false),
-         {:ok, before} <- Files.open(place.database, &tables_and_dangling_rows/1),
+         {:ok, before} <- Files.open(place.database, place, &tables_and_dangling_rows/1),
          [_ | _] = worse <- tables_with_more(rows, before) do
       raise Ecto.MigrationError,
             "after the migrations, rows in #{Enum.join(worse, ", ")} belong to rows that don't exist"

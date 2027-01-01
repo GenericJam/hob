@@ -10,14 +10,15 @@ defmodule Hob.Native.DesignOptionsE2ETest do
   alias Hob.TestSupport.Desktop.HeadlessProcess
 
   @moduletag :e2e
+  @moduletag :tmp_dir
   @moduletag timeout: 240_000
 
   @green [0x00, 0xAA, 0x00]
   @dark_green [0x00, 0x66, 0x00]
   @white [0xFF, 0xFF, 0xFF]
 
-  test "each option changes what it says" do
-    app = start!(env: [{"HOB_DESIGN_OPTIONS_E2E", "1"}])
+  test "each option changes what it says", %{tmp_dir: tmp} do
+    app = start!(tmp, env: [{"HOB_DESIGN_OPTIONS_E2E", "1"}])
     image = screenshot(app)
 
     # Four 1s, half an em each at 20 points: the last box ends 2 points short of its 4.
@@ -63,8 +64,10 @@ defmodule Hob.Native.DesignOptionsE2ETest do
     assert pixel(app, image, {panel["x"] + 3, panel["y"] + 3}) == backdrop
   end
 
-  test "scrollbar=\"always\" draws the app's thumb over the content and drives it" do
-    app = start!(env: [{"HOB_DESIGN_OPTIONS_E2E", "1"}])
+  test "scrollbar=\"always\" draws the app's thumb over the content and drives it", %{
+    tmp_dir: tmp
+  } do
+    app = start!(tmp, env: [{"HOB_DESIGN_OPTIONS_E2E", "1"}])
 
     # It takes no room; the default one of a `<scroll>` keeps its gutter.
     assert element(app, "over-content")["width"] == 300
@@ -101,8 +104,10 @@ defmodule Hob.Native.DesignOptionsE2ETest do
     assert pixel(app, screenshot(app), {x + 3, y + 8}) == @green
   end
 
-  test "what lies under the scrollbar isn't hovered, takes the wheel, and takes drops" do
-    app = start!(env: [{"HOB_DESIGN_OPTIONS_E2E", "1"}])
+  test "what lies under the scrollbar isn't hovered, takes the wheel, and takes drops", %{
+    tmp_dir: tmp
+  } do
+    app = start!(tmp, env: [{"HOB_DESIGN_OPTIONS_E2E", "1"}])
     view = element(app, "over")
     strip = [16 + 300 - 7, view["y"] + 60]
     middle = {100, view["y"] + 60}
@@ -125,8 +130,10 @@ defmodule Hob.Native.DesignOptionsE2ETest do
     request!(app.wire, "expect", %{"assigns" => ["dropped"], "equals" => 1})
   end
 
-  test "a scroll shown while its panel is hovered stays with the pointer on its scrollbar" do
-    app = start!(env: [{"HOB_DESIGN_OPTIONS_E2E", "1"}])
+  test "a scroll shown while its panel is hovered stays with the pointer on its scrollbar", %{
+    tmp_dir: tmp
+  } do
+    app = start!(tmp, env: [{"HOB_DESIGN_OPTIONS_E2E", "1"}])
     panel = element(app, "panel")
     inside = {panel["x"] + 40, panel["y"] + 45}
     thumb = {panel["x"] + 200 - 7, panel["y"] + 12}
@@ -150,8 +157,8 @@ defmodule Hob.Native.DesignOptionsE2ETest do
     assert pixel(app, screenshot(app), inside) == gray
   end
 
-  test "options taken away while the window is open leave nothing behind" do
-    app = start!(env: [{"HOB_DESIGN_OPTIONS_E2E", "1"}])
+  test "options taken away while the window is open leave nothing behind", %{tmp_dir: tmp} do
+    app = start!(tmp, env: [{"HOB_DESIGN_OPTIONS_E2E", "1"}])
     before = screenshot(app)
 
     # A theme without colours of the app's own, the options still on.
@@ -197,8 +204,10 @@ defmodule Hob.Native.DesignOptionsE2ETest do
     assert [_x, _y, 6.0, _height] = element(app, "table")["scroll"]["thumb"]
   end
 
-  test "a dialog with its own padding keeps it around content taller than the window" do
-    app = start!(env: [{"HOB_DESIGN_OPTIONS_E2E", "1"}])
+  test "a dialog with its own padding keeps it around content taller than the window", %{
+    tmp_dir: tmp
+  } do
+    app = start!(tmp, env: [{"HOB_DESIGN_OPTIONS_E2E", "1"}])
     request!(app.wire, "click", %{"target" => "ask-tall"})
     request!(app.wire, "expect", %{"target" => "question", "visible" => true})
     request!(app.wire, "settle")
@@ -230,8 +239,8 @@ defmodule Hob.Native.DesignOptionsE2ETest do
     assert_in_delta answer["y"] + answer["height"], panel["y"] + panel["height"] - 20, 0.5
   end
 
-  test "without the options everything is as it was" do
-    app = start!([])
+  test "without the options everything is as it was", %{tmp_dir: tmp} do
+    app = start!(tmp, [])
     image = screenshot(app)
 
     for id <- ["digits", "rich", "field", "primitive", "reset"],
@@ -264,10 +273,8 @@ defmodule Hob.Native.DesignOptionsE2ETest do
     refute below(app, image, "question") == pixel(app, image, {4, 590})
   end
 
-  defp start!(opts) do
+  defp start!(tmp, opts) do
     id = System.unique_integer([:positive])
-    tmp = Path.join(System.tmp_dir!(), "hob-design-options-e2e-#{id}")
-    on_exit(fn -> File.rm_rf(tmp) end)
 
     wire =
       HeadlessProcess.start!(

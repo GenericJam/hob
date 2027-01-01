@@ -79,7 +79,9 @@ defmodule Hob.WindowsTest do
 
       assert_receive {:hob_window, ^a, _, {:step, %{events: ^events, tree: %{count: 3}} = step}}
       assert step.assigns == %{count: 3}
-      assert step.menus == []
+      # A Mac always has the app's own menu.
+      own = if match?({:unix, :darwin}, :os.type()), do: ["App"], else: []
+      assert Enum.map(step.menus, & &1.label) == own
 
       send(pid, {:run, &Socket.assign(&1, :count, 4)})
       assert_receive {:hob_window, ^a, _, {:step, %{events: [], assigns: %{count: 4}}}}
@@ -361,6 +363,32 @@ defmodule Hob.WindowsTest do
       windows = start_supervised!({Windows, native: Fake})
       {:ok, new, _pid} = Windows.open(windows, :a, Scripted)
       assert new != old
+    end
+  end
+
+  describe "the UI scale" do
+    test "is the system's text size, or the app's own number", %{windows: windows} do
+      assert_received {:hob_fake, :ui_scale, :system}
+      assert :ok = Windows.set_ui_scale(windows, 2)
+      assert_received {:hob_fake, :ui_scale, 2.0}
+      assert :ok = Windows.set_ui_scale(windows, :system)
+      assert_received {:hob_fake, :ui_scale, :system}
+
+      for wrong <- [0, -1, 1.0e-50, 0.2, 8.1, 150, "1", nil] do
+        assert_raise ArgumentError, ~r/from 0.25 to 8, .* 150 times/, fn ->
+          Windows.set_ui_scale(windows, wrong)
+        end
+      end
+    end
+
+    test "can be given as the coordinator starts" do
+      stop_supervised!(Windows)
+      start_supervised!({Windows, native: Fake, ui_scale: 1.25})
+      assert_received {:hob_fake, :ui_scale, 1.25}
+
+      assert_raise ArgumentError, ~r/UI scale/, fn ->
+        Windows.start_link(native: Fake, ui_scale: 0)
+      end
     end
   end
 

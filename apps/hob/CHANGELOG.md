@@ -17,8 +17,8 @@
 - `shortcuts/1`: a window's shortcuts described from its assigns. Each sends a click with its
   tag, and so does the shortcut of a menu item. (#62)
 - A window is told when the system goes dark, when it is minimized, maximized or fullscreen, and
-  where it is. Opened with `remember: :main` it comes back where it was; the name can be any
-  term a window's name can be. (#17, #62)
+  where it is. Opened with `remember: :main` it comes back where it was, and as large as it was at
+  any UI scale; the name can be any term a window's name can be. (#17, #62)
 - A focused text field keeps all its editing keys, word movement too, whatever shortcut or command
   has them. On a dark Linux desktop the first window is dark from the start.
 - `Hob.Socket.focus/2` gives an element the focus by its `id`. In development the log names an `id`
@@ -30,6 +30,11 @@
   `in_dialog: true` keeps one. (#65)
 - `Hob.Test` has `press_shortcut/2`, `focused/1` and `quit_app/2` for a `Hob.Window`, and `Hob.Inspector.menus/2` and
   `menu/3` take its menus. (#65)
+- `Hob.Picture`: a picture as a value, for `img` in a `Hob.Window`. Any process makes one, any window
+  shows it, and it is freed when nobody holds or shows it. (#64)
+- The windows of `Hob.Windows` are drawn at the text size the user has set for all apps, and follow it.
+  `Hob.Windows.set_ui_scale/2` and the option `:ui_scale` give an app a setting of its own. (#64)
+- `Hob.Stream.open/2`: a stream for the windows of `Hob.Windows`. (#64)
 - The windows of `Hob.Window` are on the screen: `Hob.Native.GPUI` in `hob_native` shows them. A window
   stays on the screen while its process is restarted. What it can't do yet is refused by name. (#12)
 - `on_click={tag}` and `on_change={tag}` in `~HOB`, with any term as the tag.
@@ -53,8 +58,25 @@
 
 ### Changed
 
+- An image whose pixels take more than 256 MiB is refused before memory is taken for it, with
+  `{:error, :too_large}`. `Hob.Image` said `:invalid_image` for some of these and made others.
+  `Hob.Raster.new/4` raises for one, and `Hob.Stream.push/3` refuses such a frame. (#64)
+- A name that a control of `Hob.UI` or `Hob.UI.Overlay` doesn't have is a compile error at its line, as it is
+  for a lowercase tag: `a <UI.button> has no on_clck; did you mean on_click?`. So are an unknown slot, and a
+  control without an attribute, event, slot or content it can't be without. They raised when the window was
+  drawn. So did these, which are compile errors too: text beside the slots of a dialog, or inside a control
+  that shows none, two `<:content>`, and `on_change` with `phx-change` or `label=` with text if both values
+  stand in the template. Other values are still checked when the window is drawn. (#83)
+
+  **What an app may notice:** some names did nothing, and nobody heard of it. They are compile errors now:
+  `children=` on a control (put `{@children}` between the tags), `text=` on a tooltip, and on a slot any name
+  but `id`, `class`, `style`, and `value`, `disabled` and `checked` of a menu's `<:item>`.
+- A package with controls of its own gets the same: `Hob.Template.Control`. (#83)
 - The README and the guide "Your first application" begin with a `Hob.Window`. `Hob.Application` and
   `Hob.View` are described after it. (#83)
+- The guides about templates, forms, collections, files and text show a `Hob.Window`. What is different in a
+  `Hob.View` stands at the end of each. The learning examples are windows too, and those with a `Hob.View` are
+  in `examples/with_views`. (#83)
 - `on_click` and `on_change` on an element of a `Hob.View` raise when it is rendered. They are for
   a `Hob.Window`; a view got an event it couldn't read, or none.
 - A control given without an event it needs, or with one it doesn't have, raises
@@ -131,6 +153,33 @@
 
 - On a Mac a disabled menu item is grey and can't be chosen, also in the menus of a `Hob.Runtime`. It looked
   like any other. (#65)
+- At a UI scale other than 1 the controls of `Hob.UI` take as much room as they are drawn with. Fields,
+  selects, comboboxes and sliders kept the height of scale 1, so they overlapped and a click could land in
+  the next one. The default padding of a `<button>`, a dialog and a field, the font of a code viewer, a
+  sidebar's default width and others grow too, also under `Hob.Runtime`. (#64, #108)
+- `Hob.Picture.decode/2` with `:fit` and `Hob.Image.decode_thumbnail/3` give clear pictures no dark edges.
+  (#64)
+- What appears under a resting pointer, as a button in the place of the one that was clicked, loses its
+  `hover:` look when the pointer leaves. It kept it until something else drew the window. (#111)
+- `disabled` on a `UI.virtual_list`, `UI.data_table`, `UI.tree` or `UI.code_viewer` stops the mouse too: no row is
+  chosen, opened or folded and no column sorted. It stopped the keys only. Such a list is drawn faint and
+  says to screen readers that it is disabled, and so does a disabled row. It still scrolls, now with the
+  keys too, and a control in a row works, unless it is disabled itself. (#96)
+- The inspector shows a button or another control that stands directly in a list, table or tree row, an
+  accordion item, a drop target, an edge fade, a frost or a status item, and finds it by its id.
+  Screen readers always had it. (#97)
+- `Hob.Storage` says `:busy` when another program has the database locked and it isn't in WAL mode yet.
+  It said that the update didn't work with the person's data. If the connection fails for another
+  reason, that is in the problem's `:detail`. (#90)
+- The text for `:busy` says that another program can have the file open too, and which file. Its title was
+  "The app is running a second time" and is "Your data is in use". (#90)
+- `Hob.Storage` waits for a database others use as long as the repo's `:busy_timeout` says. It waited 5
+  seconds whatever that was. (#90)
+- If another program has the copy locked that `:restore` would use, `Hob.Storage` still offers it and says
+  `:busy`. It offered to start empty instead. (#90)
+- `Hob.Storage.solve/4` replaces no database another program is writing to. That program lost what it was
+  writing if the file wasn't in WAL mode. (#90)
+- `Hob.Storage` refuses a repo that isn't for SQLite, and a `:busy_timeout` that is no number, by name. (#90)
 - `Hob.Windows` starts in a script that can load Mix and doesn't run it. (#83)
 - In production, neither the reason why the native side couldn't be followed nor the file in a stacktrace
   an app made up can bring data into a log. (#83)

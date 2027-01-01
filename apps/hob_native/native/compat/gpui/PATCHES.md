@@ -49,6 +49,11 @@ styles gets the hitbox its press is tested against, and a hidden element follows
 press, so `invisible group-active:visible` shows it (its listeners moved into
 `paint_active_listeners`). Tested in `src/hob_patch_tests.rs` and `state_styles_test.exs`.
 
+**Hover under a resting pointer** (`src/elements/div.rs`). An element remembers the hover it is
+painted with; upstream remembers only what a move of the pointer changed. One that appears under
+a pointer that rests is painted hovered, and upstream's stays so after the pointer left, until
+something else draws the window. Tested in `resting_pointer_test.exs` (E2E).
+
 **`HitboxBehavior::Cover`** (`src/window.rs`, `src/window/native_view.rs`), with
 `Window::insert_hitbox_mark`: takes the pointer, not the wheel, from the hitboxes between two
 marks only, and lets drags through. `BlockMouse` and `BlockMouseExceptScroll` take it from the
@@ -74,6 +79,11 @@ platform-facing methods go through the async context, which an update has leased
 makes the app and its windows report light or dark and runs the appearance observers, as a
 change of the system's setting does. `App::set_window_appearance` isn't that: it sets the
 window chrome, on macOS only. Tested in `src/hob_patch_tests.rs` and `environment_test.exs`.
+
+**`ListState::visible_range`** (`src/elements/list.rs`). The items in the view as last laid out. 0.3.0 tells
+them only in a scroll event, as they were before the scroll, and gives no place for the items of a list
+that hangs at its end (`ListAlignment::Bottom`). Used by and tested in `hob_nif`'s
+`virtual_collection.rs`.
 
 **`ExternalPaths::too_large`** (`src/interactive.rs`). Stands for files whose list was longer than the
 platform takes, so that a drop target can say so. It is one path with a zero in it, which no real one has:

@@ -88,6 +88,16 @@ defmodule Hob.Windows.MenusE2ETest do
 
   defp clicked, do: for({:click, tag, %{modifiers: []}} <- heard(), do: tag)
 
+  # These and no others, in this order. A slow machine has time for each.
+  defp assert_clicked(tags) do
+    for tag <- tags do
+      assert_receive {:heard, {:click, heard, %{modifiers: []}}}, 10_000
+      assert heard == tag
+    end
+
+    assert clicked() == []
+  end
+
   @tag x11()
   test "a letter opens a menu, and a letter chooses in it, with any tag", %{windows: windows} do
     tag = {:open, <<255, 0, "caf", 233>>, 1.5}
@@ -97,12 +107,12 @@ defmodule Hob.Windows.MenusE2ETest do
     open_editor(windows, [{"File", items}, {"View", [item("Zoom in", :zoom_in)]}])
 
     press(~w(alt+f o))
-    assert clicked() == [tag]
+    assert_clicked([tag])
     press(~w(alt+f m d))
-    assert clicked() == [:deep]
+    assert_clicked([:deep])
     # Alt alone gives the bar the keyboard. The right arrow goes to the next menu.
     press(~w(alt Right Down Return))
-    assert clicked() == [:zoom_in]
+    assert_clicked([:zoom_in])
     # What is disabled can't be chosen, and Escape leaves the menus.
     press(~w(alt+f n Escape alt+f m o Escape Escape Escape))
     assert clicked() == []
@@ -122,7 +132,7 @@ defmodule Hob.Windows.MenusE2ETest do
       press(~w(o))
       assert clicked() == []
       press(~w(Escape Escape alt+f p))
-      assert clicked() == [:print]
+      assert_clicked([:print])
     end
   end
 
@@ -137,19 +147,35 @@ defmodule Hob.Windows.MenusE2ETest do
     keys = ~w(ctrl+s F5 Delete r y ctrl+w)
 
     press(keys)
-    assert clicked() == [:save, :yes, :trash, :r, :y]
+    assert_clicked([:save, :yes, :trash, :r, :y])
     assert_received :asked_to_close
 
     set(windows, editor, %{asking: true})
     press(keys)
-    assert clicked() == [:yes, :y]
+    assert_clicked([:yes, :y])
     assert_received :asked_to_close
 
     press(~w(Escape))
     assert_receive {:heard, {:change, :asking, false}}, 5_000
     set(windows, editor, %{asking: false})
     press(~w(ctrl+s Delete))
-    assert clicked() == [:save, :trash]
+    assert_clicked([:save, :trash])
+  end
+
+  @tag x11()
+  test "the bar and its menus grow with the UI scale", %{windows: windows} do
+    menus = [{"File", [item("Open", :open), submenu("More", [item("Deep", :deep)])]}]
+    :ok = Windows.set_ui_scale(windows, 1)
+    {id, _pid} = editor = open_editor(windows, menus)
+    bar = element(id, "all").y
+
+    for scale <- [1.5, 2] do
+      :ok = Windows.set_ui_scale(windows, scale)
+      set(windows, editor, %{})
+      assert eventually(fn -> abs(element(id, "all").y - bar * scale) <= 2 end)
+      press(~w(alt+f m d))
+      assert_clicked([:deep])
+    end
   end
 
   @tag x11()
@@ -161,7 +187,7 @@ defmodule Hob.Windows.MenusE2ETest do
 
     set(windows, editor, %{menus: file.(["One", "Two"])})
     press(~w(alt+f t))
-    assert clicked() == ["Two"]
+    assert_clicked(["Two"])
 
     set(windows, editor, %{menus: []})
     assert eventually(fn -> element(id, "all").y == 0.0 end)
@@ -188,7 +214,7 @@ defmodule Hob.Windows.MenusE2ETest do
   } do
     editor = open_editor(windows, [:edit], %{text: "words"})
     press(~w(alt+e t ctrl+c))
-    assert clicked() == [:cut, :copy]
+    assert_clicked([:cut, :copy])
 
     set(windows, editor, %{focus: 1})
     press(~w(alt+e a alt+e t))

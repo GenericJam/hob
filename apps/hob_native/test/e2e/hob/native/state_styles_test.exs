@@ -11,6 +11,7 @@ defmodule Hob.Native.StateStylesE2ETest do
   alias Hob.TestSupport.Desktop.HeadlessProcess
 
   @moduletag :e2e
+  @moduletag :tmp_dir
   @moduletag timeout: 240_000
 
   @white {255, 255, 255}
@@ -22,10 +23,8 @@ defmodule Hob.Native.StateStylesE2ETest do
   @ring {0x25, 0x63, 0xEB}
   @field_focus {0xFE, 0xF3, 0xC7}
 
-  setup do
+  setup %{tmp_dir: tmp} do
     id = System.unique_integer([:positive])
-    tmp = Path.join(System.tmp_dir!(), "hob-state-styles-e2e-#{id}")
-    on_exit(fn -> File.rm_rf(tmp) end)
     wire = HeadlessProcess.start!("Hob State Styles E2E #{id}", tmp, app: "state_styles_app.exs")
     request!(wire, "settle")
     [%{"scale" => scale}] = request!(wire, "windows")

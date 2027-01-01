@@ -13,6 +13,11 @@ defmodule Hob.WindowPlacement do
     * The placement carries the whole display it was on, not only its ID. When a display is
       moved to another side of the main one, all coordinates on it change, and only the old
       rectangle tells where on the display the window was.
+    * All of it is in points of the screen, also the size, whatever the UI scale is
+      (`Hob.Windows.set_ui_scale/2`). So a window comes back as large as it was, though its contents may be
+      larger now. Give it as a place: `open(windows, :main, MyApp.Main, %{}, place: placement)`. With
+      `size: {placement.width, placement.height}` it would be multiplied by the scale, as every `size`.
+      If a window's `min_size` has become larger than the place, it wins, and the display wins over both.
     * A display's rectangle is the part windows can use, without menu bar and taskbar. A title
       bar under the menu bar can't be reached.
     * For a maximised window the rectangle is the one it returns to, not the whole screen.
@@ -43,7 +48,7 @@ defmodule Hob.WindowPlacement do
           optional(atom()) => term()
         }
 
-  @typedoc "`x` and `y` are in the coordinates all displays share."
+  @typedoc "In points of the screen. `x` and `y` are in the coordinates all displays share."
   @type t :: %__MODULE__{
           x: number(),
           y: number(),

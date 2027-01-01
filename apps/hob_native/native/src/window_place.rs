@@ -5,6 +5,11 @@
 //! displays share, and the size of its content. The corner is the frame's because that is what the
 //! window systems place: with the content's corner a window would move down by its title bar each
 //! time it is opened.
+//!
+//! Three factors meet here: the display's scale makes pixels of points, and only the platform knows it;
+//! the UI scale makes points of a template's lengths, `size` and `min_size` of the options among them; a
+//! place has neither in it, it is in points already, so that it stays what it was whatever the two are
+//! when the window opens again.
 
 use crate::window_state::{apply, WindowOp};
 use crate::{atoms, gpui};
@@ -92,7 +97,6 @@ pub(crate) fn place(
     window: &gpui::Window,
     cx: &gpui::App,
     state: &crate::window_state::WindowState,
-    ui_scale: f32,
     before: Option<&Place>,
 ) -> Place {
     if let (true, Some(before)) = (
@@ -118,9 +122,8 @@ pub(crate) fn place(
     Place {
         x: f64::from(x),
         y: f64::from(y),
-        // What a window is opened with is multiplied by the scale.
-        width: f64::from(f32::from(content.width) / ui_scale),
-        height: f64::from(f32::from(content.height) / ui_scale),
+        width: f64::from(f32::from(content.width)),
+        height: f64::from(f32::from(content.height)),
         maximized: state.maximized,
         display,
     }
@@ -132,10 +135,9 @@ pub(crate) fn opening(
     window: &gpui::Window,
     cx: &gpui::App,
     state: &crate::window_state::WindowState,
-    ui_scale: f32,
     at: &OpensAt,
 ) -> Place {
-    let now = place(window, cx, state, ui_scale, None);
+    let now = place(window, cx, state, None);
     let display = displays(cx)
         .into_iter()
         .find(|display| Some(&display.id) == at.display.as_ref())

@@ -13,7 +13,7 @@ defmodule Hob.Native.OSA11yMacOSE2ETest do
   @moduletag timeout: 240_000
   @moduletag skip: not match?({:unix, :darwin}, :os.type()) && "NSAccessibility: macOS only"
 
-  @example "apps/hob/examples/getting_started/04_controlled_form.exs"
+  @example "apps/hob/examples/with_views/controlled_form.exs"
 
   for headless <- [false, true] do
     @tag headless: headless

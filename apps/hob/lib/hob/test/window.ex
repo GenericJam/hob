@@ -40,6 +40,8 @@ defmodule Hob.Test.Window do
   @doc false
   @spec start_windows!(keyword()) :: pid()
   def start_windows!(opts) do
+    # Else it would depend on Mix whether an app that quits ends the VM of the tests.
+    opts = Keyword.put_new(opts, :on_quit, fn -> :ok end)
     spec = Supervisor.child_spec({Windows, [native: Native] ++ opts}, id: {Windows, make_ref()})
     ExUnit.Callbacks.start_supervised!(spec)
   end
@@ -292,7 +294,10 @@ defmodule Hob.Test.Window do
   defp checked(%{shut: shut}, kind, _value) when shut != nil and kind not in [:blur, :drag_end],
     do: {:error, "can't be reached: #{shut(shut)}"}
 
-  defp checked(%{disabled?: true}, _kind, _value), do: {:error, "is disabled"}
+  # A disabled list can be scrolled, and what has a place is told of it.
+  defp checked(%{disabled?: true}, kind, _value)
+       when kind not in [:blur, :drag_end, :range, :bounds, :scroll],
+       do: {:error, "is disabled"}
 
   defp checked(%{element: element}, kind, value) do
     with :ok <- opened(element, kind),

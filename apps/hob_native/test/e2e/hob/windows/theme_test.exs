@@ -4,6 +4,7 @@ defmodule Hob.Windows.ThemeE2ETest do
 
   alias Hob.Native.Backend
   alias Hob.Native.GPUI
+  alias Hob.TestSupport.Desktop.Linux
   alias Hob.Windows
 
   defmodule Page do
@@ -48,6 +49,39 @@ defmodule Hob.Windows.ThemeE2ETest do
         <scroll id="list" class="w-full h-24" scrollbar="always">
           <div :for={n <- 1..40} id={"row-#{n}"} class="h-6"><text>Row</text></div>
         </scroll>
+      </div>
+      """
+    end
+  end
+
+  defmodule Surfaces do
+    @moduledoc false
+    use Hob.Window
+
+    import Hob.Menu, only: [item: 3, submenu: 2]
+
+    @impl Hob.Window
+    def menus(_assigns) do
+      [
+        {"File",
+         [
+           item("Open", :open, key: "primary-o"),
+           item("Off", :off, disabled: true),
+           submenu("More", [item("Deep", :deep, [])])
+         ]}
+      ]
+    end
+
+    @impl Hob.Window
+    def render(assigns) do
+      ~HOB"""
+      <div id="page" class="flex flex-col w-full h-full">
+        <img raster={Hob.ResourceRef.new("nobody", :raster)} class="w-20 h-10" />
+        <Hob.UI.virtual_list id="off" label="Off" disabled={true} class="h-20 w-full">
+          <Hob.UI.virtual_list_item :for={n <- 1..3} id={"row-#{n}"}>
+            <text>Row {n}</text>
+          </Hob.UI.virtual_list_item>
+        </Hob.UI.virtual_list>
       </div>
       """
     end
@@ -117,6 +151,22 @@ defmodule Hob.Windows.ThemeE2ETest do
       assert round(common(id, "list", :all)) == paper
       assert Enum.any?(lights(id, "list", :right), &(abs(&1 - paper) > 0.1))
     end
+  end
+
+  @tag x11()
+  test "the menu bar, an open menu, a disabled list and a stream without a frame keep nothing of the light",
+       %{windows: windows} do
+    :ok = Windows.set_appearance(windows, :light)
+    light = with_menu(windows, :turned)
+    :ok = Windows.set_appearance(windows, :dark)
+    {:ok, _ok} = Backend.clock(await_drawn(light.id), "finish", 0, "hide")
+    turned = pixels(light.id)
+    assert turned != light.pixels
+    :ok = Windows.close(windows, :turned)
+
+    assert with_menu(windows, :opened).pixels == turned
+    # Not a light pixel but those of letters and lines.
+    assert Enum.count(turned, &(&1 > 0.5)) < length(turned) / 50
   end
 
   test "a fixed app stays as it is when the system changes, and nobody is told", %{
@@ -194,6 +244,26 @@ defmodule Hob.Windows.ThemeE2ETest do
     assert %{colors: %{background: "primary/50 #fafafa80"}} = inspected(windows, "half")
     lit = inspected(windows, "lit")
     assert %{"hover" => %{background: "destructive #f87171"}} = lit.states
+  end
+
+  # A window whose first menu is open.
+  defp with_menu(windows, name) do
+    {:ok, id, _pid} = open(windows, name, Surfaces, %{})
+    runtime = await_drawn(id)
+    :ok = Windows.focus(windows, name)
+    assert eventually(fn -> focused(windows) == [name] end)
+    closed = pixels(id)
+    Linux.press_fast!(["alt+f"], 100)
+    {:ok, _ok} = Backend.clock(runtime, "finish", 0, "hide")
+    assert eventually(fn -> pixels(id) != closed end)
+    Process.sleep(300)
+    %{id: id, pixels: pixels(id)}
+  end
+
+  defp pixels(id) do
+    {:ok, %{png: png}} = Backend.capture_window(await_drawn(id), id, [0.0, 0.0, 400.0, 300.0])
+    {:ok, _width, _height, pixels} = Backend.decode_image(png)
+    for <<red, green, blue, _alpha <- pixels>>, do: (red + green + blue) / 765
   end
 
   # How light each pixel of an element is, from 0 to 1: of `:all`, or its `:right` edge.

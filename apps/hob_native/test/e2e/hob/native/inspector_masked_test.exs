@@ -92,8 +92,10 @@ defmodule Hob.Native.InspectorMaskedE2ETest do
     end
   end
 
+  @tag :tmp_dir
   test "masked inputs keep secrets out of inspector reads, actions, events, traces and flows", %{
-    desktop: desktop
+    desktop: desktop,
+    tmp_dir: trace_dir
   } do
     runtime = start_runtime!(desktop, app: LoginApp, args: [test: self()])
     Inspector.settle(runtime)
@@ -109,11 +111,6 @@ defmodule Hob.Native.InspectorMaskedE2ETest do
 
     # Traced fill + submit delivers the real secret to handle_event/3 without :masked,
     # while redacting inspector events, action results, trace.jsonl, index.html and flow.json.
-    trace_dir =
-      Path.join(System.tmp_dir!(), "hob-masked-trace-#{System.unique_integer([:positive])}")
-
-    on_exit(fn -> File.rm_rf!(trace_dir) end)
-
     {:ok, trace} = Trace.start(runtime, path: trace_dir, screenshots: false)
     fill_result = Trace.run(trace, "fill", %{"target" => "password", "text" => "s3cr3t!"})
     Trace.run(trace, "press", %{"key" => "enter"})
@@ -198,24 +195,14 @@ defmodule Hob.Native.InspectorMaskedE2ETest do
     refute inspect(steps) =~ "å"
   end
 
+  @tag :tmp_dir
   test "run_flow with secrets inside a trace leaves the secret in no file of the trace directory",
-       %{desktop: desktop} do
+       %{desktop: desktop, tmp_dir: tmp} do
     runtime = start_runtime!(desktop, app: LoginApp, args: [test: self()])
     Inspector.settle(runtime)
 
-    flow_path =
-      Path.join(System.tmp_dir!(), "hob-masked-flow-#{System.unique_integer([:positive])}.json")
-
-    trace_dir =
-      Path.join(
-        System.tmp_dir!(),
-        "hob-masked-runflow-trace-#{System.unique_integer([:positive])}"
-      )
-
-    on_exit(fn ->
-      File.rm(flow_path)
-      File.rm_rf!(trace_dir)
-    end)
+    flow_path = Path.join(tmp, "flow.json")
+    trace_dir = Path.join(tmp, "trace")
 
     Flow.write!(flow_path, %{
       "name" => "masked-login",

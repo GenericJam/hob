@@ -235,7 +235,7 @@ pub(crate) fn app_theme_impl<'a>(
         overlay_opacity,
     };
     want(appearance, given(light), given(dark));
-    let result = match crate::runtime::running_gpui() {
+    let result = match crate::runtime::running_gpui().filter(|commands| !commands.is_closed()) {
         // The first window finds it.
         None => Ok(()),
         Some(commands) => {

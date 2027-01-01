@@ -278,7 +278,8 @@ where
                         .justify_center()
                         .py_6()
                         .text_color(cx.theme().muted_foreground.opacity(0.6))
-                        .child(Icon::new(IconName::Inbox).size(px(28.)))
+                        // HOB PATCH: in rems, so that it grows with the window's.
+                        .child(Icon::new(IconName::Inbox).size(crate::sizing::scaled(px(28.))))
                         .into_any_element()
                 }
             },
@@ -783,6 +784,7 @@ where
                                 bounds,
                                 footer_el,
                                 dismiss_handler,
+                                window,
                                 cx,
                             ))
                             .with_priority(gpui_base::layer_priority(gpui_base::POPUP_PRIORITY))
@@ -1146,6 +1148,7 @@ fn render_popup_shell<D: SearchableListDelegate + 'static>(
     bounds: Bounds<Pixels>,
     footer_el: Option<AnyElement>,
     dismiss_handler: Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>,
+    window: &Window,
     cx: &mut App,
 ) -> AnyElement {
     let has_footer = footer_el.is_some();
@@ -1171,7 +1174,8 @@ fn render_popup_shell<D: SearchableListDelegate + 'static>(
                     .max_h(menu_side.items_max_h(menu_max_h))
                     .hold_items_height(menu_side.is_above())
                     .variable_item_width(variable_item_width)
-                    .paddings(Edges::all(DROPDOWN_LIST_PADDING)),
+                    // HOB PATCH: in rems, so that it grows with the window's.
+                    .paddings(Edges::all(crate::sizing::scaled(DROPDOWN_LIST_PADDING))),
             )
             .when(has_footer, |this| {
                 this.child(
@@ -1183,6 +1187,7 @@ fn render_popup_shell<D: SearchableListDelegate + 'static>(
                 )
             })
             .on_mouse_down_out(dismiss_handler),
+        window,
         cx,
     )
     .into_any_element()

@@ -33,7 +33,7 @@ dismissal, focus, or menu behavior. It is not a replacement for `relative`,
   margin={8}
   priority={10}
 >
-  <div class="w-[320px] rounded-md bg-slate-800">...</div>
+  <div class="w-[320px] rounded-md bg-muted">...</div>
 </layer>
 ```
 
@@ -333,9 +333,9 @@ policy with what a variant accepts. An element follows one group for
 without the row changing size, as Zed's row actions do:
 
 ```elixir
-<div class="group/row flex items-center gap-2 px-2 h-[32px] hover:bg-slate-100">
+<div class="group/row flex items-center gap-2 px-2 h-[32px] hover:bg-muted">
   <text class="flex-1 truncate">{@name}</text>
-  <button class="invisible group-hover/row:visible hover:bg-slate-200 active:bg-slate-300"
+  <button class="invisible group-hover/row:visible hover:bg-secondary active:bg-accent"
           phx-click="remove">Remove</button>
 </div>
 ```

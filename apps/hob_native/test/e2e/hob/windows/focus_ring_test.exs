@@ -38,12 +38,13 @@ defmodule Hob.Windows.FocusRingE2ETest do
     end
 
     live = live(windows, %{}, view)
-    Linux.resize!(live.window, 420, 560)
 
-    for mode <- [:light, :dark] do
+    for {mode, scale} <- [light: 1, dark: 1, light: 1.5] do
       :ok = Windows.set_appearance(windows, mode)
+      :ok = Windows.set_ui_scale(windows, scale)
+      Linux.resize!(live.window, round(420 * scale), round(560 * scale))
       # A click on nothing takes the focus away.
-      click_at(live.id, 300.0, 550.0, [])
+      click_at(live.id, 300.0 * scale, 550.0 * scale, [])
       without = Map.new(@controls, &{&1, picture(live, &1)})
 
       # The ring is where Tab has changed something.
@@ -61,7 +62,7 @@ defmodule Hob.Windows.FocusRingE2ETest do
 
       assert @controls -- Map.keys(seen) == []
       faint = Enum.filter(seen, fn {_id, contrast} -> contrast < 3.0 end)
-      assert faint == [], "#{mode}: #{inspect(faint)}"
+      assert faint == [], "#{mode}, #{scale}: #{inspect(faint)}"
     end
   end
 

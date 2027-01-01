@@ -8,6 +8,7 @@ defmodule Hob.Schema do
   alias Hob.Schema.Registry
   alias Hob.Schema.Resource
   alias Hob.Schema.Style
+  alias Hob.Schema.UnknownAttribute
 
   Code.ensure_compiled!(Docs)
   Code.ensure_compiled!(Extension)
@@ -564,12 +565,9 @@ defmodule Hob.Schema do
   end
 
   # The names as a template has them, `on_click` beside `phx-click`.
-  @attribute_names Map.new(@primitive_attrs, fn {tag, types} ->
-                     tags = for {on, name} <- Hob.Event.Tag.names(), types[name], do: on
-                     {tag, Enum.sort(Map.keys(types) ++ tags)}
-                   end)
-  @known_attributes Map.new(@attribute_names, fn {tag, names} ->
-                      {tag, MapSet.new(names, &Atom.to_string/1)}
+  @known_attributes Map.new(@primitive_attrs, fn {tag, types} ->
+                      tags = for {on, name} <- Hob.Event.Tag.names(), types[name], do: on
+                      {tag, MapSet.new(Map.keys(types) ++ tags, &Atom.to_string/1)}
                     end)
 
   @doc """
@@ -579,47 +577,14 @@ defmodule Hob.Schema do
   @spec unknown_attribute(atom(), String.t()) :: String.t() | nil
   def unknown_attribute(tag, name) do
     case @known_attributes do
-      %{^tag => names} -> if name not in names, do: no_attribute(tag, name)
+      %{^tag => names} -> if name not in names, do: no_attribute(tag, name, names)
       _a_component_or_unknown -> nil
     end
   end
 
-  defp no_attribute(_tag, "data-" <> _rest = name) do
-    "hob has no #{name}: nothing reads data-* attributes. A test finds an element by its id"
-  end
-
-  defp no_attribute(_tag, "aria-" <> _rest = name) do
-    "hob has no #{name}. In place of aria-* there are accessibility_role, accessibility_label, " <>
-      "accessibility_description and others, on #{tags_with("accessibility_label")}"
-  end
-
-  defp no_attribute(_tag, "phx-value-" <> rest = name) do
-    assign = String.replace(rest, "-", "_")
-
-    "hob has no #{name}. Put the value in the event: on_click={{:open, @#{assign}}} in a " <>
-      ~s(Hob.Window, phx-click={"open:\#{@#{assign}}"} in a Hob.View)
-  end
-
-  defp no_attribute(tag, name) do
-    elsewhere = tags_with(name)
-    nearest = Hob.Nearest.find(name, @known_attributes[tag])
-
-    cond do
-      elsewhere != "" ->
-        "a <#{tag}> has no #{name}. It is on: #{elsewhere}"
-
-      nearest ->
-        "a <#{tag}> has no #{name}; did you mean #{nearest}?"
-
-      true ->
-        "a <#{tag}> has no #{name}. It has #{Enum.map_join(@attribute_names[tag], ", ", &Atom.to_string/1)}"
-    end
-  end
-
-  defp tags_with(name) do
-    for({tag, names} <- @known_attributes, name in names, do: "<#{tag}>")
-    |> Enum.sort()
-    |> Enum.join(", ")
+  defp no_attribute(tag, name, known) do
+    others = for {tag, names} <- @known_attributes, do: {"<#{tag}>", names}
+    UnknownAttribute.message(name, "<#{tag}>", known, others)
   end
 
   defp validate_declared_attrs!(assigns, component) do
@@ -886,7 +851,11 @@ defmodule Hob.Schema do
        when type in [:select_options, :radio_options] and is_list(value),
        do: :ok
 
-  defp validate_attr!(_tag, _name, :resource, value) when is_map(value), do: :ok
+  defp validate_attr!(_tag, _name, type, value)
+       when type in [:resource, :resource_or_id] and is_map(value),
+       do: :ok
+
+  defp validate_attr!(_tag, _name, :resource_or_id, value) when is_binary(value), do: :ok
 
   defp validate_attr!(_tag, _name, :text_buffer, %{__struct__: Hob.Text.Buffer, ref: ref})
        when is_reference(ref),
@@ -1064,7 +1033,8 @@ defmodule Hob.Schema do
   defp expected_attr_type(type) when type in [:select_options, :radio_options],
     do: "an options list"
 
-  defp expected_attr_type(:resource), do: "a resource map"
+  defp expected_attr_type(:resource), do: "a Hob.Picture, Hob.Raster or Hob.ResourceRef"
+  defp expected_attr_type(:resource_or_id), do: "a Hob.Picture or the ID of a resource"
   defp expected_attr_type(:text_buffer), do: "a Hob.Text.Buffer"
 
   defp expected_attr_type(:text_ranges),

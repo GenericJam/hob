@@ -874,7 +874,8 @@ impl RenderOnce for Dialog {
 
         let base_size = window.text_style().font_size;
 
-        let mut paddings = Edges::all(px(16.));
+        // HOB PATCH: this and the distances below grow with the window's rem.
+        let mut paddings = Edges::all(rem_size);
         if let Some(pl) = self.style.padding.left {
             paddings.left = pl.to_pixels(base_size, rem_size);
         }
@@ -1004,7 +1005,7 @@ impl RenderOnce for Dialog {
                                         .min_h_24()
                                         .pt(paddings.top)
                                         .pb(paddings.bottom)
-                                        .gap(paddings.top.max(px(8.)))
+                                        .gap(paddings.top.max(rem_size * 0.5))
                                         .shadow(dialog_shadow(visibility))
                                         .refine_style(&self.style)
                                         .px_0()
@@ -1082,8 +1083,8 @@ impl RenderOnce for Dialog {
                                             )
                                         })
                                         .children(self.props.close_button.then(|| {
-                                            let top = (paddings.top - px(10.)).max(px(8.));
-                                            let right = (paddings.right - px(10.)).max(px(8.));
+                                            let top = (paddings.top - rem_size * 0.625).max(rem_size * 0.5);
+                                            let right = (paddings.right - rem_size * 0.625).max(rem_size * 0.5);
 
                                             gpui_base::DialogClose::new()
                                                 .absolute()

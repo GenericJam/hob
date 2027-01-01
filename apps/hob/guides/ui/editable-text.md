@@ -46,7 +46,7 @@ Render the persistent resource directly:
   tab_size={2}
   phx-transaction="document-transaction"
   phx-selection-change="document-selection"
-  class="grow min-h-0 p-3 bg-slate-900 text-sm"
+  class="grow min-h-0 p-3 bg-muted text-sm"
 />
 ```
 
@@ -168,7 +168,7 @@ A surface can act as a bounded multiline composer:
   submit_policy="submit"
   phx-transaction="draft-transaction"
   phx-submit="submit-draft"
-  class="w-full p-3 bg-slate-800 rounded-lg text-sm"
+  class="w-full p-3 bg-muted rounded-lg text-sm"
 />
 ```
 

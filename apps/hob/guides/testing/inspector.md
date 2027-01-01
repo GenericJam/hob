@@ -834,9 +834,10 @@ and each with `{}` to read; from Elixir, `Hob.Inspector.ui_scale/2`, `text_scale
 `appearance/2` and `clipboard/2`. A change returns once the app has handled it and every
 window is quiet and drawn.
 
-- **`ui_scale`** sets the app's scale (`Hob.Display.Native`'s `:ui_scale`): every
+- **`ui_scale`** sets the app's scale (the `:ui_scale` of `Hob.Display.Native` or `Hob.Windows`): every
   template length is multiplied by it, the windows lay out again and each window's root
-  view hears `handle_info({:ui_scale, scale}, assigns)`. A window smaller than its
+  view hears `handle_info({:ui_scale, scale}, assigns)`, and a `Hob.Window` hears
+  `{:window, :ui_scale, scale}`. A window smaller than its
   `min_size` at the new scale grows to it, and goes back to its earlier size and place
   when the scale drops again, unless it was resized or moved since.
 - **`text_scale`** simulates the operating system's text size setting. An app started
@@ -1121,7 +1122,7 @@ wherever the inspector has them.
 Reading turns the app's accessibility on, as a screen reader does. A window that last
 drew with it off is drawn again first, and accessibility stays on afterwards.
 
-Sample: in the controlled-form example (`apps/hob/examples/getting_started/04_controlled_form.exs`),
+Sample: in the controlled-form example (`apps/hob/examples/with_views/controlled_form.exs`),
 each piece of standalone text (the heading, the field's visible label, the status line)
 is a UI Automation Text element named by its text, as `aria_snapshot` lists it. Before
 #102, Hob's plain `<text>` had no AccessKit node, and `os_a11y` reported these three
@@ -1168,8 +1169,7 @@ What differs:
 - **`settle` waits for one window**, the one it is given.
 - **`close` asks the window**, which can refuse in `handle_close/1`.
 - **`runtime` in `eval`** is the app's `Hob.Windows`: `Hob.Windows.whereis(runtime, :settings)`.
-- **Menus, file dialogs and the UI scale** aren't there yet in these windows. Their commands fail and
-  say so.
+- **File dialogs** aren't there yet in these windows. Their commands fail and say so.
 
 ## Tracing
 

@@ -80,6 +80,8 @@ pub(crate) enum NativeEvent {
     WindowPlace { window_id: u64, value: Place },
     #[cfg(feature = "real-gpui")]
     FocusMissed { window_id: u64, id: String },
+    #[cfg(feature = "real-gpui")]
+    UiScale { window_id: u64, scale: f64 },
     #[cfg(feature = "components")]
     VirtualRange { window_id: u64, event: String, first: u64, last: u64 },
     #[cfg(feature = "components")]
@@ -243,6 +245,10 @@ pub(crate) fn encode_native_event<'a>(
         #[cfg(feature = "real-gpui")]
         NativeEvent::FocusMissed { window_id, id } => {
             encode_focus_missed_event(env, window_id, id)
+        }
+        #[cfg(feature = "real-gpui")]
+        NativeEvent::UiScale { window_id, scale } => {
+            encode_ui_scale_event(env, window_id, scale)
         }
         #[cfg(feature = "components")]
         NativeEvent::VirtualRange { window_id, event, first, last } => {

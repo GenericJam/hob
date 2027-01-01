@@ -31,8 +31,6 @@ defmodule Hob.Window.Shown do
     ui_dropdown_menu: :ui_dropdown_menu_item
   }
 
-  @lists [:ui_virtual_list, :ui_data_table, :ui_tree, :ui_code_viewer]
-
   @top %{shut: nil, drawn?: true, parent: nil, above: nil}
 
   @typedoc """
@@ -59,8 +57,6 @@ defmodule Hob.Window.Shown do
 
   defp disabled?(%{type: :ui_button, attrs: %{loading: true}}), do: true
 
-  # Of a list as a whole it only stops the keys: the native side takes a click on a row all the same.
-  defp disabled?(%{type: type}) when type in @lists, do: false
   defp disabled?(%{attrs: attrs}), do: attrs[:disabled] == true
 
   @doc "The words that are drawn, in order: texts, titles and labels."
