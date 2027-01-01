@@ -4,7 +4,7 @@ defmodule Hob.Window.Written do
 
   `Hob.Window.Tree` makes the one the native side takes. Every event has a string there, with the
   tag inside. Here it is `on_click: :save` again. An image is the `Hob.Picture` or `Hob.ResourceRef` it was
-  given.
+  given, and an icon has its name without what is drawn.
   """
 
   alias Hob.Element.Name
@@ -18,7 +18,7 @@ defmodule Hob.Window.Written do
   @doc "Anything but an encoded element is left alone."
   @spec tree(term()) :: term()
   def tree(%{type: type, attrs: attrs, children: children} = node) when is_map(attrs) do
-    attrs = Name.take(attrs, type)
+    attrs = attrs |> Map.delete(:drawing) |> Name.take(type)
     %{node | attrs: Map.new(attrs, &attribute/1), children: Enum.map(children, &tree/1)}
   end
 

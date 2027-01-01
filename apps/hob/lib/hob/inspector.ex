@@ -4380,7 +4380,7 @@ defmodule Hob.Inspector do
   # Why `element` fails `check` now, or nil when it passes.
   defp failed(:visible, element, model, _previous) do
     cond do
-      area = needs_scroll(model, element) -> {:scroll, area, element}
+      scroll = needs_scroll(model, element) -> Tuple.insert_at(scroll, 0, :scroll)
       not element.visible -> {:fail, :visible, hidden_reason(element, model)}
       true -> nil
     end
@@ -4435,18 +4435,26 @@ defmodule Hob.Inspector do
     end
   end
 
-  # The scrollable area to scroll when `element` isn't wholly inside it (or, taller than
-  # it, isn't showing at all).
-  defp needs_scroll(model, element) do
-    with %{} = area <- Model.scroll_area(model, element) do
-      inside? =
-        element.y >= area.y - 0.5 and element.y + element.height <= area.y + area.height + 0.5 and
-          element.x >= area.x - 0.5 and element.x + element.width <= area.x + area.width + 0.5
-
-      showing? = Model.intersect(rect(element), rect(area)) != nil
-      too_big? = element.height > area.height or element.width > area.width
-      if not inside? and not (too_big? and showing?), do: area
+  # What to scroll to show `element`, `{area, target}`: the scrollable area that doesn't hold it
+  # whole (or, when it is larger than the area, at all), from the innermost outwards. Nobody can
+  # turn the wheel over an area that is out of view itself, so that one is the target first.
+  defp needs_scroll(model, element, within \\ nil) do
+    with %{} = area <- Model.scroll_area(model, within || element) do
+      cond do
+        area.visible_rect == nil -> needs_scroll(model, area)
+        inside?(element, area) -> needs_scroll(model, element, area)
+        true -> {area, element}
+      end
     end
+  end
+
+  defp inside?(element, area) do
+    whole? =
+      element.y >= area.y - 0.5 and element.y + element.height <= area.y + area.height + 0.5 and
+        element.x >= area.x - 0.5 and element.x + element.width <= area.x + area.width + 0.5
+
+    too_big? = element.height > area.height or element.width > area.width
+    whole? or (too_big? and Model.intersect(rect(element), rect(area)) != nil)
   end
 
   defp rect(element), do: {element.x, element.y, element.width, element.height}
@@ -4485,7 +4493,8 @@ defmodule Hob.Inspector do
 
   defp scroll_step(runtime, window_id, _model, area, element) do
     {dx, dy} = scroll_delta(area, element)
-    center = {area.x + area.width / 2, area.y + area.height / 2}
+    {x, y, width, height} = area.visible_rect
+    center = {x + width / 2, y + height / 2}
     input!(runtime, window_id, :move, center)
     input!(runtime, window_id, :scroll, center, delta_x: -dx, delta_y: -dy)
     settle_frame(runtime, window_id, @settle_ms)

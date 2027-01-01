@@ -160,6 +160,15 @@ corners before it gets there, the same on every system:
   file, or shows one, and answers whether the system took it. `open_url`, `open_with_system` and
   `reveal_path` only log that. A platform without it does as those do, and says that it worked.
 
+**Bringing an element into view** (`src/reveal.rs`, new; `src/window.rs`, `src/elements/div.rs`).
+A `List` follows `Window::request_autoscroll`, and a scrolling `div` didn't follow anything, so Tab went
+to elements nobody saw. A key that moves the focus, or `Window::reveal_focus`, now has the next frame
+bring the focused element into view in all scrolling elements around it, `uniform_list` included, each
+by the shortest way; one that is larger than the view shows its start. Only that frame: a click, a
+redraw or the wheel is never answered with scrolling. `Window::last_revealed` says what is then seen of
+it, and `Window::reveal_debug_selector` is for tests. Tested in
+`hob_native`'s `reveal_test.exs`, natively and E2E.
+
 ## Dropped in the move from Zed `1662f5f` to 0.3.0
 
 - `src/app/entity_map.rs`, leak reports only on request: `test-support` no longer turns on leak

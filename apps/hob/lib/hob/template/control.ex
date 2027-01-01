@@ -51,7 +51,9 @@ defmodule Hob.Template.Control do
             required_slots: [],
             inside: :optional,
             label_between_tags: false,
-            once: false
+            once: false,
+            icons: [],
+            icon_files: []
 
   @typedoc """
   A control, or one of its slots.
@@ -65,6 +67,9 @@ defmodule Hob.Template.Control do
       would show nothing of it.
     * `:label_between_tags` - whether text between its tags is its `label`.
     * `:once` - of a slot: whether the control takes only one of it.
+    * `:icons` - the attributes that are the name of an icon. One that stands in the template is looked up
+      while it is compiled, and the function gets a `Hob.Icon` in place of the name.
+    * `:icon_files` - the same for the path of an SVG file, which has to stand in the template.
   """
   @type t :: %__MODULE__{
           attributes: [atom()],
@@ -73,7 +78,9 @@ defmodule Hob.Template.Control do
           required_slots: [atom()],
           inside: :optional | :required | :none,
           label_between_tags: boolean(),
-          once: boolean()
+          once: boolean(),
+          icons: [atom()],
+          icon_files: [atom()]
         }
 
   @typedoc false
