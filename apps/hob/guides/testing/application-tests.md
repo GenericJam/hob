@@ -178,7 +178,7 @@ defmodule MyApp.FocusTimerTest do
   use Hob.Test, async: true
 
   test "starts and receives OTP ticks" do
-    runtime = start_runtime!(GettingStarted.FocusTimer.App, args: %{seconds: 2})
+    runtime = start_runtime!(WithViews.FocusTimer.App, args: %{seconds: 2})
 
     click(runtime, "start")
     send_view(runtime, :tick)

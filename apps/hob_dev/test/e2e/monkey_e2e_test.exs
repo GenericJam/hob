@@ -8,7 +8,7 @@ defmodule Hob.DevServer.MonkeyE2ETest do
   @moduletag timeout: 900_000
 
   @root Path.expand("../../../..", __DIR__)
-  @example "mix run --no-halt apps/hob/examples/getting_started/04_controlled_form.exs"
+  @example "mix run --no-halt apps/hob/examples/with_views/controlled_form.exs"
   @fixture "mix run apps/hob_dev/test/support/monkey_app.exs"
 
   setup do

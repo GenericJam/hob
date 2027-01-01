@@ -1,9 +1,9 @@
 # Run from the repository root with:
-#   RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/getting_started/04_controlled_form.exs
+#   RUST_FONTCONFIG_DLOPEN=1 mix run apps/hob/examples/with_views/controlled_form.exs
 
 Code.require_file("support/controlled_form.exs", __DIR__)
 
-children = [GettingStarted.ControlledForm.App]
+children = [WithViews.ControlledForm.App]
 {:ok, supervisor} = Supervisor.start_link(children, strategy: :one_for_one)
 [{_, runtime, _, _}] = Supervisor.which_children(supervisor)
 
