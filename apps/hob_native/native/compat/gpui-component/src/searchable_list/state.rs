@@ -59,9 +59,11 @@ impl MenuSide {
         let Some(placed) = self.placed.get() else {
             return;
         };
+        // HOB PATCH: in rems, so that it grows with the window's.
+        let offset = crate::sizing::scaled_px(DROPDOWN_OFFSET, window);
         let overlap = match self.side.get() {
-            Some(Placement::Bottom) => trigger.bottom() + DROPDOWN_OFFSET - placed.top(),
-            Some(Placement::Top) => placed.bottom() - (trigger.top() - DROPDOWN_OFFSET),
+            Some(Placement::Bottom) => trigger.bottom() + offset - placed.top(),
+            Some(Placement::Top) => placed.bottom() - (trigger.top() - offset),
             _ => return,
         };
         let Some(height) = items.drawn.get() else {
@@ -85,12 +87,15 @@ pub(crate) fn menu_popup(
     bounds: Bounds<Pixels>,
     items: ItemsHeight,
     surface: Div,
+    window: &Window,
     cx: &App,
 ) -> Positioner {
     let side = menu_side.clone();
     let fit = menu_side.clone();
     let surface = surface.on_prepaint(move |_, window, _| fit.fit(bounds, &items, window));
     crate::popover::dropdown_popup(id, bounds, surface, cx)
+        // HOB PATCH: the gap grows with the window's rem.
+        .offset(crate::sizing::scaled_px(DROPDOWN_OFFSET, window))
         .when_some(side.side.get(), |popup, placement| {
             popup.placement(placement)
         })
@@ -286,7 +291,8 @@ where
             Length::Definite(DefiniteLength::Absolute(width)) => width.to_pixels(window.rem_size()),
             _ => self.bounds.size.width,
         };
-        Some((menu_width - DROPDOWN_LIST_PADDING * 2.).max(px(0.)))
+        // HOB PATCH: in rems, so that it grows with the window's.
+        Some((menu_width - crate::sizing::scaled_px(DROPDOWN_LIST_PADDING, window) * 2.).max(px(0.)))
     }
 
     // MARK: Mutation (no cx — callers emit events and notify)

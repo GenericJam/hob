@@ -137,6 +137,12 @@ What to know:
   only when the test closes the window with `close_window/1`.
 - **A list isn't asked for its rows.** On a screen a list with `on_range` sends that event as soon as it
   is open, for the rows that fit. Here you send it: `range(window, :rows, 0, 20)`.
+- **A picture is in the tree as you gave it.** `tree/1` has the `Hob.Picture` or `Hob.ResourceRef` of an
+  `<img raster={@page} />` in `attrs.raster`, to compare with yours. Making a picture needs `hob_native`.
+  Whether a stream of that name is open isn't checked here: on a screen there would be a grey box.
+- **The text size is 1**, whatever the machine has. `Hob.Windows.set_ui_scale(window.windows, 1.5)` changes
+  it, and each window hears `{:window, :ui_scale, 1.5}`. It is drawn larger only in a real window, and not
+  by `use Hob.Test, native: ...`.
 - **Tests can run at the same time**: each has a `Hob.Windows` of its own.
 - **A name of your own.** If a helper clashes with a function of your test, leave it out:
   `use Hob.Test, async: true, except: [text: 1]`.

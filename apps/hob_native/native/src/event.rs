@@ -146,6 +146,27 @@ pub(crate) fn encode_window_appearance_event<'a>(
     )
 }
 
+/// `%{type: :ui_scale, window_id:, value: scale}`: a window with a process is drawn at another
+/// UI scale.
+#[cfg(feature = "real-gpui")]
+pub(crate) fn encode_ui_scale_event<'a>(
+    env: Env<'a>,
+    window_id: u64,
+    scale: f64,
+) -> NifResult<Term<'a>> {
+    encode_event_map(
+        env,
+        vec![
+            (
+                atoms::type_atom(),
+                Atom::from_str(env, "ui_scale")?.to_term(env),
+            ),
+            (atoms::window_id(), window_id.encode(env)),
+            (atoms::value(), scale.encode(env)),
+        ],
+    )
+}
+
 /// `%{type: :window_state, window_id:, value: %{minimized:, maximized:, fullscreen:,
 /// display:, scale:}}`: the window's state after the window system changed it.
 #[cfg(feature = "real-gpui")]
@@ -283,6 +304,13 @@ pub(crate) fn superseded(queued: &[NativeEvent], event: &NativeEvent) -> Option<
             .len()
             .checked_sub(1)
             .filter(|last| crate::element::pointer::is_move(&queued[*last]) == Some(key));
+    }
+
+    #[cfg(feature = "real-gpui")]
+    if matches!(event, NativeEvent::UiScale { .. }) {
+        return queued
+            .iter()
+            .position(|pending| matches!(pending, NativeEvent::UiScale { .. }));
     }
 
     #[cfg(not(feature = "real-gpui"))]

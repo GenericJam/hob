@@ -9,6 +9,7 @@ require_file("apps/hob/lib/hob/schema/component.ex")
 require_file("apps/hob/lib/hob/schema/component/docs.ex")
 require_file("apps/hob/lib/hob/schema/resource.ex")
 require_file("apps/hob/lib/hob/schema/style.ex")
+require_file("apps/hob/lib/hob/event/tag.ex")
 require_file("apps/hob/lib/hob/schema/registry.ex")
 require_file("apps/hob/lib/hob/schema/provider.ex")
 require_file("apps/hob/lib/hob/accessibility.ex")
@@ -311,6 +312,8 @@ generate "native-stubs", "apps/hob/lib/hob/native/generated.ex" do
           window_process_follow_focus:
             MetaAST.function!(Hob.Codegen.Native.Window, :window_process_follow_focus),
           window_process_keep: MetaAST.function!(Hob.Codegen.Native.Window, :window_process_keep),
+          window_process_ui_scale:
+            MetaAST.function!(Hob.Codegen.Native.Window, :window_process_ui_scale),
           window_process_close:
             MetaAST.function!(Hob.Codegen.Native.Window, :window_process_close),
           window_process_runtime:
@@ -321,7 +324,12 @@ generate "native-stubs", "apps/hob/lib/hob/native/generated.ex" do
             MetaAST.function!(Hob.Codegen.Native.Window, :window_process_dropped),
           put_resource: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :put_resource),
           drop_resource: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :drop_resource),
+          picture_new: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :picture_new),
+          picture_decode: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :picture_decode),
+          picture_memory: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :picture_memory),
           stream_open: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :stream_open),
+          stream_open_shared:
+            MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :stream_open_shared),
           stream_push: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :stream_push),
           stream_close: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :stream_close),
           stream_stats: MetaAST.function!(Hob.Codegen.Native.ResourceBoundary, :stream_stats),

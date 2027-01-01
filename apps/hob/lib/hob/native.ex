@@ -117,12 +117,15 @@ defmodule Hob.Native do
 
   ### About the window
 
+    * `{:window, :ui_scale, scale}` - the window is drawn at another UI scale from now on.
     * `{:window, :close_request}` - the user asked to close the window: its close button, the menu
       item Close or its shortcut, or the system's own way. The window stays until `c:close/1`.
     * `{:window, :appearance, appearance}` - the system is `:light` or `:dark`.
-    * `{:window, :state, state}` - whether it is minimized, maximized or fullscreen, and the scale.
+    * `{:window, :state, state}` - whether it is minimized, maximized or fullscreen, and the scale of
+      its display, which has nothing to do with the UI scale.
     * `{:window, :place, placement}` - where it is and how large (`Hob.WindowPlacement`): the
-      corner of its frame, the size of its contents, its display and whether it is maximized.
+      corner of its frame, the size of its contents, its display and whether it is maximized. In
+      points of the screen, and so the only lengths here that the UI scale isn't taken out of.
       While it is, or is minimized or fullscreen, the place is the one it returns to.
 
     * `{:window, :focus_missed, id}` - the answer to a `c:focus_element/2` for an element that isn't
@@ -130,6 +133,27 @@ defmodule Hob.Native do
 
   Appearance, state and place are told to a window's process once its first frame is on the screen, to the next
   process too, and then with each change. An older one that still waits gives way to a newer one.
+
+  ## Pictures
+
+  In a tree, a `Hob.Picture` is the handle of pixels that are native already. A tree holds the
+  pictures it shows for as long as it is on the screen, also after its process has died. What a
+  window has nothing to show for is a grey box, and the native side says it once for each window and
+  name: a `Hob.ResourceRef` that no stream has the name of, or a picture whose pixels aren't in this
+  VM. Making a picture and showing it never wait for the UI thread.
+
+  Streams (`Hob.Stream.open/2`) aren't a window's. Their frames go past the windows' processes, also
+  while one of them is restarted.
+
+  ## The UI scale
+
+  One for all windows, now open or later: lengths in a tree, and the sizes of a window, are multiplied
+  by it. `:system` is the system's text size, which the native side follows by itself.
+  `c:set_ui_scale/1` doesn't wait until it is known; a window that opens waits for it half a second at
+  most.
+
+  When it changes each window gets `{:window, :ui_scale, scale}`. Lengths are scaled as a tree is read,
+  so a frame has to follow, even an unchanged one. If several changes wait, only the last is there.
 
   ## Menu items with an `os_action`
 
@@ -335,6 +359,7 @@ defmodule Hob.Native do
 
   @type window_event ::
           {:window, :close_request}
+          | {:window, :ui_scale, float()}
           | {:window, :appearance, :light | :dark}
           | {:window, :state, window_state()}
           | {:window, :place, Hob.WindowPlacement.t()}
@@ -453,6 +478,12 @@ defmodule Hob.Native do
   before it returns. It does nothing if the system isn't waiting.
   """
   @callback quit_answer(:yes | :no) :: :ok
+
+  @doc """
+  Draws every window, now open or later, at this UI scale: a number above 0, or `:system` for the
+  system's text size. `Hob.Windows` calls it as it starts, before it opens a window.
+  """
+  @callback set_ui_scale(float() | :system) :: :ok | error()
 
   @doc """
   Closes the window. Its queued events are dropped and counted, and so are those that still come for

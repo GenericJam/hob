@@ -18,8 +18,9 @@ defmodule Hob.Native.GPUI do
 
   ### Pictures
 
-  Images by `Hob.ResourceRef`, and with them streams. A tree with one fails to render;
-  `Hob.Raster` works. The UI scale of `Hob.Display.Native` is for its own windows only.
+  An `img` shows a `Hob.Picture`, a `Hob.Raster`, or by its name a stream of `Hob.Stream.open/2`. The
+  resources and streams of `Hob.Display.Native` are for its own windows only, and so is its UI scale:
+  these have that of `Hob.Windows`.
 
   ### Menus and dialogs
 
@@ -29,8 +30,8 @@ defmodule Hob.Native.GPUI do
 
   ### Tools
 
-  `Hob.Inspector` and `mix hob.inspect` see these windows, and drive them. They have no file dialogs
-  and no UI scale to work with.
+  `Hob.Inspector` and `mix hob.inspect` see these windows, and drive them. They have no file dialogs to
+  work with.
 
   ### Quitting
 
@@ -118,6 +119,13 @@ defmodule Hob.Native.GPUI do
   def follow_focus(pid), do: Backend.window_process_follow_focus(pid)
 
   @impl Hob.Native
+  def set_ui_scale(:system), do: set_native_ui_scale(0.0)
+  def set_ui_scale(scale), do: set_native_ui_scale(scale / 1)
+
+  defp set_native_ui_scale(scale),
+    do: with({:ok, _now} <- Backend.window_process_ui_scale("set", scale), do: :ok)
+
+  @impl Hob.Native
   def close(window_id) do
     with {:ok, waiting} <- Backend.window_process_close(window_id) do
       if waiting > 0,
@@ -154,10 +162,18 @@ defmodule Hob.Native.GPUI do
   end
 
   @impl Hob.Native
-  def tool(_window_id, :environment, [:ui_scale]), do: {:ok, %{ui_scale: 1.0, system: false}}
+  def tool(_window_id, :environment, [:ui_scale]) do
+    with {:ok, {scale, system?}} <- Backend.window_process_ui_scale("read", 0.0),
+         do: {:ok, %{ui_scale: scale, system: system?}}
+  end
 
-  def tool(_window_id, :environment, [{:ui_scale, _scale}]),
-    do: {:error, "the windows of Hob.Native.GPUI have no UI scale yet"}
+  def tool(window_id, :environment, [{:ui_scale, scale}]) do
+    case set_ui_scale(scale) do
+      :ok -> tool(window_id, :environment, [:ui_scale])
+      {:error, :invalid_ui_scale} -> {:error, Hob.Windows.ui_scale_rule()}
+      error -> error
+    end
+  end
 
   def tool(window_id, :generation, []), do: Backend.window_process_generation(window_id)
 
@@ -181,6 +197,16 @@ defmodule Hob.Native.GPUI do
   def dropped_events do
     {:ok, dropped} = Backend.window_process_dropped()
     dropped
+  end
+
+  @doc """
+  How many pictures there are in this VM, and their bytes: those a process holds or a window shows
+  (`Hob.Picture`). A number that only grows says that something keeps them.
+  """
+  @spec pictures() :: %{count: non_neg_integer(), bytes: non_neg_integer()}
+  def pictures do
+    {:ok, {count, bytes}} = Backend.picture_memory()
+    %{count: count, bytes: bytes}
   end
 
   @doc """

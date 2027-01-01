@@ -39,19 +39,20 @@ mod atoms {
         font_variant_numeric = "font_variant_numeric", font_weight = "font_weight",
         format = "format", gap = "gap", gap_x = "gap_x", gap_y = "gap_y", geometry =
         "geometry", geometry_ranges = "geometry_ranges", gpui_component =
-        "gpui_component", group = "group", hard_tabs = "hard_tabs", header_height =
-        "header_height", headless = "headless", height = "height", hit_test = "hit_test",
-        hob_close_request = "hob_close_request", hob_events = "hob_events", hob_focus =
-        "hob_focus", hob_quit = "hob_quit", hoverable = "hoverable", id = "id",
-        indeterminate = "indeterminate", inline_projections = "inline_projections", inset
-        = "inset", inset_x = "inset_x", inset_y = "inset_y", invalid_position =
-        "invalid_position", invalid_range = "invalid_range", invalid_selection =
-        "invalid_selection", invalid_shortcut = "invalid_shortcut", invalid_tree =
-        "invalid_tree", item_drag_end = "item_drag_end", item_drag_over =
-        "item_drag_over", item_drag_start = "item_drag_start", item_drop = "item_drop",
-        item_height = "item_height", justify_content = "justify_content", keyboard =
-        "keyboard", keydown = "keydown", keyup = "keyup", kind = "kind", label = "label",
-        last = "last", left = "left", level = "level", light = "light", line_height =
+        "gpui_component", group = "group", handle = "handle", hard_tabs = "hard_tabs",
+        header_height = "header_height", headless = "headless", height = "height",
+        hit_test = "hit_test", hob_close_request = "hob_close_request", hob_events =
+        "hob_events", hob_focus = "hob_focus", hob_quit = "hob_quit", hoverable =
+        "hoverable", id = "id", indeterminate = "indeterminate", inline_projections =
+        "inline_projections", inset = "inset", inset_x = "inset_x", inset_y = "inset_y",
+        invalid_position = "invalid_position", invalid_range = "invalid_range",
+        invalid_selection = "invalid_selection", invalid_shortcut = "invalid_shortcut",
+        invalid_tree = "invalid_tree", invalid_ui_scale = "invalid_ui_scale",
+        item_drag_end = "item_drag_end", item_drag_over = "item_drag_over",
+        item_drag_start = "item_drag_start", item_drop = "item_drop", item_height =
+        "item_height", justify_content = "justify_content", keyboard = "keyboard",
+        keydown = "keydown", keyup = "keyup", kind = "kind", label = "label", last =
+        "last", left = "left", level = "level", light = "light", line_height =
         "line_height", link = "link", loading = "loading", margin = "margin",
         margin_bottom = "margin_bottom", margin_left = "margin_left", margin_right =
         "margin_right", margin_top = "margin_top", margin_x = "margin_x", margin_y =

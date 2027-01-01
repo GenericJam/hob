@@ -210,6 +210,10 @@ defmodule Hob.Native.Generated do
         :erlang.nif_error(:nif_not_loaded)
       end
 
+      def window_process_ui_scale(_action, _scale) do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
       def window_process_close(_window_id) do
         :erlang.nif_error(:nif_not_loaded)
       end
@@ -234,7 +238,23 @@ defmodule Hob.Native.Generated do
         :erlang.nif_error(:nif_not_loaded)
       end
 
+      def picture_new(_data, _format, _width, _height, _stride) do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
+      def picture_decode(_bytes, _max_width, _max_height) do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
+      def picture_memory do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
       def stream_open(_runtime, _stream_id) do
+        :erlang.nif_error(:nif_not_loaded)
+      end
+
+      def stream_open_shared(_name, _owner) do
         :erlang.nif_error(:nif_not_loaded)
       end
 
