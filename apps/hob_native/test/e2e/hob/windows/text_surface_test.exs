@@ -6,6 +6,7 @@ defmodule Hob.Windows.TextSurfaceE2ETest do
 
   alias Hob.Native.Backend
   alias Hob.Native.GPUI
+  alias Hob.TestSupport.Desktop.Linux
   alias Hob.Text.Buffer
   alias Hob.Text.CaretGeometry
   alias Hob.Text.Edit
@@ -15,7 +16,6 @@ defmodule Hob.Windows.TextSurfaceE2ETest do
   alias Hob.Text.Selection
   alias Hob.Text.Transaction
   alias Hob.Text.Viewport
-  alias Hob.TestSupport.Desktop.Linux
   alias Hob.Windows
 
   @tag x11()
@@ -100,8 +100,8 @@ defmodule Hob.Windows.TextSurfaceE2ETest do
   end
 
   # Every editor meets this: the new process makes its buffer anew, under the same id.
-  # Each clicks somewhere else: two clicks at one spot, soon after each other, select a word, also in
-  # two windows.
+  # Every test here clicks somewhere else: two clicks at one spot, soon after each other, select a word,
+  # also in two windows.
   for {name, text, typed, x} <- [
         {"with what was saved, and the caret stays", "onea", "oneab", 250},
         {"with something else", "other", "bother", 200}
@@ -185,15 +185,15 @@ defmodule Hob.Windows.TextSurfaceE2ETest do
   end
 
   # Between an edit of the app's and its drawing many a letter is typed.
-  for {name, letters, pause, edits, every} <- [
-        {"at an ordinary pace", 60, 60, 20, 200},
-        {"fast, with an edit every few milliseconds", 120, 10, 60, 15}
+  for {name, letters, pause, edits, every, x} <- [
+        {"at an ordinary pace", 60, 60, 20, 200, 130},
+        {"fast, with an edit every few milliseconds", 120, 10, 60, 15, 170}
       ] do
     @tag x11()
     test "every letter and every edit of the app's is there, #{name}", %{windows: windows} do
       {:ok, buffer} = Buffer.new("one")
       live = live(windows, %{buffer: buffer, count: 0}, &note/1)
-      click(live, "page", {150, 12})
+      click(live, "page", {unquote(x), 12})
       drawn(windows, live.id)
 
       edits =
@@ -210,7 +210,8 @@ defmodule Hob.Windows.TextSurfaceE2ETest do
     end
   end
 
-  # The place of the caret is told when it is drawn somewhere else.
+  # The place of the caret is told when it is drawn somewhere else. The surface hasn't the focus: a
+  # blinking caret would have the window drawn anyway.
   @tag x11()
   test "an edit of the app's own is drawn though no assign changed", %{windows: windows} do
     {:ok, buffer} = Buffer.new("one")
@@ -224,11 +225,12 @@ defmodule Hob.Windows.TextSurfaceE2ETest do
     end
 
     live = live(windows, %{buffer: buffer}, view)
-    click(live, "page", {150, 12})
-    assert_receive {:told, {:caret, :caret, %{caret: %{utf16_offset: 3}}}}, 30_000
+    assert_receive {:told, {:caret, :caret, %{caret: %{utf16_offset: 0}}}}, 30_000
     drawn(windows, live.id)
+    # The window draws itself a few times when it opens.
+    Process.sleep(500)
     put_at_start(buffer, "##")
-    assert_receive {:told, {:caret, :caret, %{caret: %{utf16_offset: 5}}}}, 5_000
+    assert_receive {:told, {:caret, :caret, %{caret: %{utf16_offset: 2}}}}, 5_000
   end
 
   @tag x11()
@@ -243,7 +245,7 @@ defmodule Hob.Windows.TextSurfaceE2ETest do
     end
 
     live = live(windows, %{buffer: buffer, count: 0}, &note/1, answer)
-    click(live, "page", {150, 12})
+    click(live, "page", {270, 12})
     drawn(windows, live.id)
     letters = Enum.map(1..90, &<<?a + rem(&1, 26)>>)
     Linux.press_fast!(letters, 20)

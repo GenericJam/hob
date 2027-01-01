@@ -196,7 +196,12 @@ impl Buffer {
         if edits.is_none() && self.selections == selections {
             return Err(Error::NoChange);
         }
-        Ok(self.edit_from_surface(transaction_id, edits.into_iter().collect(), next_text, selections))
+        Ok(self.edit_from_surface(
+            transaction_id,
+            edits.into_iter().collect(),
+            next_text,
+            selections,
+        ))
     }
 
     /// Edits the newest text, whatever revision the surface has. The edits are in its bytes, in
