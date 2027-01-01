@@ -107,6 +107,11 @@ impl StateStyles {
     }
 }
 
+/// The size of a text, `LARGEST_TEXT` at most.
+pub(crate) fn text_size_value(term: Term<'_>) -> Option<f32> {
+    px_value(term).map(crate::ui_scale::text_size)
+}
+
 /// A word of a style, such as `:flex`.
 pub(crate) fn word_value(term: Term<'_>) -> Option<Word> {
     atom_string(term).map(|text| Word::new(&text))
