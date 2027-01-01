@@ -233,7 +233,7 @@ fn selected_choice_label(value: Option<&str>, options: &[NativeSelectOption]) ->
 
 #[cfg(feature = "components")]
 pub(crate) fn render_input_component(
-    _element_id: usize,
+    element_id: usize,
     mut node: InputComponentNode,
     context: &mut ElementRenderContext<'_, '_>,
 ) -> gpui::AnyElement {
@@ -501,6 +501,9 @@ pub(crate) fn render_input_component(
     match &input.state {
         TextInput::Line(state) => {
             let mut element = control!(Input::new(state)).cleanable(node.cleanable);
+            if let Some(observer) = button_observer(element_id, context) {
+                element = element.observe_buttons(observer);
+            }
             if node.masked {
                 // Shown by its eye button, it is still a password to assistive technology.
                 element = element
@@ -529,6 +532,30 @@ pub(crate) fn render_input_component(
             })),
     }
     .into_any_element()
+}
+
+/// Records the buttons that the field at `element_id` draws itself, as parts of it: agents find
+/// what screen readers are given.
+#[cfg(feature = "components")]
+fn button_observer(
+    element_id: usize,
+    context: &ElementRenderContext<'_, '_>,
+) -> Option<impl Fn(gpui::SharedString) -> gpui::AnyElement + 'static> {
+    use crate::inspect::InspectMeta;
+
+    if !context.runtime.inspector.enabled() {
+        return None;
+    }
+    let (runtime, window_id) = (context.runtime.clone(), context.window_id);
+    Some(move |label: gpui::SharedString| {
+        let meta = InspectMeta {
+            owner: Some(element_id as u32),
+            features: vec!["click".to_string()],
+            role: Some("button".to_string()),
+            ..InspectMeta::leaf(0, "field_button", Some(label.to_string()), None)
+        };
+        crate::inspect::element_observer(meta, runtime.clone(), window_id)
+    })
 }
 
 /// The `input_values` key of a `UI.input`'s text, rendered in `namespace`.

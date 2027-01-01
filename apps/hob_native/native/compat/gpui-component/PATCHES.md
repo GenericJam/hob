@@ -31,7 +31,7 @@ in `../gpui-base`. Seeing the changes: `diff -r` against the published crate.
   isn't its content, so an icon button stays one. The dialog's close button uses it. Outlined
   danger, warning, success and info buttons have the text colour of the filled ones. A button that
   is loading tells assistive technology that it is disabled, since it takes no click.
-- **Inputs** (`src/input/input.rs`): `Input::value_exposed(false)` keeps the text out of the
+- **Inputs** (`src/input/input.rs`): `Input::observe_buttons` lets the host record the buttons the field adds. `Input::value_exposed(false)` keeps the text out of the
   accessibility tree. Upstream gives a masked field's once the eye button shows it.
 - **Default themes** (`src/theme/default-theme.json`, which can't have a mark): text has a contrast
   of at least 4.5 to 1. Light: `danger`, `warning`, `success` and `info` are darker shades, and
