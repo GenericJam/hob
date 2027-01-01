@@ -1557,6 +1557,20 @@ impl WaylandConnection {
         "Wayland"
     }
 
+    // HOB PATCH: of a window that needn't have the focus.
+    pub(crate) fn window_identifier_of(
+        &self,
+        window: AnyWindowHandle,
+    ) -> impl Future<Output = Option<WindowIdentifier>> + Send + 'static {
+        async fn inner(surface: Option<wl_surface::WlSurface>) -> Option<WindowIdentifier> {
+            ashpd::WindowIdentifier::from_wayland(&surface?).await
+        }
+
+        let state = self.0.borrow();
+        let found = state.windows.values().find(|open| open.handle() == window);
+        inner(found.map(|open| open.surface()))
+    }
+
     pub(crate) fn window_identifier(
         &self,
     ) -> impl Future<Output = Option<WindowIdentifier>> + Send + 'static {

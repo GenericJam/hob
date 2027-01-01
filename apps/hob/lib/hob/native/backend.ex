@@ -343,6 +343,14 @@ defmodule Hob.Native.Backend do
   def window_process_focus_element(window_id, id),
     do: call(:window_process_focus_element, [window_id, id])
 
+  @doc "Shows a dialog for files, for the calling process's window. The answer is an event."
+  def window_process_ask_for_paths(window_id, request),
+    do: call(:window_process_ask_for_paths, [window_id, request])
+
+  @doc "Has screen readers say `text`, for the calling process's window."
+  def window_process_announce(window_id, text, assertive),
+    do: call(:window_process_announce, [window_id, text, assertive])
+
   @doc "Tells the system whether the app lets the session end, if it waits for that."
   def window_process_quit_answer(yes), do: call(:window_process_quit_answer, [yes])
 

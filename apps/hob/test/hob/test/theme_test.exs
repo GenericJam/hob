@@ -65,6 +65,37 @@ defmodule Hob.Test.ThemeTest do
     end
   end
 
+  defmodule Handed do
+    @moduledoc false
+    use Hob.Window
+
+    @impl Hob.Window
+    def render(assigns) do
+      ~HOB"""
+      <div>
+        <.card id="text" class="p-4 dark:bg-slate-900 dark:p-2" />
+        <.card id="list" class={["p-4", "dark:bg-slate-900", "dark:p-2"]} />
+      </div>
+      """
+    end
+
+    defp card(assigns), do: ~HOB(<div id={@id} class={["bg-white", @class]} />)
+  end
+
+  test "dark: works through a component of the app that hands its class on" do
+    window = open_window!(Handed)
+    slate = [:rgb, 0x0F172A]
+
+    for {mode, color, padding} <- [{:light, [:rgb, 0xFFFFFF], 16.0}, {:dark, slate, 8.0}] do
+      system_appearance(window, mode)
+
+      for id <- ["text", "list"] do
+        style = find!(tree(window), id: id).attrs.style
+        assert {mode, style[:background], style[:padding]} == {mode, color, [:px, padding]}
+      end
+    end
+  end
+
   test "the tree is the one of the mode, with what style= says in both" do
     window = open_window!(Both)
     assert text(window) == "Day"

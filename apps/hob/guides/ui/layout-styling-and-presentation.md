@@ -298,8 +298,14 @@ layout explicitly with classes. `<span>` is likewise a neutral container.
 Use the semantic `<scroll>` element for scrolling. An overflow utility is not
 accepted as a substitute because GPUI scrolling requires native scroll state and
 behavior. Unsupported variants and CSS expressions, such as `disabled:*`,
-`mx-auto`, or `w-[calc(...)]`, follow `Hob.Tailwind`'s configured unknown-class
-policy instead of being silently reinterpreted. Programmatic trees explicitly
+`mx-auto`, or `w-[calc(...)]`, are not silently reinterpreted. A class that hob
+doesn't know and that stands in a template is a warning of the compiler, which
+says what hob has in its place, if there is something. One that is only known
+when the window is drawn is logged in development, in the same words.
+`config :hob, :unknown_classes` sets `:warn`, `:error` or `:keep` for both. It
+holds for the packages an app uses as well, so `:error` can stop at a template
+that isn't yours. An app that wants to be strict with itself compiles with
+`mix compile --warnings-as-errors`. Programmatic trees explicitly
 import helpers such as `Hob.Builder.style/3`, `Hob.Builder.px/1`, and
 `Hob.Builder.rgb/1`.
 

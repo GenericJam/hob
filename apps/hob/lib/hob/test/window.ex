@@ -386,6 +386,40 @@ defmodule Hob.Test.Window do
   end
 
   @doc false
+  @spec announced(t()) :: [String.t()]
+  def announced(window), do: info!(window).announced
+
+  @doc false
+  @spec answer_dialog(t(), term(), term()) :: t()
+  def answer_dialog(window, tag, answer) do
+    %{dialogs: dialogs} = info!(window)
+
+    dialog =
+      Enum.find(dialogs, &(elem(&1, 1) === tag)) ||
+        raise ArgumentError,
+              "window #{inspect(window.name)} has no dialog for files with the tag #{inspect(tag)}; " <>
+                "open: " <> Enum.map_join(dialogs, ", ", &inspect(elem(&1, 1)))
+
+    unless answer?(answer, dialog) do
+      raise ArgumentError,
+            "a dialog answers {:ok, paths}, :cancelled or {:error, text}, with full paths, and one " <>
+              "unless it has multiple: true; got #{inspect(answer)}"
+    end
+
+    perform!(window, {:answer, dialog, answer})
+    window
+  end
+
+  defp answer?({:ok, [_ | more] = paths}, {_kind, _tag, options}),
+    do: Enum.all?(paths, &full_path?/1) and (more == [] or options.multiple)
+
+  defp answer?({:error, reason}, _dialog), do: is_binary(reason)
+  defp answer?(answer, _dialog), do: answer == :cancelled
+
+  # On Windows "/tmp/a.png" is `:volumerelative`. An example with it works everywhere.
+  defp full_path?(path), do: is_binary(path) and Path.type(path) != :relative
+
+  @doc false
   @spec quit(t(), :user | :system) :: :quit | :open
   def quit(window, by) do
     info!(window)
@@ -479,6 +513,10 @@ defmodule Hob.Test.Window do
 
   defp describe_input({:events, []}), do: "what it was doing before"
   defp describe_input({:events, events}), do: Enum.map_join(events, " and ", &inspect(event(&1)))
+
+  defp describe_input({:answer, {kind, tag, _options}, _answer}),
+    do: "the answer to #{kind} #{inspect(tag)}"
+
   defp describe_input({:message, message}), do: "the message #{inspect(message)}"
 
   defp event({:masked, {kind, tag, _typed}}), do: {kind, tag, "[masked]"}

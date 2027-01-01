@@ -14,8 +14,6 @@ defmodule Hob.Event.Tag do
   `nil` is not a tag: `on_click={nil}` is an element nobody can click.
   """
 
-  alias Hob.Element.RefusedError
-
   # Each kind, and the attribute the native side reads.
   @events [
     click: :"phx-click",
@@ -73,9 +71,7 @@ defmodule Hob.Event.Tag do
                  {type, Map.new(events, fn {kind, name} -> {:"on_#{kind}", name} end)}
                end)
   @by_name Map.new(@names, fn {on, name} -> {name, on} end)
-  @kinds Map.new(
-           Enum.flat_map(@attributes, fn {kind, on, name} -> [{on, kind}, {name, kind}] end)
-         )
+  @kinds Map.new(@events, fn {kind, _name} -> {:"on_#{kind}", kind} end)
 
   # These bring a map of facts, `{:click, tag, info}`. The others bring what was entered or chosen.
   @with_info [
@@ -147,30 +143,15 @@ defmodule Hob.Event.Tag do
   def decode(@prefix <> encoded),
     do: encoded |> Base.decode64!() |> :erlang.binary_to_term([:safe])
 
-  @doc """
-  Puts the tags of an element's attributes where the native side looks for events. A native name's
-  own string is a tag too: `phx-click="save"` arrives as `{:click, "save", info}`. Raises
-  `Hob.Element.RefusedError` for an element that has both.
-  """
+  @doc "Puts the tags of an element's attributes where the native side looks for events."
   @spec put_names(keyword(), atom()) :: keyword()
   def put_names(attrs, type) do
     Enum.flat_map(attrs, fn {name, value} = attr ->
-      kind = @kinds[name]
-
-      cond do
-        kind == nil -> [attr]
-        value == nil -> []
-        true -> [{put_name(attrs, name, type), encode(kind, value)}]
+      case {native_name(name, type), value} do
+        {nil, _value} -> [attr]
+        {_native, nil} -> []
+        {native, tag} -> [{native, encode(@kinds[name], tag)}]
       end
     end)
-  end
-
-  defp put_name(attrs, on, type) do
-    name = native_name(on, type) || on
-
-    if name != on and attrs[name] != nil,
-      do: raise(RefusedError, "an element has both #{on} and #{name}; give it one")
-
-    name
   end
 end
