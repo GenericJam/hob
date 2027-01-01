@@ -92,10 +92,10 @@ jobs:
         include:
           - name: windows
             groups: --group windows
-          - name: controls
-            groups: --group controls
-          - name: text and tooling
-            groups: --group rich_text --group text --group overlays --group remote --group tooling
+          - name: the rest
+            groups: >-
+              --group rich_text --group text --group overlays --group remote --group tooling
+              --group controls
     steps:
       - uses: actions/checkout@v4
       # The tests start their X11 driver with `cargo run`.
@@ -132,6 +132,6 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: window-tests-${{ matrix.name }}
+          name: window-tests-failed-${{ matrix.name }}
           path: artifacts/
           retention-days: 7
