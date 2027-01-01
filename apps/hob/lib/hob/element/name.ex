@@ -9,12 +9,19 @@ defmodule Hob.Element.Name do
 
   Only a name is turned back, and never what somebody typed: `Hob.Event.Tag` knows which events bring
   one.
+
+  A control without an `id` gets one from hob (`Hob.Template.OwnId`), which begins with `\\h:`. An ordinary
+  name that begins so is written as one with odd bytes, so these never meet either.
   """
 
   alias Hob.Event.Tag
   alias Hob.ShownText
 
   @marker "\\x:"
+  # An id that hob made, as it travels, and on its way there. As for a tag, nobody writes the first byte by
+  # accident.
+  @own "\\h:"
+  @own_prefix <<0, "hob-id:">>
 
   # Of these the `value` is the name of a choice, and not a text.
   @choices [:ui_dropdown_menu_item, :ui_select, :ui_combobox, :ui_radio_group, :ui_tabs]
@@ -26,8 +33,21 @@ defmodule Hob.Element.Name do
 
   @doc "The text a name travels as."
   @spec encode(binary()) :: String.t()
-  def encode(@marker <> _rest = name), do: @marker <> escape(name, "")
+  def encode(@own_prefix <> own), do: @own <> own
+
+  def encode(<<mark::binary-size(3), _rest::binary>> = name) when mark in [@marker, @own],
+    do: @marker <> escape(name, "")
+
   def encode(name), do: readable(name)
+
+  @doc "An id that hob makes, for an element that has none."
+  @spec own(String.t()) :: binary()
+  def own(text), do: @own_prefix <> text
+
+  @doc "Whether an id as it travels is one that hob made."
+  @spec own?(term()) :: boolean()
+  def own?(@own <> _rest), do: true
+  def own?(_name), do: false
 
   @doc """
   The same for what a test or a tool is looking for. It can have the name, or the text that stands for it.
@@ -66,7 +86,15 @@ defmodule Hob.Element.Name do
   @spec put(keyword(), atom()) :: keyword()
   def put(attrs, type) do
     named = map(attrs, type, &encode/1)
-    if named == attrs or extension?(type), do: attrs, else: named
+    if named == attrs or extension?(type), do: own_id(attrs), else: named
+  end
+
+  # What hob made is text, also for an extension.
+  defp own_id(attrs) do
+    case attrs[:id] do
+      @own_prefix <> _own = id -> Keyword.put(attrs, :id, encode(id))
+      _given -> attrs
+    end
   end
 
   @doc "The same attributes with the names their author gave."

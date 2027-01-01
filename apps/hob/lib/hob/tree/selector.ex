@@ -3,6 +3,7 @@ defmodule Hob.Tree.Selector do
   # How a test names an element: by keywords. `Hob.Tree` and the helpers of `Hob.Test` all ask here,
   # so that a name means the same everywhere, and so does the message when nothing has it.
 
+  alias Hob.Element.Name
   alias Hob.Tree.Known
   alias Hob.Window.Shown
 
@@ -170,7 +171,7 @@ defmodule Hob.Tree.Selector do
 
   defp named(entry) do
     attrs = entry.element.attrs
-    id = if attrs[:id] != nil, do: [id: attrs[:id]], else: []
+    id = if attrs[:id] != nil and not Name.own?(attrs[:id]), do: [id: attrs[:id]], else: []
 
     text =
       case Shown.reached(entry) do

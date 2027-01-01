@@ -181,8 +181,11 @@ defmodule Hob.Window.Shown do
 
   @doc "An element in a message: `ui_dialog \"ask\"`."
   @spec described(map()) :: String.t()
-  def described(%{type: type, attrs: %{id: id}}) when id != nil, do: "#{type} #{inspect(id)}"
-  def described(%{type: type}), do: "#{type}"
+  def described(%{type: type, attrs: attrs}) do
+    if attrs[:id] == nil or Hob.Element.Name.own?(attrs[:id]),
+      do: "#{type}",
+      else: "#{type} #{inspect(attrs[:id])}"
+  end
 
   @doc "How the `:shut` of an entry hides what is in it: `is closed`."
   @spec why_shut(map()) :: String.t()

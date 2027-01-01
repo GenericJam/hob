@@ -302,7 +302,7 @@ defmodule Hob.Element do
         end
 
         if MapSet.member?(ids, id) do
-          raise ArgumentError, "duplicate Hob component id #{inspect(id)}"
+          raise ArgumentError, twice(element, id)
         end
 
         MapSet.put(ids, id)
@@ -314,6 +314,12 @@ defmodule Hob.Element do
   end
 
   defp collect_component_ids(_primitive, ids), do: ids
+
+  defp twice(element, id) do
+    if Hob.Element.Name.own?(id),
+      do: Hob.Template.OwnId.twice(element),
+      else: "duplicate Hob component id #{inspect(id)}"
+  end
 
   @event_names MapSet.new(Keyword.values(Hob.Event.Tag.names()))
   # What the native side compares, or gives back in an event.

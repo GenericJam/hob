@@ -4,6 +4,10 @@
 
 ### Added
 
+- A template takes several elements beside each other at its root, and text. In `render/1` of a window they stand one below
+  the other and fill it, and those of a function component come into the element around it. (#83)
+- A control of `Hob.UI` in a `Hob.Window` needs no `id` if it has an event: `<UI.button label="Add" on_click={:add} />`. The
+  templates guide says when to give one all the same. (#83)
 - `open_url/3`, `open_file/3` and `show_file/3` in a `Hob.Window` open a link or a file in the program the
   system has for it, and show a file in the file manager. With `tag: :export` the answer comes as
   `{:open_file, :export, :ok | {:error, reason}}`. Only `https`, `http` and `mailto` are opened unless the
@@ -261,6 +265,8 @@
 
 ### Fixed
 
+- A `:for` or a `<template>` at the root of a window's `render/1` is drawn, and its events arrive. The window got a list it
+  couldn't read, without a word in the log. (#83)
 - A window that crashed and came back hears the answer to a dialog for files it opens at once. The answer was
   lost if it came before the window was drawn again. (#197)
 - `Hob.Storage` on Windows: a database that another program has open can't be replaced there, and the person read

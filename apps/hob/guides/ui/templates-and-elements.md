@@ -208,13 +208,48 @@ and its children take its place in the parent:
 ```
 
 They build the same elements as a `for`, or an `if ... else: []`, spliced in with
-`{...}`. On a template's root, `:for` (or a `<template>`) makes the template return a
-list of elements, not one element, and a false `:if` makes it `[]`; a parent template
-splices either in like any other child. Misuse is a compile error: `:for` without a
+`{...}`. Misuse is a compile error: `:for` without a
 generator, with several or with a filter, `:key` without `:for`, `:key` together with
 `id`, `:key` on a slot entry or a `<template>`, `:else` that doesn't follow an `:if`
 sibling, attributes other than directives on a `<template>`, a directive given a string
 instead of `{expr}`, a repeated directive, and any other `:`-attribute.
+
+## Several elements at the root
+
+A template needs no element around everything:
+
+```elixir
+def render(assigns) do
+  ~HOB"""
+  <.toolbar />
+  <div class="flex flex-1 flex-col min-h-0">...</div>
+  <UI.Overlay.dialog title="Delete all?" open={@asking} on_change={:asking}>...</UI.Overlay.dialog>
+  """
+end
+```
+
+What `render/1` returns then stands in one `<div class="flex flex-col">`, one below the other. In a `Hob.Window` that
+fills the window, so `flex-1` or `h-full` on one of them takes what the others leave. For a row, or for padding around
+everything, write that `<div>` yourself. Text, `{...}`, `:for` and `:if` may stand at the root too.
+
+Those of a function component come into the element around it, as if they were written there. The component returns them
+as a list, also if an `:if` among them gives nothing, and an `:else` may follow an `:if`. A `class` given to such a
+component goes where the component puts it, and to none of them by itself. In a place for one element, as in a `<layer>`,
+several are an error.
+
+## A control without an id
+
+A control of `Hob.UI` that needs an `id` has one from hob if it has an event: `<UI.button label="Add" on_click={:add} />`.
+It is made from where the control stands, so it is the same in every picture, whatever its tag is, and it begins
+with `\h:`. Editing the template can change it, so nothing should name a control by it: a test uses its `text:` or its tag, and
+`focus/2` needs an `id` of yours.
+
+In a `:for`, a `for` or a function component the same lines are drawn several times. There the tag of the event is in the id
+too. So put into the tag what the row is, as in `on_click={{:delete, item.id}}`: two with the same tag are an error.
+And if the tag changes with the state there, as in `on_click={{:set_open, item.id, !item.open}}`, it is another control after
+each click, which has lost the focus. Give it an `id`, as `id={"open-#{item.id}"}`.
+
+In a `Hob.View`, and without an event, the `id` has to be written.
 
 ## Tags and components
 

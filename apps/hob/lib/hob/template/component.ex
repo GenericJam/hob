@@ -2,6 +2,7 @@ defmodule Hob.Template.Component do
   @moduledoc "Internal component assign and slot normalization used by generated HEEx components."
 
   alias Hob.Element
+  alias Hob.Template.OwnId
 
   defmodule Slot do
     @moduledoc "Normalized named-slot value produced by the Hob template engine."
@@ -20,5 +21,6 @@ defmodule Hob.Template.Component do
     |> Map.new()
     |> Map.merge(slot_assigns)
     |> Map.put(:children, children)
+    |> OwnId.put()
   end
 end

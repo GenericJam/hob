@@ -53,6 +53,7 @@ defmodule Hob.Template do
   alias Hob.Template.Classes
   alias Hob.Template.Control
   alias Hob.Template.Events
+  alias Hob.Template.OwnId
   alias Hob.Template.Text
   alias Hob.Template.UnknownTag
   alias Phoenix.LiveView.TagEngine.Parser
@@ -647,14 +648,15 @@ defmodule Hob.Template do
   # it stands in, and its number there.
   defp place(tag, attrs, meta, caller) do
     if tag == "scroll" or Classes.scrolls?(attrs),
-      do: Places.new(caller, next_place(caller), meta.line)
+      do: Places.new(caller, next_place(caller, :scrolls), meta.line)
   end
 
-  defp next_place(%Macro.Env{module: module, function: function} = caller) do
+  # Those of `kind` are counted by themselves, so that one of another kind changes none of them.
+  defp next_place(%Macro.Env{module: module, function: function} = caller, kind) do
     if module != nil and Module.open?(module) do
       places = Module.get_attribute(module, @places, %{})
-      number = Map.get(places, function, 0) + 1
-      Module.put_attribute(module, @places, Map.put(places, function, number))
+      number = Map.get(places, {kind, function}, 0) + 1
+      Module.put_attribute(module, @places, Map.put(places, {kind, function}, number))
       number
     else
       caller.line
@@ -919,7 +921,21 @@ defmodule Hob.Template do
 
   defp apply_directives(ast, _none), do: ast
 
-  defp component_call({type, name, meta}, attrs, children, slots, caller) do
+  # A control without an id keeps where it is written.
+  defp component_call({_type, _name, meta} = called, attrs, children, slots, caller) do
+    call = plain_component_call(called, attrs, children, slots, caller)
+
+    case List.keyfind(attrs, "id", 0) do
+      {"id", {:own, number, _event}, _meta} ->
+        place = Places.new(caller, number, meta_line(meta, caller.line))
+        quote(do: Hob.Template.OwnId.written_at(unquote(call), unquote(place)))
+
+      _given ->
+        call
+    end
+  end
+
+  defp plain_component_call({type, name, meta}, attrs, children, slots, caller) do
     line = meta_line(meta, caller.line)
     refuse_children!(attrs, name(type, name), caller)
     if type == :remote_component, do: refuse_unknown_control!(name, meta, caller)
@@ -1004,6 +1020,7 @@ defmodule Hob.Template do
   defp check_control!({type, name, meta}, attrs, slots, children, caller) do
     with {prefix, function, %{} = controls} <- controls(type, name, caller),
          %Control{} = control <- controls[function] do
+      attrs = own_id(attrs, control, meta, caller)
       twice!(type, function, meta, caller)
       called = "<#{name(type, name)}>"
       others = for {other, its} <- controls, do: {"<#{prefix}#{other}>", its}
@@ -1040,6 +1057,32 @@ defmodule Hob.Template do
     else
       _no_control -> {attrs, slots}
     end
+  end
+
+  # An id from where it stands, if it has none and something to tell of. Only for a window: a view has
+  # `phx-click`, and always wanted one.
+  defp own_id(attrs, control, meta, caller) do
+    event =
+      (:id in control.required and not List.keymember?(attrs, "id", 0)) && event(attrs, control)
+
+    if event && Events.drawn_by(caller) != :view,
+      do: [{"id", {:own, next_place(caller, :controls), event}, meta} | attrs],
+      else: attrs
+  end
+
+  # The first the control has of those that are written.
+  defp event(attrs, control) do
+    Enum.find_value(control.attributes, fn name ->
+      on = Hob.Event.Tag.attribute(name) || name
+      if Hob.Event.Tag.event?(on) and List.keymember?(attrs, Atom.to_string(on), 0), do: on
+    end)
+  end
+
+  @doc false
+  # A macro, because only where it is expanded is it known which variables there are.
+  defmacro __own_id__(place, event) do
+    event = if OwnId.once?(__CALLER__), do: nil, else: event
+    Macro.escape(%OwnId{place: place, event: event})
   end
 
   # `<.button><.icon name="trash" /></.button>`, which HEEx would take. The button has no name then.
@@ -1488,6 +1531,12 @@ defmodule Hob.Template do
   defp compile_attr_value(nil, _caller), do: true
   defp compile_attr_value({:string, value, _meta}, _caller), do: value
   defp compile_attr_value({:quoted, ast}, _caller), do: ast
+
+  defp compile_attr_value({:own, number, event}, caller) do
+    place = OwnId.place(caller, number)
+    quote(do: Hob.Template.__own_id__(unquote(place), unquote(event)))
+  end
+
   defp compile_attr_value({:expr, expr, meta}, caller), do: expression!(expr, meta, caller)
 
   # A comment leaves two texts where it stood. In a `<div>` they would be drawn apart.
