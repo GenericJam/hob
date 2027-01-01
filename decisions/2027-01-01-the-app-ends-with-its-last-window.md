@@ -21,7 +21,7 @@
   after it.
 - **After a window that was given up on, the exit status is 1.** A program that watches the app can tell a
   crash from a user who is done.
-- **`:on_last_window_closed`** is `:quit`, `:stay` or a function, for an app with an icon in the tray. The function gets
+- **`:on_last_window_closed`** is `:system` (the above, by default), `:quit`, `:stay` or a function, for an app with an icon in the tray. The function gets
   nothing and decides by itself, with `quit/0` at hand. It could have returned `:quit` or `:stay`, but then
   it couldn't wait for an answer of its own.
 - **`mix run` really stops,** with the last window and with Quit. It only logged it, and a beginner sat
@@ -35,10 +35,13 @@
 - **`reopen/0` finds the only `Hob.Windows` that runs,** for who doesn't know the app's module. With several it
   raises, and names them.
 
+- **The window of `Hob.Storage` has `:system`, whatever the app's config says.** An app in the tray has `:stay`
+  there. If its data can't be read and somebody closes the window that says so, it would run on without a window,
+  an icon or its data.
+
 ## Consequences
 
 - An app that opens its first window late, such as after a question at the command line, isn't ended
   before: nothing has been open.
 - An app that calls `System.stop/0` in `handle_close/1` no longer needs to, and its tests no longer end the VM.
-- A window that shows a problem before the real windows should call `quit/0` to end the app, and not only close itself: on macOS
-  the app would stay.
+- On macOS an app whose window with a problem is closed stays, and a click on the Dock shows that window again.
