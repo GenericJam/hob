@@ -17,6 +17,10 @@ defmodule Hob.Window.Tree do
 
   # What the native side reads of each element. The controls of `Hob.UI` check their own.
   @events Map.new(Hob.Schema.components(), &{&1.tag, Keyword.values(&1.events)})
+  @border_widths for name <- Hob.Schema.styles(),
+                     name |> Atom.to_string() |> String.match?(~r/^border_.*width$/),
+                     do: name
+  @border [border_color: [:theme, :border, 100]]
   @native_names Keyword.values(Tag.names())
 
   @doc """
@@ -24,7 +28,9 @@ defmodule Hob.Window.Tree do
   one that waits for an event that would never come.
   """
   @spec encode(term()) :: term()
-  def encode(%Element{} = root), do: root |> name_events() |> Element.to_payload()
+  def encode(%Element{} = root),
+    do: root |> name_events() |> Element.to_payload() |> colour_borders()
+
   def encode(tree), do: tree
 
   defp name_events(%Element{type: type, attrs: attrs, children: children} = element) do
@@ -37,6 +43,30 @@ defmodule Hob.Window.Tree do
   end
 
   defp name_events(text), do: text
+
+  # ── Borders ───────────────────────────────────────────────────────────────
+
+  # A border without a colour is invisible, and a browser draws one. Controls have a colour for theirs.
+  # It is done to the finished tree, where the classes are styles.
+  defp colour_borders(%{type: type, attrs: attrs, children: children} = element) do
+    children = Enum.map(children, &colour_borders/1)
+
+    if colourless_border?(attrs[:style]) and not control?(type),
+      do: %{element | attrs: Map.update!(attrs, :style, &(&1 ++ @border)), children: children},
+      else: %{element | children: children}
+  end
+
+  defp colour_borders(text), do: text
+
+  defp colourless_border?(nil), do: false
+
+  defp colourless_border?(style),
+    do: Enum.any?(style, &border?/1) and not Keyword.has_key?(style, :border_color)
+
+  defp control?(type), do: type |> Atom.to_string() |> String.starts_with?("ui_")
+
+  defp border?({name, [:px, width]}) when name in @border_widths, do: width > 0
+  defp border?(_style), do: false
 
   # ── Events ────────────────────────────────────────────────────────────────
 

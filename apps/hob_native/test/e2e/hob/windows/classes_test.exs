@@ -161,6 +161,33 @@ defmodule Hob.Windows.ClassesE2ETest do
     end
   end
 
+  test "a border without a colour is drawn in the theme's, light and dark", %{windows: windows} do
+    assigns = %{}
+
+    tree = ~HOB"""
+    <div class="flex items-start gap-4 w-full h-full p-4 bg-background">
+      <div id="line"><div class="w-[40px] h-[40px] border-b-4" /></div>
+      <div id="named" class="w-[40px] h-[40px] bg-border" />
+    </div>
+    """
+
+    :ok = Hob.Windows.set_appearance(windows, :light)
+    {:ok, id, _process} = open(windows, :themed, Shows, %{tree: tree})
+    light = bottom(id, "line")
+    assert light == bottom(id, "named")
+    refute light == hd(hd(box(id, "line")))
+
+    :ok = Hob.Windows.set_appearance(windows, :dark)
+    assert eventually(fn -> bottom(id, "named") != light end)
+    assert bottom(id, "line") == bottom(id, "named")
+  end
+
+  # The pixel in the middle of the lowest row.
+  defp bottom(id, name) do
+    row = id |> box(name) |> List.last()
+    Enum.at(row, div(length(row), 2))
+  end
+
   # How dark it is under an element, all pixels together.
   defp below(id, name) do
     place = element(id, name)

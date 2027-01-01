@@ -17,6 +17,31 @@ defmodule Hob.Window.TreeTest do
     assert Tree.encode({:editor, "text"}) == {:editor, "text"}
   end
 
+  test "a border without a colour has the theme's" do
+    colour = fn element -> Tree.encode(element).attrs[:style][:border_color] end
+    assigns = %{}
+    themed = colour.(~HOB(<div class="border-border" />))
+
+    assert themed == [:theme, :border, 100]
+
+    for class <- ~w(border border-2 border-b border-x-4 border-t-[3px]),
+        assigns = %{class: class},
+        do: assert(colour.(~HOB(<div class={@class} />)) == themed)
+
+    assert colour.(~HOB(<div class="border-b border-red-500" />)) ==
+             colour.(~HOB(<div class="border-red-500" />))
+
+    # No border, and a control, which has a colour of its own.
+    refute colour.(~HOB(<div class="p-2 border-0" />))
+
+    refute colour.(%Element{
+             type: :ui_button,
+             attrs: [id: "a", style: [border_width: {:px, 1.0}]]
+           })
+
+    refute colour.(~HOB(<div />))
+  end
+
   test "an event no window hears of is refused, however deep it is" do
     refused = [
       {[type: :div, attrs: ["phx-hit-test": "moved"]],
