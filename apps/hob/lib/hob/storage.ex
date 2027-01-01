@@ -65,8 +65,11 @@ defmodule Hob.Storage do
     * `:then` - the children that need the data, in order, the app's windows among them. They end in
       the reverse order, the windows before the repo, with the last settings saved in between.
     * `:texts` - a function that gets the `Hob.Storage.Problem` and returns it with other words in
-      `:title`, `:text` and the labels of `:choices`.
+      `:title`, `:text`, the labels of `:choices` and `:words`, all that the window says.
     * `:migrations_path` - as for `migrate/2`.
+
+  A child that crashes is started again alone, the repo too: the windows stay, and a query fails for a
+  moment. Children that must start again together go under a supervisor of their own.
 
   The supervisor goes on once the app's children run, or the window with the problem is open. If one
   of the app's children can't start, that is no problem with the data, and the app doesn't start.

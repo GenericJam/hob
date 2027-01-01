@@ -29,11 +29,27 @@ defmodule Hob.Storage.StartTest do
     def mount(%{fail: true}, _session, _socket), do: raise("no window today")
 
     def mount(_args, _session, socket) do
-      {:ok, assign(socket, notes: TestRepo.query!("SELECT body FROM notes").rows)}
+      {:ok, assign(socket, notes: TestRepo.query!("SELECT body FROM notes").rows, draft: "")}
     end
 
     @impl Hob.Window
-    def render(assigns), do: ~HOB"<text>{inspect(@notes)}</text>"
+    def render(assigns) do
+      ~HOB"""
+      <div>
+        <text>{inspect(@notes)}</text>
+        <text_input id="draft" value={@draft} on_change={:draft} />
+        <button id="save" on_click={:save}><text>Save</text></button>
+      </div>
+      """
+    end
+
+    @impl Hob.Window
+    def handle_info({:change, :draft, text}, socket), do: {:noreply, assign(socket, draft: text)}
+
+    def handle_info({:click, :save, _info}, socket) do
+      TestRepo.query!("INSERT INTO notes VALUES (?)", [socket.assigns.draft])
+      {:noreply, assign(socket, notes: TestRepo.query!("SELECT body FROM notes").rows)}
+    end
   end
 
   defmodule Witness do
@@ -262,6 +278,18 @@ defmodule Hob.Storage.StartTest do
       assert Process.alive?(server)
     end
 
+    test "a crash of the repo leaves the windows, and what is typed in them", context do
+      migration(context.migrations, 1, @notes)
+      start!(context.migrations)
+      window = change(main(), :draft, "half a thought")
+      pid = Process.whereis(TestRepo)
+      Process.exit(pid, :kill)
+      eventually(fn -> Process.whereis(TestRepo) not in [nil, pid] end)
+      assert assigns(window).draft == "half a thought"
+      click(window, :save)
+      assert assigns(window).notes == [["first"], ["half a thought"]]
+    end
+
     test "after a crash of Hob.Storage's own process everything starts again", context do
       migration(context.migrations, 1, @notes)
 
@@ -305,17 +333,37 @@ defmodule Hob.Storage.StartTest do
     end
 
     test "can have the app's own words", context do
-      trouble(:retry, context)
+      before_click = trouble(:retry, context)
 
-      start!(context.migrations,
-        texts: &%{&1 | title: "Das ging nicht", choices: [retry: "Nochmal"]}
-      )
+      # Not `copy`, which stays English then.
+      words = %{
+        window_title: "Ein Problem",
+        working: "Einen Moment",
+        closing: "Gleich zu",
+        failed: "Ging wieder nicht"
+      }
 
-      assert text(problem()) =~ "Das ging nicht"
-      assert text(problem()) =~ "Nochmal"
-      migration(context.migrations, 2, ":ok")
+      german = &%{&1 | title: "Oje", text: "Kaputt", choices: [retry: "Nochmal"], words: words}
+      start!(context.migrations, texts: german)
+      assert [%{title: "Ein Problem"}] = Notes.list()
+      assert text(problem()) == "Oje Kaputt Nochmal"
+      assert assigns(problem()).problem.words.copy == "Copy the details"
+
       click(problem(), {:choose, :retry})
-      assert main()
+      waiting_for("Ging wieder nicht")
+      assert text(problem()) == "Oje Kaputt Ging wieder nicht Nochmal"
+
+      before_click.()
+      click(problem(), {:choose, :retry})
+      assert_receive :held, 5_000
+      waiting_for("Einen Moment")
+      assert text(problem()) == "Oje Kaputt Einen Moment"
+      assert close_window(problem()) == :open
+      assert text(problem()) == "Oje Kaputt Gleich zu"
+      once = ["Einen Moment", "Ging wieder nicht"]
+      assert announced(problem()) == once ++ ["Einen Moment", "Gleich zu"]
+      Gate.open_all(context.gate)
+      assert_receive :app_quit, 5_000
     end
 
     test "that is still there after the choice is said again, also aloud", context do

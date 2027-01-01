@@ -67,6 +67,16 @@ defmodule Hob.Test.Native.StorageWindowTest do
     assert aria_snapshot(ui) =~ ~s(button "Copied")
   end
 
+  test "the button to copy has the app's words", %{ui: ui} do
+    problem = problem()
+    words = Map.merge(problem.words, %{copy: "Kopieren", copied: "Kopiert"})
+    open(ui, %{problem | words: words})
+    assert aria_snapshot(ui) =~ ~s(button "Kopieren")
+    click(ui, "copy")
+    settle(ui)
+    assert aria_snapshot(ui) =~ ~s(button "Kopiert")
+  end
+
   test "without the controls in the library it opens too, with no button to copy", %{ui: ui} do
     before = Application.get_env(:hob_native, Hob.Native, [])
     on_exit(fn -> Application.put_env(:hob_native, Hob.Native, before) end)

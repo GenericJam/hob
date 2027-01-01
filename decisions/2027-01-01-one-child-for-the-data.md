@@ -19,6 +19,10 @@
 - **When the system ends the app, a choice is cut off.** It can't be finished then, because hob starts applications
   for it, which Erlang refuses while it stops. `Hob.Storage` is made for that: the next start finishes the
   replacement or finds the old data.
+- **A child that crashes is started again alone** (`:one_for_one`). If the repo does, the windows go on with what
+  somebody has typed, and a query fails for a moment.
+- **One function changes all the words,** `texts:`, from a `Problem` to a `Problem`. Those of the window itself are in
+  its field `words`, and one that the app leaves out stays English.
 - **The last settings are saved after the windows end and before the repo does.**
 
 Turned down:

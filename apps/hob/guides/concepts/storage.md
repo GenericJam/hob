@@ -58,11 +58,21 @@ the app.
 While there is a problem your windows module runs with that window only. Colours for both belong in the config,
 as in `config :my_app, MyApp.Windows, theme_colors: ...`, not beside `open:`.
 
-For other words, or another language, give a function that gets the `Hob.Storage.Problem` and returns it with its
-own `title`, `text` and labels in `choices`:
+For other words, or another language, give `texts:` a function that gets the `Hob.Storage.Problem` and returns it
+with its own. Everything the window says is in there: `title`, `text`, the labels of `choices`, and `words` for the
+rest, which `Hob.Storage.Problem` lists.
 
 ```elixir
-texts: &MyApp.Texts.problem/1
+# texts: &MyApp.Texts.problem/1
+def problem(%{kind: :damaged} = problem) do
+  %{
+    problem
+    | title: "Deine Daten lassen sich nicht lesen",
+      text: "Die Datei ist beschädigt: #{problem.database}",
+      choices: Enum.map(problem.choices, fn {choice, _label} -> {choice, label(choice)} end),
+      words: %{working: "Einen Moment ...", failed: "Das hat nicht geklappt."}
+  }
+end
 ```
 
 | `kind` | What happened | Choices |

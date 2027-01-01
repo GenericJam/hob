@@ -215,7 +215,7 @@ defmodule Hob.Storage.Start do
   end
 
   defp go_on({:error, problem}, state) do
-    problem = state.texts.(problem)
+    problem = Problem.complete(state.texts.(problem))
     Logger.error(problem.title)
     # It can have some of the person's data in it, and an installed app logs from :info up.
     Logger.debug(problem.detail)
@@ -227,7 +227,8 @@ defmodule Hob.Storage.Start do
       {:ok, tell(state)}
     else
       args = %{storage: self(), problem: problem}
-      start_stage([{state.windows, open: [{:hob_storage_problem, Window, args}]}], state)
+      window = {:hob_storage_problem, Window, args, title: problem.words.window_title}
+      start_stage([{state.windows, open: [window]}], state)
     end
   end
 
@@ -235,9 +236,10 @@ defmodule Hob.Storage.Start do
   defp last_settings(repo),
     do: if(Application.get_env(:hob, :repo) == repo, do: [LastSettings], else: [])
 
-  # In order, and they end in the reverse order: the windows before the repo.
+  # In order, and they end in the reverse order: the windows before the repo. One that crashes is
+  # started again alone: if that is the repo, the windows keep what somebody has typed in them.
   defp start_stage(children, state) do
-    with {:ok, stage} <- Supervisor.start_link(children, strategy: :rest_for_one),
+    with {:ok, stage} <- Supervisor.start_link(children, strategy: :one_for_one),
          do: {:ok, %{state | stage: stage}}
   end
 

@@ -3,16 +3,12 @@ defmodule Hob.Storage.Window do
   # What is wrong with the data, and a button for each thing the person can do. `Hob.Storage.Start`
   # opens it, knows how far a choice is, and ends it when the problem is solved.
 
-  use Hob.Window, title: "Problem with your data", size: {600, 420}
+  use Hob.Window, size: {600, 420}
 
   alias Hob.Storage.Start
 
   # In bytes. The details can be long, and have some in them that aren't text.
   @longest 100_000
-
-  @working "Working on it. This can take a while."
-  @closing "The app closes when this is done."
-  @failed "That didn't work. Try again."
 
   @impl Hob.Window
   def mount(%{storage: storage, problem: problem}, _session, socket) do
@@ -56,7 +52,7 @@ defmodule Hob.Storage.Window do
 
   # hob itself has no clipboard, and can't depend on the controls, which depend on it. They are
   # there unless the app has chosen the library without them.
-  defp copy_button(assigns) do
+  defp copy_button(%{problem: %{words: words}} = assigns) do
     if Code.ensure_loaded?(Hob.UI) and host() != :vanilla do
       # credo:disable-for-next-line Credo.Check.Refactor.Apply
       apply(Hob.UI, :button, [
@@ -65,7 +61,7 @@ defmodule Hob.Storage.Window do
           variant: "ghost",
           clipboard_text: details(assigns.problem),
           on_copy: :copied,
-          label: if(assigns.copied, do: "Copied", else: "Copy the details")
+          label: if(assigns.copied, do: words.copied, else: words.copy)
         }
       ])
     end
@@ -76,9 +72,9 @@ defmodule Hob.Storage.Window do
 
   defp host, do: Application.get_env(:hob_native, Hob.Native, [])[:host]
 
-  defp status(%{doing: true, closing: true}), do: @closing
-  defp status(%{doing: true}), do: @working
-  defp status(%{failed: true}), do: @failed
+  defp status(%{doing: true, closing: true, problem: problem}), do: problem.words.closing
+  defp status(%{doing: true, problem: problem}), do: problem.words.working
+  defp status(%{failed: true, problem: problem}), do: problem.words.failed
   defp status(_assigns), do: nil
 
   @impl Hob.Window
@@ -117,7 +113,8 @@ defmodule Hob.Storage.Window do
   @impl Hob.Window
   def handle_close(%{assigns: %{doing: true}} = socket) do
     :ok = Start.quit_when_done(socket.assigns.storage)
-    {:stay, socket |> assign(closing: true) |> announce(@closing)}
+    socket = assign(socket, closing: true)
+    {:stay, announce(socket, status(socket.assigns))}
   end
 
   def handle_close(socket), do: {:close, socket}
