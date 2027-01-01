@@ -1001,6 +1001,8 @@ pub(crate) struct StyleAttrs {
     pub(crate) flex_basis: Option<gpui::Length>,
     pub(crate) flex_direction: Option<String>,
     pub(crate) align_items: Option<String>,
+    pub(crate) align_self: Option<String>,
+    pub(crate) align_content: Option<String>,
     pub(crate) justify_content: Option<String>,
     pub(crate) grid_columns: Option<u16>,
     pub(crate) grid_rows: Option<u16>,
@@ -1027,6 +1029,7 @@ pub(crate) struct StyleAttrs {
     pub(crate) font_style: Option<String>,
     pub(crate) text_decoration: Option<String>,
     pub(crate) line_height: Option<f32>,
+    pub(crate) line_clamp: Option<u16>,
     pub(crate) opacity: Option<f32>,
     pub(crate) gap: Option<f32>,
     pub(crate) gap_x: Option<f32>,
@@ -1051,6 +1054,7 @@ pub(crate) struct StyleAttrs {
     pub(crate) max_width: Option<gpui::DefiniteLength>,
     pub(crate) min_height: Option<gpui::DefiniteLength>,
     pub(crate) max_height: Option<gpui::DefiniteLength>,
+    pub(crate) aspect_ratio: Option<f32>,
     pub(crate) border_radius: Option<f32>,
     pub(crate) border_radius_top: Option<f32>,
     pub(crate) border_radius_right: Option<f32>,
@@ -1177,6 +1181,18 @@ pub(crate) fn apply_generated_style_attr<'a>(
             let value = atom_string(term);
             let valid = value.is_some();
             attrs.align_items = value;
+            valid
+        }
+        value if value == atoms::align_self() => {
+            let value = atom_string(term);
+            let valid = value.is_some();
+            attrs.align_self = value;
+            valid
+        }
+        value if value == atoms::align_content() => {
+            let value = atom_string(term);
+            let valid = value.is_some();
+            attrs.align_content = value;
             valid
         }
         value if value == atoms::justify_content() => {
@@ -1335,6 +1351,12 @@ pub(crate) fn apply_generated_style_attr<'a>(
             attrs.line_height = value;
             valid
         }
+        value if value == atoms::line_clamp() => {
+            let value = count_value(term);
+            let valid = value.is_some();
+            attrs.line_clamp = value;
+            valid
+        }
         value if value == atoms::opacity() => {
             let value = number_value(term);
             let valid = value.is_some();
@@ -1477,6 +1499,12 @@ pub(crate) fn apply_generated_style_attr<'a>(
             let value = length_value(term);
             let valid = value.is_some();
             attrs.max_height = value;
+            valid
+        }
+        value if value == atoms::aspect_ratio() => {
+            let value = number_value(term);
+            let valid = value.is_some();
+            attrs.aspect_ratio = value;
             valid
         }
         value if value == atoms::border_radius() => {
@@ -1747,6 +1775,48 @@ pub(crate) fn apply_generated_render_styles(
         }
         _ => {}
     };
+    match style.align_self.as_deref() {
+        Some("start") => {
+            element = element.self_start();
+        }
+        Some("end") => {
+            element = element.self_end();
+        }
+        Some("center") => {
+            element = element.self_center();
+        }
+        Some("baseline") => {
+            element = element.self_baseline();
+        }
+        Some("stretch") => {
+            element = element.self_stretch();
+        }
+        _ => {}
+    };
+    match style.align_content.as_deref() {
+        Some("start") => {
+            element = element.content_start();
+        }
+        Some("end") => {
+            element = element.content_end();
+        }
+        Some("center") => {
+            element = element.content_center();
+        }
+        Some("between") => {
+            element = element.content_between();
+        }
+        Some("around") => {
+            element = element.content_around();
+        }
+        Some("evenly") => {
+            element = element.content_evenly();
+        }
+        Some("stretch") => {
+            element = element.content_stretch();
+        }
+        _ => {}
+    };
     match style.justify_content.as_deref() {
         Some("center") => {
             element = element.justify_center();
@@ -1886,6 +1956,60 @@ pub(crate) fn apply_generated_render_styles(
         Some("not_allowed") => {
             element = element.cursor_not_allowed();
         }
+        Some("grab") => {
+            element = element.cursor_grab();
+        }
+        Some("grabbing") => {
+            element = element.cursor_grabbing();
+        }
+        Some("crosshair") => {
+            element = element.cursor_crosshair();
+        }
+        Some("copy") => {
+            element = element.cursor_copy();
+        }
+        Some("alias") => {
+            element = element.cursor_alias();
+        }
+        Some("context_menu") => {
+            element = element.cursor_context_menu();
+        }
+        Some("no_drop") => {
+            element = element.cursor_no_drop();
+        }
+        Some("vertical_text") => {
+            element = element.cursor_vertical_text();
+        }
+        Some("col_resize") => {
+            element = element.cursor_col_resize();
+        }
+        Some("row_resize") => {
+            element = element.cursor_row_resize();
+        }
+        Some("n_resize") => {
+            element = element.cursor_n_resize();
+        }
+        Some("e_resize") => {
+            element = element.cursor_e_resize();
+        }
+        Some("s_resize") => {
+            element = element.cursor_s_resize();
+        }
+        Some("w_resize") => {
+            element = element.cursor_w_resize();
+        }
+        Some("ew_resize") => {
+            element = element.cursor_ew_resize();
+        }
+        Some("ns_resize") => {
+            element = element.cursor_ns_resize();
+        }
+        Some("nesw_resize") => {
+            element = element.cursor_nesw_resize();
+        }
+        Some("nwse_resize") => {
+            element = element.cursor_nwse_resize();
+        }
         _ => {}
     };
     match style.background {
@@ -1907,6 +2031,12 @@ pub(crate) fn apply_generated_render_styles(
         _ => {}
     };
     match style.font_weight.as_deref() {
+        Some("thin") => {
+            element = element.font_weight(gpui::FontWeight::THIN);
+        }
+        Some("extra_light") => {
+            element = element.font_weight(gpui::FontWeight::EXTRA_LIGHT);
+        }
         Some("light") => {
             element = element.font_weight(gpui::FontWeight::LIGHT);
         }
@@ -1963,6 +2093,12 @@ pub(crate) fn apply_generated_render_styles(
     match style.line_height {
         Some(value) => {
             element = element.line_height(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.line_clamp {
+        Some(value) => {
+            element = element.clamped_lines(value);
         }
         _ => {}
     };
@@ -2107,6 +2243,12 @@ pub(crate) fn apply_generated_render_styles(
     match style.max_height {
         Some(value) => {
             element = element.max_h(value);
+        }
+        _ => {}
+    };
+    match style.aspect_ratio {
+        Some(value) => {
+            element = element.aspect_ratio(value);
         }
         _ => {}
     };

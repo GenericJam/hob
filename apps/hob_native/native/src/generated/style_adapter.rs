@@ -18,6 +18,8 @@ pub(crate) fn style_to_core(wire: StyleAttrs) -> hob_core::Style {
     style.flex_basis = wire.flex_basis.map(hob_core::style_wire::length);
     style.flex_direction = wire.flex_direction;
     style.align_items = wire.align_items;
+    style.align_self = wire.align_self;
+    style.align_content = wire.align_content;
     style.justify_content = wire.justify_content;
     style.grid_columns = wire.grid_columns;
     style.grid_rows = wire.grid_rows;
@@ -44,6 +46,7 @@ pub(crate) fn style_to_core(wire: StyleAttrs) -> hob_core::Style {
     style.font_style = wire.font_style;
     style.text_decoration = wire.text_decoration;
     style.line_height = wire.line_height;
+    style.line_clamp = wire.line_clamp;
     style.opacity = wire.opacity;
     style.gap = wire.gap;
     style.gap_x = wire.gap_x;
@@ -68,6 +71,7 @@ pub(crate) fn style_to_core(wire: StyleAttrs) -> hob_core::Style {
     style.max_width = wire.max_width.map(hob_core::style_wire::definite_length);
     style.min_height = wire.min_height.map(hob_core::style_wire::definite_length);
     style.max_height = wire.max_height.map(hob_core::style_wire::definite_length);
+    style.aspect_ratio = wire.aspect_ratio;
     style.border_radius = wire.border_radius;
     style.border_radius_top = wire.border_radius_top;
     style.border_radius_right = wire.border_radius_right;

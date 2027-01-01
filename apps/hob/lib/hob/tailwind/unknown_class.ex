@@ -20,12 +20,13 @@ defmodule Hob.Tailwind.UnknownClass do
     {~w(fixed sticky), "what stays in its place goes beside what scrolls, or into a <layer>"},
     {~w(overflow-visible), ~s(leave it out: only class="overflow-hidden" cuts off)},
     {~w(divide), "put a <.separator /> of Hob.UI between"},
-    {~w(self justify-self), ~s(give it a parent of its own, as with class="flex justify-end")},
+    {~w(justify-self), ~s(give it a parent of its own, as with class="flex justify-end")},
+    {~w(aspect), ~s(it takes two sides, as in class="aspect-3/2")},
     {~w(place-items place-content), ~s(write class="flex items-center justify-center")},
     {~w(uppercase), "write String.upcase(...)"},
     {~w(lowercase), "write String.downcase(...)"},
     {~w(capitalize), "write String.capitalize(...)"},
-    {~w(line-clamp), ~s(class="truncate" cuts a text to one line)},
+    {~w(line-clamp), ~s(it takes a number of lines, as in class="line-clamp-2")},
     {~w(inline inline-block inline-flex),
      ~s(words run on in a <text>, and other things stand side by side in a class="flex")},
     {~w(w-screen), ~s(write class="w-full" on each element from the outermost)},
@@ -165,11 +166,9 @@ defmodule Hob.Tailwind.UnknownClass do
 
   # Names of Tailwind that hob has nothing for. What looks like them is something else.
   @others ~w(
-    justify-stretch justify-normal justify-items whitespace-pre whitespace-break-spaces font-thin
-    font-extralight font-sans font-serif font-mono cursor-auto cursor-none cursor-wait cursor-help
-    cursor-progress cursor-cell cursor-crosshair cursor-copy cursor-alias cursor-grab cursor-grabbing
-    cursor-zoom cursor-context-menu cursor-no-drop cursor-vertical-text cursor-all-scroll cursor-row-resize
-    cursor-col-resize grow shrink overflow-clip content order
+    justify-stretch justify-normal justify-items whitespace-pre whitespace-break-spaces font-sans
+    font-serif font-mono cursor-auto cursor-none cursor-wait cursor-help cursor-progress cursor-cell
+    cursor-zoom cursor-all-scroll grow shrink overflow-clip content order self
   )
 
   # Nearer than for other names: many classes look alike, and have little to do with each other.

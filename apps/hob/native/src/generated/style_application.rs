@@ -130,6 +130,48 @@ pub fn apply(element: gpui::Div, style: Style) -> gpui::Div {
         }
         _ => {}
     };
+    match style.align_self.as_deref() {
+        Some("start") => {
+            element = element.self_start();
+        }
+        Some("end") => {
+            element = element.self_end();
+        }
+        Some("center") => {
+            element = element.self_center();
+        }
+        Some("baseline") => {
+            element = element.self_baseline();
+        }
+        Some("stretch") => {
+            element = element.self_stretch();
+        }
+        _ => {}
+    };
+    match style.align_content.as_deref() {
+        Some("start") => {
+            element = element.content_start();
+        }
+        Some("end") => {
+            element = element.content_end();
+        }
+        Some("center") => {
+            element = element.content_center();
+        }
+        Some("between") => {
+            element = element.content_between();
+        }
+        Some("around") => {
+            element = element.content_around();
+        }
+        Some("evenly") => {
+            element = element.content_evenly();
+        }
+        Some("stretch") => {
+            element = element.content_stretch();
+        }
+        _ => {}
+    };
     match style.justify_content.as_deref() {
         Some("center") => {
             element = element.justify_center();
@@ -269,6 +311,60 @@ pub fn apply(element: gpui::Div, style: Style) -> gpui::Div {
         Some("not_allowed") => {
             element = element.cursor_not_allowed();
         }
+        Some("grab") => {
+            element = element.cursor_grab();
+        }
+        Some("grabbing") => {
+            element = element.cursor_grabbing();
+        }
+        Some("crosshair") => {
+            element = element.cursor_crosshair();
+        }
+        Some("copy") => {
+            element = element.cursor_copy();
+        }
+        Some("alias") => {
+            element = element.cursor_alias();
+        }
+        Some("context_menu") => {
+            element = element.cursor_context_menu();
+        }
+        Some("no_drop") => {
+            element = element.cursor_no_drop();
+        }
+        Some("vertical_text") => {
+            element = element.cursor_vertical_text();
+        }
+        Some("col_resize") => {
+            element = element.cursor_col_resize();
+        }
+        Some("row_resize") => {
+            element = element.cursor_row_resize();
+        }
+        Some("n_resize") => {
+            element = element.cursor_n_resize();
+        }
+        Some("e_resize") => {
+            element = element.cursor_e_resize();
+        }
+        Some("s_resize") => {
+            element = element.cursor_s_resize();
+        }
+        Some("w_resize") => {
+            element = element.cursor_w_resize();
+        }
+        Some("ew_resize") => {
+            element = element.cursor_ew_resize();
+        }
+        Some("ns_resize") => {
+            element = element.cursor_ns_resize();
+        }
+        Some("nesw_resize") => {
+            element = element.cursor_nesw_resize();
+        }
+        Some("nwse_resize") => {
+            element = element.cursor_nwse_resize();
+        }
         _ => {}
     };
     match style.background {
@@ -290,6 +386,12 @@ pub fn apply(element: gpui::Div, style: Style) -> gpui::Div {
         _ => {}
     };
     match style.font_weight.as_deref() {
+        Some("thin") => {
+            element = element.font_weight(gpui::FontWeight::THIN);
+        }
+        Some("extra_light") => {
+            element = element.font_weight(gpui::FontWeight::EXTRA_LIGHT);
+        }
         Some("light") => {
             element = element.font_weight(gpui::FontWeight::LIGHT);
         }
@@ -346,6 +448,12 @@ pub fn apply(element: gpui::Div, style: Style) -> gpui::Div {
     match style.line_height {
         Some(value) => {
             element = element.line_height(gpui::px(value));
+        }
+        _ => {}
+    };
+    match style.line_clamp {
+        Some(value) => {
+            element = element.clamped_lines(value);
         }
         _ => {}
     };
@@ -490,6 +598,12 @@ pub fn apply(element: gpui::Div, style: Style) -> gpui::Div {
     match style.max_height {
         Some(value) => {
             element = element.max_h(value);
+        }
+        _ => {}
+    };
+    match style.aspect_ratio {
+        Some(value) => {
+            element = element.aspect_ratio(value);
         }
         _ => {}
     };

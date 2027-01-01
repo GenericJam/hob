@@ -122,6 +122,36 @@ defmodule Hob.Schema do
          ]}
     },
     %Style{
+      name: :align_self,
+      field: :align_self,
+      type: :atom_string,
+      render:
+        {:enum_methods,
+         [
+           {"start", :self_start},
+           {"end", :self_end},
+           {"center", :self_center},
+           {"baseline", :self_baseline},
+           {"stretch", :self_stretch}
+         ]}
+    },
+    %Style{
+      name: :align_content,
+      field: :align_content,
+      type: :atom_string,
+      render:
+        {:enum_methods,
+         [
+           {"start", :content_start},
+           {"end", :content_end},
+           {"center", :content_center},
+           {"between", :content_between},
+           {"around", :content_around},
+           {"evenly", :content_evenly},
+           {"stretch", :content_stretch}
+         ]}
+    },
+    %Style{
       name: :justify_content,
       field: :justify_content,
       type: :atom_string,
@@ -247,7 +277,25 @@ defmodule Hob.Schema do
            {"pointer", :cursor_pointer},
            {"text", :cursor_text},
            {"move", :cursor_move},
-           {"not_allowed", :cursor_not_allowed}
+           {"not_allowed", :cursor_not_allowed},
+           {"grab", :cursor_grab},
+           {"grabbing", :cursor_grabbing},
+           {"crosshair", :cursor_crosshair},
+           {"copy", :cursor_copy},
+           {"alias", :cursor_alias},
+           {"context_menu", :cursor_context_menu},
+           {"no_drop", :cursor_no_drop},
+           {"vertical_text", :cursor_vertical_text},
+           {"col_resize", :cursor_col_resize},
+           {"row_resize", :cursor_row_resize},
+           {"n_resize", :cursor_n_resize},
+           {"e_resize", :cursor_e_resize},
+           {"s_resize", :cursor_s_resize},
+           {"w_resize", :cursor_w_resize},
+           {"ew_resize", :cursor_ew_resize},
+           {"ns_resize", :cursor_ns_resize},
+           {"nesw_resize", :cursor_nesw_resize},
+           {"nwse_resize", :cursor_nwse_resize}
          ]}
     },
     %Style{
@@ -275,6 +323,8 @@ defmodule Hob.Schema do
       render:
         {:enum_values, :font_weight,
          [
+           {"thin", [:gpui, :FontWeight, :THIN]},
+           {"extra_light", [:gpui, :FontWeight, :EXTRA_LIGHT]},
            {"light", [:gpui, :FontWeight, :LIGHT]},
            {"normal", [:gpui, :FontWeight, :NORMAL]},
            {"medium", [:gpui, :FontWeight, :MEDIUM]},
@@ -315,6 +365,12 @@ defmodule Hob.Schema do
       field: :line_height,
       type: :px,
       render: {:option_method, :line_height, :px}
+    },
+    %Style{
+      name: :line_clamp,
+      field: :line_clamp,
+      type: :count,
+      render: {:option_method, :clamped_lines, :count}
     },
     %Style{
       name: :opacity,
@@ -419,6 +475,12 @@ defmodule Hob.Schema do
       field: :max_height,
       type: :length,
       render: {:option_method, :max_h, :length}
+    },
+    %Style{
+      name: :aspect_ratio,
+      field: :aspect_ratio,
+      type: :number,
+      render: {:option_method, :aspect_ratio, :f32}
     },
     %Style{
       name: :border_radius,

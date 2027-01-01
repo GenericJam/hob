@@ -37,6 +37,11 @@ pub trait TextLines: gpui::Styled + Sized {
         self.text_lines(0., 0.)
     }
 
+    /// The last of so many lines ends in "…" if there are more, as in a browser.
+    fn clamped_lines(self, lines: u16) -> Self {
+        self.line_clamp(usize::from(lines)).text_ellipsis()
+    }
+
     fn text_lines(mut self, under: f32, through: f32) -> Self {
         let text = self.text_style();
         text.underline = Some(gpui::UnderlineStyle {

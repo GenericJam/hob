@@ -267,6 +267,38 @@ defmodule Hob.TailwindTest do
         do: assert(Hob.Tailwind.normalize(class).unknown == [class])
   end
 
+  test "knows the rest that GPUI can do" do
+    for {class, style} <- [
+          {"self-end", [align_self: :end]},
+          {"content-between", [align_content: :between]},
+          {"aspect-square", [aspect_ratio: 1.0]},
+          {"aspect-3/2", [aspect_ratio: 1.5]},
+          {"aspect-[4/3]", [aspect_ratio: 4 / 3]},
+          {"line-clamp-2", [line_clamp: 2]},
+          {"font-thin", [font_weight: :thin]},
+          {"cursor-grab", [cursor: :grab]},
+          {"cursor-col-resize", [cursor: :col_resize]}
+        ],
+        do: assert(Hob.Tailwind.normalize(class) == %{style: style, unknown: []}, class)
+
+    for class <- ~w(aspect-auto aspect-0/2 aspect-3 line-clamp-0),
+        do: assert(Hob.Tailwind.normalize(class).unknown == [class])
+  end
+
+  test "every name in a style is one that the schema knows" do
+    for class <- Hob.Tailwind.fixed(),
+        {name, value} when is_atom(value) and value not in [true, :auto, :scroll] <-
+          Hob.Tailwind.normalize(class).style,
+        spec = Enum.find(Hob.Schema.style_specs(), &(&1.name == name)),
+        {:enum_methods, methods} <- [spec.render] do
+      assert List.keymember?(methods, Atom.to_string(value), 0), class
+    end
+
+    for class <- Hob.Tailwind.fixed(),
+        {name, _value} <- Hob.Tailwind.normalize(class).style,
+        do: assert(name in Hob.Schema.styles(), class)
+  end
+
   test "a margin may be auto, a part or negative" do
     for {class, key} <- [
           {"m", :margin},

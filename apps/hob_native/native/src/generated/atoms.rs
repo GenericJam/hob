@@ -10,23 +10,25 @@ mod atoms {
         "accessibility_live", accessibility_orientation = "accessibility_orientation",
         accessibility_role = "accessibility_role", accessibility_selected =
         "accessibility_selected", accessibility_value = "accessibility_value", activate =
-        "activate", active = "active", align = "align", align_items = "align_items",
-        alignment = "alignment", already_followed = "already_followed", already_open =
-        "already_open", alt = "alt", anchor = "anchor", appearance = "appearance", attrs
-        = "attrs", auto_grow = "auto_grow", background = "background", block_projections
-        = "block_projections", blur = "blur", border_bottom_width =
-        "border_bottom_width", border_color = "border_color", border_left_width =
-        "border_left_width", border_radius = "border_radius", border_radius_bottom =
-        "border_radius_bottom", border_radius_bottom_left = "border_radius_bottom_left",
-        border_radius_bottom_right = "border_radius_bottom_right", border_radius_left =
-        "border_radius_left", border_radius_right = "border_radius_right",
-        border_radius_top = "border_radius_top", border_radius_top_left =
-        "border_radius_top_left", border_radius_top_right = "border_radius_top_right",
-        border_right_width = "border_right_width", border_style = "border_style",
-        border_top_width = "border_top_width", border_width = "border_width",
-        border_x_width = "border_x_width", border_y_width = "border_y_width", bordered =
-        "bordered", bottom = "bottom", bounds = "bounds", branch = "branch", buffer =
-        "buffer", cancelled = "cancelled", cell_change = "cell_change", cell_padding =
+        "activate", active = "active", align = "align", align_content = "align_content",
+        align_items = "align_items", align_self = "align_self", alignment = "alignment",
+        already_followed = "already_followed", already_open = "already_open", alt =
+        "alt", anchor = "anchor", appearance = "appearance", aspect_ratio =
+        "aspect_ratio", attrs = "attrs", auto_grow = "auto_grow", background =
+        "background", block_projections = "block_projections", blur = "blur",
+        border_bottom_width = "border_bottom_width", border_color = "border_color",
+        border_left_width = "border_left_width", border_radius = "border_radius",
+        border_radius_bottom = "border_radius_bottom", border_radius_bottom_left =
+        "border_radius_bottom_left", border_radius_bottom_right =
+        "border_radius_bottom_right", border_radius_left = "border_radius_left",
+        border_radius_right = "border_radius_right", border_radius_top =
+        "border_radius_top", border_radius_top_left = "border_radius_top_left",
+        border_radius_top_right = "border_radius_top_right", border_right_width =
+        "border_right_width", border_style = "border_style", border_top_width =
+        "border_top_width", border_width = "border_width", border_x_width =
+        "border_x_width", border_y_width = "border_y_width", bordered = "bordered",
+        bottom = "bottom", bounds = "bounds", branch = "branch", buffer = "buffer",
+        cancelled = "cancelled", cell_change = "cell_change", cell_padding =
         "cell_padding", change = "change", checked = "checked", children = "children",
         cleanable = "cleanable", click = "click", clipboard = "clipboard", clipboard_text
         = "clipboard_text", clipboard_write = "clipboard_write", closable = "closable",
@@ -65,16 +67,16 @@ mod atoms {
         item_drag_start = "item_drag_start", item_drop = "item_drop", item_height =
         "item_height", justify_content = "justify_content", keyboard = "keyboard",
         keydown = "keydown", keyup = "keyup", kind = "kind", label = "label", last =
-        "last", left = "left", level = "level", light = "light", line_height =
-        "line_height", link = "link", loading = "loading", margin = "margin",
-        margin_bottom = "margin_bottom", margin_left = "margin_left", margin_right =
-        "margin_right", margin_top = "margin_top", margin_x = "margin_x", margin_y =
-        "margin_y", masked = "masked", max = "max", max_columns = "max_columns",
-        max_height = "max_height", max_lines = "max_lines", max_scale = "max_scale",
-        max_sizes = "max_sizes", max_width = "max_width", menu = "menu", menu_width =
-        "menu_width", min = "min", min_height = "min_height", min_lines = "min_lines",
-        min_scale = "min_scale", min_sizes = "min_sizes", min_width = "min_width",
-        missing_resource = "missing_resource", mode = "mode", motion_delay =
+        "last", left = "left", level = "level", light = "light", line_clamp =
+        "line_clamp", line_height = "line_height", link = "link", loading = "loading",
+        margin = "margin", margin_bottom = "margin_bottom", margin_left = "margin_left",
+        margin_right = "margin_right", margin_top = "margin_top", margin_x = "margin_x",
+        margin_y = "margin_y", masked = "masked", max = "max", max_columns =
+        "max_columns", max_height = "max_height", max_lines = "max_lines", max_scale =
+        "max_scale", max_sizes = "max_sizes", max_width = "max_width", menu = "menu",
+        menu_width = "menu_width", min = "min", min_height = "min_height", min_lines =
+        "min_lines", min_scale = "min_scale", min_sizes = "min_sizes", min_width =
+        "min_width", missing_resource = "missing_resource", mode = "mode", motion_delay =
         "motion_delay", motion_duration = "motion_duration", motion_easing =
         "motion_easing", motion_from_opacity = "motion_from_opacity", motion_from_x =
         "motion_from_x", motion_from_y = "motion_from_y", motion_policy =

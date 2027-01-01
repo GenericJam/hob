@@ -145,6 +145,20 @@ defmodule Hob.Tailwind do
     "items-end" => {:align_items, :end},
     "items-baseline" => {:align_items, :baseline},
     "items-stretch" => {:align_items, :stretch},
+    "self-start" => {:align_self, :start},
+    "self-end" => {:align_self, :end},
+    "self-center" => {:align_self, :center},
+    "self-baseline" => {:align_self, :baseline},
+    "self-stretch" => {:align_self, :stretch},
+    "content-start" => {:align_content, :start},
+    "content-end" => {:align_content, :end},
+    "content-center" => {:align_content, :center},
+    "content-between" => {:align_content, :between},
+    "content-around" => {:align_content, :around},
+    "content-evenly" => {:align_content, :evenly},
+    "content-stretch" => {:align_content, :stretch},
+    "aspect-square" => {:aspect_ratio, 1.0},
+    "aspect-video" => {:aspect_ratio, 16 / 9},
     "justify-center" => {:justify_content, :center},
     "justify-start" => {:justify_content, :start},
     "justify-end" => {:justify_content, :end},
@@ -169,11 +183,31 @@ defmodule Hob.Tailwind do
     "text-center" => {:text_align, :center},
     "text-right" => {:text_align, :right},
     "truncate" => {:truncate, true},
+    "cursor-grab" => {:cursor, :grab},
+    "cursor-grabbing" => {:cursor, :grabbing},
+    "cursor-crosshair" => {:cursor, :crosshair},
+    "cursor-copy" => {:cursor, :copy},
+    "cursor-alias" => {:cursor, :alias},
+    "cursor-context-menu" => {:cursor, :context_menu},
+    "cursor-no-drop" => {:cursor, :no_drop},
+    "cursor-vertical-text" => {:cursor, :vertical_text},
+    "cursor-col-resize" => {:cursor, :col_resize},
+    "cursor-row-resize" => {:cursor, :row_resize},
+    "cursor-n-resize" => {:cursor, :n_resize},
+    "cursor-e-resize" => {:cursor, :e_resize},
+    "cursor-s-resize" => {:cursor, :s_resize},
+    "cursor-w-resize" => {:cursor, :w_resize},
+    "cursor-ew-resize" => {:cursor, :ew_resize},
+    "cursor-ns-resize" => {:cursor, :ns_resize},
+    "cursor-nesw-resize" => {:cursor, :nesw_resize},
+    "cursor-nwse-resize" => {:cursor, :nwse_resize},
     "cursor-default" => {:cursor, :default},
     "cursor-pointer" => {:cursor, :pointer},
     "cursor-text" => {:cursor, :text},
     "cursor-move" => {:cursor, :move},
     "cursor-not-allowed" => {:cursor, :not_allowed},
+    "font-thin" => {:font_weight, :thin},
+    "font-extralight" => {:font_weight, :extra_light},
     "font-light" => {:font_weight, :light},
     "font-normal" => {:font_weight, :normal},
     "font-medium" => {:font_weight, :medium},
@@ -539,6 +573,22 @@ defmodule Hob.Tailwind do
     do: count(acc, :grid_column_span, "col-span-", value)
 
   defp valued_class("row-span-" <> value, acc), do: count(acc, :grid_row_span, "row-span-", value)
+
+  defp valued_class("line-clamp-" <> value, acc),
+    do: count(acc, :line_clamp, "line-clamp-", value)
+
+  defp valued_class("aspect-" <> value = class, acc) do
+    sides = value |> String.trim_leading("[") |> String.trim_trailing("]") |> String.split("/")
+
+    with [width, height] <- sides,
+         {width, ""} when width > 0 <- Float.parse(width),
+         {height, ""} when height > 0 <- Float.parse(height),
+         ratio when ratio > 0.0001 and ratio < 10_000 <- width / height do
+      put_style(acc, :aspect_ratio, ratio)
+    else
+      _no_ratio -> unknown(acc, class)
+    end
+  end
 
   defp valued_class("space-x-" <> value, acc), do: space(acc, :gap_x, :row, "space-x-", value)
   defp valued_class("space-y-" <> value, acc), do: space(acc, :gap_y, :column, "space-y-", value)

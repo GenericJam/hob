@@ -85,6 +85,33 @@ defmodule Hob.Test.Native.ClassesTest do
     assert place(ui, "under") == {110, 120, 100, 20}
   end
 
+  test "one child can stand elsewhere, and have a shape", %{ui: ui} do
+    assigns = %{words: String.duplicate("word ", 30)}
+
+    show(ui, ~HOB"""
+    <div class="w-full h-full">
+      <div class="flex items-start h-[100px]">
+        <div id="first" class="w-[20px] h-[20px]" />
+        <div id="end" class="w-[20px] h-[20px] self-end" />
+        <div id="center" class="w-[20px] h-[20px] self-center" />
+        <div id="stretch" class="w-[20px] self-stretch" />
+        <div id="square" class="w-[40px] aspect-square" />
+        <div id="wide" class="w-[60px] aspect-3/2" />
+      </div>
+      <div class="w-[60px] leading-5"><text class="line-clamp-2">{@words}</text></div>
+      <div id="after" class="h-[10px]" />
+    </div>
+    """)
+
+    assert place(ui, "first") == {0, 0, 20, 20}
+    assert place(ui, "end") == {20, 80, 20, 20}
+    assert place(ui, "center") == {40, 40, 20, 20}
+    assert place(ui, "stretch") == {60, 0, 20, 100}
+    assert place(ui, "square") == {80, 0, 40, 40}
+    assert place(ui, "wide") == {120, 0, 60, 40}
+    assert place(ui, "after") == {0, 140, 400, 10}
+  end
+
   defp show(ui, tree) do
     render(ui, Shown, tree: tree)
     settle(ui)
