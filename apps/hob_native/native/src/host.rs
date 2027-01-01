@@ -133,6 +133,11 @@ mod platform {
     pub(super) fn quit(_cx: &mut crate::gpui::App) {
         use objc::{class, msg_send, runtime::Object, sel, sel_impl};
 
+        // AppKit waits in a loop that `stop:` doesn't end.
+        if crate::quitting::system::halted() {
+            return;
+        }
+
         #[repr(C)]
         struct NSPoint {
             x: f64,

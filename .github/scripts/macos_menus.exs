@@ -32,6 +32,9 @@ defmodule MacMenus.Notes do
   end
 
   @impl true
+  def shortcuts(_assigns), do: [{"f5", :refresh}]
+
+  @impl true
   def render(assigns) do
     ~HOB"""
     <div class="flex flex-col gap-3 p-4">

@@ -607,6 +607,8 @@ fn keysym(name: &str) -> Option<u32> {
             "Escape" => Some(0xff1b),
             "Home" => Some(0xff50),
             "End" => Some(0xff57),
+            "Page_Up" => Some(0xff55),
+            "Page_Down" => Some(0xff56),
             "Insert" => Some(0xff63),
             "Delete" => Some(0xffff),
             "Left" => Some(0xff51),
