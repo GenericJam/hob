@@ -53,8 +53,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
 }
 
-/// The settings of a desktop that is dark, as xdg-desktop-portal gives them. Each answer takes
-/// `delay` ms. Prints `ready` once it can be asked, and as it says that it is dark whether a window
+/// The settings of a desktop that is dark, as xdg-desktop-portal gives them. That it is dark it says
+/// after `delay` ms, and it answers one question at a time, so nothing else may be slow here: the
+/// app asks for the text size too. Prints `ready` once it can be asked, and as it says that it is dark whether a window
 /// 431 pixels wide is `open` by then, or `none`. Stays until it is killed.
 fn dark_portal(delay: u64) -> Result<(), Box<dyn Error>> {
     let _connection = zbus::blocking::connection::Builder::session()?
@@ -74,9 +75,9 @@ struct DarkSettings {
 #[zbus::interface(name = "org.freedesktop.portal.Settings")]
 impl DarkSettings {
     fn read(&self, namespace: &str, key: &str) -> zbus::fdo::Result<zbus::zvariant::OwnedValue> {
-        thread::sleep(Duration::from_millis(self.delay));
         match (namespace, key) {
             ("org.freedesktop.appearance", "color-scheme") => {
+                thread::sleep(Duration::from_millis(self.delay));
                 let open = window_as_wide_as(431)
                     .map_err(|error| zbus::fdo::Error::Failed(error.to_string()))?;
                 println!("{}", if open { "open" } else { "none" });
