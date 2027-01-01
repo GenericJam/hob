@@ -35,6 +35,8 @@
 
 ### Fixed
 
+- On Windows with two displays of different scales, a window could open smaller or larger than it was
+  asked for, by the ratio of the two: two thirds of its size from 150 % to 100 %. (#65)
 - `Hob.Windows` starts in a script that can load Mix and doesn't run it. (#83)
 - In production, neither the reason why the native side couldn't be followed nor the file in a stacktrace
   an app made up can bring data into a log. (#83)
