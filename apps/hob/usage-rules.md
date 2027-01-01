@@ -87,7 +87,10 @@ end
 ## Slow work, files, data
 
 - A callback that takes long stops its own window. Use `start_async(socket, name, fun)`; the result
-  arrives in `handle_async(name, {:ok, result} | {:exit, reason}, socket)`. The task ends with its window.
+  arrives in `handle_async(name, {:ok, result} | {:exit, reason}, socket)`.
+- **A write can be lost without a word:** a task is stopped when its window closes, and when another starts
+  under the same name. Keep `saving: true` in the assigns while any write runs, deletes too. Until it is
+  done, start no other under that name, and let `handle_close/1` return `{:stay, socket}`.
 - Files that can block, such as on a network drive: `File.write(path, data, [:raw])`. Without `:raw` a
   write that hangs stops every other use of files in the app.
 - A process that dies keeps its window on the screen, and **loses its assigns**. What mustn't be lost
