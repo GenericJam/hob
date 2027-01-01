@@ -318,15 +318,11 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_counts_until_the_last_holder_lets_go() {
-        let before = BYTES.load(Ordering::Relaxed);
-        let held = Picture::new(1_000, 1_000, vec![0; 4_000_000]);
-        let shown = held.clone();
-        assert_eq!(held.bytes(), bytes_with_smaller(1_000, 1_000));
-        drop(held);
-        assert!(BYTES.load(Ordering::Relaxed) >= before + 5_000_000);
-        assert_eq!(shown.sizes[0].width, 1_000);
-        drop(shown);
-        assert!(BYTES.load(Ordering::Relaxed) < before + 5_000_000);
+    fn a_picture_takes_what_all_its_sizes_take() {
+        // That it counts until the last holder lets go is in the window tests (`pictures_test.exs`):
+        // here other tests have pictures at the same moment.
+        let picture = Picture::new(1_000, 1_000, vec![0; 4_000_000]);
+        assert_eq!(picture.bytes(), bytes_with_smaller(1_000, 1_000));
+        assert!(picture.bytes() > 5_000_000);
     }
 }
