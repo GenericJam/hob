@@ -54,6 +54,7 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
   @things "mix run --no-halt apps/hob_native/test/support/desktop/things_to_click_app.exs"
   @disabled "mix run --no-halt apps/hob_native/test/support/desktop/disabled_controls.exs"
   @dialog "mix run --no-halt apps/hob_native/test/support/desktop/dialog_app.exs"
+  @zero_byte "mix run --no-halt apps/hob_native/test/support/desktop/zero_byte_app.exs"
 
   @controls "mix run --no-halt apps/hob_native/test/support/desktop/controls_app.exs"
 
@@ -486,5 +487,36 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
         assert report["differences"] == []
       end)
     end)
+  end
+
+  # D-Bus carries no zero byte. One in any text ended AT-SPI for the app until it was restarted.
+  for kind <- ["view", "window"] do
+    test "a zero byte in the texts of a #{kind} leaves AT-SPI working" do
+      with_atspi_bus(fn env ->
+        env =
+          Map.merge(env, %{
+            "HOB_HEADLESS_E2E_TITLE" => "Zero byte",
+            "HOB_ZERO_BYTE_KIND" => unquote(kind)
+          })
+
+        with_app(@zero_byte, "zero-byte-#{unquote(kind)}", env, fn endpoint ->
+          assert request!(endpoint, "os_a11y")["snapshot"] =~ ~s(- textbox "Field" #field: fine)
+
+          request!(endpoint, "click", %{"target" => "toggle"})
+          snapshot = request!(endpoint, "os_a11y")["snapshot"]
+
+          assert snapshot =~ "- text: te\uFFFDxt\n"
+          assert snapshot =~ ~s(- group "te\uFFFDxt" #named\n)
+          assert snapshot =~ ~s(- textbox "Field" #field: te\uFFFDxt\n)
+          # A surface shows a document as it is. Only AT-SPI gets it without the zero byte.
+          assert snapshot =~ "- textbox: te xt\n"
+          # Nobody typed into the field.
+          assert snapshot =~ "- text: Edits: 0\n"
+
+          request!(endpoint, "click", %{"target" => "toggle"})
+          assert request!(endpoint, "os_a11y")["snapshot"] =~ "- text: fine"
+        end)
+      end)
+    end
   end
 end

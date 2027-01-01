@@ -657,10 +657,51 @@ impl A11yNodeBuilder {
                     .collect();
                 node.set_children(valid);
             }
+            // HOB PATCH: see `replace_zero_bytes`.
+            replace_zero_bytes(node);
         }
 
         update
     }
+}
+
+/// HOB PATCH: D-Bus carries no zero byte. One in any string ended `accesskit_unix`'s event
+/// loop, and with it accessibility for the whole app until it was restarted. It becomes a
+/// space: one byte too, so a text run's `character_lengths` still fit.
+pub(crate) fn replace_zero_bytes(node: &mut accesskit::Node) {
+    macro_rules! replace {
+        ($($get:ident $set:ident),+ $(,)?) => {$(
+            if let Some(text) = node.$get()
+                && text.contains('\0')
+            {
+                let text = text.replace('\0', " ");
+                node.$set(text);
+            }
+        )+};
+    }
+    // Every string AccessKit's nodes have.
+    replace!(
+        label set_label,
+        description set_description,
+        value set_value,
+        access_key set_access_key,
+        author_id set_author_id,
+        class_name set_class_name,
+        font_family set_font_family,
+        html_tag set_html_tag,
+        inner_html set_inner_html,
+        keyboard_shortcut set_keyboard_shortcut,
+        language set_language,
+        placeholder set_placeholder,
+        role_description set_role_description,
+        state_description set_state_description,
+        tooltip set_tooltip,
+        url set_url,
+        row_index_text set_row_index_text,
+        column_index_text set_column_index_text,
+        braille_label set_braille_label,
+        braille_role_description set_braille_role_description,
+    );
 }
 
 #[cfg(test)]
@@ -699,6 +740,27 @@ mod tests {
                 assert_eq!(a11y.is_active(), !force_disabled && active);
             }
         }
+    }
+
+    // HOB PATCH
+    #[test]
+    fn no_zero_byte_leaves_in_a_string() {
+        let mut builder = new_builder();
+        let mut node = accesskit::Node::new(Role::TextRun);
+        node.set_label("a\0b");
+        node.set_value("\0é\0");
+        node.set_character_lengths([1, 2, 1]);
+        node.set_placeholder("fine");
+        assert!(builder.push(NodeId(1), node));
+        builder.pop();
+
+        let update = builder.finalize();
+        let (_id, node) = update.nodes.iter().find(|(id, _)| *id == NodeId(1)).unwrap();
+        assert_eq!(node.label(), Some("a b"));
+        assert_eq!(node.value(), Some(" é "));
+        assert_eq!(node.character_lengths(), [1, 2, 1]);
+        assert_eq!(node.placeholder(), Some("fine"));
+        assert_eq!(node.description(), None);
     }
 
     #[test]

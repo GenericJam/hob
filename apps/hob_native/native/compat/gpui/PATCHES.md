@@ -105,6 +105,11 @@ otherwise. Tested in `hob_nif`'s `src/window.rs`.
 it asks for (`simulate_a11y_action`), and `simulate_a11y_activation`, which says whether the
 window has accessibility. For `Hob.Test.aria_snapshot/2`. Tested in `src/hob_patch_tests.rs`.
 
+**No zero byte to a screen reader** (`src/window/a11y.rs`, `src/window.rs`). D-Bus carries none, and
+one in any string ended `accesskit_unix`'s event loop and so accessibility for the whole app. Every
+string of every node is looked at once a frame, and only one with a zero byte is copied. Tested in
+`a11y.rs`, `text_input_test.exs` and `os_a11y_atspi_e2e_test.exs` (E2E).
+
 **Digits of one width** (`src/styled.rs`, `src/style.rs`, `src/text_system/font_features.rs`).
 `Styled::tabular_nums` and `normal_nums` turn the font feature `tnum` on or off among the other
 features. Tested in `hob_nif`'s `src/numeric_digits_tests.rs`.
