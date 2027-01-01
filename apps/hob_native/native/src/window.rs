@@ -1972,14 +1972,11 @@ pub(crate) enum WindowCommand {
         ready_after: Option<u64>,
         reply: std::sync::mpsc::SyncSender<Result<crate::os_accessibility::Step, String>>,
     },
-    /// Renders a window's last frame offscreen and reads its pixels (`Hob.Inspector`), or
-    /// replies `None` while it still draws a picture less sharp than it will be and `soft`
-    /// is false.
+    /// Renders a window's last frame offscreen and reads its pixels (`Hob.Inspector`).
     Capture {
         runtime_id: u64,
         window_id: u64,
-        soft: bool,
-        reply: std::sync::mpsc::SyncSender<Result<Option<crate::inspect::CapturedFrame>, String>>,
+        reply: std::sync::mpsc::SyncSender<Result<crate::inspect::CapturedFrame, String>>,
     },
     /// Pauses, steps, finishes or resumes the animation clock and redraws every window
     /// (`Hob.Inspector.clock`).
@@ -2726,7 +2723,6 @@ fn handle_window_command(
         WindowCommand::Capture {
             runtime_id,
             window_id,
-            soft,
             reply,
         } => {
             let result = windows
@@ -2735,11 +2731,9 @@ fn handle_window_command(
                 .and_then(|window| {
                     let handle: gpui::AnyWindowHandle = window.handle.into();
                     handle
-                        .update(cx, |_root, native_window, _cx| {
-                            if !soft && !crate::picture_tiles::is_sharp(native_window) {
-                                return Ok(None);
-                            }
-                            crate::inspect::capture_frame(native_window).map(Some)
+                        .update(cx, |_root, native_window, cx| {
+                            crate::picture_tiles::draw_sharp(native_window, cx);
+                            crate::inspect::capture_frame(native_window)
                         })
                         .map_err(|error| error.to_string())?
                 });

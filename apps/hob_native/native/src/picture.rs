@@ -17,14 +17,22 @@ use hob_core::image_decode;
 use rustler::{Binary, Encoder, Env, NifResult, ResourceArc, Term};
 use std::sync::{
     atomic::{AtomicU64, Ordering},
-    Arc,
+    mpsc::{channel, Sender},
+    Arc, LazyLock,
 };
 
 /// The longest side a picture may have without a smaller one beside it.
 const SMALLEST: u32 = 128;
 
-/// What takes long enough to give back to have a thread of its own.
+/// What takes too long to give back on the thread that draws.
 const LARGE: u64 = 16 * 1_024 * 1_024;
+
+/// The queue of the one thread that gives large pictures back, however many go at once.
+static FREED: LazyLock<Sender<Vec<gpui::RenderImage>>> = LazyLock::new(|| {
+    let (sender, freed) = channel();
+    std::thread::spawn(move || freed.into_iter().for_each(drop));
+    sender
+});
 
 static COUNT: AtomicU64 = AtomicU64::new(0);
 static BYTES: AtomicU64 = AtomicU64::new(0);
@@ -95,7 +103,8 @@ impl Drop for Picture {
         // go by that.
         if bytes >= LARGE {
             let images: Vec<_> = self.sizes.drain(..).flat_map(Level::into_images).collect();
-            std::thread::spawn(move || drop(images));
+            // A queue that is gone gives them back, and they go here.
+            let _ = FREED.send(images);
         }
     }
 }

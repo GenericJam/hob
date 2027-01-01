@@ -3,6 +3,15 @@ use std::collections::{HashMap, VecDeque};
 
 const MAX_HISTORY: usize = 1_000;
 const MAX_TRANSACTION_IDS: usize = 4_096;
+const MAX_CHANGES: usize = 256;
+
+/// A range of a text that got another content, in bytes of the text before.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Change {
+    pub start: usize,
+    pub removed: usize,
+    pub inserted: usize,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Position {
@@ -68,6 +77,7 @@ struct HistoryEntry {
     before_selections: Vec<Selection>,
     after_text: Rope,
     after_selections: Vec<Selection>,
+    changes: Vec<Change>,
 }
 #[derive(Clone)]
 struct AppliedTransaction {
@@ -83,6 +93,10 @@ pub struct Buffer {
     redo: Vec<HistoryEntry>,
     transactions: HashMap<String, AppliedTransaction>,
     transaction_order: VecDeque<String>,
+    /// What the last edits changed, each with the revision it made.
+    changes: VecDeque<(u64, Vec<Change>)>,
+    /// The oldest revision from which `changes` has them all.
+    changes_from: u64,
 }
 
 impl Buffer {
@@ -97,6 +111,8 @@ impl Buffer {
             redo: Vec::new(),
             transactions: HashMap::new(),
             transaction_order: VecDeque::new(),
+            changes: VecDeque::new(),
+            changes_from: revision,
         })
     }
 
@@ -137,12 +153,21 @@ impl Buffer {
             before_selections: self.selections.clone(),
             after_text: next_text.clone(),
             after_selections: transaction.selections.clone(),
+            changes: edits
+                .iter()
+                .map(|edit| Change {
+                    start: edit.start,
+                    removed: edit.end - edit.start,
+                    inserted: edit.text.len(),
+                })
+                .collect(),
         };
         let changes_text = !transaction.edits.is_empty();
         self.text = next_text;
         self.selections = transaction.selections.clone();
         self.revision = self.revision.saturating_add(1);
         if changes_text {
+            self.remember_changes(entry.changes.clone());
             self.push_undo(entry);
             self.redo.clear();
         }
@@ -166,30 +191,99 @@ impl Buffer {
         let selections = vec![selection];
         let next_text = Rope::from(text.clone());
         validate_selections(&next_text, &selections)?;
+        let before = self.text.to_string();
+        let edits = replaced(&before, &text).map(|(range, text)| (range, text.to_string()));
+        if edits.is_none() && self.selections == selections {
+            return Err(Error::NoChange);
+        }
+        Ok(self.edit_from_surface(
+            transaction_id,
+            edits.into_iter().collect(),
+            next_text,
+            selections,
+        ))
+    }
+
+    /// Edits the newest text, whatever revision the surface has. The edits are in its bytes, in
+    /// order and apart.
+    pub fn apply_from_surface(
+        &mut self,
+        transaction_id: String,
+        edits: Vec<(std::ops::Range<usize>, String)>,
+        caret: usize,
+    ) -> Result<(Transaction, u64), Error> {
+        let mut next_text = self.text.clone();
+        for (range, text) in edits.iter().rev() {
+            next_text.remove(range.clone());
+            next_text.insert(range.start, text);
+        }
+        let position = byte_to_position(&next_text, caret);
+        let selections = vec![Selection {
+            id: "primary".into(),
+            anchor: position.clone(),
+            head: position,
+            primary: true,
+        }];
+        validate_selections(&next_text, &selections)?;
+        Ok(self.edit_from_surface(transaction_id, edits, next_text, selections))
+    }
+
+    fn edit_from_surface(
+        &mut self,
+        id: String,
+        edits: Vec<(std::ops::Range<usize>, String)>,
+        next_text: Rope,
+        selections: Vec<Selection>,
+    ) -> (Transaction, u64) {
+        let changes: Vec<Change> = edits
+            .iter()
+            .map(|(range, text)| Change {
+                start: range.start,
+                removed: range.len(),
+                inserted: text.len(),
+            })
+            .collect();
         let transaction = Transaction {
-            id: transaction_id,
-            base_revision,
+            id,
+            base_revision: self.revision,
             origin: "local".into(),
-            edits: minimal_replacement_edit(&self.text.to_string(), &text)
+            edits: edits
                 .into_iter()
+                .map(|(range, text)| Edit {
+                    range: Range {
+                        start: byte_to_position(&self.text, range.start),
+                        end: byte_to_position(&self.text, range.end),
+                    },
+                    text,
+                })
                 .collect(),
             selections: selections.clone(),
         };
-        if transaction.edits.is_empty() && self.selections == selections {
-            return Err(Error::NoChange);
-        }
         let entry = HistoryEntry {
             before_text: self.text.clone(),
             before_selections: self.selections.clone(),
             after_text: next_text.clone(),
             after_selections: selections.clone(),
+            changes: changes.clone(),
         };
         self.text = next_text;
         self.selections = selections;
         self.revision = self.revision.saturating_add(1);
+        self.remember_changes(changes);
         self.push_undo(entry);
         self.redo.clear();
-        Ok((transaction, self.revision))
+        (transaction, self.revision)
+    }
+
+    /// What changed after `revision`, edit by edit, or `None` if that is too long ago.
+    pub fn changes_since(&self, revision: u64) -> Option<Vec<Vec<Change>>> {
+        (revision >= self.changes_from).then(|| {
+            self.changes
+                .iter()
+                .filter(|(made, _changes)| *made > revision)
+                .map(|(_made, changes)| changes.clone())
+                .collect()
+        })
     }
 
     pub fn update_selection_from_surface(
@@ -214,6 +308,7 @@ impl Buffer {
         self.text = entry.before_text.clone();
         self.selections = entry.before_selections.clone();
         self.revision = self.revision.saturating_add(1);
+        self.remember_changes(reversed(&entry.changes));
         self.redo.push(entry);
         Ok(snapshot(self))
     }
@@ -224,6 +319,7 @@ impl Buffer {
         self.text = entry.after_text.clone();
         self.selections = entry.after_selections.clone();
         self.revision = self.revision.saturating_add(1);
+        self.remember_changes(entry.changes.clone());
         self.undo.push_back(entry);
         Ok(snapshot(self))
     }
@@ -239,6 +335,14 @@ impl Buffer {
         self.undo.push_back(entry);
         if self.undo.len() > MAX_HISTORY {
             self.undo.pop_front();
+        }
+    }
+    fn remember_changes(&mut self, changes: Vec<Change>) {
+        self.changes.push_back((self.revision, changes));
+        if self.changes.len() > MAX_CHANGES {
+            if let Some((revision, _changes)) = self.changes.pop_front() {
+                self.changes_from = revision;
+            }
         }
     }
     fn remember_transaction(&mut self, transaction: Transaction, revision: u64) {
@@ -393,7 +497,26 @@ pub fn byte_range_to_selection(
         primary: true,
     })
 }
-fn minimal_replacement_edit(before: &str, after: &str) -> Option<Edit> {
+/// What makes `before` what it was again, in bytes of the text after.
+fn reversed(changes: &[Change]) -> Vec<Change> {
+    let (mut removed, mut inserted) = (0, 0);
+    changes
+        .iter()
+        .map(|change| {
+            let start = change.start + inserted - removed;
+            removed += change.removed;
+            inserted += change.inserted;
+            Change {
+                start,
+                removed: change.inserted,
+                inserted: change.removed,
+            }
+        })
+        .collect()
+}
+
+/// The one range of `before` that became something else in `after`, and what.
+pub fn replaced<'a>(before: &str, after: &'a str) -> Option<(std::ops::Range<usize>, &'a str)> {
     if before == after {
         return None;
     }
@@ -413,14 +536,10 @@ fn minimal_replacement_edit(before: &str, after: &str) -> Option<Edit> {
         .take_while(|(l, r)| l == r)
         .map(|(character, _)| character.len_utf8())
         .sum::<usize>();
-    let rope = Rope::from(before);
-    Some(Edit {
-        range: Range {
-            start: byte_to_position(&rope, prefix),
-            end: byte_to_position(&rope, before.len() - suffix),
-        },
-        text: after[prefix..after.len() - suffix].to_string(),
-    })
+    Some((
+        prefix..before.len() - suffix,
+        &after[prefix..after.len() - suffix],
+    ))
 }
 fn snapshot(state: &Buffer) -> Snapshot {
     Snapshot {

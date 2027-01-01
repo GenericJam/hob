@@ -228,6 +228,104 @@ defmodule Hob.Test.Native.AnotherBufferTest do
     assert kept(buffer) == "xyone"
   end
 
+  test "an edit of the app's own is drawn though the window has nothing new to show", %{ui: ui} do
+    buffer = buffer("one")
+    open(ui, buffer)
+    insert(buffer, 0, "##")
+    settle(ui)
+    assert shown(ui) == "##one"
+  end
+
+  test "what somebody types while the app edits the same text is all there, and so is the app's",
+       %{ui: ui} do
+    buffer = buffer("one")
+    open(ui, buffer)
+    press(ui, "end")
+    settle(ui)
+    {:ok, copy} = Buffer.new("one")
+
+    for letter <- ~w(a b c d e f g h) do
+      insert(buffer, 0, "#")
+      type(ui, letter)
+    end
+
+    settle(ui)
+    assert kept(buffer) == "########oneabcdefgh"
+    assert shown(ui) == "########oneabcdefgh"
+
+    # What is told is enough to keep a copy, with the app's own edits in between.
+    for _letter <- 1..8 do
+      assert_received {:hob, _ui, {:event, %{event: "edited", value: %{edits: [edit]}}}}
+      insert(copy, 0, "#")
+      assert %{range: %{start: start}, text: text} = edit
+      insert(copy, start.utf16_offset, text)
+    end
+
+    assert kept(copy) == kept(buffer)
+  end
+
+  test "an undo takes back the letter that was typed, and leaves the app's edit", %{ui: ui} do
+    buffer = buffer("one")
+    open(ui, buffer)
+    insert(buffer, 0, "##")
+    type(ui, "a")
+    settle(ui)
+    assert kept(buffer) == "##aone"
+    press(ui, "secondary-z")
+    settle(ui)
+    assert {kept(buffer), shown(ui)} == {"##one", "##one"}
+  end
+
+  for {what, {from, to, text}, expected} <- [
+        {"right at the caret", {3, 3, "#"}, "one#x two"},
+        {"of the text around the caret", {1, 5, ""}, "oxwo"},
+        {"of the line that is typed in", {0, 7, "ONE!"}, "ONE!x"}
+      ] do
+    test "a letter stays beside an edit #{what}", %{ui: ui} do
+      buffer = buffer("one two")
+      open(ui, buffer)
+      for _step <- 1..3, do: press(ui, "right")
+      settle(ui)
+      {:ok, snapshot} = Buffer.snapshot(buffer)
+      assert [%{head: %{utf16_offset: 3}}] = snapshot.selections
+      range = Hob.Text.Range.new(Position.new(0, unquote(from)), Position.new(0, unquote(to)))
+      start = [Selection.caret("primary", Position.new(0, 0), primary: true)]
+      edits = [Edit.new(range, unquote(text))]
+      change = Transaction.new(snapshot, id: "app", edits: edits, selections: start)
+      {:ok, _result} = Buffer.transact(buffer, change)
+      type(ui, "x")
+      settle(ui)
+      assert {kept(buffer), shown(ui)} == {unquote(expected), unquote(expected)}
+    end
+  end
+
+  test "of what was selected only that is replaced which the app has left alone", %{ui: ui} do
+    buffer = buffer("one two three")
+    open(ui, buffer)
+    press(ui, "secondary-a")
+    settle(ui)
+    {:ok, snapshot} = Buffer.snapshot(buffer)
+    two = Hob.Text.Range.new(Position.new(0, 4), Position.new(0, 7))
+    edits = [Edit.new(two, "TWO")]
+    change = Transaction.new(snapshot, id: "app", edits: edits, selections: snapshot.selections)
+    {:ok, _result} = Buffer.transact(buffer, change)
+    type(ui, "x")
+    settle(ui)
+    assert kept(buffer) in ["xTWO", "x"]
+    assert shown(ui) == kept(buffer)
+  end
+
+  # The caret goes along, as the app has to say where it is afterwards.
+  defp insert(buffer, offset, text) do
+    {:ok, %{selections: [%{head: %{utf16_offset: caret}}]} = snapshot} = Buffer.snapshot(buffer)
+    caret = if caret >= offset, do: caret + String.length(text), else: caret
+    edits = [Edit.insert(Position.new(0, offset), text)]
+    id = "app-#{System.unique_integer()}"
+    caret = [Selection.caret("primary", Position.new(0, caret), primary: true)]
+    change = Transaction.new(snapshot, id: id, edits: edits, selections: caret)
+    {:ok, _result} = Buffer.transact(buffer, change)
+  end
+
   defp open(ui, buffer) do
     render(ui, EditorView, buffer: buffer)
     settle(ui)
