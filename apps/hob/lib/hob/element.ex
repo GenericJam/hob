@@ -39,7 +39,8 @@ defmodule Hob.Element do
   Converts an element tree into plain serializable maps/lists.
 
   A text may be any bytes, as the name of a file is: what isn't UTF-8, and a zero byte, is shown as
-  `\uFFFD`. An ID may not, and raises `Hob.Element.RefusedError`: it would come back as another one.
+  `\uFFFD`. An ID may not, and raises `Hob.Element.RefusedError`: it would come back as another one. In a
+  `Hob.Window` it may (`Hob.Element.Name`).
   """
   @spec to_payload(t() | child()) :: map() | String.t()
   def to_payload(%__MODULE__{} = element) do
@@ -308,16 +309,15 @@ defmodule Hob.Element do
            @event_names,
            MapSet.new([:drag_image | Hob.Schema.id_attributes()])
          )
-  # Of these the value is the ID of a choice, and not a text.
-  @choices [:ui_dropdown_menu_item, :ui_select, :ui_combobox, :ui_radio_group, :ui_tabs]
+  @choices Hob.Element.Name.choices()
 
   defp refuse_unreadable_names!(attrs, type) do
     for {key, value} <- attrs, name <- names(key, value, type) do
       if is_binary(name) and not readable_name?(key, name) do
         raise Hob.Element.RefusedError,
-              "#{key} on a #{type} isn't UTF-8, or has a zero byte in it. Only a text may be " <>
-                "anything, for it isn't given back. A file's path belongs in the tag, which " <>
-                "carries any bytes"
+              "#{key} on a #{type} isn't UTF-8, or has a zero byte in it. In a Hob.Window " <>
+                "any bytes can be an id. In a Hob.View only a text may be, for it isn't given " <>
+                "back: give a file a number or a hash of its path as its id"
       end
     end
 

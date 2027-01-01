@@ -84,8 +84,9 @@ defmodule Hob.Window do
       end
 
   The shortcut of a menu item needs no entry here, and wins over one with the same key. Keys are
-  written as in `Hob.Menu.item/3`, and a key that types stays with the text field that has the
-  focus. `:priority` and `:repeat` are those of `Hob.Command`. A key that is held down and repeats
+  written as in `Hob.Menu.item/3`, and a key that types or edits stays with the text field that has the
+  focus: `{"x", :cut}` only works while none has. F1 and the other function keys always work.
+  `:priority` and `:repeat` are those of `Hob.Command`. A key that is held down and repeats
   sends more clicks, with `repeat: true` in `info`. In development each problem is logged once.
   """
   @callback shortcuts(assigns :: map()) :: [
@@ -110,7 +111,7 @@ defmodule Hob.Window do
   """
   @callback handle_info(message :: term(), socket()) :: {:noreply, socket()}
 
-  @doc "Handles the end of a `Hob.Socket.start_async/3` task."
+  @doc "Handles the end of a `Hob.Socket.start_async/4` task."
   @callback handle_async(name :: term(), {:ok, term()} | {:exit, term()}, socket()) ::
               {:noreply, socket()}
 
@@ -211,6 +212,7 @@ defmodule Hob.Window do
           save_file: 2,
           save_file: 3,
           start_async: 3,
+          start_async: 4,
           update: 3
         ]
 

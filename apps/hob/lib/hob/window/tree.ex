@@ -10,6 +10,7 @@ defmodule Hob.Window.Tree do
   """
 
   alias Hob.Element
+  alias Hob.Element.Name
   alias Hob.Element.RefusedError
   alias Hob.Event.Tag
 
@@ -39,7 +40,11 @@ defmodule Hob.Window.Tree do
     refuse_dead!(element)
     refuse_unnamed!(element)
 
-    %{element | children: Enum.map(children, &name_events/1)}
+    %{
+      element
+      | attrs: Name.put(element.attrs, type),
+        children: Enum.map(children, &name_events/1)
+    }
   end
 
   defp name_events(text), do: text

@@ -4,6 +4,10 @@
 
 ### Added
 
+- `start_async(socket, name, fun, on_close: :finish)` for a task that writes something: it runs to its end
+  though its window closes or crashes, and the app quits only then. Those with one name run one after the
+  other. In development the log names a task that was cut off with its window, and `Hob.Test` has
+  `ended_tasks/1`. (#142)
 - `open_files/3`, `open_folders/3` and `save_file/3` in a `Hob.Window` show the system's dialog. The
   answer comes as `{:open_files, tag, answer}` with `{:ok, paths}`, `:cancelled` or `{:error, reason}`,
   and the window goes on meanwhile. `announce/3` has screen readers say a text. `Hob.Test` has
@@ -66,6 +70,9 @@
 - `Hob.Inspector`, `mix hob.inspect`, the MCP server, flows and traces take a `Hob.Windows` as they
   take a `Hob.Runtime`. Windows are found by name too, a busy one says so and holds up no other, and
   `Hob.Native` has two optional functions for it, `tools/0` and `tool/3`. (#66)
+- In a `Hob.Window` an `id`, a `drag_id` and the `value` of a choice may be any bytes, as the name of a file
+  on Linux is. They come back as they were. They raised if they weren't UTF-8, and still do in a
+  `Hob.View`. (#93)
 
 ### Changed
 
@@ -199,6 +206,8 @@
 
 ### Fixed
 
+- F5 and the other function keys reach their shortcut while a text field has the focus, also those of a
+  `Hob.Command`. They did nothing there. (#152)
 - On Linux, screen readers are told that a button, a tab, a tree, an item of a menu or the sidebar, the head
   of an accordion or a row is disabled. AccessKit's adapter said it of some kinds of control only. And the
   trigger of a disabled `UI.Overlay.dropdown_menu` and a `UI.button` with `loading` say it on all systems. (#124)

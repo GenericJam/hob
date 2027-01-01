@@ -5,7 +5,7 @@ use crate::gpui::{
     TestAppContext, VisualTestContext,
 };
 use crate::picture::{element, Picture};
-use crate::picture_tiles::{is_sharp, TilesOf};
+use crate::picture_tiles::{draw_sharp, is_sharp, TilesOf};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -220,6 +220,23 @@ fn tiles_passed_over_quickly_are_not_uploaded(cx: &mut TestAppContext) {
     }
     // The four of the start and the small size.
     assert!(images.len() <= 5, "{} images were uploaded", images.len());
+}
+
+#[gpui::test]
+fn a_capture_of_a_window_that_draws_no_frames_is_sharp(cx: &mut TestAppContext) {
+    // The window shows the small size, and no frame comes after.
+    let (_desk, cx) = open(cx);
+    assert!(!sharp(cx));
+
+    cx.update(|window, cx| {
+        draw_sharp(window, cx);
+        assert!(is_sharp(window));
+    });
+    let captured = drawn(cx);
+    captured.assert_whole();
+    assert!(captured.all_at(1.0));
+    settle(cx);
+    assert!(drawn(cx).all_at(1.0));
 }
 
 #[gpui::test]

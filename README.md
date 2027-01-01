@@ -15,8 +15,8 @@ and `Hob.Runtime`, which stay as they are. To see the windows described here, ta
 
 | | |
 | --- | --- |
-| **Works** | A process for each window (`Hob.Window`), layout, text, controls, tables and trees, pictures and live video. Menus, shortcuts, the system's file dialogs, windows that open where they were and are light or dark as the system is, and Quit that asks each window. A database and settings. Tests without a screen (`Hob.Test`), an inspector agents can drive, recorded test flows |
-| **Works, but no person has tried it enough** | Screen readers in the new menus and dialogs, Wayland, and two displays of different scale on Windows |
+| **Works** | A process for each window (`Hob.Window`), layout, text, controls, tables and trees, pictures and live video. Menus, shortcuts, the system's file dialogs, windows that open where they were and are light or dark as the system is, and Quit that asks each window. Tests without a screen (`Hob.Test`), an inspector agents can drive, recorded test flows |
+| **Works, but hasn't been tried enough** | A database that updates itself and settings (`Hob.Storage`, `Hob.Settings`): not tested on Windows yet. Screen readers in the new menus and dialogs, Wayland, and two displays of different scale on Windows |
 | **Written in Elixir, not yet shown by anything native** | Back and forward, plugins, and regions drawn by a Python program |
 | **Being built** | How an app ends with its last window, a window that hangs, and the rest described below |
 

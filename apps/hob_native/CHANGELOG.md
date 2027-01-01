@@ -18,6 +18,8 @@
 - These windows show pictures (`Hob.Picture`) and streams (`Hob.Stream.open/2`), and are drawn at the
   user's text size. `Hob.Native.GPUI.pictures/0` says how many pictures there are and how much
   memory they take. (#64)
+- On macOS a `Hob.Window` is asked before the user logs out, restarts or shuts down, and one that stays keeps
+  the session open. Quit in the Dock asks too. Before, both ended the app without asking. (#94)
 
 ### Changed
 
@@ -55,6 +57,9 @@
   crash of the window's process. With the same text the caret and the scroll position stay. (#128)
 - A `text_surface` shows what the app changes with `Hob.Text.Buffer.transact/2`, `undo/2` and `redo/2`. It
   passed over that, and the next letter typed undid it. (#128)
+- What somebody types into a `text_surface` while the app edits the same text stays, and so does the app's edit.
+  A letter typed before the edit was drawn was lost. An edit of the app's is drawn by itself, also if no
+  assign of the window changed.
 
 ## 0.1.0-rc.2 - 2026-12-31
 
