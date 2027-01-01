@@ -32,6 +32,9 @@ defmodule Hob.Window.Server do
   alias Hob.Window.Async
   alias Hob.Window.CrashReport
   alias Hob.Window.Pictures
+  alias Hob.Window.Place
+  alias Hob.Window.Resting
+  alias Hob.Window.Shortcuts
   alias Hob.Window.Tree
 
   defstruct [
@@ -46,6 +49,10 @@ defmodule Hob.Window.Server do
     # The last description from menus/1 and what was read from it, `{described, menus, problems}`:
     # reading takes far longer than comparing.
     :menus_read,
+    # The same of shortcuts/1, `{described, menus, shortcuts, problems}`. A menu item keeps its key.
+    :shortcuts_read,
+    # Where the window is, if that is to be remembered (`Hob.Window.Place`).
+    :place,
     # What the current state looks like; nil until the window is open.
     :frame,
     # The native side must be sent `frame` even if it hasn't changed.
@@ -56,8 +63,8 @@ defmodule Hob.Window.Server do
     gave_up?: false,
     # The native side doesn't know this window any more.
     gone?: false,
-    # The problems with the menus that were logged.
-    menu_problems: MapSet.new(),
+    # The problems with the menus and shortcuts that were logged.
+    problems: MapSet.new(),
     open?: false,
     # The pictures in `frame`, and whether the garbage of one that has gone is to be collected.
     pictures: MapSet.new(),
@@ -120,6 +127,14 @@ defmodule Hob.Window.Server do
   @spec ask_to_close(pid(), reference()) :: :ok
   def ask_to_close(pid, ref), do: GenServer.cast(pid, {:close_request, ref})
 
+  @doc """
+  Asks whether the window may close, through its `handle_close/1`, without closing it: the app quits
+  only if every window agrees. The answer is `{:hob_quit_answer, window_id, pid, ref, answer}`,
+  `:agreed` or `:refused`, to the coordinator.
+  """
+  @spec ask_to_quit(pid(), reference()) :: :ok
+  def ask_to_quit(pid, ref), do: GenServer.cast(pid, {:quit_request, ref})
+
   # ── GenServer callbacks ───────────────────────────────────────────────────
 
   # As in mob, every callback that can run app code redacts its failure here, before it
@@ -160,13 +175,14 @@ defmodule Hob.Window.Server do
 
   @impl GenServer
   def handle_call(:info, _from, state) do
-    frame = state.frame || %{tree: nil, menus: nil}
+    frame = state.frame || %{tree: nil, menus: nil, shortcuts: []}
 
     {:reply,
      %{
        assigns: state.socket.assigns,
        tree: frame.tree,
        menus: frame.menus,
+       shortcuts: frame.shortcuts,
        async_count: map_size(state.tasks)
      }, state}
   end
@@ -174,6 +190,15 @@ defmodule Hob.Window.Server do
   def handle_call(request, _from, state), do: unknown_request("call", request, state)
 
   @impl GenServer
+  def handle_cast({:quit_request, ref}, state) do
+    case state.native.drain(state.window_id) do
+      {:ok, events} -> handle_inputs(native_inputs(events) ++ [{:quit, ref}], events, state)
+      {:error, reason} -> drain_failed(reason, state)
+    end
+  catch
+    kind, reason -> CrashReport.reraise(kind, reason, __STACKTRACE__)
+  end
+
   def handle_cast({:close_request, ref}, state) do
     with {:ok, events} <- state.native.drain(state.window_id),
          {:noreply, state} <-
@@ -248,6 +273,9 @@ defmodule Hob.Window.Server do
     kind, reason -> CrashReport.reraise(kind, reason, __STACKTRACE__)
   end
 
+  def handle_info(:hob_save_place, state),
+    do: {:noreply, %{state | place: Place.save(state.place)}}
+
   def handle_info(:hob_collect, state) do
     :erlang.garbage_collect()
     {:noreply, %{state | collect_due?: false}}
@@ -284,6 +312,7 @@ defmodule Hob.Window.Server do
     # Before the app cleans up, or a task could still write what terminate/2 is saving.
     Async.stop_all(state.tasks)
     if state.frame, do: run_terminate(CrashReport.returned(reason), state)
+    Place.save(state.place)
     if state.open?, do: close_if_alone(state)
     CrashReport.scrub_process()
   end
@@ -322,10 +351,12 @@ defmodule Hob.Window.Server do
   end
 
   defp open_native(requests, options, state) do
-    {frame, menus_read} = frame(state.socket.assigns, state)
+    {frame, read} = frame(state.socket.assigns, state)
+
+    {options, place} = Place.restore(options, state.native)
 
     with :ok <- state.native.open(state.window_id, options, frame, self()) do
-      state = warn_of_menus(%{state | menus_read: menus_read})
+      state = %{state | place: place} |> Map.merge(read) |> warn_of_problems()
       {:ok, requests, %{state | open?: true, frame: frame, pictures: Pictures.shown(frame.tree)}}
     end
   end
@@ -424,6 +455,7 @@ defmodule Hob.Window.Server do
   defp native_inputs(events) do
     Enum.map(events, fn
       {:window, :close_request} -> :close_button
+      {:window, :focus_missed, id} -> {:focus_missed, id}
       {:masked, event} -> {:masked, event}
       event -> {:message, event}
     end)
@@ -437,20 +469,33 @@ defmodule Hob.Window.Server do
   end
 
   defp handle_all(inputs, events, state) do
-    state = %{state | send_due?: state.send_due? or Enum.any?(events, &answered?/1)}
+    state = %{
+      state
+      | send_due?: state.send_due? or Enum.any?(events, &answered?/1),
+        place: Place.note(state.place, events)
+    }
 
-    case run(inputs, [], state) do
-      {:open, steps} ->
-        state = show(steps, state)
-        tell_step(events, state)
-        shown(state)
+    inputs |> run([], state) |> finish(events, state)
+  end
 
-      {:closing, steps, unhandled} ->
-        state = close(steps, unhandled, state)
-        left = Enum.count(unhandled, &(&1 == :close_button or event?(&1)))
-        tell_step(Enum.drop(events, -left), state)
-        {:stop, :normal, state}
-    end
+  defp finish({:open, steps}, events, state) do
+    state = show(steps, state)
+    tell_step(events, state)
+    shown(state)
+  end
+
+  defp finish({:closing, steps, unhandled}, events, state) do
+    state = close(steps, unhandled, state)
+    left = Enum.count(unhandled, &(&1 == :close_button or event?(&1)))
+    tell_step(Enum.drop(events, -left), state)
+    {:stop, :normal, state}
+  end
+
+  # The answer comes last: a window that handle_close/1 opened is asked too.
+  defp finish({:quit, outcome, ref, answer}, events, state) do
+    result = finish(outcome, events, state)
+    send(state.coordinator, {:hob_quit_answer, state.window_id, self(), ref, answer})
+    result
   end
 
   # A window that is gone stops at once: what is still in its mailbox would run for nothing.
@@ -480,8 +525,29 @@ defmodule Hob.Window.Server do
     run_one(:close, [{:close_refused, ref} | rest], drawable(steps, state), state)
   end
 
+  # Asked like a close, but whatever the answer the window stays, in the state it returned. It is the
+  # last of its inputs.
+  defp run([{:quit, ref}], steps, state) do
+    steps = drawable(steps, state)
+    result = call(:close, newest_socket(steps, state), state)
+    answer = if match?({:close, _socket}, result), do: :agreed, else: :refused
+
+    outcome =
+      case result do
+        {_close_or_keep, socket} -> keep(socket, [], steps, state)
+        :ignore -> {:open, steps}
+      end
+
+    {:quit, outcome, ref, answer}
+  end
+
   defp run([{:close_refused, ref} | rest], steps, state) do
     send(state.coordinator, {:hob_close_refused, state.window_id, self(), ref})
+    run(rest, steps, state)
+  end
+
+  defp run([{:focus_missed, id} | rest], steps, state) do
+    warn_of_missed_focus(id, state)
     run(rest, steps, state)
   end
 
@@ -492,12 +558,7 @@ defmodule Hob.Window.Server do
 
     case call(input, socket, state) do
       {:keep, socket} ->
-        {requests, socket} = Socket.take_requests(socket)
-        steps = [{socket, requests} | steps]
-
-        if closes_self?(requests, state),
-          do: {:closing, steps, rest},
-          else: run(rest, steps, state)
+        keep(socket, rest, steps, state)
 
       {:close, socket} ->
         {requests, socket} = Socket.take_requests(socket)
@@ -508,14 +569,23 @@ defmodule Hob.Window.Server do
     end
   end
 
+  defp keep(socket, rest, steps, state) do
+    {requests, socket} = Socket.take_requests(socket)
+    steps = [{socket, requests} | steps]
+
+    if closes_self?(requests, state),
+      do: {:closing, steps, rest},
+      else: run(rest, steps, state)
+  end
+
   defp newest_socket([{socket, _requests} | _older], _state), do: socket
   defp newest_socket([], state), do: state.socket
 
   # Only what a kept step asked for is carried out: a discarded one leaves nothing behind.
   defp show(steps, state) do
     case newest_drawable(steps, state) do
-      {{frame, menus_read}, [{socket, _requests} | _older] = kept} ->
-        state = warn_of_menus(%{state | socket: socket, menus_read: menus_read})
+      {{frame, read}, [{socket, _requests} | _older] = kept} ->
+        state = %{state | socket: socket} |> Map.merge(read) |> warn_of_problems()
         perform(requests(kept), send_frame(frame, state))
 
       {nil, []} ->
@@ -537,7 +607,7 @@ defmodule Hob.Window.Server do
 
       {:error, {failure, metadata}} ->
         Logger.error(
-          "[hob] window #{inspect(state.module)} render/1 or menus/1 failed; " <>
+          "[hob] window #{inspect(state.module)} render/1, menus/1 or shortcuts/1 failed; " <>
             "keeping the state before it: " <> failure,
           metadata
         )
@@ -555,10 +625,21 @@ defmodule Hob.Window.Server do
       {:error, CrashReport.report(fn -> CrashReport.format_caught(kind, reason, stacktrace) end)}
   end
 
+  # The frame, and what was read from the descriptions for it, to be kept in the state.
   defp frame(assigns, %{module: module} = state) do
-    described = if function_exported?(module, :menus, 1), do: module.menus(assigns), else: []
-    {_described, menus, _problems} = read = read_menus(described, state)
-    {%{tree: Tree.encode(module.render(assigns)), menus: menus}, read}
+    {_described, menus, _problems} =
+      menus_read = read_menus(describe(module, :menus, assigns), state)
+
+    {_described, _menus, shortcuts, _problems} =
+      shortcuts_read = read_shortcuts(describe(module, :shortcuts, assigns), menus, state)
+
+    frame = %{tree: Tree.encode(module.render(assigns)), menus: menus, shortcuts: shortcuts}
+
+    {Resting.rest(frame), %{menus_read: menus_read, shortcuts_read: shortcuts_read}}
+  end
+
+  defp describe(module, callback, assigns) do
+    if function_exported?(module, callback, 1), do: apply(module, callback, [assigns]), else: []
   end
 
   defp read_menus(described, %{menus_read: {described, _menus, _problems} = read}), do: read
@@ -568,38 +649,53 @@ defmodule Hob.Window.Server do
     {described, menus, problems}
   end
 
-  defp warn_of_menus(%{dev_warnings: true, menus_read: {_described, _menus, problems}} = state) do
-    problems =
-      if proper_list?(problems),
-        do: problems |> Enum.map(&menu_problem/1) |> Enum.uniq(),
-        else: [menu_problem(problems)]
+  defp read_shortcuts(described, menus, %{shortcuts_read: {described, menus, _, _} = read}),
+    do: read
 
-    for problem <- problems, problem not in state.menu_problems do
+  defp read_shortcuts(described, menus, _state) do
+    {shortcuts, problems} = Shortcuts.normalize(described, menus)
+    {described, menus, shortcuts, problems}
+  end
+
+  defp warn_of_problems(%{dev_warnings: true} = state) do
+    {_described, _menus, in_menus} = state.menus_read
+    {_described, _menus, _shortcuts, in_shortcuts} = state.shortcuts_read
+
+    problems =
+      problems("menus/1", in_menus, &Hob.Menu.explain/1) ++
+        problems("shortcuts/1", in_shortcuts, &Shortcuts.explain/1)
+
+    for problem <- problems, problem not in state.problems do
       Logger.warning(
         "[hob] window #{inspect(state.module)} (#{inspect(state.name)}) has a problem in " <>
-          "menus/1: #{problem}"
+          problem
       )
     end
 
-    %{state | menu_problems: MapSet.union(state.menu_problems, MapSet.new(problems))}
+    %{state | problems: MapSet.union(state.problems, MapSet.new(problems))}
   end
 
-  defp warn_of_menus(state), do: state
+  defp warn_of_problems(state), do: state
+
+  defp problems(callback, problems, explain) do
+    told = if proper_list?(problems), do: problems, else: [problems]
+    told |> Enum.map(&"#{callback}: #{problem(&1, explain)}") |> Enum.uniq()
+  end
 
   # Where it is and what kind, never the text: a label comes from the assigns. A problem that is
   # told wrongly must not cost the window its menus.
-  defp menu_problem({path, kind}) when is_atom(kind) do
+  defp problem({path, kind}, explain) when is_atom(kind) do
     place =
       if path != [] and proper_list?(path) and Enum.all?(path, &is_integer/1),
         do: ", at #{Enum.join(path, " > ")} counted from 0"
 
-    case Hob.Menu.explain(kind) do
+    case explain.(kind) do
       nil -> "#{kind}#{place}"
       sentence -> "#{kind}#{place}. #{sentence}"
     end
   end
 
-  defp menu_problem(_other), do: "one that is not told as {path, kind}"
+  defp problem(_other, _explain), do: "one that is not told as {path, kind}"
 
   defp proper_list?(term), do: is_list(term) and not List.improper?(term)
 
@@ -700,9 +796,9 @@ defmodule Hob.Window.Server do
   defp event?({kind, _event}), do: kind in [:message, :masked]
   defp event?(_other), do: false
 
-  # They would be stopped before they had done anything.
+  # They would be stopped before they had done anything, and nothing is left to have the focus.
   defp without_tasks(requests) do
-    Enum.reject(requests, &(elem(&1, 0) in [:start_async, :cancel_async]))
+    Enum.reject(requests, &(elem(&1, 0) in [:start_async, :cancel_async, :focus]))
   end
 
   defp perform(requests, state), do: Enum.reduce(requests, state, &perform_one/2)
@@ -726,11 +822,44 @@ defmodule Hob.Window.Server do
     end
   end
 
+  # A disabled field would take the keys and do nothing with them.
+  defp perform_one({:focus, id}, state) do
+    if disabled?(state.frame.tree, id) do
+      warn_of_missed_focus(id, state)
+    else
+      with {:error, reason} when reason != :unknown_window <-
+             state.native.focus_element(state.window_id, id) do
+        Logger.warning(
+          "[hob] window #{inspect(state.module)} could not give an element the focus: " <>
+            CrashReport.format(reason)
+        )
+      end
+    end
+
+    state
+  end
+
   defp perform_one({:focus_window, :self}, state) do
     ask_coordinator({:focus_window, state.window_id}, state)
   end
 
   defp perform_one(request, state), do: ask_coordinator(request, state)
+
+  defp disabled?(%{attrs: %{id: id, disabled: true}}, id), do: true
+
+  defp disabled?(%{children: children}, id) when is_list(children),
+    do: Enum.any?(children, &disabled?(&1, id))
+
+  defp disabled?(_text, _id), do: false
+
+  defp warn_of_missed_focus(id, state) do
+    if state.dev_warnings do
+      Logger.warning(
+        "[hob] window #{inspect(state.module)} asked for the focus for #{inspect(id)}, but it has no " <>
+          "element with this id that can take it"
+      )
+    end
+  end
 
   defp ask_coordinator(request, state) do
     send(state.coordinator, {:hob_window_request, request})
@@ -812,7 +941,7 @@ defmodule Hob.Window.Server do
   defp expected?(message), do: CrashReport.ui_event?(message)
 
   # Every window is told, whether the app cares or not.
-  defp unhandled({:window, :focus}, _state), do: :ok
+  defp unhandled({:window, _what}, _state), do: :ok
   defp unhandled({:window, _what, _value}, _state), do: :ok
 
   defp unhandled(message, state) do

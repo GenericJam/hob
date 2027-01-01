@@ -45,6 +45,16 @@ defmodule Hob.Menu.Shortcut do
     "primary-a" => :select_all
   }
 
+  @doc "The system this runs on."
+  @spec this_system() :: Hob.Menu.system()
+  def this_system do
+    case :os.type() do
+      {:unix, :darwin} -> :macos
+      {:win32, _name} -> :windows
+      _other -> :linux
+    end
+  end
+
   @doc "Checks how `shortcut` is written, whatever the system."
   @spec check(String.t()) :: :ok | {:error, String.t()}
   def check(shortcut) do
@@ -105,6 +115,24 @@ defmodule Hob.Menu.Shortcut do
         nil
     end
   end
+
+  @doc """
+  What to say of a `shortcut` that works on `system`, but not everywhere. Unlike with a `problem/3`,
+  the item keeps it.
+
+  On Windows Ctrl+Alt is AltGr, which types a sign on many keyboards: with Q the @ of a German one.
+  """
+  @spec warning(String.t(), Hob.Menu.system()) :: {atom(), String.t()} | nil
+  def warning(shortcut, :windows) do
+    {modifiers, key} = split(shortcut)
+
+    if "primary" in modifiers and "alt" in modifiers and character?(key),
+      do:
+        {:shortcut_altgr,
+         "is AltGr with a character, which types a sign on many keyboards; choose another"}
+  end
+
+  def warning(_shortcut, _system), do: nil
 
   defp one_key_twice?(modifiers, system),
     do: system != :macos and "primary" in modifiers and "ctrl" in modifiers

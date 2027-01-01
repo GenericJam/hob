@@ -7,7 +7,8 @@ mod menu_item;
 mod popup_menu;
 mod window_menu;
 
-pub use app_menu_bar::AppMenuBar;
+// HOB PATCH: `BarMenu`.
+pub use app_menu_bar::{AppMenuBar, BarMenu};
 pub use context_menu::{ContextMenu, ContextMenuExt, ContextMenuState, ShowContextMenu};
 pub(crate) use context_menu::{KeyboardTrigger, open_at_position, open_from_keyboard};
 pub use dropdown_menu::DropdownMenu;

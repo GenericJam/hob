@@ -9,6 +9,7 @@ defmodule Hob.Test.Window do
   alias Hob.Element
   alias Hob.Event.Tag
   alias Hob.Event.Value
+  alias Hob.Menu.Shortcut
   alias Hob.Test.Native
   alias Hob.Test.NativeSession
   alias Hob.Test.UI
@@ -32,13 +33,15 @@ defmodule Hob.Test.Window do
   # How often a window may answer what its own picture causes, such as a list that asks for rows.
   @most_rounds 100
 
-  @for_all_windows [:session, :app_name]
+  @for_all_windows [:session, :app_name, :on_quit]
 
   # ── Opening ───────────────────────────────────────────────────────────────
 
   @doc false
   @spec start_windows!(keyword()) :: pid()
   def start_windows!(opts) do
+    # Else it would depend on Mix whether an app that quits ends the VM of the tests.
+    opts = Keyword.put_new(opts, :on_quit, fn -> :ok end)
     spec = Supervisor.child_spec({Windows, [native: Native] ++ opts}, id: {Windows, make_ref()})
     ExUnit.Callbacks.start_supervised!(spec)
   end
@@ -134,6 +137,20 @@ defmodule Hob.Test.Window do
   def text(%__MODULE__{} = window), do: window |> tree() |> text()
   def text(%{type: _type, attrs: attrs} = tree), do: Shown.text(%{tree | attrs: Map.new(attrs)})
 
+  @doc false
+  @spec focused(t()) :: String.t() | nil
+  def focused(window) do
+    info = info!(window)
+
+    there? =
+      info.tree
+      |> Written.tree()
+      |> Shown.entries()
+      |> Enum.any?(&(&1.shut == nil and &1.element.attrs[:id] == info.asked_focus))
+
+    if there?, do: info.asked_focus
+  end
+
   # ── Acting ────────────────────────────────────────────────────────────────
 
   @doc false
@@ -141,6 +158,38 @@ defmodule Hob.Test.Window do
   def click(window, tag, opts) do
     dispatch(window, {:click, tag, %{modifiers: Keyword.get(opts, :modifiers, [])}})
   end
+
+  @doc false
+  @spec press_shortcut(t(), String.t()) :: t()
+  def press_shortcut(window, key) do
+    info = info!(window)
+    system = Shortcut.this_system()
+
+    pressed =
+      case Shortcut.check(key) do
+        :ok -> Shortcut.for_system(key, system)
+        {:error, problem} -> raise ArgumentError, "the shortcut #{inspect(key)} #{problem}"
+      end
+
+    # What the native side does itself, as Copy, it does with what has the focus.
+    items = for %{os_action: nil, key: key} = item when key != nil <- items(info.menus), do: item
+    keys = items ++ info.shortcuts
+
+    case Enum.find(keys, &(&1.key == pressed)) do
+      nil ->
+        raise ArgumentError,
+              "nothing in window #{inspect(window.name)} has the shortcut #{inspect(key)} now; " <>
+                "there is: " <> Enum.map_join(keys, ", ", &inspect(&1.key))
+
+      %{tag: tag} ->
+        perform!(window, {:events, [{:click, tag, %{modifiers: []}}]})
+        window
+    end
+  end
+
+  # Those that can be chosen.
+  defp items(menus) when is_list(menus), do: Hob.Menu.enabled_items(menus)
+  defp items(_not_read), do: []
 
   @doc false
   # As the native side would send it, if the window shows something that sends it.
@@ -175,7 +224,10 @@ defmodule Hob.Test.Window do
           entry.element.attrs[on] != nil,
           do: entry
 
-    entries = if on == :on_click, do: shown ++ menu_items(info.menus), else: shown
+    entries =
+      if on == :on_click,
+        do: shown ++ menu_items(info.menus) ++ shortcuts(info.shortcuts),
+        else: shown
 
     {what, entries} =
       case target do
@@ -261,6 +313,15 @@ defmodule Hob.Test.Window do
       else: element === %{target | attrs: given}
   end
 
+  defp shortcuts(shortcuts) do
+    for %{tag: tag} <- shortcuts, do: not_in_the_tree(:shortcut, tag, false)
+  end
+
+  # As `Hob.Window.Shown` tells of an element.
+  defp not_in_the_tree(type, tag, disabled?) do
+    %{element: %Element{type: type, attrs: [on_click: tag]}, shut: nil, disabled?: disabled?}
+  end
+
   defp menu_items(entries) do
     Enum.flat_map(entries, fn
       %{disabled: true, items: _items} ->
@@ -270,8 +331,7 @@ defmodule Hob.Test.Window do
         menu_items(items)
 
       %{kind: :item, tag: tag, disabled: disabled?} ->
-        item = %Element{type: :menu_item, attrs: [on_click: tag]}
-        [%{element: item, shut: nil, disabled?: disabled?}]
+        [not_in_the_tree(:menu_item, tag, disabled?)]
 
       _separator ->
         []
@@ -294,6 +354,23 @@ defmodule Hob.Test.Window do
       :closed -> :closed
       _info -> :open
     end
+  end
+
+  @doc false
+  @spec quit(t(), :user | :system) :: :quit | :open
+  def quit(window, by) do
+    info!(window)
+
+    message =
+      case by do
+        :user -> {:hob_quit, :user}
+        :system -> {:hob_quit, :system, 2 * @timeout}
+      end
+
+    # Longer than windows have to answer and then to close.
+    {outcome, failures} = Native.quit(screen!(window.windows), message, 4 * @timeout)
+    raise_first!(failures, window.name)
+    outcome
   end
 
   # ── Waiting ───────────────────────────────────────────────────────────────

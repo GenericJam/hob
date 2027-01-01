@@ -297,12 +297,18 @@ generate "native-stubs", "apps/hob/lib/hob/native/generated.ex" do
           observe_input: MetaAST.function!(Hob.Codegen.Native.Window, :observe_input),
           os_accessibility: MetaAST.function!(Hob.Codegen.Native.Window, :os_accessibility),
           window_process_open: MetaAST.function!(Hob.Codegen.Native.Window, :window_process_open),
+          window_process_displays:
+            MetaAST.function!(Hob.Codegen.Native.Window, :window_process_displays),
           window_process_update:
             MetaAST.function!(Hob.Codegen.Native.Window, :window_process_update),
           window_process_drain:
             MetaAST.function!(Hob.Codegen.Native.Window, :window_process_drain),
           window_process_focus:
             MetaAST.function!(Hob.Codegen.Native.Window, :window_process_focus),
+          window_process_focus_element:
+            MetaAST.function!(Hob.Codegen.Native.Window, :window_process_focus_element),
+          window_process_quit_answer:
+            MetaAST.function!(Hob.Codegen.Native.Window, :window_process_quit_answer),
           window_process_follow_focus:
             MetaAST.function!(Hob.Codegen.Native.Window, :window_process_follow_focus),
           window_process_keep: MetaAST.function!(Hob.Codegen.Native.Window, :window_process_keep),

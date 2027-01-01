@@ -238,12 +238,25 @@ fn os_accessibility<'a>(
 }
 #[rustler::nif(schedule = "DirtyIo")]
 #[allow(unused_variables)]
-fn window_process_open<'a>(_window: Term<'a>) -> NifResult<Term<'a>> {
+fn window_process_open<'a>(
+    _window: Term<'a>,
+    _place: Term<'a>,
+    _menus: Term<'a>,
+) -> NifResult<Term<'a>> {
+    real_gpui_disabled()
+}
+#[rustler::nif(schedule = "DirtyIo")]
+fn window_process_displays<'a>() -> NifResult<Term<'a>> {
     real_gpui_disabled()
 }
 #[rustler::nif(schedule = "DirtyCpu")]
 #[allow(unused_variables)]
-fn window_process_update<'a>(_window_id: u64, _tree: Term<'a>) -> NifResult<Term<'a>> {
+fn window_process_update<'a>(
+    _window_id: u64,
+    _tree: Term<'a>,
+    _commands: Vec<(String, String, bool, bool)>,
+    _menus: Term<'a>,
+) -> NifResult<Term<'a>> {
     real_gpui_disabled()
 }
 #[rustler::nif]
@@ -254,6 +267,19 @@ fn window_process_drain<'a>(_window_id: u64) -> NifResult<Term<'a>> {
 #[rustler::nif]
 #[allow(unused_variables)]
 fn window_process_focus<'a>(_window_id: u64) -> NifResult<Term<'a>> {
+    real_gpui_disabled()
+}
+#[rustler::nif]
+#[allow(unused_variables)]
+fn window_process_focus_element<'a>(
+    _window_id: u64,
+    _id: String,
+) -> NifResult<Term<'a>> {
+    real_gpui_disabled()
+}
+#[rustler::nif(schedule = "DirtyIo")]
+#[allow(unused_variables)]
+fn window_process_quit_answer<'a>(_yes: bool) -> NifResult<Term<'a>> {
     real_gpui_disabled()
 }
 #[rustler::nif]

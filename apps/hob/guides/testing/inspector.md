@@ -100,7 +100,9 @@ With `HOB_INSPECT=1`, queue the answer before the action that opens a file dialo
 system dialog opens. With nothing queued the system dialog opens as usual, and only a
 person can answer it. `file_chooser` alone lists the queued answers. An answer no dialog
 used stays queued for the next dialog; `file_chooser --clear` drops them all. `menus`
-lists the application menus and `menu File Save` chooses an item as the menu bar would.
+lists the application menus and `menu File Save` chooses an item as the menu bar would. In an app of
+`Hob.Windows` each window has its own menus (`--window`), and a path goes as deep as they do:
+`menu File Export PDF`.
 
 A text field's context menu (Cut, Copy, Paste, Select All, from a right-click) is drawn
 in the window while the inspector is on (`HOB_INSPECT=1`, `mix hob.server`, or once
@@ -1162,8 +1164,7 @@ What differs:
 - **`settle` waits for one window**, the one it is given.
 - **`close` asks the window**, which can refuse in `handle_close/1`.
 - **`runtime` in `eval`** is the app's `Hob.Windows`: `Hob.Windows.whereis(runtime, :settings)`.
-- **Menus, file dialogs and the UI scale** aren't there yet in these windows. Their commands fail and
-  say so.
+- **File dialogs** aren't there yet in these windows. Their commands fail and say so.
 
 ## Tracing
 

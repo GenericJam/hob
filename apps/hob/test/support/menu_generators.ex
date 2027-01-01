@@ -32,7 +32,7 @@ defmodule Hob.TestSupport.MenuGenerators do
 
   # None of these is a standard shortcut on any system, and no two are the same keys anywhere.
   @shortcuts ~w(primary-1 primary-2 primary-3 primary-! primary-- primary-+ primary-[ primary-]
-                primary-e primary-shift-e primary-shift-s primary-alt-r ctrl-shift-k ctrl-t
+                primary-e primary-shift-e primary-shift-s primary-alt-home ctrl-shift-k ctrl-t
                 primary-delete shift-delete alt-left alt-right f2 f5 shift-f5 delete r
                 ctrl-tab ctrl-shift-tab insert)
 

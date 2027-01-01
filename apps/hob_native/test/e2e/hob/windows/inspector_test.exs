@@ -292,7 +292,35 @@ defmodule Hob.Windows.InspectorE2ETest do
   end
 
   test "what these windows don't have yet is refused by name", %{windows: app} do
-    assert_raise ArgumentError, ~r/no native menus/, fn -> Inspector.menus(app) end
+    assert_raise ArgumentError, ~r/no native menus/, fn -> Inspector.file_chooser(app) end
+  end
+
+  defmodule Bar do
+    @moduledoc false
+    use Hob.Window
+
+    import Hob.Menu, only: [item: 2, submenu: 2]
+
+    @impl Hob.Window
+    def render(assigns), do: ~HOB|<text id="chosen">{inspect(@chosen)}</text>|
+
+    @impl Hob.Window
+    def menus(_assigns),
+      do: [{"File", [submenu("Export", [item("PDF", {:export, <<255>>})])]}, :window]
+
+    @impl Hob.Window
+    def handle_info({:click, tag, %{modifiers: []}}, socket),
+      do: {:noreply, assign(socket, :chosen, tag)}
+
+    def handle_info(_told, socket), do: {:noreply, socket}
+  end
+
+  test "a menu item is chosen by its path, in a menu in a menu and Close too", %{windows: app} do
+    {:ok, _id, _pid} = Windows.open(app, :bar, Bar, %{chosen: nil})
+    Inspector.menu(app, ["file", "Export", "PDF"], window: :bar)
+    assert Inspector.assigns(app, window: :bar).chosen == {:export, <<255>>}
+    Inspector.menu(app, ["File", "Close"], window: :bar)
+    assert eventually(fn -> Windows.whereis(app, :bar) == nil end)
   end
 
   test "a window that never stands still is read as it was drawn", %{windows: app} do
