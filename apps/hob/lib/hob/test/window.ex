@@ -14,6 +14,7 @@ defmodule Hob.Test.Window do
   alias Hob.Test.Native
   alias Hob.Test.NativeSession
   alias Hob.Test.UI
+  alias Hob.Tree.Selector
   alias Hob.Window.Finishing
   alias Hob.Window.Server
   alias Hob.Window.Shown
@@ -34,6 +35,9 @@ defmodule Hob.Test.Window do
   @timeout 5_000
   # How often a window may answer what its own picture causes, such as a list that asks for rows.
   @most_rounds 100
+
+  # Of those a message lists.
+  @most_tags 20
 
   @for_all_windows [:session, :app_name, :on_quit]
 
@@ -187,8 +191,25 @@ defmodule Hob.Test.Window do
 
   @doc false
   @spec click(t(), term(), keyword()) :: t()
-  def click(window, tag, opts) do
-    dispatch(window, {:click, tag, %{modifiers: Keyword.get(opts, :modifiers, [])}})
+  def click(window, target, opts) do
+    {target, opts} = click_options(target, opts)
+    dispatch(window, {:click, target, %{modifiers: Keyword.get(opts, :modifiers, [])}})
+  end
+
+  # Both are keywords: `click(window, id: "add", modifiers: [:shift])` has them in one list.
+  defp click_options(target, opts) do
+    {given, target} =
+      if Keyword.keyword?(target), do: Keyword.split(target, [:modifiers]), else: {[], target}
+
+    case Keyword.split(opts, [:modifiers]) do
+      {opts, []} ->
+        {target, given ++ opts}
+
+      {_opts, names} ->
+        raise ArgumentError,
+              "click/3 has one option, modifiers:. An element is named by keywords alone, as in " <>
+                "click(window, #{Selector.written(names)})"
+    end
   end
 
   @doc false
@@ -251,15 +272,8 @@ defmodule Hob.Test.Window do
   defp sender!(info, kind, target, value, window) do
     on = on!(kind)
 
-    shown =
-      for entry <- Shown.entries(Written.tree(info.tree)),
-          entry.element.attrs[on] != nil,
-          do: entry
-
-    entries =
-      if on == :on_click,
-        do: shown ++ menu_items(info.menus) ++ shortcuts(info.shortcuts),
-        else: shown
+    all = info.tree |> Written.tree() |> Hob.Tree.entries()
+    senders = senders(info, all, on)
 
     {what, entries} =
       case target do
@@ -267,18 +281,23 @@ defmodule Hob.Test.Window do
           Map.new(attrs)[on] ||
             raise ArgumentError, "the #{type} has no #{on}: #{inspect(attrs)}"
 
-          {describe(target), Enum.filter(entries, &same?(&1.element, target))}
+          {describe(target), all |> with_event(on) |> Enum.filter(&same?(&1.element, target))}
+
+        [{^on, tag}] ->
+          {"#{on}={#{inspect(tag)}}", Enum.filter(senders, &tag?(&1, on, tag))}
+
+        [{name, _value} | _more] when is_atom(name) ->
+          not_a_tag!(senders, on, target)
+          {Selector.written(target), named!(all, on, target, window)}
 
         tag ->
-          {"#{on}={#{inspect(tag)}}", Enum.filter(entries, &(&1.element.attrs[on] === tag))}
+          {"#{on}={#{inspect(tag)}}", Enum.filter(senders, &tag?(&1, on, tag))}
       end
 
     if entries == [] do
-      tags = shown |> Enum.map(& &1.element.attrs[on]) |> Enum.uniq()
-
       raise ArgumentError,
             "nothing in window #{inspect(window.name)} has #{what}; there is: " <>
-              Enum.map_join(tags, ", ", &inspect/1)
+              tags(all, on) <> other_name(target, with_event(all, on))
     end
 
     checked = Enum.map(entries, &checked(&1, kind, value))
@@ -291,6 +310,164 @@ defmodule Hob.Test.Window do
         [{:error, why} | _others] = checked
         raise ArgumentError, "what has #{what} in window #{inspect(window.name)} #{why}"
     end
+  end
+
+  defp with_event(entries, on), do: Enum.filter(entries, &(&1.element.attrs[on] != nil))
+
+  # Menu items and shortcuts are known by their tag only.
+  defp senders(info, all, :on_click),
+    do: with_event(all, :on_click) ++ menu_items(info.menus) ++ shortcuts(info.shortcuts)
+
+  defp senders(_info, all, on), do: with_event(all, on)
+
+  defp tag?(entry, on, tag), do: entry.element.attrs[on] === tag
+
+  defp tags(all, on) do
+    all
+    |> with_event(on)
+    |> Enum.map(& &1.element.attrs[on])
+    |> Enum.uniq()
+    |> then(fn tags ->
+      {first, more} = Enum.split(tags, @most_tags)
+      Enum.map_join(first, ", ", &inspect/1) <> Selector.more(more, " and ")
+    end)
+  end
+
+  defp other_name(target, entries) when is_binary(target),
+    do: ". " <> Selector.hint(target, entries)
+
+  defp other_name(_target, _entries), do: ""
+
+  # A list of keywords is always a name. An app may have one as a tag all the same.
+  defp not_a_tag!(senders, on, target) do
+    if Enum.any?(senders, &tag?(&1, on, target)) do
+      raise ArgumentError,
+            "a list of keywords names an element. For the tag write " <>
+              "#{String.replace_prefix(Atom.to_string(on), "on_", "")}(window, [#{on}: #{inspect(target)}]" <>
+              if(on == :on_click, do: ")", else: ", …)")
+    end
+  end
+
+  # The element with these names that has the event. If one is in reach, no other is meant.
+  defp named!(all, on, selector, window) do
+    selector = Selector.check!(selector, all)
+    meant? = &(event?(&1, on) or (on == :on_click and selector[:text] != nil and changes?(&1)))
+    found = Selector.choose(all, selector, meant?, &clickable_words(&1, on))
+
+    case found |> in_reach() |> clicked(all, on) |> Selector.exact(selector) do
+      [] ->
+        raise ArgumentError, unnamed(all, on, selector, window)
+
+      [entry] ->
+        if event?(entry, on), do: [entry], else: raise(ArgumentError, by_change(entry, selector))
+
+      several ->
+        raise ArgumentError,
+              "#{length(several)} elements in window #{inspect(window.name)} have " <>
+                "#{Selector.written(selector)} and " <>
+                if(Enum.all?(several, &event?(&1, on)), do: "#{on}", else: "take a click") <>
+                Selector.which(several, selector)
+    end
+  end
+
+  # A field or a tab with the words of a button isn't meant, unless it is in something clickable: then a click
+  # on those words is for the control and not for what is around it.
+  defp clicked(found, all, on) do
+    {clickable, controls} = Enum.split_with(found, &event?(&1, on))
+
+    case clickable ++ Enum.filter(controls, &inside?(&1, all, on)) do
+      [] -> controls
+      meant -> meant
+    end
+  end
+
+  defp inside?(entry, all, on),
+    do: all |> Hob.Tree.to(entry) |> Enum.drop(-1) |> Enum.any?(&event?(&1, on))
+
+  # Of a dialog without an event of its own only the trigger is meant, and not what is in it.
+  defp clickable_words(%{element: %{type: type}} = entry, on) do
+    if event?(entry, on) or not Shown.overlay?(type),
+      do: Shown.reached(entry),
+      else: Shown.outside(entry)
+  end
+
+  defp in_reach(found) do
+    case Enum.filter(found, &(&1.shut == nil)) do
+      [] -> found
+      some -> some
+    end
+  end
+
+  defp event?(entry, on), do: entry.element.attrs[on] != nil
+
+  # A click on one of these changes it, and doesn't get to a clickable row it is in.
+  @changed_by_click [
+    :ui_checkbox,
+    :ui_switch,
+    :ui_select,
+    :ui_combobox,
+    :ui_radio_group,
+    :ui_tabs,
+    :ui_input,
+    :ui_slider,
+    :ui_virtual_list,
+    :ui_data_table,
+    :ui_tree
+  ]
+
+  defp changes?(%{element: %{type: type}} = entry),
+    do: event?(entry, :on_change) and (type in @changed_by_click or Shown.overlay?(type))
+
+  defp by_change(%{element: %{type: type, attrs: attrs} = element}, selector) do
+    how = if type == :ui_input, do: "typing in", else: "a click on"
+
+    "#{how} the #{describe(element)} sends on_change, and no on_click. Write " <>
+      "change(window, #{inspect(attrs[:on_change])}, #{changed(element, selector[:text])})"
+  end
+
+  defp changed(%{type: type, attrs: attrs}, _text) when type in [:ui_checkbox, :ui_switch],
+    do: inspect(attrs[:checked] != true)
+
+  defp changed(%{type: type} = element, text) when type in [:ui_tabs, :ui_radio_group] do
+    options = Shown.options(element)
+
+    case text && Selector.option(options, text) do
+      %{value: value} -> inspect(value)
+      nil -> "…"
+    end
+  end
+
+  defp changed(%{type: type, attrs: attrs}, _text),
+    do: if(Shown.overlay?(type), do: inspect(attrs[:open] != true), else: "…")
+
+  defp unnamed(all, on, selector, window) do
+    there = all |> with_event(on) |> in_reach() |> Selector.nearest(selector)
+
+    "nothing in window #{inspect(window.name)} has #{Selector.written(selector)} and #{on}" <>
+      case Selector.shut(all, selector, &event?(&1, on)) || Selector.shut(all, selector) do
+        {%{element: %{attrs: %{^on => tag}}} = entry, shut} when tag != nil ->
+          " in reach: the #{describe(entry.element)} has, and #{shut(shut)}"
+
+        {_entry, shut} ->
+          " on the screen: " <> shut(shut)
+
+        nil ->
+          without_event(Selector.choose(all, selector), on, selector) <> nearest(there, on)
+      end
+  end
+
+  defp nearest([], _on), do: ""
+  defp nearest(there, on), do: "; the nearest with #{on}:" <> Selector.lines(there)
+
+  defp without_event([], _on, _selector), do: ""
+
+  defp without_event([entry | _more], on, selector) do
+    why =
+      if on == :on_click and changes?(entry),
+        do: by_change(entry, selector),
+        else: "#{describe(entry.element)} has no #{on}"
+
+    " (#{why})"
   end
 
   # These come because something went away.
@@ -318,23 +495,10 @@ defmodule Hob.Test.Window do
 
   defp opened(_element, _kind), do: :ok
 
-  defp shut(%{type: type} = element) do
-    how =
-      cond do
-        Shown.closed?(element) -> "is closed"
-        type in [:ui_accordion_item, :ui_sidebar] -> "is folded"
-        true -> "is hidden"
-      end
+  defp shut(element), do: "the #{Shown.described(element)} #{Shown.why_shut(element)}"
 
-    "the #{describe(element)} #{how}"
-  end
-
-  defp describe(%{type: type, attrs: attrs}) do
-    case Map.new(attrs) do
-      %{id: id} when id != nil -> "#{type} #{inspect(id)}"
-      _unnamed -> "#{type}"
-    end
-  end
+  defp describe(%{attrs: attrs} = element),
+    do: Shown.described(%{element | attrs: Map.new(attrs)})
 
   # The element as it is now: the one the test has may be from before the last change.
   defp same?(%{type: type, attrs: attrs} = element, target) do
