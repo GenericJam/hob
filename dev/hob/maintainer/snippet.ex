@@ -7,7 +7,7 @@ defmodule Hob.Maintainer.Snippet do
   the functions of hob that it calls.
   """
 
-  alias Hob.Maintainer.ControlAttributes
+  alias Hob.Maintainer.ControlCalls
 
   @variable ~r/undefined variable "(\w+)"/
   @function ~r"(?:undefined|has a) function (\w+)/(\d+)"
@@ -22,7 +22,7 @@ defmodule Hob.Maintainer.Snippet do
 
     case {scan(@variable, messages) -- variables, scan(@function, messages) -- functions} do
       {[], []} ->
-        messages ++ if(messages == [], do: ControlAttributes.problems(snippet), else: [])
+        messages ++ if(messages == [], do: ControlCalls.problems(snippet), else: [])
 
       {more, others} ->
         problems(snippet, variables ++ more, functions ++ others)

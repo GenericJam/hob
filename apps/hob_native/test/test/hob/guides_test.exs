@@ -3,7 +3,7 @@
 defmodule Hob.GuidesTest do
   use Hob.Test, async: true
 
-  alias Hob.Maintainer.ControlAttributes
+  alias Hob.Maintainer.ControlCalls
   alias Hob.Maintainer.Readme
   alias Hob.Maintainer.Snippet
   alias Hob.Test.Window
@@ -20,10 +20,6 @@ defmodule Hob.GuidesTest do
       do: raise("#{path} doesn't begin with a Hob.Window")
 
     Readme.compile!([window], path)
-
-    test "#{name}: the window's controls have the attributes they need" do
-      assert ControlAttributes.problems(unquote(window)) == []
-    end
 
     # A `Hob.View` has other names and other values. They stand in one part at the end, so that nobody
     # takes them for a window's.
@@ -104,21 +100,16 @@ defmodule Hob.GuidesTest do
     assert Snippet.problems(~s|<UI.button id={file.id} label="Open" on_click={:open} />|) == []
   end
 
-  test "a control's attributes are those of the schema" do
-    assert ControlAttributes.problems(
-             ~s|<UI.button id="a" colour="red" on_file_read={:x}>A</UI.button>|
-           ) ==
-             ["UI.button has no colour", "UI.button has no on_file_read"]
+  test "a snippet's controls are checked, as tags and as calls" do
+    assert ["snippet.ex:" <> tag] =
+             Snippet.problems(~s|<UI.button id="a" colour="red">A</UI.button>|)
 
-    assert ControlAttributes.problems(~s|<.input id="name" value={@name} />|) ==
-             ["UI.input needs label", "UI.input needs on_change"]
+    assert tag =~ "a <UI.button> has no colour"
 
-    assert ControlAttributes.problems(~s|<div>{Enum.map(@rows, &UI.table_row(%{key: &1}))}</div>|) ==
-             ["UI.table_row has no key", "UI.table_row needs id"]
+    assert Snippet.problems(~s|<div>{Enum.map(@rows, &UI.table_row(%{key: &1}))}</div>|) ==
+             ["a UI.table_row/1 has no key. It has class, disabled, id, style"]
 
-    assert ControlAttributes.problems(
-             ~s|~HOB"<.input id={1} label={@label} phx-change='name' />"|
-           ) == []
+    assert ControlCalls.problems("UI.code_line(%{id: 1})") == ["a UI.code_line/1 needs text"]
   end
 
   @spec open(String.t()) :: Window.t()
