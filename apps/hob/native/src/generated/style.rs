@@ -37,6 +37,8 @@ pub struct Style {
     pub font_size: Option<f32>,
     pub font_weight: Option<String>,
     pub font_variant_numeric: Option<String>,
+    pub font_style: Option<String>,
+    pub text_decoration: Option<String>,
     pub line_height: Option<f32>,
     pub opacity: Option<f32>,
     pub gap: Option<f32>,

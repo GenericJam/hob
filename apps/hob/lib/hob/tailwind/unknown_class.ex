@@ -29,8 +29,6 @@ defmodule Hob.Tailwind.UnknownClass do
     {~w(place-items place-content), ~s(write class="flex items-center justify-center")},
     {~w(text-wrap), ~s(write class="whitespace-normal")},
     {~w(text-nowrap), ~s(write class="whitespace-nowrap")},
-    {~w(italic underline line-through overline not-italic no-underline),
-     "UI.rich_text has runs with font_style, underline and strikethrough"},
     {~w(uppercase), "write String.upcase(...)"},
     {~w(lowercase), "write String.downcase(...)"},
     {~w(capitalize), "write String.capitalize(...)"},
@@ -110,8 +108,8 @@ defmodule Hob.Tailwind.UnknownClass do
     properties = Enum.map_join(StateStyle.properties(), ", ", &Atom.to_string/1)
 
     "a state variant (#{variants}) takes one class that only paints: bg-*, text-<colour>, " <>
-      "border-<colour>, opacity-*, visible or invisible, setting #{properties}; an element follows " <>
-      "one group per group state"
+      "border-<colour>, opacity-*, underline, line-through, no-underline, visible or invisible, " <>
+      "setting #{properties}; an element follows one group per group state"
   end
 
   # ── What to write ─────────────────────────────────────────────────────────

@@ -33,6 +33,8 @@ pub(crate) fn style_to_core(wire: StyleAttrs) -> hob_core::Style {
     style.font_size = wire.font_size;
     style.font_weight = wire.font_weight;
     style.font_variant_numeric = wire.font_variant_numeric;
+    style.font_style = wire.font_style;
+    style.text_decoration = wire.text_decoration;
     style.line_height = wire.line_height;
     style.opacity = wire.opacity;
     style.gap = wire.gap;

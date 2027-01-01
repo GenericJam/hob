@@ -1040,6 +1040,8 @@ pub(crate) struct StyleAttrs {
     pub(crate) font_size: Option<f32>,
     pub(crate) font_weight: Option<String>,
     pub(crate) font_variant_numeric: Option<String>,
+    pub(crate) font_style: Option<String>,
+    pub(crate) text_decoration: Option<String>,
     pub(crate) line_height: Option<f32>,
     pub(crate) opacity: Option<f32>,
     pub(crate) gap: Option<f32>,
@@ -1266,6 +1268,18 @@ pub(crate) fn apply_generated_style_attr<'a>(
             let value = atom_string(term);
             let valid = value.is_some();
             attrs.font_variant_numeric = value;
+            valid
+        }
+        value if value == atoms::font_style() => {
+            let value = atom_string(term);
+            let valid = value.is_some();
+            attrs.font_style = value;
+            valid
+        }
+        value if value == atoms::text_decoration() => {
+            let value = atom_string(term);
+            let valid = value.is_some();
+            attrs.text_decoration = value;
             valid
         }
         value if value == atoms::line_height() => {
@@ -1743,6 +1757,27 @@ pub(crate) fn apply_generated_render_styles(
         }
         Some("normal") => {
             element = element.normal_nums();
+        }
+        _ => {}
+    };
+    match style.font_style.as_deref() {
+        Some("italic") => {
+            element = element.italic();
+        }
+        Some("normal") => {
+            element = element.not_italic();
+        }
+        _ => {}
+    };
+    match style.text_decoration.as_deref() {
+        Some("underline") => {
+            element = element.underlined();
+        }
+        Some("line_through") => {
+            element = element.struck_through();
+        }
+        Some("none") => {
+            element = element.without_lines();
         }
         _ => {}
     };

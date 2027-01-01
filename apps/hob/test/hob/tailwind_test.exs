@@ -159,6 +159,23 @@ defmodule Hob.TailwindTest do
     end
   end
 
+  test "a text has one line under it or through it, or none, and may be italic" do
+    for {classes, style} <- [
+          {"underline", [text_decoration: :underline]},
+          {"line-through", [text_decoration: :line_through]},
+          {"underline line-through", [text_decoration: :line_through]},
+          {"line-through no-underline", [text_decoration: :none]},
+          {"italic", [font_style: :italic]},
+          {"italic not-italic", [font_style: :normal]},
+          {"underline hover:no-underline",
+           [text_decoration: :underline, states: %{hover: %{text_decoration: :none}}]}
+        ],
+        do: assert(Hob.Tailwind.normalize(classes) == %{style: style, unknown: []})
+
+    # It makes the text wider, and a state moves nothing.
+    assert Hob.Tailwind.normalize("hover:italic").unknown == ["hover:italic"]
+  end
+
   test "normalizes native cursor behavior" do
     for {class, expected} <- [
           {"cursor-default", :default},

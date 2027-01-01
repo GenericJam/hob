@@ -27,6 +27,15 @@ pub(crate) struct StateRefinement {
     pub(crate) border_color: Option<StyleColor>,
     pub(crate) opacity: Option<f32>,
     pub(crate) visible: Option<bool>,
+    pub(crate) text_decoration: Option<TextDecoration>,
+}
+
+/// The line under the text or through it (`text_decoration`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum TextDecoration {
+    Underline,
+    LineThrough,
+    None,
 }
 
 impl StateRefinement {
@@ -34,6 +43,7 @@ impl StateRefinement {
     /// style, which the text inside it inherits.
     pub(crate) fn refine(&self, mut style: gpui::StyleRefinement) -> gpui::StyleRefinement {
         use gpui::Styled;
+        use hob_core::style::TextLines;
 
         if let Some(background) = self.background {
             style = style.bg(gpui::rgba(background.drawn()));
@@ -50,6 +60,12 @@ impl StateRefinement {
         match self.visible {
             Some(true) => style = style.visible(),
             Some(false) => style = style.invisible(),
+            None => {}
+        }
+        match self.text_decoration {
+            Some(TextDecoration::Underline) => style = style.underlined(),
+            Some(TextDecoration::LineThrough) => style = style.struck_through(),
+            Some(TextDecoration::None) => style = style.without_lines(),
             None => {}
         }
         style
@@ -191,6 +207,14 @@ fn refinement_value(term: Term<'_>) -> Option<StateRefinement> {
                 refinement.visible = Some(match atom_string(value)?.as_str() {
                     "visible" => true,
                     "hidden" => false,
+                    _ => return None,
+                })
+            }
+            "text_decoration" => {
+                refinement.text_decoration = Some(match atom_string(value)?.as_str() {
+                    "underline" => TextDecoration::Underline,
+                    "line_through" => TextDecoration::LineThrough,
+                    "none" => TextDecoration::None,
                     _ => return None,
                 })
             }

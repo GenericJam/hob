@@ -3,8 +3,8 @@ defmodule Hob.UI.UnknownTagTest do
   use ExUnit.Case, async: false
 
   @html ~w(
-    a article aside b body br canvas code details dialog em fieldset figure footer form h1 h2 h3 h4 h5 h6 header
-    hr i input label li main nav ol option p pre progress section select small strong svg table tbody td
+    a article aside b body br canvas code del details dialog em fieldset figure footer form h1 h2 h3 h4 h5 h6 header
+    hr i input label li main nav ol option p pre progress s section select small strong svg table tbody td
     textarea th thead tr u ul
   )
 
@@ -23,7 +23,6 @@ defmodule Hob.UI.UnknownTagTest do
     "<.progress>" => ~S|<.progress id="a" label="A" value={1} />|,
     "<.separator>" => ~S|<.separator id="a" />|,
     "<.paint>" => ~S|<.paint id="a" commands={[]} />|,
-    "<.rich_text>" => ~S|<.rich_text id="a" label="A" text="A" runs={[]} />|,
     "<.code_viewer>" =>
       ~S(<.code_viewer id="a" label="A"><.code_line id="b" text="A" /></.code_viewer>),
     "<.accordion>" =>

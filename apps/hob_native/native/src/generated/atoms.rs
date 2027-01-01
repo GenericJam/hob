@@ -35,10 +35,10 @@ mod atoms {
         = "fit_padding", flex = "flex", flex_basis = "flex_basis", flex_direction =
         "flex_direction", flex_grow = "flex_grow", flex_shrink = "flex_shrink", flex_wrap
         = "flex_wrap", focus = "focus", focus_request = "focus_request", follow =
-        "follow", follow_request = "follow_request", font_size = "font_size",
-        font_variant_numeric = "font_variant_numeric", font_weight = "font_weight",
-        format = "format", gap = "gap", gap_x = "gap_x", gap_y = "gap_y", geometry =
-        "geometry", geometry_ranges = "geometry_ranges", gpui_component =
+        "follow", follow_request = "follow_request", font_size = "font_size", font_style
+        = "font_style", font_variant_numeric = "font_variant_numeric", font_weight =
+        "font_weight", format = "format", gap = "gap", gap_x = "gap_x", gap_y = "gap_y",
+        geometry = "geometry", geometry_ranges = "geometry_ranges", gpui_component =
         "gpui_component", group = "group", handle = "handle", hard_tabs = "hard_tabs",
         header_height = "header_height", headless = "headless", height = "height",
         hit_test = "hit_test", hob_close_request = "hob_close_request", hob_events =
@@ -116,14 +116,14 @@ mod atoms {
         = "style_runs", submit = "submit", submit_policy = "submit_policy", system =
         "system", tab_size = "tab_size", tab_width = "tab_width", text = "text",
         text_align = "text_align", text_buffer_lock_failed = "text_buffer_lock_failed",
-        text_overflow = "text_overflow", title = "title", toggle = "toggle", top = "top",
-        total_count = "total_count", transaction = "transaction", transaction_conflict =
-        "transaction_conflict", truncate = "truncate", type_atom = "type", unknown_window
-        = "unknown_window", user = "user", value = "value", vanilla = "vanilla", variant
-        = "variant", viewport = "viewport", visibility = "visibility", white_space =
-        "white_space", width = "width", window_blur = "window_blur", window_close_request
-        = "window_close_request", window_closed = "window_closed", window_control =
-        "window_control", window_focus = "window_focus", window_id = "window_id",
-        window_place = "window_place"
+        text_decoration = "text_decoration", text_overflow = "text_overflow", title =
+        "title", toggle = "toggle", top = "top", total_count = "total_count", transaction
+        = "transaction", transaction_conflict = "transaction_conflict", truncate =
+        "truncate", type_atom = "type", unknown_window = "unknown_window", user = "user",
+        value = "value", vanilla = "vanilla", variant = "variant", viewport = "viewport",
+        visibility = "visibility", white_space = "white_space", width = "width",
+        window_blur = "window_blur", window_close_request = "window_close_request",
+        window_closed = "window_closed", window_control = "window_control", window_focus
+        = "window_focus", window_id = "window_id", window_place = "window_place"
     }
 }

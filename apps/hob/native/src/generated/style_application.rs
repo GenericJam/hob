@@ -280,6 +280,27 @@ pub fn apply(element: gpui::Div, style: Style) -> gpui::Div {
         }
         _ => {}
     };
+    match style.font_style.as_deref() {
+        Some("italic") => {
+            element = element.italic();
+        }
+        Some("normal") => {
+            element = element.not_italic();
+        }
+        _ => {}
+    };
+    match style.text_decoration.as_deref() {
+        Some("underline") => {
+            element = element.underlined();
+        }
+        Some("line_through") => {
+            element = element.struck_through();
+        }
+        Some("none") => {
+            element = element.without_lines();
+        }
+        _ => {}
+    };
     match style.line_height {
         Some(value) => {
             element = element.line_height(gpui::px(value));

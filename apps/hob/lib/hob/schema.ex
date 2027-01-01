@@ -237,6 +237,26 @@ defmodule Hob.Schema do
       render: {:enum_methods, [{"tabular_nums", :tabular_nums}, {"normal", :normal_nums}]}
     },
     %Style{
+      name: :font_style,
+      field: :font_style,
+      type: :atom_string,
+      render: {:enum_methods, [{"italic", :italic}, {"normal", :not_italic}]}
+    },
+    # One line at a time, as in CSS. The methods are ours (`hob_core::style::TextLines`): GPUI keeps two
+    # lines, and has no way to take one away again.
+    %Style{
+      name: :text_decoration,
+      field: :text_decoration,
+      type: :atom_string,
+      render:
+        {:enum_methods,
+         [
+           {"underline", :underlined},
+           {"line_through", :struck_through},
+           {"none", :without_lines}
+         ]}
+    },
+    %Style{
       name: :line_height,
       field: :line_height,
       type: :px,

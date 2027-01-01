@@ -15,9 +15,11 @@ defmodule Hob.Template.UnknownTag do
                "p" => "write <text>",
                "b" => ~s(write <text class="font-bold">),
                "strong" => ~s(write <text class="font-bold">),
-               "em" => "write <text>, or <.rich_text> of Hob.UI for italic words",
-               "i" => "write <text>, or <.rich_text> of Hob.UI for italic words",
-               "u" => "write <text>, or <.rich_text> of Hob.UI for underlined words",
+               "em" => ~s(write <text class="italic">),
+               "i" => ~s(write <text class="italic">),
+               "u" => ~s(write <text class="underline">),
+               "s" => ~s(write <text class="line-through">),
+               "del" => ~s(write <text class="line-through">),
                "small" => ~s(write <text class="text-sm">),
                "code" => "write <text>, or <.code_viewer> of Hob.UI for a source file",
                "pre" => "write <text>, or <.code_viewer> of Hob.UI for a source file",
@@ -46,9 +48,9 @@ defmodule Hob.Template.UnknownTag do
 
   # Tags of HTML that nothing stands for. A tag of hob with a name like theirs isn't what was meant.
   @nothing ~w(
-    abbr address area audio base bdi bdo blockquote caption cite col colgroup data datalist dd del dfn
+    abbr address area audio base bdi bdo blockquote caption cite col colgroup data datalist dd dfn
     dl dt embed head hgroup html iframe ins kbd legend link map mark math menu meta meter noscript object
-    optgroup output param picture q rp rt ruby s samp script search slot source style sub summary sup tfoot
+    optgroup output param picture q rp rt ruby samp script search slot source style sub summary sup tfoot
     time title track var video wbr
   )
 

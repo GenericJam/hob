@@ -22,8 +22,39 @@ impl From<Length> for gpui::DefiniteLength {
     }
 }
 
+/// The line under a text or through it: one or the other, or none. Each ends the other, also one that
+/// comes from around the element or from another state of it, which a refinement alone can't.
+pub trait TextLines: gpui::Styled + Sized {
+    fn underlined(self) -> Self {
+        self.text_lines(1., 0.)
+    }
+
+    fn struck_through(self) -> Self {
+        self.text_lines(0., 1.)
+    }
+
+    fn without_lines(self) -> Self {
+        self.text_lines(0., 0.)
+    }
+
+    fn text_lines(mut self, under: f32, through: f32) -> Self {
+        let text = self.text_style();
+        text.underline = Some(gpui::UnderlineStyle {
+            thickness: gpui::px(under),
+            ..Default::default()
+        });
+        text.strikethrough = Some(gpui::StrikethroughStyle {
+            thickness: gpui::px(through),
+            ..Default::default()
+        });
+        self
+    }
+}
+
+impl<T: gpui::Styled> TextLines for T {}
+
 mod generated {
-    use super::Style;
+    use super::{Style, TextLines};
     use gpui::Styled;
 
     include!("generated/style_application.rs");
