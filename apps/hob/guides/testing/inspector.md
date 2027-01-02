@@ -413,8 +413,8 @@ launches. `mix hob.dev` is unrelated: it runs the bundled examples with source r
 
 Each `Hob.Runtime` or `Hob.Windows` then records its windows' layout every frame and opens a local endpoint
 (127.0.0.1, a random port and token, written owner-only to
-`<user cache>/hob/inspect/<os pid>-<n>.json` and removed when the app stops). Without
-the variable nothing is recorded or opened. `HOB_INSPECT_FILE=<path>` writes the endpoint file there instead,
+`<user cache>/hob/inspect/<os pid>-<n>.json` and removed when the app stops; after a crash it stays until the
+next `mix hob.inspect`, which says so). Without the variable nothing is recorded or opened. `HOB_INSPECT_FILE=<path>` writes the endpoint file there instead,
 for a test harness that started the app and needs to find it. Inside the app's node, `Hob.Inspector`
 works either way: the first layout request turns recording on.
 
@@ -456,8 +456,8 @@ What differs:
   anything forward. A newly opened window becomes active the same way, as a shown one
   would.
 - A system file dialog is never shown: queue the answer with `file_chooser` first;
-  one that finds nothing queued reads as cancelled. Window prompts render inside the
-  window.
+  one that finds nothing queued reads as cancelled, and a `Hob.Window` hears
+  `{:open_files, tag, {:error, reason}}`. Window prompts render inside the window.
 - The app's own minimize, zoom, fullscreen and attention requests do nothing; the
   inspector's `minimize`, `maximize` and `fullscreen` simulate those states (see
   "Window states"). The cursor and the system bell are left alone. The clipboard is the
@@ -1151,12 +1151,14 @@ mix hob.inspect windows
 mix hob.inspect aria_snapshot --window settings
 mix hob.inspect click '{"role": "button", "name": "Save"}' --window settings
 mix hob.inspect assigns --window settings
+mix hob.inspect assigns --window '{:note, 7}'
 ```
 
 What differs:
 
 - **A window has a name**, the one it was opened with. `--window` and `window` take it as text, or the
-  id. Without either, commands use the first window. A window that isn't there yet is waited for, up to
+  id. A tuple is written as in Elixir, `'{:note, 7}'`, or as `windows` prints it, `'["note", 7]'`.
+  Without either, commands use the first window. A window that isn't there yet is waited for, up to
   the timeout: an app opens its windows one after the other.
 - **Events show the tag**: `on_click={{:remove, 3}}` is `{"type": "click", "event": ["remove", 3]}`, and in
   `tree` `"events": {"click": ["remove", 3]}`. An event whose handler raised, or that no clause of
@@ -1170,7 +1172,13 @@ What differs:
 - **`settle` waits for one window**, the one it is given.
 - **`close` asks the window**, which can refuse in `handle_close/1`.
 - **`runtime` in `eval`** is the app's `Hob.Windows`: `Hob.Windows.whereis(runtime, :settings)`.
-- **File dialogs** of these windows can't be answered yet. Their commands fail and say so.
+- **An action may close its window.** Its effect then has `"closed": true` and the verdict `the window
+  closed`. An app that ends with its last window may be gone before it can answer: then it is
+  `"ended": true` and `the app ended`, also after `System.stop(1)`. Only a `System.halt/1` outside `:on_quit` looks like a crash. A window that
+  crashed and isn't opened again, or an app that crashed, is an error.
+- **File dialogs** take the answers of `file_chooser` too, whichever window asks next. The window hears
+  `{:open_files, tag, {:ok, paths}}`, as from a person. Several paths for a dialog that gives one are an
+  `{:error, reason}`.
 
 ## Tracing
 

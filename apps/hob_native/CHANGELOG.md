@@ -40,6 +40,13 @@
   UTF-8 needn't be escaped. Written without having been tried there. (#100)
 - Copied files without a text beside them are pasted into a field with each name on a line of its own. They had
   nothing between them. (#100)
+- Screen readers say which item of how many it is, "11 of 60", in `virtual_list`, `virtual_collection`, `code_viewer`
+  and `tree`. VoiceOver counted only the items that were drawn. On Windows and Linux lines and tree items
+  said one number too many, and lists and collections said none. A tree on Windows still says no total (#233). (#230)
+- VoiceOver says the title of a dialog as it opens. It said only what is in it. (#9)
+- What screen readers are told: a `UI.radio_group` is a radio group and no longer just a group, a `UI.slider` is said
+  once and no longer stands in a group with the same name, a popover has its `label`, and a menu that is open isn't in
+  a dialog without a name. (#33)
 - A `UI.data_table` and a `UI.code_viewer` that are wider than their view: (#189)
   - their scrollbar at the bottom shows how far they are scrolled. It went away to the left with the content;
   - where the system hides scrollbars until somebody scrolls, it shows then. It never did for the wheel;

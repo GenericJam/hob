@@ -112,6 +112,77 @@ defmodule Hob.Native.InspectorVirtualListsE2ETest do
     end
   end
 
+  defmodule LinesView do
+    @moduledoc false
+    use Hob.View
+
+    alias Hob.UI
+
+    @impl Hob.View
+    def render(assigns) do
+      ~HOB"""
+      <div class="flex gap-3 w-full h-full p-3">
+        <UI.code_viewer id="code" label="Code" total_count={500} offset={0} item_height={24} class="w-[300px] h-[200px]">
+          <UI.code_line :for={n <- 1..500} id={"line-#{n}"} number={n} text={"line #{n}"} />
+        </UI.code_viewer>
+        <UI.tree id="files" label="Files" item_height={24} phx-change="picked" phx-toggle="picked" class="w-[200px] h-[200px]">
+          <UI.tree_item id="lib" position={1} set_size={2} branch expanded>lib</UI.tree_item>
+          <UI.tree_item id="a" parent_id="lib" level={2} position={1} set_size={1}>a.ex</UI.tree_item>
+          <UI.tree_item id="test" position={2} set_size={2}>test</UI.tree_item>
+        </UI.tree>
+      </div>
+      """
+    end
+
+    @impl Hob.View
+    def handle_event("picked", _event, assigns), do: {:noreply, assigns}
+  end
+
+  defmodule LinesApp do
+    @moduledoc false
+    use Hob.Application
+
+    @impl Hob.Application
+    def mount(_args) do
+      {:ok,
+       [
+         window "Hob Inspector Lines E2E #{System.unique_integer([:positive])}" do
+           size(560, 240)
+           root(LinesView, [])
+         end
+       ]}
+    end
+  end
+
+  # What VoiceOver says after an item: "3 of 60". Only the items that are drawn are in the tree.
+  @tag skip: not match?({:unix, :darwin}, :os.type()) && "NSAccessibility: macOS only"
+  test "an item says which it is of all there are, drawn or not", %{desktop: desktop} do
+    runtime = start_runtime!(desktop, app: ListsApp)
+    Inspector.settle(runtime)
+    assert %{"Message 1" => {1, 60}, "Row 1" => {1, 200}, "Row 3" => {3, 200}} = places(runtime)
+
+    Inspector.scroll_to(runtime, "msg-50")
+    Inspector.scroll_to(runtime, "row-150")
+    Inspector.settle(runtime)
+    assert %{"Message 50" => {50, 60}, "Row 150" => {150, 200}} = places(runtime)
+
+    # Lines are counted in the whole file, a tree's items among those beside them.
+    runtime = start_runtime!(desktop, app: LinesApp)
+    Inspector.settle(runtime)
+
+    assert %{"Line 2: line 2" => {2, 500}, "lib" => {1, 2}, "a.ex" => {1, 1}, "test" => {2, 2}} =
+             places(runtime)
+  end
+
+  defp places(runtime) do
+    for %{name: name, native: %{ax_position_in_set: position, ax_size_of_set: size}} <-
+          flatten(Inspector.os_a11y(runtime, format: :tree).nodes),
+        into: %{},
+        do: {name, {position, size}}
+  end
+
+  defp flatten(nodes), do: Enum.flat_map(nodes, &[&1 | flatten(&1[:children] || [])])
+
   test "virtualised lists: their own positions and ids, found, clicked, scrolled, revealed",
        %{desktop: desktop} do
     runtime = start_runtime!(desktop, app: ListsApp)

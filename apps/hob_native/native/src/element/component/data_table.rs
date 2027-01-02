@@ -496,7 +496,8 @@ fn render_header(
         .flex_none()
         .flex()
         .role(Role::Row)
-        .aria_row_index(1)
+        // Rows and columns are counted from 0, as AccessKit does; the header is the first row.
+        .aria_row_index(0)
         .bg(header.background)
         .border_b_1()
         .border_color(header.border);
@@ -527,7 +528,7 @@ fn render_header(
         let mut cell = cell
             .id(format!("hob-table-header-{window_id}-{}", column.id))
             .role(Role::ColumnHeader)
-            .aria_column_index(index.saturating_add(1))
+            .aria_column_index(index)
             .child(label);
         if let Some(ascending) = arrow {
             cell = cell
@@ -648,7 +649,7 @@ fn render_visible_rows(
             .flex()
             .role(Role::Row)
             .a11y_synthetic_children(super::uniform_collection::say_disabled(row_disabled))
-            .aria_row_index(index.saturating_add(2))
+            .aria_row_index(index.saturating_add(1))
             .aria_selected(selected)
             .border_b_1()
             .border_color(border)
@@ -711,7 +712,7 @@ fn render_visible_rows(
                     table.id, column.id
                 ))
                 .role(Role::GridCell)
-                .aria_column_index(column_index.saturating_add(1))
+                .aria_column_index(column_index)
                 .child(cell_child);
             if !row_disabled {
                 let select_runtime = runtime.clone();

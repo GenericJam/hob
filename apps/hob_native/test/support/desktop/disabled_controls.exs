@@ -57,7 +57,7 @@ defmodule Hob.TestSupport.DisabledControls do
         <UI.accordion id="accordion" expanded={[]} disabled={@disabled} on_change={:accordion}>
           <UI.accordion_item id="part" title="Part"><text>Inside</text></UI.accordion_item>
         </UI.accordion>
-        <UI.virtual_list id="list" label="List" item_height={30} disabled={@disabled} on_change={:list} class="h-[40px]">
+        <UI.virtual_list id="list" label="List" total_count={40} offset={0} item_height={30} disabled={@disabled} on_change={:list} on_range={:range} class="h-[40px]">
           <UI.virtual_list_item id="list-row"><text>List row</text></UI.virtual_list_item>
         </UI.virtual_list>
         <UI.data_table id="table" label="Table" total_count={1} offset={0} item_height={30} header_height={24} disabled={@disabled} on_change={:table} class="h-[70px]">
@@ -65,15 +65,19 @@ defmodule Hob.TestSupport.DisabledControls do
           <UI.table_row id="table-row"><text>Table row</text></UI.table_row>
         </UI.data_table>
         <UI.tree id="tree" label="Tree" total_count={1} offset={0} item_height={30} disabled={@disabled} on_change={:tree} on_toggle={:fold} class="h-[40px]">
-          <UI.tree_item id="tree-row" level={1}><text>Tree row</text></UI.tree_item>
+          <UI.tree_item id="tree-row" level={1} position={1} set_size={3}><text>Tree row</text></UI.tree_item>
         </UI.tree>
-        <UI.code_viewer id="code" label="Code" total_count={1} offset={0} item_height={30} disabled={@disabled} on_change={:code} class="h-[40px]">
+        <UI.code_viewer id="code" label="Code" total_count={500} offset={0} item_height={30} disabled={@disabled} on_change={:code} on_range={:range} class="h-[40px]">
           <UI.code_line id="code-row" text="Code row" />
         </UI.code_viewer>
       </div>
     </div>
     """
   end
+
+  # The list and the code have more rows than are loaded, and ask for them.
+  @impl Hob.Window
+  def handle_info({:range, :range, _rows}, socket), do: {:noreply, socket}
 end
 
 alias Hob.TestSupport.DisabledControls

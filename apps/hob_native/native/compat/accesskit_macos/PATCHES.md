@@ -17,3 +17,8 @@ published crate shows nothing else but this file and the licence.
   WebKit.
 - **The mark of a checked menu item** (`src/node.rs`): `AXMenuItemMarkChar` is "✓", as in AppKit's own menus and in
   browsers. VoiceOver says the mark and made nothing of the value 1. AccessKit/accesskit#928 proposes the same.
+- **Which of how many** (`src/node.rs`, `place_in_set`): `AXARIAPosInSet` and `AXARIASetSize`, as in WebKit. VoiceOver
+  says "11 of 60" by them, and counted the rows that are drawn without them. Upstream has nothing for it on macOS.
+  VoiceOver asks only for what `accessibilityAttributeNames` lists, so both are in there.
+  Tried with VoiceOver of macOS 27.2.1: `accessibilityIndex` changes nothing, and a number of children with an index
+  of each gives the right total and the wrong position. Tested by `inspector_virtual_lists_test.exs`.

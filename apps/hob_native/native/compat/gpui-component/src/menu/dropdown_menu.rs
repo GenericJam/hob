@@ -110,6 +110,8 @@ where
             window.use_keyed_state(self.id.clone(), cx, |_, _| DropdownMenuState::default());
 
         Popover::new(SharedString::from(format!("popover:{}", self.id)))
+            // HOB PATCH: the menu says that it is one, and is in no dialog.
+            .content_node(None)
             .appearance(false)
             .overlay_closable(false)
             .trigger(self.trigger)

@@ -11,6 +11,8 @@ Choose a guide by the task you are working on:
 - [Templates and elements](templates-and-elements.html) explains HEEx-style
   templates, primitive tags, component aliases, stable identities, and
   schema-backed validation.
+- [All controls](all-controls.html) lists every control with its attributes, which of them it needs, and
+  their values.
 - [Forms and controls](forms-and-controls.html) covers inputs, choices, grouped
   controls, tabs, accordions, sliders, splits, progress, and focus.
 - [Collections and data views](collections-and-data-views.html) covers variable

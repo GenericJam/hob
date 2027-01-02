@@ -107,4 +107,61 @@ defmodule Hob.Inspector.DiagnosticsTest do
 
     assert Enum.any?(changed, &(Path.basename(&1) == "lib.rs"))
   end
+
+  # The application is a Mix project in another VM, as `reload` compiles the project it runs in.
+  @tag :tmp_dir
+  test "a reload names the modules it loaded again, whoever compiled them", %{tmp_dir: tmp} do
+    edit = fn value -> "defmodule Edited do\n  def value, do: #{value}\nend\n" end
+    File.mkdir_p!(Path.join(tmp, "lib"))
+    File.write!(Path.join(tmp, "lib/edited.ex"), edit.(1))
+    File.write!(Path.join(tmp, "lib/other.ex"), "defmodule Other do\n  def value, do: 0\nend\n")
+
+    File.write!(Path.join(tmp, "mix.exs"), """
+    defmodule Reloaded.MixProject do
+      use Mix.Project
+      def project, do: [app: :reloaded, version: "0.1.0", prune_code_paths: false]
+    end
+    """)
+
+    File.write!(Path.join(tmp, "run.exs"), """
+    {:ok, windows} = Hob.Windows.start_link(native: Hob.Test.Native)
+    0 = Other.value()
+    1 = Edited.value()
+    reload = fn -> Map.take(Hob.Inspector.Diagnostics.reload(windows), [:status, :reloaded]) end
+
+    edit = fn code ->
+      File.write!("lib/edited.ex", code)
+      File.touch!("lib/edited.ex", System.os_time(:second) + 10)
+    end
+
+    unchanged = reload.()
+    edit.(#{inspect(edit.(2))})
+    edited = reload.()
+    2 = Edited.value()
+    edit.(#{inspect(edit.(333))})
+    {_, 0} = System.cmd(System.find_executable("mix"), ["compile"], stderr_to_stdout: true)
+    compiled = reload.()
+    333 = Edited.value()
+    IO.puts("REPORTS " <> inspect({unchanged, edited, compiled}))
+    """)
+
+    paths = Enum.flat_map(:code.get_path(), &["-pa", to_string(&1)])
+
+    {output, status} =
+      System.cmd(System.find_executable("elixir"), paths ++ ["-S", "mix", "run", "run.exs"],
+        cd: tmp,
+        env: [{"MIX_ENV", "dev"}, {"MIX_TARGET", nil}, {"MIX_BUILD_PATH", nil}, {"MIX_EXS", nil}],
+        stderr_to_stdout: true
+      )
+
+    assert status == 0, output
+
+    assert output =~
+             "REPORTS " <>
+               inspect({
+                 %{status: :noop, reloaded: []},
+                 %{status: :ok, reloaded: ["Edited"]},
+                 %{status: :noop, reloaded: ["Edited"]}
+               })
+  end
 end

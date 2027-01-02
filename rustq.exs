@@ -4,6 +4,8 @@ alias RustQ.Meta.AST, as: MetaAST
 alias RustQ.Rustler.Atom, as: RustlerAtom
 alias RustQ.Rustler.Nif
 
+# Each of hob's modules that the generator asks, from its source: as they were last compiled they may be those of
+# another branch.
 require_file("apps/hob/lib/hob/schema/extension.ex")
 require_file("apps/hob/lib/hob/schema/component.ex")
 require_file("apps/hob/lib/hob/schema/component/docs.ex")
@@ -23,6 +25,8 @@ require_file("apps/hob_components/lib/hob/components/schema_declarations.ex")
 require_file("apps/hob_components/lib/hob/components/native_contract.ex")
 require_file("apps/hob/lib/hob/schema.ex")
 require_file("apps/hob_components/lib/hob/components/schema.ex")
+require_file("apps/hob/lib/hob/tailwind/palette.ex")
+require_file("apps/hob/lib/hob/tailwind.ex")
 require_file("codegen/hob/codegen/native/host.ex")
 require_file("apps/hob/lib/hob/transfer/payload.ex")
 require_file("apps/hob/lib/hob/transfer/event.ex")

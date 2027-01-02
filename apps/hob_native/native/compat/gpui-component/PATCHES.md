@@ -46,6 +46,7 @@ in `../gpui-base`. Seeing the changes: `diff -r` against the published crate.
 - **Switch** (`src/switch.rs`): `Switch::track_focus` tracks a handle the app keeps, as
   `Button::track_focus` does, so `hob_nif` needs no focusable element of its own around it (a
   second Tab stop).
+- **Checkbox** (`src/checkbox.rs`): `Checkbox::track_focus`, the same.
 - **Sidebar** (`src/sidebar/mod.rs`): `Sidebar::list_state` takes the state of the list of groups
   from the caller, to scroll it and read its position; `Sidebar::underlay` draws an element first
   inside the sidebar, where `hob_nif` records it.
@@ -76,6 +77,8 @@ in `../gpui-base`. Seeing the changes: `diff -r` against the published crate.
   padding of fields, lists and table cells, a dialog's padding, the default widths of a sidebar, a
   vertical slider's height, the gap between a dropdown and its field, and where the tick of a checkbox is.
   One-pixel borders and the corner radii of the theme stay.
+- `Popover::content_node` (`src/popover.rs`): hands on that of gpui-base, and `DropdownMenu` (`src/menu/dropdown_menu.rs`) has no dialog
+  around its menu.
 - `Cargo.toml`: the test target `hob`.
 
 Not on the clock: hover and tooltip delays, the clipboard button's feedback, type-to-select,

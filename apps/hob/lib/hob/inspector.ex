@@ -83,10 +83,13 @@ defmodule Hob.Inspector do
   """
 
   alias Hob.Inspector.{A11y, Announcements, Drawn, Locator, Model, OSA11y, Perf, PNG, Recorder}
-  alias Hob.Inspector.Screenshot
+  alias Hob.Inspector.{DialogAnswers, Screenshot, Server}
   alias Hob.Runtime
+  alias Hob.Window.CrashReport
 
   @settle_ms 60
+  # A window is off the list a moment before its process has ended.
+  @window_end_ms 1_000
   @same_frame_ms 1_000
   @timeout 5_000
 
@@ -1004,7 +1007,10 @@ defmodule Hob.Inspector do
         end)
       end)
 
-    drag_result(runtime, window_id, result, hit(model, start), List.to_tuple(result.to))
+    unless_closed(
+      result,
+      &drag_result(runtime, window_id, &1, hit(model, start), List.to_tuple(&1.to))
+    )
   end
 
   # An item a virtual list doesn't draw has no place yet: its position in the tree says.
@@ -1074,13 +1080,15 @@ defmodule Hob.Inspector do
   end
 
   defp drag_result(runtime, window_id, result, start_hit, finish) do
-    end_hit = hit(model(runtime, window_id), finish)
+    unless_closed(result, fn result ->
+      end_hit = hit(model(runtime, window_id), finish)
 
-    Map.merge(result, %{
-      outcome: drag_outcome(result.events, start_hit, end_hit),
-      start_hit: start_hit,
-      end_hit: end_hit
-    })
+      Map.merge(result, %{
+        outcome: drag_outcome(result.events, start_hit, end_hit),
+        start_hit: start_hit,
+        end_hit: end_hit
+      })
+    end)
   end
 
   defp drag_outcome(events, start_hit, end_hit) do
@@ -1151,8 +1159,10 @@ defmodule Hob.Inspector do
         drag_files(runtime, window_id, {entry, point}, steps, cancel?)
       end)
 
-    {zone, result} = Map.pop(result, :zone)
-    Map.put(result, :outcome, file_drop_outcome(result.events, zone, result.end_hit, cancel?))
+    unless_closed(result, fn result ->
+      {zone, result} = Map.pop(result, :zone)
+      Map.put(result, :outcome, file_drop_outcome(result.events, zone, result.end_hit, cancel?))
+    end)
   end
 
   # Moves the entered drag to `point` and drops it there (or leaves), returning what was
@@ -1314,12 +1324,14 @@ defmodule Hob.Inspector do
         send.(window_id, point)
       end)
 
-    if areas == [] or {dx, dy} == {0, 0} do
-      result
-    else
-      now = Map.new(model(runtime, window_id).elements, &{&1.index, &1})
-      Map.put(result, :scrolled, scrolled!(areas, now, {dx, dy}))
-    end
+    unless_closed(result, fn result ->
+      if areas == [] or {dx, dy} == {0, 0} do
+        result
+      else
+        now = Map.new(model(runtime, window_id).elements, &{&1.index, &1})
+        Map.put(result, :scrolled, scrolled!(areas, now, {dx, dy}))
+      end
+    end)
   end
 
   @doc """
@@ -1566,12 +1578,14 @@ defmodule Hob.Inspector do
 
   # The view of the pan/zoom viewport under `point` after an action on it.
   defp with_view(result, runtime, window_id, point) do
-    model = model(runtime, window_id)
+    unless_closed(result, fn result ->
+      model = model(runtime, window_id)
 
-    case model |> Model.stack(point) |> Enum.find(& &1[:pan_zoom]) do
-      nil -> result
-      viewport -> Map.put(result, :pan_zoom, viewport.pan_zoom)
-    end
+      case model |> Model.stack(point) |> Enum.find(& &1[:pan_zoom]) do
+        nil -> result
+        viewport -> Map.put(result, :pan_zoom, viewport.pan_zoom)
+      end
+    end)
   end
 
   @doc """
@@ -1668,9 +1682,11 @@ defmodule Hob.Inspector do
         secret_field: secret_field
       )
 
-    if keystroke |> String.split("-") |> List.last() == "tab",
-      do: Map.put(result, :focused, focused_name(model(runtime, window_id))),
-      else: result
+    unless_closed(result, fn result ->
+      if keystroke |> String.split("-") |> List.last() == "tab",
+        do: Map.put(result, :focused, focused_name(model(runtime, window_id))),
+        else: result
+    end)
   end
 
   defp focused_name(model) do
@@ -1873,17 +1889,19 @@ defmodule Hob.Inspector do
         secret_field: :filled
       )
 
-    case {element[:masked] == true, element.value} do
-      {true, _value} ->
-        result
+    unless_closed(result, fn result ->
+      case {element[:masked] == true, element.value} do
+        {true, _value} ->
+          result
 
-      {false, nil} ->
-        result
+        {false, nil} ->
+          result
 
-      {false, _reports_its_value} ->
-        value = await_value!(runtime, window_id, element, text, "fill", opts)
-        if masked? or result[:masked] == true, do: result, else: Map.put(result, :value, value)
-    end
+        {false, _reports_its_value} ->
+          value = await_value!(runtime, window_id, element, text, "fill", opts)
+          if masked? or result[:masked] == true, do: result, else: Map.put(result, :value, value)
+      end
+    end)
   end
 
   @doc "Empties the input `target`; as `fill(runtime, target, \"\")`."
@@ -1965,11 +1983,13 @@ defmodule Hob.Inspector do
         secret_field: :composed
       )
 
-    case {masked? or result[:masked] == true,
-          element.value && same(model(runtime, window_id), element)} do
-      {false, %{value: value}} -> Map.put(result, :value, value)
-      _no_value -> result
-    end
+    unless_closed(result, fn result ->
+      case {masked? or result[:masked] == true,
+            element.value && same(model(runtime, window_id), element)} do
+        {false, %{value: value}} -> Map.put(result, :value, value)
+        _no_value -> result
+      end
+    end)
   end
 
   # The input method's edits `compose/4` makes, as injected inputs.
@@ -2152,15 +2172,19 @@ defmodule Hob.Inspector do
             click_at(runtime, window_id, point)
           end)
 
-        case poll(runtime, window_id, opts, &observe_same(&1, element, :checked), &(&1 == wanted)) do
-          {:ok, _checked} ->
-            Map.put(result, :checked, wanted)
+        unless_closed(result, fn result ->
+          shown? = &observe_same(&1, element, :checked)
 
-          {:timeout, observed} ->
-            raise ArgumentError,
-                  "clicking #{Model.describe(element)} didn't make it #{word} " <>
-                    "(it reads #{inspect(observed)}; handled #{result.effect.handled} events)"
-        end
+          case poll(runtime, window_id, opts, shown?, &(&1 == wanted)) do
+            {:ok, _checked} ->
+              Map.put(result, :checked, wanted)
+
+            {:timeout, observed} ->
+              raise ArgumentError,
+                    "clicking #{Model.describe(element)} didn't make it #{word} " <>
+                      "(it reads #{inspect(observed)}; handled #{result.effect.handled} events)"
+          end
+        end)
     end
   end
 
@@ -2237,7 +2261,7 @@ defmodule Hob.Inspector do
             _ = Runtime.drain_events(runtime)
           end)
 
-        chosen_result(runtime, window_id, element, chosen, result, opts)
+        unless_closed(result, &chosen_result(runtime, window_id, element, chosen, &1, opts))
     end
   end
 
@@ -2262,21 +2286,23 @@ defmodule Hob.Inspector do
         click_at(runtime, window_id, opt_point)
       end)
 
-    case poll(
-           runtime,
-           window_id,
-           opts,
-           &observe_same(&1, element, :value),
-           &(&1 == chosen.value)
-         ) do
-      {:ok, value} ->
-        Map.put(result, :value, value)
+    unless_closed(result, fn result ->
+      case poll(
+             runtime,
+             window_id,
+             opts,
+             &observe_same(&1, element, :value),
+             &(&1 == chosen.value)
+           ) do
+        {:ok, value} ->
+          Map.put(result, :value, value)
 
-      {:timeout, observed} ->
-        raise ArgumentError,
-              "select_option #{Model.describe(element)}: clicking #{inspect(chosen.label)} " <>
-                "didn't select it; #{describe_selected(options, observed)} is selected instead"
-    end
+        {:timeout, observed} ->
+          raise ArgumentError,
+                "select_option #{Model.describe(element)}: clicking #{inspect(chosen.label)} " <>
+                  "didn't select it; #{describe_selected(options, observed)} is selected instead"
+      end
+    end)
   end
 
   defp describe_selected(_options, nil), do: "nothing"
@@ -2411,8 +2437,10 @@ defmodule Hob.Inspector do
         input!(runtime, window_id, :resize, {width, height})
       end)
 
-    {_x, _y, w, h} = model(runtime, window_id).viewport
-    Map.put(result, :size, [w, h])
+    unless_closed(result, fn result ->
+      {_x, _y, w, h} = model(runtime, window_id).viewport
+      Map.put(result, :size, [w, h])
+    end)
   end
 
   @doc "Brings the window and the application to the front with keyboard focus."
@@ -2433,6 +2461,8 @@ defmodule Hob.Inspector do
   @spec close(GenServer.server(), keyword()) :: map()
   def close(runtime, opts \\ []) do
     window_id = window_id(runtime, opts)
+    runtime = GenServer.whereis(runtime) || runtime
+    watch = watch_window(runtime, window_id)
     collector = start_collector(runtime)
 
     try do
@@ -2442,18 +2472,27 @@ defmodule Hob.Inspector do
       end
 
       deadline = System.monotonic_time(:millisecond) + Keyword.get(opts, :timeout, 2_000)
-      closed = await_closed(runtime, window_id, deadline)
+      closed = await_closed(runtime, window_id, watch, deadline)
       %{window: window_id, closed: closed, events: stop_collector(collector)}
     after
       stop_collector(collector)
+      unwatch(watch)
     end
   end
 
-  defp await_closed(runtime, window_id, deadline) do
-    cond do
-      not Enum.any?(snapshot!(runtime).windows, &(&1.id == window_id)) -> true
-      System.monotonic_time(:millisecond) >= deadline -> false
-      true -> Process.sleep(50) && await_closed(runtime, window_id, deadline)
+  defp await_closed(runtime, window_id, watch, deadline) do
+    case watched(runtime, window_id, watch) do
+      :closed ->
+        true
+
+      {:open, watch} ->
+        if System.monotonic_time(:millisecond) < deadline do
+          Process.sleep(50)
+          await_closed(runtime, window_id, watch, deadline)
+        else
+          unwatch(watch)
+          false
+        end
     end
   end
 
@@ -2770,25 +2809,45 @@ defmodule Hob.Inspector do
   Queues the answer to the application's next file dialog (`prompt_path`) while inspection
   is on: `answer` is a list of paths to choose or `:cancel`. Queue it before the action
   that opens the dialog; that dialog then doesn't open, and its view's `handle_event`
-  receives the paths (or nil when cancelled). A dialog opened with nothing queued is the
-  system's, which only a person can answer. An answer no dialog used stays queued for the
-  next one; `:clear` drops them all. Without an answer it reports the `queued` answers.
-  Returns `%{queued: [...]}`.
+  receives the paths (or nil when cancelled). In a `Hob.Windows` the next dialog of any of its
+  windows takes it, and the window hears `{:open_files, tag, {:ok, paths}}` or
+  `{:open_files, tag, :cancelled}`. A dialog opened with nothing queued is the system's,
+  which only a person can answer. An answer no dialog used stays queued for the next one;
+  `:clear` drops them all. Without an answer it reports the `queued` answers. Returns
+  `%{queued: [...]}`.
   """
   @spec file_chooser(GenServer.server(), [String.t()] | :cancel | :clear | nil, keyword()) ::
           map()
   def file_chooser(runtime, answer \\ nil, opts \\ [])
 
-  def file_chooser(runtime, nil, _opts), do: Map.take(native_ui!(runtime, :describe), [:queued])
+  def file_chooser(_runtime, [], _opts),
+    do: raise(ArgumentError, "an answer has at least one path; queue :cancel for none")
 
-  def file_chooser(runtime, :clear, _opts),
-    do: Map.take(native_ui!(runtime, :clear_answers), [:queued])
+  def file_chooser(runtime, answer, _opts) do
+    answer = if is_list(answer), do: Enum.map(answer, &Path.expand/1), else: answer
 
-  def file_chooser(runtime, :cancel, _opts),
-    do: Map.take(native_ui!(runtime, {:queue_answer, :cancel}), [:queued])
+    if own_menus?(runtime),
+      do: window_answers(GenServer.whereis(runtime), answer),
+      else: Map.take(native_ui!(runtime, answers_request(answer)), [:queued])
+  end
 
-  def file_chooser(runtime, paths, _opts) when is_list(paths),
-    do: Map.take(native_ui!(runtime, {:queue_answer, Enum.map(paths, &Path.expand/1)}), [:queued])
+  defp answers_request(nil), do: :describe
+  defp answers_request(:clear), do: :clear_answers
+  defp answers_request(answer), do: {:queue_answer, answer}
+
+  defp window_answers(windows, answer) do
+    case answer do
+      nil -> :ok
+      :clear -> DialogAnswers.clear(windows)
+      :cancel -> DialogAnswers.queue(windows, :cancelled)
+      paths -> DialogAnswers.queue(windows, {:ok, paths})
+    end
+
+    %{queued: Enum.map(DialogAnswers.queued(windows), &queued_answer/1)}
+  end
+
+  defp queued_answer({:ok, paths}), do: paths
+  defp queued_answer(:cancelled), do: nil
 
   @doc """
   What the application asked the system to open while inspection is on, oldest first
@@ -4180,17 +4239,28 @@ defmodule Hob.Inspector do
 
   defp find_window(windows, wanted), do: Enum.find(windows, &window?(&1, wanted))
 
-  # A name as it is, or as text: a terminal has only that.
+  # A name as it is, or as text: a terminal has only that. A list may be how JSON shows a tuple,
+  # as `windows` does.
   defp window?(%{name: name}, wanted) do
     name === wanted or inspect(name) === wanted or
-      (is_atom(name) and Atom.to_string(name) === wanted)
+      (is_atom(name) and Atom.to_string(name) === wanted) or
+      (is_list(wanted) and as_json(name) == as_json(wanted))
   end
 
   defp window?(window, wanted), do: window[:key] == wanted
 
+  defp as_json(name), do: name |> Server.jsonable() |> JSON.encode!()
+
   defp no_window!(wanted, windows) do
     names = for %{name: name} <- windows, do: inspect(name)
     there = if names == [], do: "", else: "; there is #{Enum.join(names, ", ")}"
+
+    # Nobody guesses how a tuple is written in a terminal.
+    there =
+      case Enum.find(windows, &(is_map_key(&1, :name) and is_tuple(&1.name))) do
+        nil -> there
+        %{name: name} -> there <> ". Give a name as it stands here: --window '#{inspect(name)}'"
+      end
 
     raise ArgumentError,
           "no window #{if is_integer(wanted), do: wanted, else: inspect(wanted)}" <> there
@@ -4542,6 +4612,8 @@ defmodule Hob.Inspector do
   # draw it, and returns `result` (with what the input returned, when a map) with the
   # handled events and the effect. `clipboard: true` also compares the clipboard's text.
   defp act(runtime, window_id, result, fun, opts \\ []) do
+    runtime = GenServer.whereis(runtime) || runtime
+    watch = watch_window(runtime, window_id)
     collector = start_collector(runtime)
     clipboard? = Keyword.get(opts, :clipboard, false)
     masked? = Keyword.get(opts, :masked, false)
@@ -4549,8 +4621,7 @@ defmodule Hob.Inspector do
 
     try do
       before = effect_probe(runtime, window_id, clipboard?)
-      returned = fun.()
-      settle_frame(runtime, window_id, @settle_ms)
+      {returned, open?} = acted(runtime, window_id, watch, fun)
       raw_events = stop_collector(collector)
       masked_event? = Enum.any?(raw_events, &(&1[:masked] == true))
       redact_action? = masked? or (secret_field != nil and masked_event?)
@@ -4569,17 +4640,124 @@ defmodule Hob.Inspector do
       Map.merge(result, %{
         events: events,
         effect:
-          effect(
-            before,
-            effect_probe(runtime, window_id, clipboard?),
-            events,
-            redact_action? or masked_event?
+          if(open?,
+            do:
+              effect(
+                before,
+                effect_probe(runtime, window_id, clipboard?),
+                events,
+                redact_action? or masked_event?
+              ),
+            else: closing_effect(before, events, redact_action? or masked_event?)
           )
       })
     after
       stop_collector(collector)
+      unwatch(watch)
     end
   end
+
+  # The first click of two may close the window, and then there is none for the second.
+  defp acted(runtime, window_id, watch, fun) do
+    done =
+      try do
+        {:ok, fun.()}
+      rescue
+        error in ArgumentError -> {:error, error, __STACKTRACE__}
+      end
+
+    settle_frame(runtime, window_id, @settle_ms)
+
+    open? =
+      case watched(runtime, window_id, watch) do
+        :closed ->
+          false
+
+        {:open, watch} ->
+          unwatch(watch)
+          true
+      end
+
+    case done do
+      {:ok, returned} -> {returned, open?}
+      {:error, _error, _stacktrace} when not open? -> {nil, false}
+      {:error, error, stacktrace} -> reraise(error, stacktrace)
+    end
+  catch
+    :exit, reason -> if gone_in_order?(watch), do: {nil, false}, else: exit(reason)
+  end
+
+  # An action may close its window, and the app may end with its last one. That either is gone doesn't
+  # say so: they are after a crash too. The reason that the window's process ended with does.
+  defp watch_window(runtime, window_id) do
+    %{
+      app: Process.monitor(GenServer.whereis(runtime)),
+      window: monitor_window(runtime, window_id)
+    }
+  end
+
+  defp monitor_window(runtime, window_id) do
+    with %{name: name} <- window(runtime, window: window_id),
+         pid when is_pid(pid) <- Hob.Windows.whereis(runtime, name),
+         do: Process.monitor(pid),
+         else: (_none -> nil)
+  end
+
+  defp unwatch(watch),
+    do: for({_what, ref} <- watch, ref != nil, do: Process.demonitor(ref, [:flush]))
+
+  # `:closed`, or `{:open, watch}` to go on with, and to `unwatch/1`. It raises if the window crashed and is
+  # gone. `runtime` is a pid: an app that crashed may be there again under its name, without the window.
+  defp watched(runtime, window_id, watch) do
+    ended = ended_with(watch.window, 0)
+    open? = ended != :normal and Enum.any?(snapshot!(runtime).windows, &(&1.id == window_id))
+
+    cond do
+      open? and ended == nil ->
+        {:open, watch}
+
+      # It crashed and was opened again, in another process.
+      open? ->
+        {:open, %{watch | window: monitor_window(runtime, window_id)}}
+
+      in_order?(ended || ended_with(watch.window, @window_end_ms)) ->
+        :closed
+
+      true ->
+        raise ArgumentError,
+              "the window is gone, but it didn't close: it crashed, or was killed as it took too " <>
+                "long to end. The log says which"
+    end
+  catch
+    :exit, reason -> if gone_in_order?(watch), do: :closed, else: exit(reason)
+  end
+
+  # A window of a `Hob.Runtime` has no process, and one that is still ending has no reason yet. The app
+  # ends its windows with `:shutdown`, when it quits or closes one by force.
+  defp in_order?(reason), do: reason == nil or CrashReport.stopped?(reason)
+
+  # The app is gone. A window that it shut down says nothing then: so does a supervisor that gives up.
+  defp gone_in_order?(watch) do
+    case ended_with(watch.app, 100) do
+      nil -> false
+      :normal -> true
+      _reason -> ended_with(watch.window, @window_end_ms) == :normal
+    end
+  end
+
+  defp ended_with(nil, _timeout), do: nil
+
+  defp ended_with(ref, timeout) do
+    receive do
+      {:DOWN, ^ref, :process, _pid, reason} -> reason
+    after
+      timeout -> nil
+    end
+  end
+
+  # What an action's result is checked against is gone with the window.
+  defp unless_closed(%{effect: %{closed: true}} = result, _check), do: result
+  defp unless_closed(result, check), do: check.(result)
 
   defp redact_secret_field(result, nil), do: result
 
@@ -4702,6 +4880,20 @@ defmodule Hob.Inspector do
           redrawn -> "no app event; the window redrew (a control's own change or hover)"
           true -> "no effect: nothing handled"
         end
+    }
+  end
+
+  # There is no state to compare any more.
+  defp closing_effect({_assigns, _frame, _clipboard, stub_mark}, events, masked?) do
+    calls = Hob.Stub.calls_since(stub_mark, Hob.Stub.call_mark())
+
+    %{
+      handled: length(events),
+      assigns_changed: [],
+      redrawn: false,
+      stub_calls: redact_stub_calls(calls, masked?),
+      closed: true,
+      verdict: "the window closed"
     }
   end
 

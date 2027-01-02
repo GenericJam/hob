@@ -63,6 +63,11 @@ defmodule Hob.Inspector.Server do
 
   alias Hob.Inspector
   alias Hob.Inspector.{Args, Coverage, Diagnostics, Flow, Trace}
+  alias Hob.Window.CrashReport
+
+  # The endpoint may itself wait for the runtime that is calling it, as it starts a trace or a recording. An
+  # app that quits in that moment does so a second later and without a note.
+  @ending_ms 1_000
 
   @doc "Starts an endpoint for `runtime` when inspection is turned on; otherwise nothing."
   @spec maybe_start(pid(), module()) :: :ok
@@ -75,6 +80,22 @@ defmodule Hob.Inspector.Server do
     end
 
     :ok
+  end
+
+  @doc """
+  Has the endpoint of `runtime`, if there is one, note in its file that the app is ending with
+  `exit_status`, or, with `nil`, that it goes on. `Hob.Inspector.Client` reads there whether an app that is
+  gone meant to end: `System.halt/1` leaves nobody to ask.
+  """
+  @spec ending(pid(), non_neg_integer() | nil) :: :ok
+  def ending(runtime, exit_status) do
+    if server = :persistent_term.get({__MODULE__, runtime}, nil),
+      do: GenServer.call(server, {:ending, exit_status}, @ending_ms)
+
+    :ok
+  catch
+    # It is busy, or gone. The app ends all the same.
+    :exit, _reason -> :ok
   end
 
   @doc "Whether `HOB_INSPECT=1` or `config :hob, inspect: true` turns inspection on."
@@ -108,6 +129,7 @@ defmodule Hob.Inspector.Server do
     token = :crypto.strong_rand_bytes(24) |> Base.url_encode64(padding: false)
     app = Keyword.fetch!(opts, :app)
     file = write_endpoint(port, token, app)
+    :persistent_term.put({__MODULE__, runtime}, self())
     server = self()
     acceptor = spawn_link(fn -> accept(socket, runtime, token, server) end)
     Hob.Inspector.Log.install()
@@ -118,6 +140,9 @@ defmodule Hob.Inspector.Server do
      %{
        socket: socket,
        file: file,
+       token: token,
+       # The exit status the app is ending with, once it is.
+       ending: nil,
        acceptor: acceptor,
        runtime: runtime,
        runtime_ref: runtime_ref,
@@ -128,6 +153,11 @@ defmodule Hob.Inspector.Server do
   end
 
   @impl GenServer
+  def handle_call({:ending, exit_status}, _from, state) do
+    note(state, exit_status)
+    {:reply, :ok, %{state | ending: exit_status}}
+  end
+
   def handle_call(:trace, _from, state), do: {:reply, state.trace && elem(state.trace, 0), state}
 
   def handle_call({:trace_start, _args}, _from, %{trace: {trace, _ref}} = state) do
@@ -232,17 +262,60 @@ defmodule Hob.Inspector.Server do
       when recording in [{recorder, ref}, {:stopping, recorder, ref}],
       do: {:noreply, %{state | recording: nil}}
 
-  def handle_info({:DOWN, ref, :process, _runtime, _reason}, %{runtime_ref: ref} = state),
-    do: {:stop, :normal, state}
+  # The file stays after a crash, which is how `Hob.Inspector.Client` knows of one. It removes the
+  # file when it has read it.
+  def handle_info({:DOWN, ref, :process, _runtime, reason}, %{runtime_ref: ref} = state),
+    do: {:stop, :normal, if(in_order?(reason, state), do: state, else: %{state | file: nil})}
 
   def handle_info({:DOWN, _ref, :process, _other, _reason}, state), do: {:noreply, state}
   def handle_info({:EXIT, _pid, _reason}, state), do: {:stop, :normal, state}
 
   @impl GenServer
   def terminate(_reason, state) do
-    File.rm(state.file)
+    if state.file && own_file(state), do: File.rm(state.file)
+    :persistent_term.erase({__MODULE__, state.runtime})
     :gen_tcp.close(state.socket)
     :ok
+  end
+
+  # A supervisor that gives up shuts the runtime down with the reason `System.stop/1` has, but only
+  # `System.stop/1` has the VM stopping by then. One that is told to stop it in a VM that goes on looks the
+  # same as one that gives up.
+  defp in_order?(:normal, _state), do: true
+
+  defp in_order?(reason, state) do
+    stopping? = match?({:stopping, _}, :init.get_status())
+
+    CrashReport.stopped?(reason) and
+      (state.ending == 0 or (state.ending == nil and stopping?))
+  end
+
+  # Another app may have been started with the same `HOB_INSPECT_FILE` since.
+  defp own_file(%{file: file, token: token}) do
+    with {:ok, body} <- File.read(file),
+         {:ok, %{"token" => ^token} = endpoint} <- JSON.decode(body),
+         do: endpoint,
+         else: (_other -> nil)
+  end
+
+  defp note(state, exit_status) do
+    if endpoint = own_file(state) do
+      # Written beside it and moved, so nobody reads half a file.
+      half = state.file <> ".new"
+
+      with :ok <- File.write(half, JSON.encode!(Map.put(endpoint, "ending", exit_status))),
+           :ok <- File.chmod(half, 0o600),
+           :ok <- File.rename(half, state.file) do
+        :ok
+      else
+        {:error, reason} ->
+          File.rm(half)
+
+          Logger.warning(
+            "Hob inspector couldn't write #{state.file}: #{:file.format_error(reason)}"
+          )
+      end
+    end
   end
 
   # `HOB_INSPECT_FILE` names the file instead (a test harness that started the app reads
@@ -294,9 +367,14 @@ defmodule Hob.Inspector.Server do
   defp serve(client, runtime, token, server) do
     case recv_line(client, [], 0) do
       {:ok, line} ->
-        reply = line |> handle_line(runtime, token, server) |> encode!()
-        :gen_tcp.send(client, [reply, "\n"])
-        serve(client, runtime, token, server)
+        case handle_line(line, runtime, token, server) do
+          :app_gone ->
+            :gen_tcp.close(client)
+
+          reply ->
+            :gen_tcp.send(client, [encode!(reply), "\n"])
+            serve(client, runtime, token, server)
+        end
 
       {:error, :too_long} ->
         error = "the request is longer than #{div(@max_request_bytes, 1_000_000)} MB"
@@ -343,8 +421,12 @@ defmodule Hob.Inspector.Server do
       _wrong_token -> %{ok: false, error: "wrong token"}
     end
   catch
-    # Any failure is the client's answer, whatever raised it.
-    kind, reason -> %{ok: false, error: error_message(kind, reason, __STACKTRACE__)}
+    # Any failure is the client's answer, whatever raised it. Only how the app ended isn't known here:
+    # the client sees it in the endpoint file.
+    kind, reason ->
+      if kind == :exit and not Process.alive?(runtime),
+        do: :app_gone,
+        else: %{ok: false, error: error_message(kind, reason, __STACKTRACE__)}
   end
 
   # Starting and stopping a trace is the endpoint's own state; every other command is
@@ -401,8 +483,11 @@ defmodule Hob.Inspector.Server do
   }
 
   @window %{
-    "type" => ["integer", "string"],
-    "description" => "A window's id, or the name `windows` gives (default: the first window)."
+    "type" => ["integer", "string", "array"],
+    "items" => %{},
+    "description" =>
+      "A window's id, or its name as `windows` gives it or as Elixir writes it, " <>
+        "\"{:note, 7}\" (default: the first window)."
   }
   @timeout %{
     "type" => "integer",

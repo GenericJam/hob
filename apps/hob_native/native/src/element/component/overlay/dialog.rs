@@ -194,9 +194,16 @@ pub(crate) fn render_dialog(
     if let Ok(mut trigger_present) = dialog.trigger_present.lock() {
         *trigger_present = trigger.is_some();
     }
+    let content = dialog.content.clone();
+    let title = current_config.title.clone();
     if let Ok(mut config) = dialog.config.lock() {
         *config = current_config;
     }
+    content.update(context.cx, |root, cx| root.set_dialog_title(&title, cx));
+    let dialog = context
+        .components
+        .dialog_mut(&node.id)
+        .expect("component dialog should exist");
     let force_open = dialog
         .overlay
         .binding

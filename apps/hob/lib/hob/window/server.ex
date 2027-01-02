@@ -29,6 +29,7 @@ defmodule Hob.Window.Server do
 
   alias Hob.Element.Name
   alias Hob.Event.Tag
+  alias Hob.Inspector.DialogAnswers
   alias Hob.Socket
   alias Hob.Window.Async
   alias Hob.Window.CrashReport
@@ -74,6 +75,9 @@ defmodule Hob.Window.Server do
     open?: false,
     # The dialogs for files that are open, as `{kind, tag}`.
     dialogs: MapSet.new(),
+    # The answers an agent had queued for dialogs that the callback asked for. They are events, handled
+    # as soon as it is done.
+    agents_answers: [],
     # When each link or file was last handed to the system, by `{kind, target}`, in ms.
     handed_over: %{},
     # Whether the requests of the callback that closes it are being carried out.
@@ -180,7 +184,7 @@ defmodule Hob.Window.Server do
         tell_frame(state)
         tell_step([], state)
         send(state.coordinator, {:hob_window_opened, state.window_id, self()})
-        {:noreply, perform(requests, state)}
+        requests |> perform(state) |> shown()
 
       {:closed, requests, state} ->
         {:stop, :normal, perform(requests, state)}
@@ -556,6 +560,10 @@ defmodule Hob.Window.Server do
 
   # A window that is gone stops at once: what is still in its mailbox would run for nothing.
   defp shown(%{gone?: true} = state), do: {:stop, {:update_failed, :unknown_window}, state}
+
+  defp shown(%{agents_answers: [_ | _] = answers} = state),
+    do: answers |> native_inputs() |> handle_inputs(answers, %{state | agents_answers: []})
+
   defp shown(state), do: {:noreply, state}
 
   defp answered?({:masked, event}), do: answered?(event)
@@ -968,10 +976,15 @@ defmodule Hob.Window.Server do
   end
 
   defp perform_one({:ask_for_paths, kind, tag, options}, state) do
-    with false <- {kind, tag} in state.dialogs,
+    with false <- dialog_open?(kind, tag, state),
+         :none <- agents_answer(kind, state),
          :ok <- state.native.ask_for_paths(state.window_id, kind, tag, options) do
       %{state | dialogs: MapSet.put(state.dialogs, {kind, tag})}
     else
+      {:ok, answer} ->
+        event = {kind, tag, possible(answer, kind, options)}
+        %{state | agents_answers: state.agents_answers ++ [event]}
+
       # As with a key that is held down. hob can't close a dialog, so each would stay.
       true ->
         warn_of_dialog(kind, tag, "while one is open; no second one is shown", state)
@@ -1004,6 +1017,33 @@ defmodule Hob.Window.Server do
   end
 
   defp perform_one(request, state), do: ask_coordinator(request, state)
+
+  # Or its answer is there, and the window hasn't heard it yet.
+  defp dialog_open?(kind, tag, state) do
+    {kind, tag} in state.dialogs or
+      Enum.any?(state.agents_answers, &match?({^kind, ^tag, _answer}, &1))
+  end
+
+  defp agents_answer(kind, state) do
+    answer = DialogAnswers.take(state.coordinator)
+
+    if answer == :none and Hob.Inspector.Server.enabled?() do
+      Logger.info(
+        "[hob] #{kind}: the inspector has no file_chooser answer queued for this dialog"
+      )
+    end
+
+    answer
+  end
+
+  # The system's dialog gives several only if it may, and no app is written for anything else.
+  defp possible({:ok, [_, _ | _] = paths}, kind, %{multiple: false}) do
+    reason = "the inspector's answer has #{length(paths)} paths, and this dialog gives one"
+    Logger.warning("[hob] #{kind}: #{reason}")
+    {:error, reason}
+  end
+
+  defp possible(answer, _kind, _options), do: answer
 
   # A file can be on a drive that doesn't answer, so the window doesn't wait. One that closes has no
   # other moment: the native side takes requests only from the window's process.

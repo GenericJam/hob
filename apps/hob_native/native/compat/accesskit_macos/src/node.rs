@@ -377,6 +377,16 @@ fn can_have_mark(node: &Node) -> bool {
     ) && node.toggled().is_some()
 }
 
+// HOB PATCH: where an item is among all of its set (from 1) and how many there are. The tree has only
+// those that are drawn, and the system counts these. An item's own size comes first: the items of a
+// tree are beside each other here, whatever they belong to.
+fn place_in_set(node: &Node) -> Option<(usize, usize)> {
+    let size = node
+        .size_of_set()
+        .or_else(|| node.size_of_set_from_container(&filter))?;
+    Some((node.position_in_set()? + 1, size))
+}
+
 pub(crate) struct PlatformNodeIvars {
     context: Weak<Context>,
     node_id: NodeId,
@@ -1085,19 +1095,39 @@ declare_class!(
             });
         }
 
+        // HOB PATCH: VoiceOver asks for `AXARIAPosInSet` only where it is named.
+        #[method_id(accessibilityAttributeNames)]
+        fn accessibility_attribute_names(&self) -> Id<NSArray<NSString>> {
+            let names: Id<NSArray<NSString>> =
+                unsafe { msg_send_id![super(self), accessibilityAttributeNames] };
+            if self.resolve(|node| place_in_set(node).is_some()) == Some(true) {
+                let mut names = names.to_vec_retained();
+                names.push(NSString::from_str("AXARIAPosInSet"));
+                names.push(NSString::from_str("AXARIASetSize"));
+                NSArray::from_vec(names)
+            } else {
+                names
+            }
+        }
+
         #[method_id(accessibilityAttributeValue:)]
-        fn accessibility_attribute_value(&self, attr: &NSString) -> Option<Id<NSString>> {
+        fn accessibility_attribute_value(&self, attr: &NSString) -> Option<Id<NSObject>> {
             self.resolve(|node| {
                 if attr == ns_string!("AXBrailleLabel") && node.has_braille_label() {
-                    return Some(NSString::from_str(node.braille_label().unwrap()))
+                    return Some(Id::into_super(NSString::from_str(node.braille_label().unwrap())))
                 } else if attr == ns_string!("AXBrailleRoleDescription") && node.has_braille_role_description() {
-                    return Some(NSString::from_str(node.braille_role_description().unwrap()))
+                    return Some(Id::into_super(NSString::from_str(node.braille_role_description().unwrap())))
                 } else if attr == ns_string!("AXMenuItemMarkChar")
                     && can_have_mark(node)
                     && node.toggled() == Some(Toggled::True)
                 {
                     // HOB PATCH: as AppKit's own menus have it. VoiceOver says it.
-                    return Some(NSString::from_str("\u{2713}"));
+                    return Some(Id::into_super(NSString::from_str("\u{2713}")));
+                } else if attr == ns_string!("AXARIAPosInSet") || attr == ns_string!("AXARIASetSize") {
+                    // HOB PATCH: as WebKit has them. VoiceOver says "11 of 60".
+                    let (position, size) = place_in_set(node)?;
+                    let number = if attr == ns_string!("AXARIAPosInSet") { position } else { size };
+                    return Some(Id::into_super(Id::into_super(NSNumber::new_usize(number))));
                 }
 
                 None
@@ -1300,11 +1330,15 @@ declare_class!(
                         || node.has_braille_role_description()
                         // HOB PATCH: see `AXMenuItemMarkChar` there.
                         || can_have_mark(node)
+                        // HOB PATCH: see `AXARIAPosInSet` there.
+                        || place_in_set(node).is_some()
                 }
                 if selector == sel!(accessibilityURL) {
                     return node.supports_url();
                 }
-                selector == sel!(accessibilityParent)
+                // HOB PATCH: see `accessibilityAttributeNames`.
+                selector == sel!(accessibilityAttributeNames)
+                    || selector == sel!(accessibilityParent)
                     || selector == sel!(accessibilityChildren)
                     || selector == sel!(accessibilityChildrenInNavigationOrder)
                     || selector == sel!(accessibilitySelectedChildren)

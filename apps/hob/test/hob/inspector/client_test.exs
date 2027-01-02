@@ -85,6 +85,85 @@ defmodule Hob.Inspector.ClientTest do
     refute Map.has_key?(endpoint, "notice")
   end
 
+  describe "an app that ends before it answers" do
+    test "ended in order, so an action has its result and a look has none", %{app: app} do
+      for {cmd, expected} <- [{"click", :ok}, {"menu", :ok}, {"find", :error}, {"eval", :error}] do
+        endpoint = ending_endpoint(app, fn file, _listener -> File.rm!(file) end)
+        assert {^expected, result} = Client.request(endpoint, cmd, %{})
+
+        if expected == :ok,
+          do: assert(%{"ended" => true, "effect" => %{"verdict" => "the app ended"}} = result),
+          else: assert(result == "the app ended before it answered")
+      end
+    end
+
+    test "crashed or was killed if its endpoint file is still there", %{app: app} do
+      endpoint = ending_endpoint(app, fn _file, _listener -> :ok end)
+      assert {:error, message} = Client.request(endpoint, "click", %{})
+      assert message =~ "it crashed, or something killed it"
+      assert {:error, _message} = endpoint |> Map.delete("file") |> Client.request("click", %{})
+    end
+
+    test "ended in order if its file says that it is ending", %{app: app} do
+      for {status, expected} <- [{0, :ok}, {1, :error}] do
+        endpoint =
+          ending_endpoint(app, fn file, _listener ->
+            noted = file |> File.read!() |> JSON.decode!() |> Map.put("ending", status)
+            File.write!(file, JSON.encode!(noted))
+          end)
+
+        assert {^expected, _result} = Client.request(endpoint, "click", %{})
+      end
+    end
+
+    test "was started again if its file is another app's", %{app: app} do
+      endpoint =
+        ending_endpoint(app, fn file, _listener ->
+          File.write!(file, JSON.encode!(%{port: 1, token: "another", ending: 0}))
+        end)
+
+      assert {:error, message} = Client.request(endpoint, "click", %{})
+      assert message =~ "was started again"
+    end
+
+    test "is taken for running while its port is open", %{app: app} do
+      test = self()
+
+      endpoint =
+        ending_endpoint(app, fn _file, listener ->
+          :ok = :gen_tcp.controlling_process(listener, test)
+          :keep
+        end)
+
+      assert {:error, message} = Client.request(endpoint, "click", %{})
+      assert message =~ "closed the connection, and still runs"
+    end
+  end
+
+  # An app that gets one request, does `ending`, and closes the connection without an answer. Its port
+  # closes with it, unless `ending` gives `:keep`.
+  defp ending_endpoint(app, ending) do
+    {:ok, listener} = :gen_tcp.listen(0, [:binary, active: false, ip: {127, 0, 0, 1}])
+    {:ok, port} = :inet.port(listener)
+
+    file =
+      write_endpoint(%{port: port, app: app, os_pid: exited_os_pid(), started_at: "2026"})
+
+    {:ok, server} =
+      Task.start(fn ->
+        receive do: (:go -> :ok)
+        {:ok, client} = :gen_tcp.accept(listener)
+        {:ok, _request} = :gen_tcp.recv(client, 0)
+        kept = ending.(file, listener)
+        if kept != :keep, do: :gen_tcp.close(listener)
+        :gen_tcp.close(client)
+      end)
+
+    :ok = :gen_tcp.controlling_process(listener, server)
+    send(server, :go)
+    %{"port" => port, "token" => "token", "os_pid" => System.pid(), "file" => file, "app" => app}
+  end
+
   # An endpoint file whose port accepts connections, as a running application's does.
   defp running_endpoint(app, started_at) do
     {:ok, socket} = :gen_tcp.listen(0, [:binary, ip: {127, 0, 0, 1}])
