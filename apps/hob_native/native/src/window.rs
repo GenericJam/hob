@@ -457,6 +457,21 @@ impl WindowState {
             .any(|waiters| waiters.lock().is_ok_and(|waiters| !waiters.is_empty()))
     }
 
+    /// The generation of the first frame prepared after now, for `has_drawn`.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn next_frame(&self) -> u64 {
+        self.scheduled_frame_generation
+            .load(std::sync::atomic::Ordering::Acquire)
+            + 1
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn has_drawn(&self, frame: u64) -> bool {
+        self.completed_frame_generation
+            .load(std::sync::atomic::Ordering::Acquire)
+            >= frame
+    }
+
     /// Takes the view's latest tree, rendered after it handled the events up to
     /// `acknowledged_events`, as the window's next generation: returns it (None when the
     /// tree's lock is poisoned).
@@ -2277,7 +2292,11 @@ pub(crate) fn run_gpui(
         });
 
         let chosen_tx = command_tx.clone();
-        cx.on_action(move |chosen: &crate::menus::ChosenInMenu, _cx| {
+        cx.on_action(move |chosen: &crate::menus::ChosenInMenu, cx| {
+            if !crate::menus::choosable_in_system(chosen, cx) {
+                cx.propagate();
+                return;
+            }
             let _ = chosen_tx.unbounded_send(WindowCommand::ChosenInMenu(chosen.clone()));
         });
 
@@ -2801,7 +2820,15 @@ fn handle_window_command(
             reply,
         } => {
             let result = inject_gpui_input(windows, (runtime_id, window_id), inputs, cx);
-            send_reply(reply, result);
+            match windows.get(&(runtime_id, window_id)) {
+                Some(window) if result.is_ok() => {
+                    let handle = window.handle.into();
+                    crate::covered::draw_after_input(handle, &window.state, cx, || {
+                        send_reply(reply, result)
+                    });
+                }
+                _ => send_reply(reply, result),
+            }
         }
         WindowCommand::Describe {
             runtime_id,

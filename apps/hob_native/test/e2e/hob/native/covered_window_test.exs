@@ -43,6 +43,9 @@ defmodule Hob.Native.CoveredWindowE2ETest do
         </button>
         <text id="count">Pressed {assigns.presses}</text>
         <div :if={rem(assigns.presses, 2) == 1} id="odd" class="w-[60px] h-[20px] bg-amber-500" />
+        <scroll id="list" class="flex flex-col w-[100px] h-[40px] hover:bg-slate-700">
+          <div :for={n <- 1..10} id={"row-#{n}"} class="h-[30px] shrink-0"><text>{n}</text></div>
+        </scroll>
         <button id="minimize" class="w-[80px] h-[30px] bg-slate-700" window_control="minimize">
           <text>Minimize</text>
         </button>
@@ -102,6 +105,13 @@ defmodule Hob.Native.CoveredWindowE2ETest do
       assert [] = Inspector.find(covered, test_id: "odd")
       assert %{pass: true} = Inspector.expect(covered, "#count", text: "Pressed #{presses + 1}")
     end
+
+    # A scroll changes no tree, and is drawn all the same.
+    for _turn <- 1..3,
+        do: assert(%{scrolled: %{moved: [_x, 50.0]}} = Inspector.scroll(covered, "list", {0, 50}))
+
+    Inspector.hover(covered, "list")
+    assert %{pass: true} = Inspector.expect(covered, "list", interaction: "hover")
 
     # The input went to the covered window alone.
     assert %{pass: true} = Inspector.expect(cover, "#count", text: "Pressed 0")
