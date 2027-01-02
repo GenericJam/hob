@@ -625,6 +625,41 @@ func quit(pid: String, reason: String?) throws {
     _ = try event.sendEvent(options: .noReply, timeout: 5)
 }
 
+/// Prints `listening`, then each element that the program is heard to post `notification` for, as
+/// `ROLE TITLE` (without a title, that of the first in it), until `seconds` have passed. It reads the program's tree first, as a screen reader
+/// does: AccessKit tells nothing before.
+func hear(pid: String, notification: String, seconds: String) throws {
+    guard let pid = pid_t(pid), let seconds = Double(seconds) else {
+        throw DriverError(description: "invalid process or time")
+    }
+    setbuf(stdout, nil)
+    let app = AXUIElementCreateApplication(pid)
+    func read(_ element: AXUIElement, _ depth: Int) {
+        _ = axString(element, kAXRoleAttribute)
+        guard depth < 40, let children = axAttribute(element, kAXChildrenAttribute) as? [AXUIElement]
+        else { return }
+        for child in children { read(child, depth + 1) }
+    }
+    read(app, 0)
+    CFRunLoopRunInMode(.defaultMode, 0.5, false)
+    read(app, 0)
+
+    var observer: AXObserver?
+    let heard: AXObserverCallback = { _, element, _, _ in
+        let role = axString(element, kAXRoleAttribute) ?? "?"
+        let first = (axAttribute(element, kAXChildrenAttribute) as? [AXUIElement])?.first
+        let title = axString(element, kAXTitleAttribute)
+            ?? first.flatMap { axString($0, kAXTitleAttribute) }
+        print("\(role) \(title ?? "")")
+    }
+    guard AXObserverCreate(pid, heard, &observer) == .success, let observer,
+        AXObserverAddNotification(observer, app, notification as CFString, nil) == .success
+    else { throw DriverError(description: "unable to listen to \(pid)") }
+    CFRunLoopAddSource(CFRunLoopGetCurrent(), AXObserverGetRunLoopSource(observer), .defaultMode)
+    print("listening")
+    CFRunLoopRunInMode(.defaultMode, seconds, false)
+}
+
 func main() async throws {
     let args = Array(CommandLine.arguments.dropFirst())
     switch args.count {
@@ -650,11 +685,12 @@ func main() async throws {
     case 4 where args[0] == "resize": try resize(windowID: args[1], width: args[2], height: args[3])
     case 3 where args[0] == "window-presence": try windowPresence(pid: args[1], title: args[2])
     case 3 where args[0] == "capture": try await capture(windowID: args[1], path: args[2])
+    case 4 where args[0] == "hear": try hear(pid: args[1], notification: args[2], seconds: args[3])
     case 2 where args[0] == "close": try close(windowID: args[1])
     case 2 where args[0] == "quit": try quit(pid: args[1], reason: nil)
     case 3 where args[0] == "quit": try quit(pid: args[1], reason: args[2])
     default:
-        throw DriverError(description: "usage: hob-desktop-driver find-window TITLE | move WINDOW X Y | click WINDOW X Y | scroll WINDOW X Y DELTA_X DELTA_Y | key WINDOW KEY | type WINDOW TEXT | capture WINDOW PATH | close WINDOW | quit PID [REASON]")
+        throw DriverError(description: "usage: hob-desktop-driver find-window TITLE | move WINDOW X Y | click WINDOW X Y | scroll WINDOW X Y DELTA_X DELTA_Y | key WINDOW KEY | type WINDOW TEXT | capture WINDOW PATH | close WINDOW | quit PID [REASON] | hear PID NOTIFICATION SECONDS")
     }
 }
 

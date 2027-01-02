@@ -25,7 +25,7 @@ pub(crate) enum QueuedEvent {
         notification: &'static NSAccessibilityNotificationName,
     },
     NodeDestroyed(NodeId),
-    // HOB PATCH: see `looks_again`.
+    // HOB PATCH: see `to_look_at_again`.
     LookAgain(NodeId),
     Announcement {
         text: String,
@@ -157,10 +157,18 @@ pub(crate) fn focus_event(node_id: NodeId) -> QueuedEvent {
 }
 
 // HOB PATCH: VoiceOver of macOS 27 says nothing on `AXExpandedChanged`, so a button pressed with the
-// keyboard is silent. It says the new state when it is told to look at the button again. Only at the one
-// that has the focus: VoiceOver goes to the element, and a section can close because another opened.
-fn looks_again(node: &Node) -> bool {
-    node.role() == Role::Button && node.is_focused()
+// keyboard is silent. It says the new state when it is told to look again at the element it is on. For a
+// button in a heading, as a section of an accordion has it, that is the heading: told of the button, it
+// stays silent. Only for the button that has the focus: VoiceOver goes to the element, and a section can
+// close because another opened.
+fn to_look_at_again(node: &Node) -> Option<NodeId> {
+    if node.role() != Role::Button || !node.is_focused() {
+        return None;
+    }
+    let heading = node
+        .filtered_parent(&filter)
+        .filter(|parent| parent.role() == Role::Heading);
+    Some(heading.map_or(node.id(), |heading| heading.id()))
 }
 
 pub(crate) struct EventGenerator {
@@ -343,8 +351,8 @@ impl TreeChangeHandler for EventGenerator {
                     _ => ns_string!("AXExpandedChanged"),
                 },
             });
-            if expanded.is_some() && looks_again(new_node) {
-                self.events.push(QueuedEvent::LookAgain(node_id));
+            if let Some(seen) = expanded.and_then(|_open| to_look_at_again(new_node)) {
+                self.events.push(QueuedEvent::LookAgain(seen));
             }
         }
         if new_node.is_selected() != old_node.is_selected()
