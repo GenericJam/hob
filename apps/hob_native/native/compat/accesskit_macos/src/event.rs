@@ -8,7 +8,7 @@ use accesskit_consumer::{FilterResult, Node, NodeId, TreeChangeHandler};
 use hashbrown::HashSet;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2_app_kit::*;
-use objc2_foundation::{ns_string, NSMutableDictionary, NSNumber, NSString};
+use objc2_foundation::{ns_string, NSArray, NSMutableDictionary, NSNumber, NSString};
 use std::{collections::VecDeque, rc::Rc};
 
 use crate::{
@@ -25,6 +25,8 @@ pub(crate) enum QueuedEvent {
         notification: &'static NSAccessibilityNotificationName,
     },
     NodeDestroyed(NodeId),
+    // HOB PATCH: see `looks_again`.
+    LookAgain(NodeId),
     Announcement {
         text: String,
         priority: NSAccessibilityPriorityLevel,
@@ -61,6 +63,23 @@ impl QueuedEvent {
                         )
                     };
                 }
+            }
+            // HOB PATCH: the layout has changed, and the element to look at is this one.
+            Self::LookAgain(node_id) => {
+                let platform_node = context.get_or_create_platform_node(node_id);
+                let mut user_info = NSMutableDictionary::<_, AnyObject>::new();
+                let elements = NSArray::from_vec(vec![platform_node.clone()]);
+                unsafe {
+                    user_info.setObject_forKey(
+                        &*elements,
+                        ProtocolObject::from_ref(NSAccessibilityUIElementsKey),
+                    );
+                    NSAccessibilityPostNotificationWithUserInfo(
+                        &platform_node,
+                        NSAccessibilityLayoutChangedNotification,
+                        Some(&**user_info),
+                    )
+                };
             }
             Self::Announcement { text, priority } => {
                 let view = match context.view.load() {
@@ -135,6 +154,13 @@ pub(crate) fn focus_event(node_id: NodeId) -> QueuedEvent {
         node_id,
         notification: unsafe { NSAccessibilityFocusedUIElementChangedNotification },
     }
+}
+
+// HOB PATCH: VoiceOver of macOS 27 says nothing on `AXExpandedChanged`, so a button pressed with the
+// keyboard is silent. It says the new state when it is told to look at the button again. Only at the one
+// that has the focus: VoiceOver goes to the element, and a section can close because another opened.
+fn looks_again(node: &Node) -> bool {
+    node.role() == Role::Button && node.is_focused()
 }
 
 pub(crate) struct EventGenerator {
@@ -317,6 +343,9 @@ impl TreeChangeHandler for EventGenerator {
                     _ => ns_string!("AXExpandedChanged"),
                 },
             });
+            if expanded.is_some() && looks_again(new_node) {
+                self.events.push(QueuedEvent::LookAgain(node_id));
+            }
         }
         if new_node.is_selected() != old_node.is_selected()
             || (old_filter_result != FilterResult::Include && new_node.is_selected() == Some(true))
