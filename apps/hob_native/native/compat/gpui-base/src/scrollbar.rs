@@ -1887,11 +1887,14 @@ impl Element for Scrollbar {
                         let state = scrollbar_state.clone();
                         let scroll_handle = self.scroll_handle.clone();
 
-                        move |event: &ScrollEvent, phase, _, cx| {
+                        // HOB PATCH: for the capture phase below.
+                        let hitbox_id = prepaint.hitbox.id;
+                        move |event: &ScrollEvent, phase, window, cx| {
                             // HOB PATCH: a `ScrollableMask` scrolls in the capture phase and stops the
                             // event, so this was never told of the wheel there and stayed hidden. Hear of
-                            // it first, as a scrollbar that is painted before its mask does.
-                            if phase.capture() && hitbox_bounds.contains(&event.position) {
+                            // it first, as a scrollbar that is painted before its mask does, and where the
+                            // mask would: not behind a dialog.
+                            if phase.capture() && hitbox_id.should_handle_scroll(window) {
                                 state.set(state.get().with_user_scrolled());
                             }
                             if phase.bubble() && hitbox_bounds.contains(&event.position) {
