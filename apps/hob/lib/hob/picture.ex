@@ -89,7 +89,7 @@ defmodule Hob.Picture do
   def decode(bytes, opts \\ []) when is_binary(bytes) do
     opts = Keyword.validate!(opts, fit: nil, max_bytes: @max_bytes)
     {width, height} = box!(opts[:fit])
-    max = max_bytes!(opts[:max_bytes])
+    max = Raster.max_bytes!(opts[:max_bytes])
     made(Backend.picture_decode(bytes, min(width, @largest), min(height, @largest), max))
   end
 
@@ -104,13 +104,6 @@ defmodule Hob.Picture do
           "fit: must be {width, height} in whole pixels above 0, or nil, got: #{inspect(other)}"
   end
 
-  defp max_bytes!(bytes) when is_integer(bytes) and bytes in 1..0xFFFF_FFFF_FFFF_FFFF//1,
-    do: bytes
-
-  defp max_bytes!(other) do
-    raise ArgumentError, "max_bytes: must be a number of bytes above 0, got: #{inspect(other)}"
-  end
-
   @doc """
   Makes a picture of pixels. Neither side may be longer than #{@largest}. `max_bytes:` as for `decode/2`;
   give it to `Hob.Raster.new/4` too, whose pixels may take 256 MiB otherwise.
@@ -119,7 +112,7 @@ defmodule Hob.Picture do
           {:ok, t()} | {:error, :too_large | :native_backend_unavailable}
   def new(%Raster{} = raster, opts \\ []) do
     max = opts |> Keyword.validate!(max_bytes: @max_bytes) |> Keyword.fetch!(:max_bytes)
-    max = max_bytes!(max)
+    max = Raster.max_bytes!(max)
     %Raster{width: width, height: height} = Raster.validate!(raster, max_bytes: max)
     format = if raster.format == :bgra8, do: "bgra", else: "rgba"
 

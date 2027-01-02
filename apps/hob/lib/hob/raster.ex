@@ -55,7 +55,12 @@ defmodule Hob.Raster do
 
     row_bytes = raster.width * 4
     stride = raster.stride || row_bytes
-    validate_size!(raster, row_bytes * raster.height, Keyword.get(opts, :max_bytes, @max_bytes))
+
+    validate_size!(
+      raster,
+      row_bytes * raster.height,
+      max_bytes!(Keyword.get(opts, :max_bytes, @max_bytes))
+    )
 
     cond do
       not is_integer(stride) or stride < row_bytes ->
@@ -75,6 +80,15 @@ defmodule Hob.Raster do
     raise ArgumentError,
           size_refused({width, height, bytes, max}) <>
             "; Hob.Picture.decode/2 shrinks a file with :fit"
+  end
+
+  @doc false
+  # What `:max_bytes` may be: a number of bytes that the native side can take.
+  @spec max_bytes!(term()) :: pos_integer()
+  def max_bytes!(bytes) when is_integer(bytes) and bytes in 1..0xFFFF_FFFF_FFFF_FFFF//1, do: bytes
+
+  def max_bytes!(other) do
+    raise ArgumentError, "max_bytes: must be a number of bytes above 0, got: #{inspect(other)}"
   end
 
   @doc false

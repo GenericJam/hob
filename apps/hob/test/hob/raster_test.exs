@@ -20,6 +20,12 @@ defmodule Hob.RasterTest do
       Hob.Raster.new(4, 4, data, max_bytes: 63)
     end
 
+    for bad <- [0, -1, 1.5, nil, :all, [1]] do
+      assert_raise ArgumentError, ~r/max_bytes: must be a number/, fn ->
+        Hob.Raster.new(4, 4, data, max_bytes: bad)
+      end
+    end
+
     large = %Hob.Raster{width: 8_193, height: 8_192, data: <<>>}
 
     # Large enough now; the pixels are missing.
