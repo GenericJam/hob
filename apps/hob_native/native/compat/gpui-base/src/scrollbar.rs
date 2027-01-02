@@ -1758,7 +1758,14 @@ impl Element for Scrollbar {
             if let Some(thumb) = &self.thumb
                 && visibility.opacity > 0.0
             {
-                thumb.set(Some(thumb_fill_bounds));
+                // On its way in and out it is moved as it is painted.
+                let moved = visibility_translation(
+                    axis,
+                    self.placement,
+                    track_width,
+                    visibility.position,
+                );
+                thumb.set(Some(thumb_fill_bounds + moved));
             }
 
             let bar_hitbox = window.with_content_mask(Some(ContentMask { bounds }), |window| {
@@ -1881,6 +1888,12 @@ impl Element for Scrollbar {
                         let scroll_handle = self.scroll_handle.clone();
 
                         move |event: &ScrollEvent, phase, _, cx| {
+                            // HOB PATCH: a `ScrollableMask` scrolls in the capture phase and stops the
+                            // event, so this was never told of the wheel there and stayed hidden. Hear of
+                            // it first, as a scrollbar that is painted before its mask does.
+                            if phase.capture() && hitbox_bounds.contains(&event.position) {
+                                state.set(state.get().with_user_scrolled());
+                            }
                             if phase.bubble() && hitbox_bounds.contains(&event.position) {
                                 // This runs before the content's own handler
                                 // has moved the offset, so mark the scroll for

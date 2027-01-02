@@ -628,15 +628,17 @@ fn scroll_strategy(strategy: Option<&str>) -> gpui::ScrollStrategy {
     }
 }
 
-/// Lets `viewport`, whose content is as wide as its columns, scroll sideways through `columns` with the
-/// wheel, and bring what has the focus into view. With `thumb` it has gpui-component's scrollbar at the
+/// `viewport`, which shows a part of its columns, with what scrolls it sideways through `columns`: the
+/// wheel, and the focus that goes to what isn't seen. With `thumb` also gpui-component's scrollbar at the
 /// bottom, which hides as the system's do and says there where its thumb is.
+///
+/// They are beside the viewport, not in it: its children are laid out further left with each step.
 #[cfg(feature = "components")]
 pub(super) fn scrolls_sideways(
     viewport: gpui::Stateful<gpui::Div>,
     columns: &gpui::ScrollHandle,
     thumb: Option<crate::inspect::SeenThumb>,
-) -> gpui::Stateful<gpui::Div> {
+) -> gpui::Div {
     use gpui::{ParentElement, Styled};
     use gpui_component::scroll::{ScrollableMask, Scrollbar, ScrollbarAxis};
 
@@ -644,16 +646,19 @@ pub(super) fn scrolls_sideways(
         viewport,
         std::rc::Rc::new(columns.clone()),
         ScrollbarAxis::Horizontal,
-    )
-    .child(ScrollableMask::new(gpui::Axis::Horizontal, columns));
-    // In the bounds of `columns`, not of its own layout (`viewport_from_layout`, as
-    // `horizontal_scrollbar` has it): a child of what scrolls is laid out further left with each step.
-    viewport.children(thumb.map(|thumb| {
-        gpui::div()
-            .absolute()
-            .inset_0()
-            .child(Scrollbar::horizontal(columns).tells_thumb(thumb))
-    }))
+    );
+    // The scrollbar before the mask, which keeps the wheel's events for itself.
+    gpui::div()
+        .size_full()
+        .relative()
+        .child(viewport)
+        .children(thumb.map(|thumb| {
+            gpui::div()
+                .absolute()
+                .inset_0()
+                .child(Scrollbar::horizontal(columns).tells_thumb(thumb))
+        }))
+        .child(ScrollableMask::new(gpui::Axis::Horizontal, columns))
 }
 
 #[cfg(test)]

@@ -79,6 +79,16 @@ defmodule Hob.Native.TableScrollbarsE2ETest do
     assert y + height <= 390 and y > 370
   end
 
+  test "the wheel scrolls sideways over all of it, once it has", %{wire: wire} do
+    for {id, y} <- [always: 100, none: 260, code: 360] do
+      request!(wire, "scroll", %{"target" => [20, y], "dx" => 100})
+      assert {id, [100.0, +0.0]} == {id, scroll(wire, "#{id}")["offset"]}
+      # At the right, where the content came from.
+      request!(wire, "scroll", %{"target" => [190, y], "dx" => -60})
+      assert {id, [40.0, +0.0]} == {id, scroll(wire, "#{id}")["offset"]}
+    end
+  end
+
   defp scroll(wire, id) do
     assert [element] = request!(wire, "find", %{"query" => %{"test_id" => id}})
     element["scroll"]
