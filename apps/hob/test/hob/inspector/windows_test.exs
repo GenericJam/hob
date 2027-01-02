@@ -52,6 +52,10 @@ defmodule Hob.Inspector.WindowsTest do
     def menus(_assigns), do: [{"File", [item("Shut", :shut, [])]}]
 
     @impl Hob.Window
+    def terminate(_reason, _socket),
+      do: Process.sleep(Application.get_env(:hob, :files_end_after, 0))
+
+    @impl Hob.Window
     def handle_info({:ask_twice, tag}, socket),
       do: {:noreply, socket |> Socket.open_files(tag) |> Socket.open_files(tag)}
 
@@ -76,10 +80,6 @@ defmodule Hob.Inspector.WindowsTest do
           {:noreply, socket}
       end
     end
-
-    @impl Hob.Window
-    def terminate(_reason, _socket),
-      do: Process.sleep(Application.get_env(:hob, :files_end_after, 0))
 
     def handle_info({kind, tag, answer}, socket),
       do: {:noreply, Socket.update(socket, :answers, &(&1 ++ [{kind, tag, answer}]))}
@@ -387,7 +387,7 @@ defmodule Hob.Inspector.WindowsTest do
     end
 
     test "also if the app ends with it" do
-      {:ok, windows} = GenServer.start(Windows, native: MenuNative)
+      windows = start_windows(native: MenuNative)
       {:ok, _id, _pid} = Windows.open(windows, :main, Files, %{registered: true}, [])
       window = Windows.whereis(windows, :main)
       monitor = Process.monitor(window)
@@ -405,7 +405,7 @@ defmodule Hob.Inspector.WindowsTest do
 
     test "but a crash isn't called that" do
       on_exit(fn -> Application.delete_env(:hob, Files) end)
-      {:ok, windows} = GenServer.start(Windows, native: MenuNative, max_restarts: 0)
+      windows = start_windows(native: MenuNative, max_restarts: 0)
       {:ok, _id, _pid} = Windows.open(windows, :main, Login, %{}, [])
       {:ok, id, _pid} = Windows.open(windows, :files, Files, %{registered: true}, [])
 
@@ -430,7 +430,7 @@ defmodule Hob.Inspector.WindowsTest do
         Application.delete_env(:hob, :files_end_after)
       end)
 
-      {:ok, windows} = GenServer.start(Windows, native: MenuNative)
+      windows = start_windows(native: MenuNative)
       {:ok, _id, _pid} = Windows.open(windows, :slow, Files, %{}, [])
       {:ok, id, _pid} = Windows.open(windows, :files, Files, %{registered: true}, [])
       closes = fn -> Windows.close(windows, :files, force: true) end
@@ -451,7 +451,7 @@ defmodule Hob.Inspector.WindowsTest do
 
     test "`close` doesn't call a window closed that crashed, came back, and crashed for good" do
       on_exit(fn -> for key <- [Files, :files_mount], do: Application.delete_env(:hob, key) end)
-      {:ok, windows} = GenServer.start(Windows, native: MenuNative, max_restarts: 1)
+      windows = start_windows(native: MenuNative, max_restarts: 1)
       {:ok, _id, _pid} = Windows.open(windows, :main, Login, %{}, [])
       {:ok, id, _pid} = Windows.open(windows, :files, Files, %{registered: true}, [])
 
@@ -471,7 +471,7 @@ defmodule Hob.Inspector.WindowsTest do
     end
 
     test "and so does `close`, also if the app ends with it" do
-      {:ok, windows} = GenServer.start(Windows, native: MenuNative)
+      windows = start_windows(native: MenuNative)
       {:ok, _id, _pid} = Windows.open(windows, :main, Files, %{registered: true}, [])
       window = Windows.whereis(windows, :main)
 
@@ -482,6 +482,14 @@ defmodule Hob.Inspector.WindowsTest do
 
       assert %{closed: true} = Inspector.close(windows)
     end
+  end
+
+  # Not under the test's supervisor, as these tests end it themselves. What is left must not meet another
+  # test's `Hob.Windows.reopen/0`, which asks for the only one in the VM.
+  defp start_windows(opts) do
+    {:ok, windows} = GenServer.start(Windows, opts)
+    on_exit(fn -> if Process.alive?(windows), do: GenServer.stop(windows) end)
+    windows
   end
 
   describe "the endpoint of an app that is gone" do
