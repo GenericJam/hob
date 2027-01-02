@@ -27,6 +27,8 @@ before are here now. Seeing the changes: `diff -r` against the published crate.
   the editor carries it, so assistive technology saw a field it could type in.
 - **A drag can be ended from outside** (`src/input/base/state.rs`): `cancel_mouse_gesture` is public.
   A `<text_surface>` ends one when it gets another document. Tested in `windows/text_surface_test.exs`.
+- **Where the thumb is** (`src/scrollbar.rs`, `Scrollbar::tells_thumb`): for the inspector, which names the scrollbar
+  at the bottom of a `data_table` and a `code_viewer`. Tested in `hob_native`'s `table_scrollbars_test.exs`.
 - `Cargo.toml`: the test target `hob`.
 
 Not on the clock: hover and tooltip delays, auto-scroll, scroll bounce, and the fade of

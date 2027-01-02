@@ -898,9 +898,19 @@ pub struct Scrollbar {
     /// being dragged for some complex interactions for reducing CPU usage.
     max_fps: usize,
     styles: ScrollbarStyles,
+    // HOB PATCH: see `tells_thumb`.
+    thumb: Option<Rc<Cell<Option<Bounds<Pixels>>>>>,
 }
 
 impl Scrollbar {
+    // HOB PATCH: for what says where the thumb is.
+    /// Keeps in `thumb` where the thumb is drawn in this frame, from its prepaint on: `None` while nothing
+    /// overflows, and while the scrollbar is hidden. For a scrollbar along one axis.
+    pub fn tells_thumb(mut self, thumb: Rc<Cell<Option<Bounds<Pixels>>>>) -> Self {
+        self.thumb = Some(thumb);
+        self
+    }
+
     /// Create a new scrollbar.
     ///
     /// This will have both vertical and horizontal scrollbars.
@@ -920,6 +930,7 @@ impl Scrollbar {
             horizontal_viewport_bounds: None,
             use_layout_bounds: false,
             styles: ScrollbarStyles::default(),
+            thumb: None, // HOB PATCH
         }
     }
 
@@ -1563,6 +1574,10 @@ impl Element for Scrollbar {
         }
         state.set(inner);
 
+        // HOB PATCH: see `tells_thumb`.
+        if let Some(thumb) = &self.thumb {
+            thumb.set(None);
+        }
         let mut states = vec![];
         // The horizontal track ends before the vertical one only when the
         // vertical scrollbar is actually shown. Reserving its width otherwise
@@ -1739,6 +1754,12 @@ impl Element for Scrollbar {
             // The actual render area of the thumb
             let thumb_fill_bounds =
                 Bounds::from_anchor_and_size(thumb_anchor, thumb_origin, thumb_size(thumb_width));
+            // HOB PATCH: see `tells_thumb`.
+            if let Some(thumb) = &self.thumb
+                && visibility.opacity > 0.0
+            {
+                thumb.set(Some(thumb_fill_bounds));
+            }
 
             let bar_hitbox = window.with_content_mask(Some(ContentMask { bounds }), |window| {
                 window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal)

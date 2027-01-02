@@ -34,6 +34,10 @@
 
 ### Fixed
 
+- The scrollbar at the bottom of a `UI.data_table` and a `UI.code_viewer` shows how far they are scrolled sideways. It
+  went away to the left with the content. (#189)
+- The inspector names the scrollbar at the bottom of a `UI.data_table` and a `UI.code_viewer` (`thumb_x`) whenever it
+  shows. With `scrollbar="always"` a table's always does, drawn as the one at the right: it was gone when nothing scrolled. (#189)
 - The inspector gives the place and size of an element with its border, as `getBoundingClientRect` in a browser. A
   box of 100 by 40 with `border-2` was 96 by 36. (#149)
 - VoiceOver says "expanded" and "collapsed" when a section of an accordion is opened or closed with the
