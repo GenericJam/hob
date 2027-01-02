@@ -273,7 +273,7 @@ How a table looks beyond its colours (`theme_colors`, see
 - `sort_arrow="icon"`: a small arrow drawn 6 points after the sorted column's name, 8
   wide, instead of a `▲` or `▼` in the name's own text (`"text"`, the default). Screen
   readers hear it as the header's description.
-- `scrollbar="always"`: a scrollbar for the rows, see below.
+- `scrollbar="always"`: scrollbars for the rows and the columns, see below.
 - A column's text classes style its header:
   `<UI.table_column class="text-[12px] font-semibold" ... />`.
 - A border colour on a row (`<UI.table_row class="border-[#cbd5e1]" ... />`) is the
@@ -284,7 +284,10 @@ How a table looks beyond its colours (`theme_colors`, see
 Lists and tables show no scrollbar for their rows unless asked. `scrollbar="always"` on
 `virtual_list/1` or `data_table/1` draws one over the right edge while the rows overflow,
 as on a `<scroll>` ([Scrolling](layout-styling-and-presentation.html#scrolling)). It takes
-no room: leave about 14 points free at the right of the rows.
+no room: leave about 14 points free at the right of the rows. A table whose columns are
+wider than it gets one over the bottom edge too, over the last row that shows. Without
+`scrollbar="always"` that one shows as the system has them: on a Mac always, or only
+while the columns scroll.
 
 ### Accessible trees
 

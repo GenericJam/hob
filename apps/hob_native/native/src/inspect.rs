@@ -91,8 +91,13 @@ pub(crate) enum InspectScroll {
         rows: gpui::ScrollHandle,
         columns: gpui::ScrollHandle,
         scrollbar: crate::element::scroll::Scrollbar,
+        /// Of gpui-component's scrollbar at the bottom, if that is there instead of hob's.
+        thumb_x: SeenThumb,
     },
 }
+
+/// Where a scrollbar that hob doesn't draw says its thumb is in this frame (`Scrollbar::tells_thumb`).
+pub(crate) type SeenThumb = std::rc::Rc<std::cell::Cell<Option<gpui::Bounds<gpui::Pixels>>>>;
 
 impl InspectScroll {
     /// The scrolled view's bounds; a list's are `bounds` (the element's own) until the list
@@ -123,19 +128,20 @@ impl InspectScroll {
         use crate::element::scroll;
 
         let view = self.view(bounds);
-        let (rows, columns, bars) = match self {
-            Self::Handle { handle, bars } => (handle, None, *bars),
+        let (rows, columns, bars, thumb_x) = match self {
+            Self::Handle { handle, bars } => (handle, None, *bars, None),
             // The rows scroll down, the columns sideways.
             Self::Grid {
                 rows,
                 columns,
                 scrollbar,
+                thumb_x,
             } => {
                 let bars = scroll::Bars {
                     right: *scrollbar,
-                    ..scroll::Bars::NONE
+                    bottom: *scrollbar,
                 };
-                (rows, Some(columns), bars)
+                (rows, Some(columns), bars, thumb_x.get())
             }
             Self::List(list) => {
                 return DrawnScroll {
@@ -150,8 +156,10 @@ impl InspectScroll {
         let positive = |value: f32| if value > 0.0 { value as f64 } else { 0.0 };
         let bar_view = scroll::view(rows, columns);
         let thumbs = [gpui::Axis::Vertical, gpui::Axis::Horizontal].map(|axis| {
-            let (_track, thumb) = bars.drawn(axis, rows, bar_view, ui_scale)?;
-            let thumb = scroll::upright(axis, thumb);
+            let thumb = match bars.drawn(axis, rows, columns, bar_view, ui_scale) {
+                Some((_track, thumb)) => scroll::upright(axis, thumb),
+                None => thumb_x.filter(|_| axis == gpui::Axis::Horizontal)?,
+            };
             Some(vec![
                 f32::from(thumb.origin.x - origin.x) as f64,
                 f32::from(thumb.origin.y - origin.y) as f64,

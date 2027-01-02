@@ -2283,7 +2283,6 @@ pub(crate) fn render_container_primitive(
                 state: state.clone(),
                 axis,
                 bars,
-                columns: None,
                 event,
                 content: covered.clone(),
                 runtime: runtime.clone(),

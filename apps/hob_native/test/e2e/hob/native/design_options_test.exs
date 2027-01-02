@@ -95,9 +95,12 @@ defmodule Hob.Native.DesignOptionsE2ETest do
       request!(app.wire, "settle")
       view = element(app, id)
       assert %{"offset" => [_x, max], "max" => [_max_x, max], "thumb" => thumb} = view["scroll"]
-      # At the end it stops 6 short of the bottom.
+
+      # At the end it stops 6 short of the bottom. The table is wider than its view too: it leaves the
+      # corner, 10 high, between the two scrollbars.
       [_x, y, _width, height] = thumb
-      assert_in_delta y + height, view["y"] + view["height"] - 6, 0.1
+      corner = if id == "table", do: 10, else: 0
+      assert_in_delta y + height, view["y"] + view["height"] - corner - 6, 0.1
     end
 
     # The default scrollbar of a `<scroll>` takes a given thumb colour too.
