@@ -109,7 +109,8 @@ pub(crate) use driven::drive;
 
 /// Calls `then` once `handle`'s window has drawn what input just changed, if macOS has stopped drawing
 /// it; else at once. GPUI skips a frame it is asked for too soon after the last one of an inactive
-/// window, and the system would ask again: here that is done until one is drawn.
+/// window, and the system would ask again: here that is done until one is drawn. Inputs that come
+/// together may share a frame, as in a window that can be seen: it draws what each of them changed.
 #[cfg(target_os = "macos")]
 pub(crate) fn draw_after_input(
     handle: gpui::AnyWindowHandle,
@@ -138,10 +139,12 @@ pub(crate) fn draw_after_input(
     // Later: a window can't be drawn during an update of the app.
     cx.spawn(async move |cx| {
         while !state.has_drawn(next) && Instant::now() < until {
-            // Looked up each time: the input may have closed the window, or uncovered it.
+            // Looked up each time: the input may have closed the window. One that was uncovered
+            // meanwhile draws on its own, and is waited for.
             match handle.update(cx, |_root, window, _cx| platform::stopped(window)) {
                 Ok(Some(view)) => platform::draw(view),
-                Ok(None) | Err(_) => break,
+                Ok(None) => {}
+                Err(_) => break,
             }
             cx.background_executor()
                 .timer(Duration::from_millis(4))
