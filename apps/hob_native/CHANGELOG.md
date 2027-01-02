@@ -34,6 +34,9 @@
 
 ### Fixed
 
+- Screen readers say which item of how many it is, "11 of 60", in `virtual_list`, `virtual_collection`, `code_viewer`
+  and `tree`. VoiceOver counted only the items that were drawn. On Windows and Linux lines and tree items
+  said one number too many, and lists and collections said none. A tree on Windows still says no total (#233). (#230)
 - VoiceOver says the title of a dialog as it opens. It said only what is in it. (#9)
 - What screen readers are told: a `UI.radio_group` is a radio group and no longer just a group, a `UI.slider` is said
   once and no longer stands in a group with the same name, a popover has its `label`, and a menu that is open isn't in
