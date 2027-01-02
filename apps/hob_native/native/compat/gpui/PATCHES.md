@@ -176,7 +176,7 @@ redraw or the wheel is never answered with scrolling. `Window::last_revealed` sa
 it, and `Window::reveal_debug_selector` is for tests. Tested in
 `hob_native`'s `reveal_test.exs`, natively and E2E.
 
-**An element's place with its border** (`src/window.rs`, `Window::with_border`; `src/elements/div.rs`). The
+**An element's place with its border** (`src/window.rs`, `Window::border_around`; `src/elements/div.rs`). The
 inspector measures an element with a child that fills it, and such a child is laid out inside the border.
 Tested in `hob_native`'s `place_with_border_test.exs`.
 

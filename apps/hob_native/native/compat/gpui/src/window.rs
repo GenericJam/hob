@@ -1556,7 +1556,7 @@ impl WindowGlyphCache {
     }
 }
 
-// HOB PATCH: what `Window::with_border` tells.
+// HOB PATCH: what `Window::border_around` tells.
 pub(crate) struct BorderAround {
     bounds: Bounds<Pixels>,
     inside: Bounds<Pixels>,
@@ -1627,7 +1627,7 @@ pub struct Window {
     // HOB PATCH: rounded overflow clips around what is being drawn (prepaint
     // and paint); part of a cached view's cache key.
     pub(crate) rounded_clip_stack: Vec<crate::RoundedClip>,
-    // HOB PATCH: see `with_border`.
+    // HOB PATCH: see `border_around()`.
     pub(crate) border_around: Option<BorderAround>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
     // HOB PATCH: bringing an element into view (`src/reveal.rs`): what the next frame is asked
@@ -5312,23 +5312,13 @@ impl Window {
             .fold(corner_radii, |radii, clip| clip.round(bounds, radii))
     }
 
-    // HOB PATCH: the element around a child that fills it. Such a child is laid out inside the border.
-    /// Where the element is whose children are being prepainted, border included. `inside` is where a child
-    /// that fills it is (`absolute().inset_0()`), and is the answer if the element has no border, or the
-    /// child doesn't fill it.
-    pub fn with_border(&self, inside: Bounds<Pixels>) -> Bounds<Pixels> {
-        let near = |one: Pixels, other: Pixels| (one - other).abs() <= px(1.);
-        match &self.border_around {
-            Some(around)
-                if near(around.inside.left(), inside.left())
-                    && near(around.inside.top(), inside.top())
-                    && near(around.inside.right(), inside.right())
-                    && near(around.inside.bottom(), inside.bottom()) =>
-            {
-                around.bounds
-            }
-            _ => inside,
-        }
+    // HOB PATCH: for what measures an element with a child that fills it, which is laid out inside the border.
+    /// The element with a border whose children are being prepainted: where it is, and where it is inside
+    /// its border. `None` if it has no border, and in what is drawn later (`deferred`).
+    pub fn border_around(&self) -> Option<(Bounds<Pixels>, Bounds<Pixels>)> {
+        self.border_around
+            .as_ref()
+            .map(|around| (around.bounds, around.inside))
     }
 
     /// Obtain the current content mask. This method should only be called during element drawing.

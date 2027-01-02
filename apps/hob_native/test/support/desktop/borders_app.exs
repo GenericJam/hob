@@ -21,7 +21,33 @@ defmodule Hob.TestSupport.BordersApp.View do
       <div class="absolute left-[10px] top-[310px] w-[100px] h-[40px] border-2 border-black">
         <Hob.UI.button id="control" label="Fills it" class="w-full h-full" phx-click="pressed" />
       </div>
+      <div class="absolute left-[120px] top-[10px]">
+        <Hob.UI.virtual_list id="list" label="List" item_height={20} class="w-[100px] h-[90px] border-2 border-black">
+          {for n <- 1..30, do: row(n)}
+        </Hob.UI.virtual_list>
+      </div>
+      <div class="absolute left-[120px] top-[110px]">
+        <Hob.UI.virtual_collection id="collection" label="Collection" class="w-[100px] h-[90px] border-2 border-black">
+          {for n <- 1..30, do: item(n)}
+        </Hob.UI.virtual_collection>
+      </div>
     </div>
+    """
+  end
+
+  defp row(n) do
+    assigns = %{n: n}
+
+    ~HOB"""
+    <Hob.UI.virtual_list_item id={"row-#{@n}"}><text>Row {@n}</text></Hob.UI.virtual_list_item>
+    """
+  end
+
+  defp item(n) do
+    assigns = %{n: n}
+
+    ~HOB"""
+    <Hob.UI.virtual_item id={"item-#{@n}"}><div class="h-[20px]"><text>Item {@n}</text></div></Hob.UI.virtual_item>
     """
   end
 

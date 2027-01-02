@@ -2475,7 +2475,7 @@ impl Interactivity {
                     }
                 }
 
-                // HOB PATCH: see `Window::with_border`.
+                // HOB PATCH: see `Window::border_around`.
                 let border = crate::BorderAround::of(&style, bounds, window);
                 let border_outside = std::mem::replace(&mut window.border_around, border);
                 let prepainted = window.with_text_style(style.text_style().cloned(), |window| {

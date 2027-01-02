@@ -28,6 +28,13 @@ defmodule Hob.Native.PlaceWithBorderE2ETest do
     request!(wire, "scroll", %{"target" => "scrolls", "dy" => 50})
     assert place(wire, :scrolls) == {10, 160, 100, 40}
 
+    # What a list shows of its rows is all there is inside its border.
+    for {id, top} <- [list: 10, collection: 110] do
+      assert {id, place(wire, id)} == {id, {120, top, 100, 90}}
+      request!(wire, "scroll", %{"target" => "#{id}", "dy" => 50})
+      assert {id, place(wire, id)} == {id, {120, top, 100, 90}}
+    end
+
     # With the pointer on the border, it is on the element.
     request!(wire, "move", %{"target" => [11, 230]})
     request!(wire, "expect", %{"target" => "hovered", "interaction" => "hover"})

@@ -753,7 +753,7 @@ pub(crate) fn children_recorder(
     move |bounds, window, _cx| {
         for (position, meta) in &metas {
             if let Some(child) = bounds.get(*position) {
-                observe(&runtime, key, meta, *child, window, Vec::new());
+                observe(&runtime, key, meta, Place::of(*child), window, Vec::new());
             }
         }
     }
@@ -822,7 +822,7 @@ impl gpui::Element for Recorded {
             &self.runtime,
             self.key,
             &self.meta,
-            bounds,
+            Place::of(bounds),
             window,
             Vec::new(),
         );
@@ -843,13 +843,58 @@ impl gpui::Element for Recorded {
     }
 }
 
-/// Records `meta` at `bounds` with what the window says about it now: whether it has
+/// Where an element is, and where it is inside its border.
+#[derive(Clone, Copy)]
+struct Place {
+    element: gpui::Bounds<gpui::Pixels>,
+    inside: gpui::Bounds<gpui::Pixels>,
+}
+
+impl Place {
+    /// Of an element measured by itself.
+    fn of(element: gpui::Bounds<gpui::Pixels>) -> Self {
+        Self {
+            element,
+            inside: element,
+        }
+    }
+
+    /// Of the element that a child at `inside` fills: the child is laid out inside the border. Only while
+    /// that element's children are prepainted.
+    fn around(inside: gpui::Bounds<gpui::Pixels>, window: &gpui::Window) -> Self {
+        match window.border_around() {
+            Some((element, within)) if same(within, inside) => Self { element, inside },
+            _ => Self::of(inside),
+        }
+    }
+
+    /// Of the element if `view`, what it shows of what it scrolls, is all there is inside its border, as a
+    /// list's is. Else of the view.
+    fn with_view(self, view: gpui::Bounds<gpui::Pixels>) -> gpui::Bounds<gpui::Pixels> {
+        if same(view, self.inside) {
+            self.element
+        } else {
+            view
+        }
+    }
+}
+
+/// Whether the two are in one place, but for rounding.
+fn same(one: gpui::Bounds<gpui::Pixels>, other: gpui::Bounds<gpui::Pixels>) -> bool {
+    let near = |one: gpui::Pixels, other: gpui::Pixels| (one - other).abs() < gpui::px(1.0);
+    near(one.left(), other.left())
+        && near(one.top(), other.top())
+        && near(one.right(), other.right())
+        && near(one.bottom(), other.bottom())
+}
+
+/// Records `meta` at `place` with what the window says about it now: whether it has
 /// focus, a text input's text, the clip in force and, for a scroll container, its offset.
 fn observe(
     runtime: &SharedRuntime,
     key: LayerKey,
     meta: &InspectMeta,
-    bounds: gpui::Bounds<gpui::Pixels>,
+    place: Place,
     window: &gpui::Window,
     interaction: Vec<String>,
 ) {
@@ -897,10 +942,11 @@ fn observe(
     };
     let (bounds, scroll, [scrollbar, scrollbar_x]) = match &meta.scroll {
         Some(view) => {
-            let drawn = view.drawn(bounds, origin, runtime.ui_scale());
-            (drawn.view, Some(drawn.scroll), drawn.thumbs)
+            let drawn = view.drawn(place.element, origin, runtime.ui_scale());
+            let bounds = place.with_view(drawn.view);
+            (bounds, Some(drawn.scroll), drawn.thumbs)
         }
-        None => (bounds, None, [None, None]),
+        None => (place.element, None, [None, None]),
     };
     runtime.inspector.record(
         key,
@@ -945,13 +991,12 @@ pub(crate) fn interaction_observer(
     let paint_runtime = runtime.clone();
     gpui::canvas(
         move |bounds, window, _cx| {
-            let bounds = window.with_border(bounds);
-            observe(&runtime, layer, &meta, bounds, window, Vec::new());
+            let place = Place::around(bounds, window);
+            observe(&runtime, layer, &meta, place, window, Vec::new());
             // A scroll container's view, not its scrolled content (as `observe` records).
-            let bounds = meta
-                .scroll
-                .as_ref()
-                .map_or(bounds, |scroll| scroll.view(bounds));
+            let bounds = meta.scroll.as_ref().map_or(place.element, |scroll| {
+                place.with_view(scroll.view(place.element))
+            });
             window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal)
         },
         move |_bounds, hitbox, window, cx| {
@@ -1070,19 +1115,21 @@ pub(crate) fn layer_observer(
     let paint_runtime = runtime.clone();
     gpui::canvas(
         move |bounds, window, _cx| {
-            let bounds = window.with_border(bounds);
-            observe(&runtime, key, &meta, bounds, window, Vec::new());
+            let place = Place::around(bounds, window);
+            observe(&runtime, key, &meta, place, window, Vec::new());
+            place
         },
-        move |bounds, _prepaint, window, _cx| {
+        move |_bounds, place, window, _cx| {
             if let Some((index, scroll)) = &scrolls {
                 let origin = crate::window::content_bounds(window).origin;
-                let drawn = scroll.drawn(bounds, origin, paint_runtime.ui_scale());
+                let drawn = scroll.drawn(place.element, origin, paint_runtime.ui_scale());
+                let view = place.with_view(drawn.view);
                 paint_runtime.inspector.set_scroll(
                     key,
                     *index,
                     gpui::Bounds {
-                        origin: drawn.view.origin - origin,
-                        size: drawn.view.size,
+                        origin: view.origin - origin,
+                        size: view.size,
                     },
                     drawn.scroll,
                     drawn.thumbs,
@@ -1117,8 +1164,8 @@ pub(crate) fn dialog_panel_observer(
                 (f32::from(size.width) as f64, f32::from(size.height) as f64),
                 content_state.tree_generation(),
             );
-            let bounds = window.with_border(bounds);
-            observe(&runtime, key, &meta, bounds, window, Vec::new());
+            let place = Place::around(bounds, window);
+            observe(&runtime, key, &meta, place, window, Vec::new());
         },
         |_bounds, _prepaint, _window, _cx| {},
     )
