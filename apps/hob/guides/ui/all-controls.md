@@ -11,9 +11,12 @@ compiler refuses a name that isn't here. What the controls are for is in the gui
 - An **event** is written as `on_change={tag}`, and arrives in `handle_info/2` as it stands beside it. `tag`
   is any term of yours. [Events of a window](events.md) says what `value` and `info` are, where it isn't
   said here.
-- An **id** is text or a whole number, and unique in the window.
+- An **id** is text or a whole number, which comes back in an event as its text, `"3"`. It is unique in
+  the window, those of columns and rows included: two tables can't both have a column `"name"`.
+- **Text** that is needed can't be empty.
 - A list of **options** has `"Small"`, `{"Small", "s"}` or `%{label: "Small", value: "s"}`. In a select and
-  a radio group the map takes `disabled: true` as well. Tabs and a combobox ignore that.
+  a radio group the map takes `disabled: true` as well. Tabs and a combobox ignore that. A label and a value
+  are texts and never empty, so "All" is `{"All", "all"}`, and no two options have the same value.
 
 ## Hob.UI
 
@@ -26,7 +29,7 @@ Builds a controlled GPUI Component accordion from `accordion_item/1` children. S
 | Attribute | Takes | Without it |
 | --- | --- | --- |
 | **`id`** | an id | needed |
-| `expanded` | a list of texts |  |
+| `expanded` | a list of ids of its items, one at most without `multiple` |  |
 | `multiple` | `true` or `false` | `false` |
 | `bordered` | `true` or `false` | `true` |
 | `size` | `"xs"`, `"sm"`, `"md"`, `"lg"` |  |
@@ -45,7 +48,7 @@ Builds an item for `accordion/1`. Shows what stands between its tags.
 
 ### `<.button>`
 
-Builds a native button. Text between its tags is its `label`.
+Builds a native button. Text between its tags is its `label`. `size="icon"` shows the icon alone, and the label as a tooltip.
 
 | Attribute | Takes | Without it |
 | --- | --- | --- |
@@ -96,16 +99,16 @@ Builds one native line for `code_viewer/1`. Nothing stands between its tags.
 
 ### `<.code_viewer>`
 
-Builds a source-backed monospaced code or unified-diff viewer. Where it has `on_range`, `selected` needs `selected_index`, and `reveal` needs `reveal_index`. Without `on_range` it takes neither index.
+Builds a source-backed monospaced code or unified-diff viewer. Only `<.code_line>`s stand between its tags. Without `on_range`, `selected` and `reveal` are ids of rows that are there: take them away with the row, as when a filter hides it. With `on_range` they may be of any row, and each goes with its index, `selected_index` and `reveal_index`, counted from 0 among all rows. `total_count` then has to be given, and is `offset` and the rows that are there, or more.
 
 | Attribute | Takes | Without it |
 | --- | --- | --- |
 | **`id`** | an id | needed |
 | **`label`** | text | needed |
 | `mode` | `"plain"`, `"diff"` | `"plain"` |
-| `selected` | text |  |
+| `selected` | the id of a line |  |
 | `selected_index` | a whole number, 0 or more |  |
-| `reveal` | text |  |
+| `reveal` | the id of a line |  |
 | `reveal_index` | a whole number, 0 or more |  |
 | `reveal_strategy` | `"nearest"`, `"top"`, `"center"`, `"bottom"` | `"nearest"` |
 | `total_count` | a whole number, 0 or more | the number of rows between its tags |
@@ -141,20 +144,20 @@ Builds a persistent searchable GPUI Component combobox. Nothing stands between i
 
 ### `<.data_table>`
 
-Builds an accessible source-backed data grid with fixed column definitions. First its `<.table_column>`s, then its `<.table_row>`s, with an element for each column. Where it has `on_range`, `selected` needs `selected_index`, and `reveal` needs `reveal_index`. Without `on_range` it takes neither index.
+Builds an accessible source-backed data grid with fixed column definitions. First its `<.table_column>`s, 1 to 64 of them, then its `<.table_row>`s, with an element for each column. Without `on_range`, `selected` and `reveal` are ids of rows that are there: take them away with the row, as when a filter hides it. With `on_range` they may be of any row, and each goes with its index, `selected_index` and `reveal_index`, counted from 0 among all rows. `total_count` then has to be given, and is `offset` and the rows that are there, or more.
 
 | Attribute | Takes | Without it |
 | --- | --- | --- |
 | **`id`** | an id | needed |
 | **`label`** | text | needed |
-| `selected` | text |  |
+| `selected` | the id of a row |  |
 | `selected_index` | a whole number, 0 or more |  |
-| `selected_column` | text |  |
-| `reveal` | text |  |
+| `selected_column` | the id of a column |  |
+| `reveal` | the id of a row |  |
 | `reveal_index` | a whole number, 0 or more |  |
 | `reveal_strategy` | `"nearest"`, `"top"`, `"center"`, `"bottom"` | `"nearest"` |
-| `sort_column` | text |  |
-| `sort_direction` | `"none"`, `"ascending"`, `"descending"` | `"none"` |
+| `sort_column` | the id of a `sortable` column | needed with `sort_direction` |
+| `sort_direction` | `"none"`, `"ascending"`, `"descending"` | `"none"`; another is needed with `sort_column` |
 | `total_count` | a whole number, 0 or more | the number of rows between its tags |
 | `offset` | a whole number, 0 or more | `0` |
 | `overscan` | a whole number, 0 or more | `8` |
@@ -200,8 +203,8 @@ Builds a renderer-independent field containing one control, its visible label, a
 | Attribute | Takes | Without it |
 | --- | --- | --- |
 | **`label`** | text | needed |
-| `help` | text |  |
-| `error` | text |  |
+| `help` | text that isn't empty, or `nil` |  |
+| `error` | text that isn't empty, or `nil` |  |
 | `required` | `true` or `false` | `false` |
 
 ### `<.frost>`
@@ -228,7 +231,7 @@ An icon by its name, or from the app's own file: see `Hob.Icon`. Nothing stands 
 
 ### `<.input>`
 
-Builds a persistent labeled controlled string input using `value` and required `on_change`. Nothing stands between its tags.
+Builds a persistent labeled controlled string input using `value` and required `on_change`. `multiline` goes with neither `masked` nor, if `newlines={false}`, `submit_policy="newline"`. With `submit_policy="newline"` it takes no `on_submit`, as Enter makes a new line.
 
 | Attribute | Takes | Without it |
 | --- | --- | --- |
@@ -248,7 +251,7 @@ Builds a persistent labeled controlled string input using `value` and required `
 | `submit_policy` | `"submit"`, `"newline"` | `"submit"` |
 | `newlines` | `true` or `false` | `true` |
 | **`on_change`** | a tag; arrives as `{:change, tag, value}` | needed |
-| `on_submit` | a tag; arrives as `{:submit, tag, value}` | needed with `multiline`, and refused there with `submit_policy="newline"`, where Enter makes a new line |
+| `on_submit` | a tag; arrives as `{:submit, tag, value}` | needed with `multiline`, unless `newlines={false}` or `submit_policy="newline"` |
 | `on_focus` | a tag; arrives as `{:focus, tag, info}` |  |
 | `on_blur` | a tag; arrives as `{:blur, tag, info}` |  |
 
@@ -259,7 +262,7 @@ Builds a bounded serializable custom-paint display list. Nothing stands between 
 | Attribute | Takes | Without it |
 | --- | --- | --- |
 | **`id`** | an id | needed |
-| `commands` | a list of rectangles and lines, 256 at most | `[]` |
+| `commands` | a list of rectangles and lines, 256 at most, as in [Presentation primitives](presentation-primitives.md) | `[]` |
 
 ### `<.pan_zoom>`
 
@@ -400,7 +403,7 @@ Builds a sidebar menu containing sidebar items. Shows what stands between its ta
 
 ### `<.slider>`
 
-Builds a persistent controlled GPUI Component slider. Nothing stands between its tags.
+Builds a persistent controlled GPUI Component slider. `scale="logarithmic"` needs a `min` above 0. With a `min` above 0 give a `value` too.
 
 | Attribute | Takes | Without it |
 | --- | --- | --- |
@@ -408,7 +411,7 @@ Builds a persistent controlled GPUI Component slider. Nothing stands between its
 | **`label`** | text | needed |
 | `value` | a number from `min` to `max` | `0.0` |
 | `min` | a number | `0.0` |
-| `max` | a number | `100.0` |
+| `max` | a number above `min` | `100.0` |
 | `step` | a number above 0 | `1.0` |
 | `orientation` | `"horizontal"`, `"vertical"` | `"horizontal"` |
 | `scale` | `"linear"`, `"logarithmic"` | `"linear"` |
@@ -501,15 +504,15 @@ Builds a controlled GPUI Component tab bar. An option takes an icon too: `%{labe
 
 ### `<.tree>`
 
-Builds an accessible source-backed tree. Where it has `on_range`, `selected` needs `selected_index`, and `reveal` needs `reveal_index`. Without `on_range` it takes neither index.
+Builds an accessible source-backed tree. Only `<.tree_item>`s stand between its tags. Without `on_range`, `selected` and `reveal` are ids of rows that are there: take them away with the row, as when a filter hides it. With `on_range` they may be of any row, and each goes with its index, `selected_index` and `reveal_index`, counted from 0 among all rows. `total_count` then has to be given, and is `offset` and the rows that are there, or more.
 
 | Attribute | Takes | Without it |
 | --- | --- | --- |
 | **`id`** | an id | needed |
 | **`label`** | text | needed |
-| `selected` | text |  |
+| `selected` | the id of a row |  |
 | `selected_index` | a whole number, 0 or more |  |
-| `reveal` | text |  |
+| `reveal` | the id of a row |  |
 | `reveal_index` | a whole number, 0 or more |  |
 | `reveal_strategy` | `"nearest"`, `"top"`, `"center"`, `"bottom"` | `"nearest"` |
 | `total_count` | a whole number, 0 or more | the number of rows between its tags |
@@ -529,7 +532,7 @@ Builds one accessible row for `tree/1`. Shows what stands between its tags.
 | Attribute | Takes | Without it |
 | --- | --- | --- |
 | **`id`** | an id | needed |
-| `parent_id` | text | needed with a `level` above 1 |
+| `parent_id` | the id of the row it is in | needed with a `level` above 1 |
 | `level` | a whole number above 0 | `1` |
 | `branch` | `true` or `false` | `false` |
 | `expanded` | `true` or `false`, and `true` only with `branch` | `false` |
@@ -547,7 +550,7 @@ Builds a variable-height virtual collection from stable `virtual_item/1` childre
 | **`label`** | text | needed |
 | `alignment` | `"top"`, `"bottom"` | `"top"` |
 | `overdraw` | a number from 0 to 4096 | `256.0` |
-| `reveal` | text |  |
+| `reveal` | the id of an item |  |
 | `reveal_request` | a whole number, 0 or more | `0` |
 | `reveal_strategy` | `"nearest"`, `"top"` | `"nearest"` |
 | `follow` | `"none"`, `"tail"` | `"none"` |
@@ -565,15 +568,15 @@ Builds one stable, variable-height item for `virtual_collection/1`. Shows what s
 
 ### `<.virtual_list>`
 
-Builds a controlled, virtualized list of uniform-height `virtual_list_item/1` children. Where it has `on_range`, `selected` needs `selected_index`, and `reveal` needs `reveal_index`. Without `on_range` it takes neither index.
+Builds a controlled, virtualized list of uniform-height `virtual_list_item/1` children. Without `on_range`, `selected` and `reveal` are ids of rows that are there: take them away with the row, as when a filter hides it. With `on_range` they may be of any row, and each goes with its index, `selected_index` and `reveal_index`, counted from 0 among all rows. `total_count` then has to be given, and is `offset` and the rows that are there, or more.
 
 | Attribute | Takes | Without it |
 | --- | --- | --- |
 | **`id`** | an id | needed |
 | **`label`** | text | needed |
-| `selected` | text |  |
+| `selected` | the id of a row |  |
 | `selected_index` | a whole number, 0 or more |  |
-| `reveal` | text |  |
+| `reveal` | the id of a row |  |
 | `reveal_index` | a whole number, 0 or more |  |
 | `reveal_strategy` | `"nearest"`, `"top"`, `"center"`, `"bottom"` | `"nearest"` |
 | `total_count` | a whole number, 0 or more | the number of rows between its tags |
@@ -631,7 +634,7 @@ Slot `<:content>`, needed, once:
 
 ### `<Overlay.dropdown_menu>`
 
-Builds a controlled dropdown menu with one `:trigger` and one or more `:item` slots. The text between the tags of an `<:item>` is its label, and needed.
+Builds a controlled dropdown menu with one `:trigger` and one or more `:item` slots. The text between the tags of an `<:item>` is its label, and needed. No two items have the same `value`.
 
 | Attribute | Takes | Without it |
 | --- | --- | --- |
