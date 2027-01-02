@@ -37,6 +37,12 @@
 - What scrolls and has a border shows its content to the end. As much as the border takes stayed out of reach, for
   the wheel, the keys, the scrollbar and `scroll_to`. `phx-scroll` reports the height without the border. (#223)
 - What scrolls and has padding no longer scrolls, or shows a scrollbar, when all of its content fits. (#223)
+- A `UI.data_table` and a `UI.code_viewer` that are wider than their view: (#189)
+  - their scrollbar at the bottom shows how far they are scrolled. It went away to the left with the content;
+  - where the system hides scrollbars until somebody scrolls, it shows then. It never did for the wheel;
+  - scrolled to the right, the wheel scrolls them sideways over their right part too. It did nothing there.
+- The inspector names the scrollbar at the bottom of a `UI.data_table` and a `UI.code_viewer` (`thumb_x`) whenever it
+  shows. With `scrollbar="always"` a table's always does, drawn as the one at the right: it was gone when nothing scrolled. (#189)
 - The inspector gives the place and size of an element with its border, as `getBoundingClientRect` in a browser. A
   box of 100 by 40 with `border-2` was 96 by 36. (#149)
 - VoiceOver says "expanded" and "collapsed" when a section of an accordion is opened or closed with the

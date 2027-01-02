@@ -78,11 +78,13 @@ impl Bars {
         view
     }
 
-    /// The track and the thumb of the one along `axis`, `upright`, in `view`.
+    /// The track and the thumb of the one along `axis`, `upright`, in `view`. `rows` and `columns` as for
+    /// `along`.
     pub(crate) fn drawn(
         self,
         axis: gpui::Axis,
-        handle: &gpui::ScrollHandle,
+        rows: &gpui::ScrollHandle,
+        columns: Option<&gpui::ScrollHandle>,
         view: gpui::Bounds<gpui::Pixels>,
         ui_scale: f32,
     ) -> Option<(gpui::Bounds<gpui::Pixels>, gpui::Bounds<gpui::Pixels>)> {
@@ -92,14 +94,16 @@ impl Bars {
         };
         // Neither is in the corner.
         let corner = match other {
-            Scrollbar::Over if position_along(handle, axis.invert()).1 > 0.0 => {
+            Scrollbar::Over
+                if position_along(along(rows, columns, axis.invert()), axis.invert()).1 > 0.0 =>
+            {
                 (THUMB_WIDTH + OVER_SIDE) * ui_scale
             }
             other => other.gutter(),
         };
         let mut view = upright(axis, view);
         view.size.height = (view.size.height - gpui::px(corner)).max(gpui::px(0.0));
-        let (offset, max) = position_along(handle, axis);
+        let (offset, max) = position_along(along(rows, columns, axis), axis);
         thumb(view, offset, max, bar, ui_scale)
     }
 }
@@ -113,6 +117,8 @@ impl Default for Bars {
 #[derive(Default)]
 pub(crate) struct ScrollState {
     pub(crate) handle: gpui::ScrollHandle,
+    /// What scrolls sideways on its own around the content (`along`).
+    columns: Option<gpui::ScrollHandle>,
     /// The last `scroll_request` applied.
     request: u64,
     /// The id of an element inside to scroll into view this frame (`scroll_to`).
@@ -126,6 +132,12 @@ pub(crate) struct ScrollState {
     /// Whether the last frame made it a Tab stop (`KeyboardStop`).
     tab_stop: bool,
     focus: Option<gpui::FocusHandle>,
+}
+
+impl ScrollState {
+    fn along(&self, axis: gpui::Axis) -> &gpui::ScrollHandle {
+        along(&self.handle, self.columns.as_ref(), axis)
+    }
 }
 
 #[derive(Default)]
@@ -543,6 +555,19 @@ pub(crate) fn scrollbar(
     }
 }
 
+/// What scrolls along `axis`: `rows` both ways, or `columns` sideways where these scroll on their own (a
+/// data table's).
+fn along<'a>(
+    rows: &'a gpui::ScrollHandle,
+    columns: Option<&'a gpui::ScrollHandle>,
+    axis: gpui::Axis,
+) -> &'a gpui::ScrollHandle {
+    match axis {
+        gpui::Axis::Vertical => rows,
+        gpui::Axis::Horizontal => columns.unwrap_or(rows),
+    }
+}
+
 /// The view a scrollbar belongs to: that of `rows`, as wide as `columns` when these scroll
 /// sideways on their own (a data table's).
 pub(crate) fn view(
@@ -663,8 +688,6 @@ pub(crate) struct Overlay {
     /// `Vertical` for the scrollbar at the right.
     pub(crate) axis: gpui::Axis,
     pub(crate) bars: Bars,
-    /// What scrolls sideways on its own around the content (`view`).
-    pub(crate) columns: Option<gpui::ScrollHandle>,
     pub(crate) event: Option<String>,
     /// What a scrollbar over the content covers.
     pub(crate) content: Option<Content>,
@@ -734,8 +757,8 @@ impl BarColors {
     }
 }
 
-/// The scrollbar of a collection that scrolls through `rows` (and `columns`, see `view`),
-/// over its content: its last child, once the rows are laid out.
+/// The scrollbars of a collection that scrolls through `rows` (and sideways through `columns`, if it has
+/// them), over its content: its last children, once the rows are laid out.
 #[cfg(feature = "components")]
 pub(crate) fn collection_scrollbar(
     id: &str,
@@ -743,22 +766,36 @@ pub(crate) fn collection_scrollbar(
     columns: Option<gpui::ScrollHandle>,
     content: Content,
     context: &mut super::ElementRenderContext<'_, '_>,
-) -> gpui::AnyElement {
-    let state = state(id, context.window);
-    state.borrow_mut().handle = rows;
-    overlay(Overlay {
-        state,
-        axis: gpui::Axis::Vertical,
-        bars: Bars {
-            right: Scrollbar::Over,
-            ..Bars::NONE
+) -> Vec<gpui::AnyElement> {
+    let bars = Bars {
+        right: Scrollbar::Over,
+        bottom: if columns.is_some() {
+            Scrollbar::Over
+        } else {
+            Scrollbar::Hidden
         },
-        columns,
-        event: None,
-        content: Some(content),
-        runtime: context.runtime.clone(),
-        window_id: context.window_id,
-    })
+    };
+    let state = state(id, context.window);
+    {
+        let mut state = state.borrow_mut();
+        state.handle = rows;
+        state.columns = columns;
+    }
+    [gpui::Axis::Vertical, gpui::Axis::Horizontal]
+        .into_iter()
+        .filter(|axis| *axis == gpui::Axis::Vertical || bars.bottom != Scrollbar::Hidden)
+        .map(|axis| {
+            overlay(Overlay {
+                state: state.clone(),
+                axis,
+                bars,
+                event: None,
+                content: Some(content.clone()),
+                runtime: context.runtime.clone(),
+                window_id: context.window_id,
+            })
+        })
+        .collect()
 }
 
 pub(crate) fn overlay(overlay: Overlay) -> gpui::AnyElement {
@@ -768,7 +805,6 @@ pub(crate) fn overlay(overlay: Overlay) -> gpui::AnyElement {
         state,
         axis,
         bars,
-        columns,
         event,
         content,
         runtime,
@@ -792,8 +828,8 @@ pub(crate) fn overlay(overlay: Overlay) -> gpui::AnyElement {
                     }
                     scroll.report.event = event.clone();
                 }
-                let (offset, max) = position_along(&scroll.handle, axis);
-                (view(&scroll.handle, columns.as_ref()), offset, max)
+                let (offset, max) = position_along(scroll.along(axis), axis);
+                (view(&scroll.handle, scroll.columns.as_ref()), offset, max)
             };
             if let Some(event) = &event {
                 let points = |value: f32| f64::from(value / ui_scale);
@@ -812,7 +848,16 @@ pub(crate) fn overlay(overlay: Overlay) -> gpui::AnyElement {
                     redraw_after_frame(window, cx);
                 }
             }
-            let (track, thumb) = bars.drawn(axis, &state.borrow().handle, view, ui_scale)?;
+            let (track, thumb) = {
+                let scroll = state.borrow();
+                bars.drawn(
+                    axis,
+                    &scroll.handle,
+                    scroll.columns.as_ref(),
+                    view,
+                    ui_scale,
+                )?
+            };
             let over = scrollbar == Scrollbar::Over;
             // The pointer on a strip over the content is on nothing in the content, but
             // still on the container and what is around it.
@@ -974,11 +1019,11 @@ fn paint_bar(state: SharedScroll, bar: Bar, window: &mut gpui::Window) {
         if (start..=start + length).contains(&y) {
             scroll.bars[axis as usize].grab = Some(y - start);
         } else {
-            let (offset, _max) = position_along(&scroll.handle, axis);
+            let (offset, _max) = position_along(scroll.along(axis), axis);
             let height = f32::from(track.size.height);
             let page = (height * 0.8).max(height - 40.0);
             scroll_to(
-                &scroll.handle,
+                scroll.along(axis),
                 axis,
                 offset + if y < start { -page } else { page },
             );
@@ -1009,7 +1054,7 @@ fn paint_bar(state: SharedScroll, bar: Bar, window: &mut gpui::Window) {
             } else {
                 0.0
             };
-            scroll_to(&scroll.handle, axis, top);
+            scroll_to(scroll.along(axis), axis, top);
             window.refresh();
             cx.stop_propagation();
         } else if changed {

@@ -682,8 +682,10 @@ defmodule Hob.UI do
   `cell_padding` is the space at the left and right of every cell. `sort_arrow="icon"`
   draws a small arrow beside the sorted column's name instead of a `▲` or `▼` character
   in its text size. `scrollbar="always"` draws a scrollbar over the right edge of the
-  rows while they overflow; without it the table shows none for them. A column's text
-  classes (`text-[12px] font-semibold`) style its header.
+  rows while they overflow, and one over the bottom edge while the columns do. Without it
+  the table shows none for the rows, and one for the columns as the system has them: on a
+  Mac always, or only while they scroll. A column's text classes
+  (`text-[12px] font-semibold`) style its header.
 
   #{ComponentsSchema.component_options_doc(:ui_data_table)}
   """

@@ -898,9 +898,19 @@ pub struct Scrollbar {
     /// being dragged for some complex interactions for reducing CPU usage.
     max_fps: usize,
     styles: ScrollbarStyles,
+    // HOB PATCH: see `tells_thumb`.
+    thumb: Option<Rc<Cell<Option<Bounds<Pixels>>>>>,
 }
 
 impl Scrollbar {
+    // HOB PATCH: for what says where the thumb is.
+    /// Keeps in `thumb` where the thumb is drawn in this frame, from its prepaint on: `None` while nothing
+    /// overflows, and while the scrollbar is hidden. For a scrollbar along one axis.
+    pub fn tells_thumb(mut self, thumb: Rc<Cell<Option<Bounds<Pixels>>>>) -> Self {
+        self.thumb = Some(thumb);
+        self
+    }
+
     /// Create a new scrollbar.
     ///
     /// This will have both vertical and horizontal scrollbars.
@@ -920,6 +930,7 @@ impl Scrollbar {
             horizontal_viewport_bounds: None,
             use_layout_bounds: false,
             styles: ScrollbarStyles::default(),
+            thumb: None, // HOB PATCH
         }
     }
 
@@ -1563,6 +1574,10 @@ impl Element for Scrollbar {
         }
         state.set(inner);
 
+        // HOB PATCH: see `tells_thumb`.
+        if let Some(thumb) = &self.thumb {
+            thumb.set(None);
+        }
         let mut states = vec![];
         // The horizontal track ends before the vertical one only when the
         // vertical scrollbar is actually shown. Reserving its width otherwise
@@ -1739,6 +1754,19 @@ impl Element for Scrollbar {
             // The actual render area of the thumb
             let thumb_fill_bounds =
                 Bounds::from_anchor_and_size(thumb_anchor, thumb_origin, thumb_size(thumb_width));
+            // HOB PATCH: see `tells_thumb`.
+            if let Some(thumb) = &self.thumb
+                && visibility.opacity > 0.0
+            {
+                // On its way in and out it is moved as it is painted.
+                let moved = visibility_translation(
+                    axis,
+                    self.placement,
+                    track_width,
+                    visibility.position,
+                );
+                thumb.set(Some(thumb_fill_bounds + moved));
+            }
 
             let bar_hitbox = window.with_content_mask(Some(ContentMask { bounds }), |window| {
                 window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal)
@@ -1859,7 +1887,16 @@ impl Element for Scrollbar {
                         let state = scrollbar_state.clone();
                         let scroll_handle = self.scroll_handle.clone();
 
-                        move |event: &ScrollEvent, phase, _, cx| {
+                        // HOB PATCH: for the capture phase below.
+                        let hitbox_id = prepaint.hitbox.id;
+                        move |event: &ScrollEvent, phase, window, cx| {
+                            // HOB PATCH: a `ScrollableMask` scrolls in the capture phase and stops the
+                            // event, so this was never told of the wheel there and stayed hidden. Hear of
+                            // it first, as a scrollbar that is painted before its mask does, and where the
+                            // mask would: not behind a dialog.
+                            if phase.capture() && hitbox_id.should_handle_scroll(window) {
+                                state.set(state.get().with_user_scrolled());
+                            }
                             if phase.bubble() && hitbox_bounds.contains(&event.position) {
                                 // This runs before the content's own handler
                                 // has moved the offset, so mark the scroll for

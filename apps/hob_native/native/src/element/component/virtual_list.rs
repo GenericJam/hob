@@ -280,7 +280,7 @@ pub(crate) fn render(
         .size_full(),
     )
     .children(covered.as_ref().map(crate::element::scroll::Content::after))
-    .children(scrollbar)
+    .children(scrollbar.into_iter().flatten())
     .child(super::uniform_collection::frame_end(
         super::uniform_collection::CollectionKind::List,
         node.id,
