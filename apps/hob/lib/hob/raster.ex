@@ -4,7 +4,8 @@ defmodule Hob.Raster do
 
   This is renderer-independent: image decoders, screenshots, video frames, or
   tensors can produce `%Hob.Raster{}` values. Rows may be tightly packed or
-  use an explicit byte stride. The pixels may take 256 MiB at most.
+  use an explicit byte stride. The pixels may take 256 MiB at most, but for those that are only for
+  `Hob.Picture.new/2` (`:max_bytes`).
   """
 
   @type format :: :rgba8 | :bgra8
@@ -24,6 +25,10 @@ defmodule Hob.Raster do
           stride: pos_integer() | nil
         }
 
+  @doc """
+  Makes one, or raises. Options: `:format` (`:rgba8`, or `:bgra8`), `:stride`, the bytes from one row to
+  the next, and `:max_bytes`, for pixels that `Hob.Picture.new/2` makes a picture of with the same option.
+  """
   @spec new(pos_integer(), pos_integer(), binary(), keyword()) :: t()
   def new(width, height, data, opts \\ [])
       when is_integer(width) and width > 0 and is_integer(height) and height > 0 and
@@ -35,11 +40,11 @@ defmodule Hob.Raster do
       format: Keyword.get(opts, :format, :rgba8),
       stride: Keyword.get(opts, :stride)
     }
-    |> validate!()
+    |> validate!(Keyword.take(opts, [:max_bytes]))
   end
 
-  @spec validate!(t()) :: t()
-  def validate!(%__MODULE__{} = raster) do
+  @spec validate!(t(), max_bytes: pos_integer()) :: t()
+  def validate!(%__MODULE__{} = raster, opts \\ []) do
     unless raster.format in [:rgba8, :bgra8] do
       raise ArgumentError, "unsupported raster format #{inspect(raster.format)}"
     end
@@ -50,7 +55,12 @@ defmodule Hob.Raster do
 
     row_bytes = raster.width * 4
     stride = raster.stride || row_bytes
-    validate_size!(raster, row_bytes * raster.height)
+
+    validate_size!(
+      raster,
+      row_bytes * raster.height,
+      max_bytes!(Keyword.get(opts, :max_bytes, @max_bytes))
+    )
 
     cond do
       not is_integer(stride) or stride < row_bytes ->
@@ -64,12 +74,21 @@ defmodule Hob.Raster do
     end
   end
 
-  defp validate_size!(_raster, bytes) when bytes <= @max_bytes, do: :ok
+  defp validate_size!(_raster, bytes, max) when bytes <= max, do: :ok
 
-  defp validate_size!(%{width: width, height: height}, bytes) do
+  defp validate_size!(%{width: width, height: height}, bytes, max) do
     raise ArgumentError,
-          size_refused({width, height, bytes, @max_bytes}) <>
+          size_refused({width, height, bytes, max}) <>
             "; Hob.Picture.decode/2 shrinks a file with :fit"
+  end
+
+  @doc false
+  # What `:max_bytes` may be: a number of bytes that the native side can take.
+  @spec max_bytes!(term()) :: pos_integer()
+  def max_bytes!(bytes) when is_integer(bytes) and bytes in 1..0xFFFF_FFFF_FFFF_FFFF//1, do: bytes
+
+  def max_bytes!(other) do
+    raise ArgumentError, "max_bytes: must be a number of bytes above 0, got: #{inspect(other)}"
   end
 
   @doc false

@@ -262,11 +262,11 @@ defmodule Hob.Native.Generated do
         :erlang.nif_error(:nif_not_loaded)
       end
 
-      def picture_new(_data, _format, _width, _height, _stride) do
+      def picture_new(_data, _format, _width, _height, _stride, _max_bytes) do
         :erlang.nif_error(:nif_not_loaded)
       end
 
-      def picture_decode(_bytes, _max_width, _max_height) do
+      def picture_decode(_bytes, _max_width, _max_height, _max_bytes) do
         :erlang.nif_error(:nif_not_loaded)
       end
 

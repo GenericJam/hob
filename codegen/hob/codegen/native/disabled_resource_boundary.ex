@@ -24,12 +24,15 @@ defmodule Hob.Codegen.Native.DisabledResourceBoundary do
   defnif(drop_resource(_runtime, _resource_id), do: real_gpui_disabled())
 
   @nif schedule: :dirty_cpu
-  @spec picture_new(binary(), String.t(), R.u32(), R.u32(), R.u32()) :: R.nif_result(term())
-  defnif(picture_new(_data, _format, _width, _height, _stride), do: real_gpui_disabled())
+  @spec picture_new(binary(), String.t(), R.u32(), R.u32(), R.u32(), R.u64()) ::
+          R.nif_result(term())
+  defnif(picture_new(_data, _format, _width, _height, _stride, _max_bytes),
+    do: real_gpui_disabled()
+  )
 
   @nif schedule: :dirty_cpu
-  @spec picture_decode(binary(), R.u32(), R.u32()) :: R.nif_result(term())
-  defnif(picture_decode(_bytes, _max_width, _max_height), do: real_gpui_disabled())
+  @spec picture_decode(binary(), R.u32(), R.u32(), R.u64()) :: R.nif_result(term())
+  defnif(picture_decode(_bytes, _max_width, _max_height, _max_bytes), do: real_gpui_disabled())
 
   @spec picture_memory() :: R.nif_result(term())
   defnif(picture_memory(), do: real_gpui_disabled())

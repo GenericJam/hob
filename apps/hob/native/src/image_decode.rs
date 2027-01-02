@@ -9,8 +9,8 @@ use std::io::Cursor;
 const MAX_ENCODED_BYTES: usize = 100 * 1_024 * 1_024;
 /// As large as a texture can be.
 const MAX_SIDE: u32 = 16_384;
-/// What the pixels of one image may take, whatever it was made of.
-const MAX_DECODED_BYTES: u64 = 256 * 1_024 * 1_024;
+/// What the pixels of one image may take, whatever it was made of, unless an app says otherwise.
+pub const MAX_DECODED_BYTES: u64 = 256 * 1_024 * 1_024;
 
 /// An image hob makes no pixels of. `width` and `height` are 0 if its file alone is too large.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,46 +44,53 @@ pub fn pixel_bytes(width: u32, height: u32) -> u64 {
     u64::from(width) * u64::from(height) * 4
 }
 
-/// Whether an image that takes `bytes` may be made. To be asked before memory is taken.
-pub fn check(width: u32, height: u32, bytes: u64) -> Result<(), TooLarge> {
-    if width.max(height) > MAX_SIDE || bytes > MAX_DECODED_BYTES {
+/// Whether an image that takes `bytes` of the `limit` may be made. To be asked before memory is taken.
+pub fn check(width: u32, height: u32, bytes: u64, limit: u64) -> Result<(), TooLarge> {
+    if width.max(height) > MAX_SIDE || bytes > limit {
         return Err(TooLarge {
             width,
             height,
             bytes,
-            limit: MAX_DECODED_BYTES,
+            limit,
         });
     }
     Ok(())
 }
 
-/// A decoder that has read the image's size and not its pixels, which fit the limit.
-fn decoder(bytes: &[u8]) -> Result<impl ImageDecoder + '_, DecodeError> {
-    if bytes.len() > MAX_ENCODED_BYTES {
+/// A decoder that has read the image's size and not its pixels, which fit the limit. The file may be as
+/// large as its pixels may, if that is more than `MAX_ENCODED_BYTES`: a scan often isn't compressed.
+fn decoder(bytes: &[u8], limit: u64) -> Result<impl ImageDecoder + '_, DecodeError> {
+    let max_encoded = if limit > MAX_DECODED_BYTES {
+        limit
+    } else {
+        MAX_ENCODED_BYTES as u64
+    };
+    if bytes.len() as u64 > max_encoded {
         return Err(DecodeError::TooLarge(TooLarge {
             width: 0,
             height: 0,
             bytes: bytes.len() as u64,
-            limit: MAX_ENCODED_BYTES as u64,
+            limit: max_encoded,
         }));
     }
     let mut reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|_error| DecodeError::Invalid)?;
     let mut limits = Limits::default();
-    limits.max_alloc = Some(MAX_DECODED_BYTES);
+    limits.max_alloc = Some(limit);
     reader.limits(limits);
     let decoder = reader.into_decoder()?;
     let (width, height) = decoder.dimensions();
-    check(width, height, decoder.total_bytes())?;
+    check(width, height, decoder.total_bytes(), limit)?;
     Ok(decoder)
 }
 
 /// Decodes an image to RGBA8 pixels.
 pub fn decode(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), DecodeError> {
-    let decoder = decoder(bytes)?;
+    let limit = MAX_DECODED_BYTES;
+    let decoder = decoder(bytes, limit)?;
     let (width, height) = decoder.dimensions();
-    check(width, height, pixel_bytes(width, height))?;
+    check(width, height, pixel_bytes(width, height), limit)?;
     let image = DynamicImage::from_decoder(decoder)?.into_rgba8();
     Ok((width, height, image.into_raw()))
 }
@@ -95,19 +102,20 @@ pub fn decode_thumbnail(
     bytes: &[u8],
     max_width: u32,
     max_height: u32,
+    limit: u64,
     bytes_of: impl FnOnce(u32, u32) -> u64,
 ) -> Result<(u32, u32, Vec<u8>), DecodeError> {
-    let mut decoder = decoder(bytes)?;
+    let mut decoder = decoder(bytes, limit)?;
     let orientation = decoder.orientation()?;
     let (max_width, max_height) = (max_width.max(1), max_height.max(1));
     let (width, height) = fitted(
         upright(decoder.dimensions(), orientation),
         (max_width, max_height),
     );
-    check(width, height, bytes_of(width, height))?;
+    check(width, height, bytes_of(width, height), limit)?;
     if decoder.color_type().has_alpha() {
         let (width, height) = decoder.dimensions();
-        check(width, height, pixel_bytes(width, height))?;
+        check(width, height, pixel_bytes(width, height), limit)?;
     }
 
     let mut image = DynamicImage::from_decoder(decoder)?;
@@ -199,7 +207,7 @@ mod tests {
             .expect("test image should encode");
 
         let (width, height, data) =
-            decode_thumbnail(encoded.get_ref(), 100, 100, pixel_bytes).unwrap();
+            decode_thumbnail(encoded.get_ref(), 100, 100, MAX_DECODED_BYTES, pixel_bytes).unwrap();
         assert_eq!((width, height), (100, 50));
         assert_eq!(data.len(), 100 * 50 * 4);
     }
@@ -230,14 +238,46 @@ mod tests {
             limit: MAX_DECODED_BYTES,
         };
         assert_eq!(too_large(decode(&file)), expected);
-        let whole = decode_thumbnail(&file, MAX_SIDE, MAX_SIDE, pixel_bytes);
+        let whole = decode_thumbnail(&file, MAX_SIDE, MAX_SIDE, MAX_DECODED_BYTES, pixel_bytes);
         assert_eq!(too_large(whole), expected);
 
         // Shrunk it would do. It fails only for the pixels that are missing.
-        let shrunk = decode_thumbnail(&file, 100, 100, pixel_bytes);
+        let shrunk = decode_thumbnail(&file, 100, 100, MAX_DECODED_BYTES, pixel_bytes);
         assert!(matches!(shrunk, Err(DecodeError::Invalid)));
         // What the caller makes of it counts.
-        let shrunk = decode_thumbnail(&file, 100, 100, |_width, _height| u64::MAX);
+        let shrunk = decode_thumbnail(&file, 100, 100, MAX_DECODED_BYTES, |_width, _height| {
+            u64::MAX
+        });
         assert_eq!(too_large(shrunk).width, 100);
+    }
+
+    #[test]
+    fn a_higher_limit_lets_a_larger_image_and_its_file_through() {
+        let refused = |result| match result {
+            Err(DecodeError::TooLarge(too_large)) => Some(too_large.limit),
+            // Its pixels aren't there.
+            Err(DecodeError::Invalid) => None,
+            Ok(_) => panic!("no pixels"),
+        };
+        let whole = |file: &[u8], limit| {
+            refused(decode_thumbnail(
+                file,
+                MAX_SIDE,
+                MAX_SIDE,
+                limit,
+                pixel_bytes,
+            ))
+        };
+        let file = header_only(9_000, 9_000);
+        assert_eq!(whole(&file, 324_000_000), None);
+        assert_eq!(whole(&file, 323_999_999), Some(323_999_999));
+        // A file of 100 MiB and a byte, at most as large as what comes out.
+        let mut long = header_only(10, 10);
+        long.resize(MAX_ENCODED_BYTES + 1, 0);
+        assert_eq!(
+            whole(&long, MAX_DECODED_BYTES),
+            Some(MAX_ENCODED_BYTES as u64)
+        );
+        assert!(decode_thumbnail(&long, 10, 10, MAX_DECODED_BYTES + 1, pixel_bytes).is_ok());
     }
 }

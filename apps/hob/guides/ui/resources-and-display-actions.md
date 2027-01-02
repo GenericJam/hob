@@ -273,6 +273,15 @@ Decode in a task, as above, because the calling process waits: 400 ms for a phot
 Use `:fit` for the largest size it is shown at, times two for sharp screens. A picture takes about 5
 bytes a pixel, 130 MB for that photo, and one of more than 256 MiB is `{:error, :too_large}`.
 
+An app that shows large files it knows, such as scans, says how much one may take. A page of A3 at 600
+dpi needs 355 MiB, and up to three times that while it is made:
+
+```elixir
+Hob.Picture.decode(scan, max_bytes: 400 * 1024 * 1024)
+```
+
+Don't for files of others: a small one can claim to be huge.
+
 `Hob.Native.GPUI.pictures/0` says how many there are and how many bytes they take.
 
 A picture can't leave the VM. From another node, or read back from a file, it is drawn as a grey box

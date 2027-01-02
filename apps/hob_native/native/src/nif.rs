@@ -284,13 +284,18 @@ pub(crate) fn decode_image_thumbnail_impl<'a>(
     max_width: u32,
     max_height: u32,
 ) -> NifResult<Term<'a>> {
-    use hob_core::image_decode::{decode_thumbnail, pixel_bytes};
+    use hob_core::image_decode::{decode_thumbnail, pixel_bytes, MAX_DECODED_BYTES};
 
-    let (width, height, data) =
-        match decode_thumbnail(bytes.as_slice(), max_width, max_height, pixel_bytes) {
-            Ok(decoded) => decoded,
-            Err(error) => return Ok(image_error(env, error)),
-        };
+    let (width, height, data) = match decode_thumbnail(
+        bytes.as_slice(),
+        max_width,
+        max_height,
+        MAX_DECODED_BYTES,
+        pixel_bytes,
+    ) {
+        Ok(decoded) => decoded,
+        Err(error) => return Ok(image_error(env, error)),
+    };
     let mut binary = rustler::OwnedBinary::new(data.len())
         .ok_or_else(|| rustler::Error::Term(Box::new("image_allocation_failed")))?;
     binary.as_mut_slice().copy_from_slice(&data);

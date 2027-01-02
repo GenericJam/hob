@@ -25,6 +25,7 @@ fn picture_new<'a>(
     _width: u32,
     _height: u32,
     _stride: u32,
+    _max_bytes: u64,
 ) -> NifResult<Term<'a>> {
     real_gpui_disabled()
 }
@@ -34,6 +35,7 @@ fn picture_decode<'a>(
     _bytes: Binary<'a>,
     _max_width: u32,
     _max_height: u32,
+    _max_bytes: u64,
 ) -> NifResult<Term<'a>> {
     real_gpui_disabled()
 }

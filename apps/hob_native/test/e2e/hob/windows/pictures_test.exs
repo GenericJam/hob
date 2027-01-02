@@ -95,6 +95,35 @@ defmodule Hob.Windows.PicturesE2ETest do
     end
   end
 
+  test "a picture takes no more than it may, with its smaller sizes" do
+    # 200 by 200, and 100 by 100 beside it.
+    needed = 4 * (200 * 200 + 100 * 100)
+    raster = Raster.new(200, 200, :binary.copy(<<1, 2, 3, 255>>, 200 * 200))
+    png = Inspector.PNG.encode(raster.data, 200, 200)
+
+    for make <- [&Picture.new(raster, &1), &Picture.decode(png, &1)] do
+      assert {:ok, %Picture{width: 200, height: 200}} = make.(max_bytes: needed)
+      assert {:error, :too_large} = make.(max_bytes: needed - 1)
+      assert {:ok, _picture} = make.([])
+      assert_raise ArgumentError, ~r/max_bytes: must be/, fn -> make.(max_bytes: 0) end
+    end
+
+    # What comes out counts, and the file's own pixels: 3 or 4 bytes each.
+    assert {:ok, _small} = Picture.decode(png, fit: {100, 100}, max_bytes: 4 * 200 * 200)
+    assert {:error, :too_large} = Picture.decode(png, fit: {100, 100}, max_bytes: 4 * 100 * 100)
+  end
+
+  # For a moment it takes a gigabyte. Each limit on the way has to let it through.
+  test "pixels of more than 256 MiB are drawn, if they may be", %{windows: windows} do
+    {side, limit} = {8_200, 400 * 1_024 * 1_024}
+    pixels = :binary.copy(<<255, 0, 0, 255>>, side * side)
+    raster = Raster.new(side, side, pixels, max_bytes: limit)
+    assert {:ok, %Picture{width: ^side} = picture} = Picture.new(raster, max_bytes: limit)
+
+    {:ok, id, _pid} = open(windows, :large, Album, %{page: picture})
+    assert eventually(fn -> pixel(id, {50.0, 50.0}) == @red end)
+  end
+
   test "a picture lives as long as somebody holds or shows it", %{windows: windows} do
     # Not in the arguments: those are kept for a restart.
     {:ok, id, pid} = open(windows, :memory, Album, %{page: nil})
