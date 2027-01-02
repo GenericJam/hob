@@ -2687,15 +2687,17 @@ impl Interactivity {
         }
 
         if let Some(scroll_offset) = self.scroll_offset.as_ref() {
+            let border = window.border_of(style);
             let mut scroll_to_bottom = false;
             if let Some(scroll_handle) = self.tracked_scroll_handle.as_ref() {
                 {
                     let mut scroll_handle_state = scroll_handle.0.borrow_mut();
                     scroll_handle_state.overflow = style.overflow;
-                    // Scrolling to an item needs this frame's bounds and overflow.
-                    // What the handle remembers is from the last frame, and is
+                    // HOB PATCH: scrolling to an item needs this frame's bounds, border, and
+                    // overflow. What the handle remembers is from the last frame, and is
                     // empty the first time the element is drawn.
                     scroll_handle_state.bounds = bounds;
+                    scroll_handle_state.border = border;
                     scroll_to_bottom = mem::take(&mut scroll_handle_state.scroll_to_bottom);
                 }
                 scroll_handle.scroll_to_active_item();
@@ -2717,7 +2719,6 @@ impl Interactivity {
             // HOB PATCH: what a scrollbar takes is out of view, as the padding is in the content.
             // And so is what the border takes: the end of the content stayed behind it.
             let bars = Self::scrollbar_space(style, window);
-            let border = window.border_of(style);
             let along = |overflow, bar| match overflow {
                 Overflow::Scroll => bar,
                 _ => px(0.),
@@ -2757,7 +2758,6 @@ impl Interactivity {
 
             if let Some(mut scroll_handle_state) = tracked_scroll_handle {
                 scroll_handle_state.max_offset = scroll_max;
-                scroll_handle_state.border = border; // HOB PATCH
                 scroll_handle_state.bounds = bounds;
             }
 
