@@ -456,8 +456,8 @@ What differs:
   anything forward. A newly opened window becomes active the same way, as a shown one
   would.
 - A system file dialog is never shown: queue the answer with `file_chooser` first;
-  one that finds nothing queued reads as cancelled. Window prompts render inside the
-  window.
+  one that finds nothing queued reads as cancelled, and a `Hob.Window` hears
+  `{:open_files, tag, {:error, reason}}`. Window prompts render inside the window.
 - The app's own minimize, zoom, fullscreen and attention requests do nothing; the
   inspector's `minimize`, `maximize` and `fullscreen` simulate those states (see
   "Window states"). The cursor and the system bell are left alone. The clipboard is the
@@ -1172,9 +1172,10 @@ What differs:
 - **`settle` waits for one window**, the one it is given.
 - **`close` asks the window**, which can refuse in `handle_close/1`.
 - **`runtime` in `eval`** is the app's `Hob.Windows`: `Hob.Windows.whereis(runtime, :settings)`.
-- **An action may close its window.** Its verdict is then `the window closed`. If the app ends with its last
-  window, the answer is `"ended": true` with the verdict `the app ended`, and the next command finds no app.
-  An app that crashed is an error.
+- **An action may close its window.** Its effect then has `"closed": true` and the verdict `the window
+  closed`. An app that ends with its last window may be gone before it can answer: then it is
+  `"ended": true` and `the app ended`. Either way the next command finds no app. A window that crashed and
+  isn't opened again, or an app that crashed, is an error.
 - **File dialogs** take the answers of `file_chooser` too, whichever window asks next. The window hears
   `{:open_files, tag, {:ok, paths}}`, as from a person. Several paths for a dialog that gives one are an
   `{:error, reason}`.

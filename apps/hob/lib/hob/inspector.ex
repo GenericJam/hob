@@ -87,6 +87,8 @@ defmodule Hob.Inspector do
   alias Hob.Runtime
 
   @settle_ms 60
+  # A window is off the list a moment before its process has ended.
+  @window_end_ms 1_000
   @same_frame_ms 1_000
   @timeout 5_000
 
@@ -1074,13 +1076,15 @@ defmodule Hob.Inspector do
   end
 
   defp drag_result(runtime, window_id, result, start_hit, finish) do
-    end_hit = hit(model(runtime, window_id), finish)
+    unless_closed(result, fn result ->
+      end_hit = hit(model(runtime, window_id), finish)
 
-    Map.merge(result, %{
-      outcome: drag_outcome(result.events, start_hit, end_hit),
-      start_hit: start_hit,
-      end_hit: end_hit
-    })
+      Map.merge(result, %{
+        outcome: drag_outcome(result.events, start_hit, end_hit),
+        start_hit: start_hit,
+        end_hit: end_hit
+      })
+    end)
   end
 
   defp drag_outcome(events, start_hit, end_hit) do
@@ -1314,12 +1318,14 @@ defmodule Hob.Inspector do
         send.(window_id, point)
       end)
 
-    if areas == [] or {dx, dy} == {0, 0} do
-      result
-    else
-      now = Map.new(model(runtime, window_id).elements, &{&1.index, &1})
-      Map.put(result, :scrolled, scrolled!(areas, now, {dx, dy}))
-    end
+    unless_closed(result, fn result ->
+      if areas == [] or {dx, dy} == {0, 0} do
+        result
+      else
+        now = Map.new(model(runtime, window_id).elements, &{&1.index, &1})
+        Map.put(result, :scrolled, scrolled!(areas, now, {dx, dy}))
+      end
+    end)
   end
 
   @doc """
@@ -1566,12 +1572,14 @@ defmodule Hob.Inspector do
 
   # The view of the pan/zoom viewport under `point` after an action on it.
   defp with_view(result, runtime, window_id, point) do
-    model = model(runtime, window_id)
+    unless_closed(result, fn result ->
+      model = model(runtime, window_id)
 
-    case model |> Model.stack(point) |> Enum.find(& &1[:pan_zoom]) do
-      nil -> result
-      viewport -> Map.put(result, :pan_zoom, viewport.pan_zoom)
-    end
+      case model |> Model.stack(point) |> Enum.find(& &1[:pan_zoom]) do
+        nil -> result
+        viewport -> Map.put(result, :pan_zoom, viewport.pan_zoom)
+      end
+    end)
   end
 
   @doc """
@@ -1668,9 +1676,11 @@ defmodule Hob.Inspector do
         secret_field: secret_field
       )
 
-    if keystroke |> String.split("-") |> List.last() == "tab",
-      do: Map.put(result, :focused, focused_name(model(runtime, window_id))),
-      else: result
+    unless_closed(result, fn result ->
+      if keystroke |> String.split("-") |> List.last() == "tab",
+        do: Map.put(result, :focused, focused_name(model(runtime, window_id))),
+        else: result
+    end)
   end
 
   defp focused_name(model) do
@@ -1873,17 +1883,19 @@ defmodule Hob.Inspector do
         secret_field: :filled
       )
 
-    case {element[:masked] == true, element.value} do
-      {true, _value} ->
-        result
+    unless_closed(result, fn result ->
+      case {element[:masked] == true, element.value} do
+        {true, _value} ->
+          result
 
-      {false, nil} ->
-        result
+        {false, nil} ->
+          result
 
-      {false, _reports_its_value} ->
-        value = await_value!(runtime, window_id, element, text, "fill", opts)
-        if masked? or result[:masked] == true, do: result, else: Map.put(result, :value, value)
-    end
+        {false, _reports_its_value} ->
+          value = await_value!(runtime, window_id, element, text, "fill", opts)
+          if masked? or result[:masked] == true, do: result, else: Map.put(result, :value, value)
+      end
+    end)
   end
 
   @doc "Empties the input `target`; as `fill(runtime, target, \"\")`."
@@ -1965,11 +1977,13 @@ defmodule Hob.Inspector do
         secret_field: :composed
       )
 
-    case {masked? or result[:masked] == true,
-          element.value && same(model(runtime, window_id), element)} do
-      {false, %{value: value}} -> Map.put(result, :value, value)
-      _no_value -> result
-    end
+    unless_closed(result, fn result ->
+      case {masked? or result[:masked] == true,
+            element.value && same(model(runtime, window_id), element)} do
+        {false, %{value: value}} -> Map.put(result, :value, value)
+        _no_value -> result
+      end
+    end)
   end
 
   # The input method's edits `compose/4` makes, as injected inputs.
@@ -2152,15 +2166,19 @@ defmodule Hob.Inspector do
             click_at(runtime, window_id, point)
           end)
 
-        case poll(runtime, window_id, opts, &observe_same(&1, element, :checked), &(&1 == wanted)) do
-          {:ok, _checked} ->
-            Map.put(result, :checked, wanted)
+        unless_closed(result, fn result ->
+          shown? = &observe_same(&1, element, :checked)
 
-          {:timeout, observed} ->
-            raise ArgumentError,
-                  "clicking #{Model.describe(element)} didn't make it #{word} " <>
-                    "(it reads #{inspect(observed)}; handled #{result.effect.handled} events)"
-        end
+          case poll(runtime, window_id, opts, shown?, &(&1 == wanted)) do
+            {:ok, _checked} ->
+              Map.put(result, :checked, wanted)
+
+            {:timeout, observed} ->
+              raise ArgumentError,
+                    "clicking #{Model.describe(element)} didn't make it #{word} " <>
+                      "(it reads #{inspect(observed)}; handled #{result.effect.handled} events)"
+          end
+        end)
     end
   end
 
@@ -2237,7 +2255,7 @@ defmodule Hob.Inspector do
             _ = Runtime.drain_events(runtime)
           end)
 
-        chosen_result(runtime, window_id, element, chosen, result, opts)
+        unless_closed(result, &chosen_result(runtime, window_id, element, chosen, &1, opts))
     end
   end
 
@@ -2262,21 +2280,23 @@ defmodule Hob.Inspector do
         click_at(runtime, window_id, opt_point)
       end)
 
-    case poll(
-           runtime,
-           window_id,
-           opts,
-           &observe_same(&1, element, :value),
-           &(&1 == chosen.value)
-         ) do
-      {:ok, value} ->
-        Map.put(result, :value, value)
+    unless_closed(result, fn result ->
+      case poll(
+             runtime,
+             window_id,
+             opts,
+             &observe_same(&1, element, :value),
+             &(&1 == chosen.value)
+           ) do
+        {:ok, value} ->
+          Map.put(result, :value, value)
 
-      {:timeout, observed} ->
-        raise ArgumentError,
-              "select_option #{Model.describe(element)}: clicking #{inspect(chosen.label)} " <>
-                "didn't select it; #{describe_selected(options, observed)} is selected instead"
-    end
+        {:timeout, observed} ->
+          raise ArgumentError,
+                "select_option #{Model.describe(element)}: clicking #{inspect(chosen.label)} " <>
+                  "didn't select it; #{describe_selected(options, observed)} is selected instead"
+      end
+    end)
   end
 
   defp describe_selected(_options, nil), do: "nothing"
@@ -2411,8 +2431,10 @@ defmodule Hob.Inspector do
         input!(runtime, window_id, :resize, {width, height})
       end)
 
-    {_x, _y, w, h} = model(runtime, window_id).viewport
-    Map.put(result, :size, [w, h])
+    unless_closed(result, fn result ->
+      {_x, _y, w, h} = model(runtime, window_id).viewport
+      Map.put(result, :size, [w, h])
+    end)
   end
 
   @doc "Brings the window and the application to the front with keyboard focus."
@@ -2434,6 +2456,7 @@ defmodule Hob.Inspector do
   def close(runtime, opts \\ []) do
     window_id = window_id(runtime, opts)
     collector = start_collector(runtime)
+    watch = watch_window(runtime, window_id)
 
     try do
       case Runtime.inject_event(runtime, %{type: :window_close_request, window_id: window_id}) do
@@ -2442,18 +2465,19 @@ defmodule Hob.Inspector do
       end
 
       deadline = System.monotonic_time(:millisecond) + Keyword.get(opts, :timeout, 2_000)
-      closed = await_closed(runtime, window_id, deadline)
+      closed = await_closed(runtime, window_id, watch, deadline)
       %{window: window_id, closed: closed, events: stop_collector(collector)}
     after
       stop_collector(collector)
+      unwatch(watch)
     end
   end
 
-  defp await_closed(runtime, window_id, deadline) do
+  defp await_closed(runtime, window_id, watch, deadline) do
     cond do
-      not Enum.any?(snapshot!(runtime).windows, &(&1.id == window_id)) -> true
+      not still_open?(runtime, window_id, watch) -> true
       System.monotonic_time(:millisecond) >= deadline -> false
-      true -> Process.sleep(50) && await_closed(runtime, window_id, deadline)
+      true -> Process.sleep(50) && await_closed(runtime, window_id, watch, deadline)
     end
   end
 
@@ -4578,10 +4602,12 @@ defmodule Hob.Inspector do
     masked? = Keyword.get(opts, :masked, false)
     secret_field = Keyword.get(opts, :secret_field)
 
+    watch = watch_window(runtime, window_id)
+
     try do
       before = effect_probe(runtime, window_id, clipboard?)
       returned = fun.()
-      open? = settled_open?(runtime, window_id)
+      open? = still_open?(runtime, window_id, watch, @settle_ms)
       raw_events = stop_collector(collector)
       masked_event? = Enum.any?(raw_events, &(&1[:masked] == true))
       redact_action? = masked? or (secret_field != nil and masked_event?)
@@ -4613,18 +4639,62 @@ defmodule Hob.Inspector do
       })
     after
       stop_collector(collector)
+      unwatch(watch)
     end
   end
 
-  # The action may have closed the window, and the app may end with its last one.
-  defp settled_open?(runtime, window_id) do
-    settle_frame(runtime, window_id, @settle_ms)
-    Enum.any?(snapshot!(runtime).windows, &(&1.id == window_id))
+  # An action may close its window, and the app may end with its last one. That either is gone doesn't
+  # say so: they are after a crash too. Only the window's process knows, and it ends with `:normal`.
+  defp watch_window(runtime, window_id) do
+    window =
+      with %{name: name} <- window(runtime, window: window_id),
+           pid when is_pid(pid) <- Hob.Windows.whereis(runtime, name),
+           do: Process.monitor(pid),
+           else: (_none -> nil)
+
+    %{app: Process.monitor(GenServer.whereis(runtime)), window: window}
+  end
+
+  defp unwatch(watch),
+    do: for({_what, ref} <- watch, ref != nil, do: Process.demonitor(ref, [:flush]))
+
+  defp still_open?(runtime, window_id, watch, settle_ms \\ nil) do
+    if settle_ms, do: settle_frame(runtime, window_id, settle_ms)
+    ended = ended_with(watch.window, 0)
+
+    cond do
+      ended == :normal -> false
+      # Also one that crashed and was opened again.
+      Enum.any?(snapshot!(runtime).windows, &(&1.id == window_id)) -> true
+      closed_in_order?(ended || ended_with(watch.window, @window_end_ms)) -> false
+      true -> raise ArgumentError, "the window crashed and isn't opened again; the log says why"
+    end
   catch
     :exit, reason ->
-      pid = GenServer.whereis(runtime)
-      if is_pid(pid) and Process.alive?(pid), do: exit(reason), else: false
+      app = ended_with(watch.app, 100)
+
+      if app == :normal or
+           (app != nil and ended_with(watch.window, @window_end_ms) == :normal),
+         do: false,
+         else: exit(reason)
   end
+
+  # One of a `Hob.Runtime` has no process, and one that is still ending has no reason yet.
+  defp closed_in_order?(reason), do: reason in [nil, :normal]
+
+  defp ended_with(nil, _timeout), do: nil
+
+  defp ended_with(ref, timeout) do
+    receive do
+      {:DOWN, ^ref, :process, _pid, reason} -> reason
+    after
+      timeout -> nil
+    end
+  end
+
+  # What an action's result is checked against is gone with the window.
+  defp unless_closed(%{effect: %{closed: true}} = result, _check), do: result
+  defp unless_closed(result, check), do: check.(result)
 
   defp redact_secret_field(result, nil), do: result
 
@@ -4759,6 +4829,7 @@ defmodule Hob.Inspector do
       assigns_changed: [],
       redrawn: false,
       stub_calls: redact_stub_calls(calls, masked?),
+      closed: true,
       verdict: "the window closed"
     }
   end

@@ -77,6 +77,26 @@ defmodule Hob.Inspector.Server do
     :ok
   end
 
+  @doc """
+  Notes in the endpoint file of `runtime`, if it has one, that its app is ending with `exit_status`, or,
+  with `nil`, that it goes on. `Hob.Inspector.Client` reads there whether an app that is gone meant to
+  end: `System.halt/1` leaves nobody to ask.
+  """
+  @spec ending(pid(), non_neg_integer() | nil) :: :ok
+  def ending(runtime, exit_status) do
+    with file when is_binary(file) <- :persistent_term.get({__MODULE__, runtime}, nil),
+         {:ok, body} <- File.read(file),
+         {:ok, %{} = endpoint} <- JSON.decode(body) do
+      # Written beside it and moved, so nobody reads half a file.
+      half = file <> ".new"
+      File.write!(half, JSON.encode!(Map.put(endpoint, "ending", exit_status)))
+      File.chmod(half, 0o600)
+      File.rename!(half, file)
+    end
+
+    :ok
+  end
+
   @doc "Whether `HOB_INSPECT=1` or `config :hob, inspect: true` turns inspection on."
   @spec enabled?() :: boolean()
   def enabled?,
@@ -108,6 +128,7 @@ defmodule Hob.Inspector.Server do
     token = :crypto.strong_rand_bytes(24) |> Base.url_encode64(padding: false)
     app = Keyword.fetch!(opts, :app)
     file = write_endpoint(port, token, app)
+    :persistent_term.put({__MODULE__, runtime}, file)
     server = self()
     acceptor = spawn_link(fn -> accept(socket, runtime, token, server) end)
     Hob.Inspector.Log.install()
@@ -232,17 +253,39 @@ defmodule Hob.Inspector.Server do
       when recording in [{recorder, ref}, {:stopping, recorder, ref}],
       do: {:noreply, %{state | recording: nil}}
 
-  def handle_info({:DOWN, ref, :process, _runtime, _reason}, %{runtime_ref: ref} = state),
-    do: {:stop, :normal, state}
+  # The file stays after a crash, which is how `Hob.Inspector.Client` knows of one. It removes the
+  # file when it has read it.
+  def handle_info({:DOWN, ref, :process, _runtime, reason}, %{runtime_ref: ref} = state),
+    do: {:stop, :normal, if(in_order?(reason, state), do: state, else: %{state | file: nil})}
 
   def handle_info({:DOWN, _ref, :process, _other, _reason}, state), do: {:noreply, state}
   def handle_info({:EXIT, _pid, _reason}, state), do: {:stop, :normal, state}
 
   @impl GenServer
   def terminate(_reason, state) do
-    File.rm(state.file)
+    if state.file, do: File.rm(state.file)
+    :persistent_term.erase({__MODULE__, state.runtime})
     :gen_tcp.close(state.socket)
     :ok
+  end
+
+  # A supervisor that gives up shuts the runtime down with the reason `System.stop/1` has, but only
+  # `System.stop/1` has the VM stopping by then.
+  defp in_order?(:normal, _state), do: true
+
+  defp in_order?(reason, state) do
+    shutdown? = reason == :shutdown or match?({:shutdown, _}, reason)
+
+    case File.read(state.file) do
+      {:ok, body} ->
+        ending = body |> JSON.decode!() |> Map.get("ending")
+
+        shutdown? and
+          (ending == 0 or (ending == nil and match?({:stopping, _}, :init.get_status())))
+
+      {:error, _gone} ->
+        shutdown?
+    end
   end
 
   # `HOB_INSPECT_FILE` names the file instead (a test harness that started the app reads
@@ -294,9 +337,14 @@ defmodule Hob.Inspector.Server do
   defp serve(client, runtime, token, server) do
     case recv_line(client, [], 0) do
       {:ok, line} ->
-        reply = line |> handle_line(runtime, token, server) |> encode!()
-        :gen_tcp.send(client, [reply, "\n"])
-        serve(client, runtime, token, server)
+        case handle_line(line, runtime, token, server) do
+          :app_gone ->
+            :gen_tcp.close(client)
+
+          reply ->
+            :gen_tcp.send(client, [encode!(reply), "\n"])
+            serve(client, runtime, token, server)
+        end
 
       {:error, :too_long} ->
         error = "the request is longer than #{div(@max_request_bytes, 1_000_000)} MB"
@@ -343,8 +391,12 @@ defmodule Hob.Inspector.Server do
       _wrong_token -> %{ok: false, error: "wrong token"}
     end
   catch
-    # Any failure is the client's answer, whatever raised it.
-    kind, reason -> %{ok: false, error: error_message(kind, reason, __STACKTRACE__)}
+    # Any failure is the client's answer, whatever raised it. Only how the app ended isn't known here:
+    # the client sees it in the endpoint file.
+    kind, reason ->
+      if kind == :exit and not Process.alive?(runtime),
+        do: :app_gone,
+        else: %{ok: false, error: error_message(kind, reason, __STACKTRACE__)}
   end
 
   # Starting and stopping a trace is the endpoint's own state; every other command is

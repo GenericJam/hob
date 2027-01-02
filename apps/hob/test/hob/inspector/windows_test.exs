@@ -51,10 +51,26 @@ defmodule Hob.Inspector.WindowsTest do
     def menus(_assigns), do: [{"File", [item("Shut", :shut, [])]}]
 
     @impl Hob.Window
+    def handle_info({:ask_twice, tag}, socket),
+      do: {:noreply, socket |> Socket.open_files(tag) |> Socket.open_files(tag)}
+
     def handle_info({:ask, kind, tag, opts}, socket),
       do: {:noreply, apply(Socket, kind, [socket, tag, opts])}
 
-    def handle_info({:click, :shut, _info}, socket), do: {:noreply, Socket.close_window(socket)}
+    def handle_info({:click, :shut, _info}, socket) do
+      case Application.get_env(:hob, __MODULE__) do
+        nil ->
+          {:noreply, Socket.close_window(socket)}
+
+        :crash ->
+          Process.exit(self(), :kill)
+          {:noreply, socket}
+
+        {:kill, pid} ->
+          Process.exit(pid, :kill)
+          {:noreply, socket}
+      end
+    end
 
     def handle_info({kind, tag, answer}, socket),
       do: {:noreply, Socket.update(socket, :answers, &(&1 ++ [{kind, tag, answer}]))}
@@ -69,7 +85,8 @@ defmodule Hob.Inspector.WindowsTest do
       defdelegate unquote(name)(unquote_splicing(arguments)), to: Hob.Test.Native
     end
 
-    def tool(_id, :inject_event, [%{type: :command}]) do
+    def tool(_id, :inject_event, [%{type: type}])
+        when type in [:command, :window_close_request] do
       send(Hob.Inspector.WindowsTest.Files, {:click, :shut, %{modifiers: []}})
       {:ok, 1}
     end
@@ -324,6 +341,17 @@ defmodule Hob.Inspector.WindowsTest do
       assert_raise ArgumentError, ~r/at least one path/, fn -> Inspector.file_chooser(app, []) end
     end
 
+    test "a dialog asked for twice at once takes one answer", %{app: app, files: files} do
+      Inspector.file_chooser(app, ["/tmp/a.txt"])
+      Inspector.file_chooser(app, ["/tmp/b.txt"])
+
+      assert capture_log(fn -> send_view(files, {:ask_twice, :one}) end) =~
+               "no second one is shown"
+
+      assert assigns(files).answers == [{:open_files, :one, {:ok, [@a]}}]
+      assert Inspector.file_chooser(app).queued == [[@b]]
+    end
+
     test "clear drops them, and another app has its own", %{app: app, files: files} do
       other = open_window!(Files, %{})
       Inspector.file_chooser(app, ["/tmp/a.txt"])
@@ -364,6 +392,107 @@ defmodule Hob.Inspector.WindowsTest do
                Inspector.menu(windows, ["File", "Shut"])
 
       assert_receive {:DOWN, ^monitor, :process, ^window, :normal}
+    end
+
+    test "but a crash isn't called that" do
+      on_exit(fn -> Application.delete_env(:hob, Files) end)
+      {:ok, windows} = GenServer.start(Windows, native: MenuNative, max_restarts: 0)
+      {:ok, _id, _pid} = Windows.open(windows, :main, Login, %{}, [])
+      {:ok, id, _pid} = Windows.open(windows, :files, Files, %{registered: true}, [])
+
+      capture_log(fn ->
+        Application.put_env(:hob, Files, :crash)
+
+        assert_raise ArgumentError, ~r/the window crashed/, fn ->
+          Inspector.menu(windows, ["File", "Shut"], window: id)
+        end
+
+        {:ok, id, _pid} = Windows.open(windows, :again, Files, %{registered: true}, [])
+        Application.put_env(:hob, Files, {:kill, windows})
+
+        assert {_reason, _call} =
+                 catch_exit(Inspector.menu(windows, ["File", "Shut"], window: id))
+      end)
+    end
+
+    test "and so does `close`, also if the app ends with it" do
+      {:ok, windows} = GenServer.start(Windows, native: MenuNative)
+      {:ok, _id, _pid} = Windows.open(windows, :main, Files, %{registered: true}, [])
+      window = Windows.whereis(windows, :main)
+
+      spawn(fn ->
+        monitor = Process.monitor(window)
+        receive do: ({:DOWN, ^monitor, :process, _pid, _reason} -> GenServer.stop(windows))
+      end)
+
+      assert %{closed: true} = Inspector.close(windows)
+    end
+  end
+
+  describe "the endpoint of an app that is gone" do
+    setup do
+      file = Path.join(System.tmp_dir!(), "ending-#{System.unique_integer([:positive])}.json")
+      System.put_env("HOB_INSPECT_FILE", file)
+
+      on_exit(fn ->
+        System.delete_env("HOB_INSPECT_FILE")
+        File.rm(file)
+      end)
+
+      %{endpoint_file: file}
+    end
+
+    test "is left by a crash, and by nothing else", %{endpoint_file: file} do
+      for {reason, left?} <- [normal: false, kill: true, shutdown: true] do
+        capture_log(fn ->
+          server = endpoint(self_ending(reason), file)
+          assert_receive {:DOWN, ^server, :process, _pid, :normal}, 2_000
+          assert {reason, File.exists?(file)} == {reason, left?}
+        end)
+      end
+    end
+
+    test "says how the app means to end", %{endpoint_file: file} do
+      for {status, left?} <- [{0, false}, {1, true}] do
+        runtime = self_ending(:shutdown, fn -> Hob.Inspector.Server.ending(self(), status) end)
+        server = endpoint(runtime, file)
+        assert_receive {:DOWN, ^server, :process, _pid, :normal}, 2_000
+        assert File.exists?(file) == left?
+        if left?, do: assert(JSON.decode!(File.read!(file))["ending"] == status)
+      end
+    end
+
+    test "has it while `:on_quit` runs, which may end the VM, and not after", %{
+      endpoint_file: file
+    } do
+      test = self()
+      ending = fn -> JSON.decode!(File.read!(file))["ending"] end
+
+      windows =
+        start_supervised!({Windows, native: MenuNative, on_quit: fn -> send(test, ending.()) end})
+
+      capture_log(fn -> endpoint(windows, file) end)
+      Windows.open(windows, :main, Login, %{}, [])
+      assert :ok = Windows.quit(windows)
+      assert_receive 0, 2_000
+      Process.sleep(100)
+      assert ending.() == nil
+    end
+
+    # A process that ends with `reason` once it is told to, and its endpoint is there.
+    defp self_ending(reason, before \\ fn -> :ok end) do
+      spawn(fn ->
+        receive do: (:end -> before.())
+        if reason == :kill, do: Process.exit(self(), :kill), else: exit(reason)
+      end)
+    end
+
+    defp endpoint(runtime, file) do
+      {:ok, server} = GenServer.start(Hob.Inspector.Server, runtime: runtime, app: __MODULE__)
+      assert File.exists?(file)
+      monitor = Process.monitor(server)
+      send(runtime, :end)
+      monitor
     end
   end
 

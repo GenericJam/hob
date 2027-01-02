@@ -267,7 +267,9 @@
 ### Fixed
 
 - An action of `mix hob.inspect` that closes its window, or the app with its last one, says so. It failed with
-  `no answer from the app: :closed`. (#83)
+  `no answer from the app: :closed`. A crash is still an error, and now says that it was one. (#83)
+- `mix hob.inspect reload` names the modules it loaded. It said `"reloaded": []` although the change was there,
+  unless somebody had run `mix compile` before. (#83)
 - `focus/2` and the inspector find a checkbox by its id. `tab_order` called it unidentified. (#83)
 - A window that crashed and came back hears the answer to a dialog for files it opens at once. The answer was
   lost if it came before the window was drawn again. (#197)

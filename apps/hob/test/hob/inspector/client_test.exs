@@ -104,6 +104,18 @@ defmodule Hob.Inspector.ClientTest do
       assert {:error, _message} = endpoint |> Map.delete("file") |> Client.request("click", %{})
     end
 
+    test "ended in order if its file says that it is ending", %{app: app} do
+      for {status, expected} <- [{0, :ok}, {1, :error}] do
+        endpoint =
+          ending_endpoint(app, fn file, _listener ->
+            noted = file |> File.read!() |> JSON.decode!() |> Map.put("ending", status)
+            File.write!(file, JSON.encode!(noted))
+          end)
+
+        assert {^expected, _result} = Client.request(endpoint, "click", %{})
+      end
+    end
+
     test "is taken for running while its port is open", %{app: app} do
       test = self()
 

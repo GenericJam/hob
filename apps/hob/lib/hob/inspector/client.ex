@@ -311,10 +311,11 @@ defmodule Hob.Inspector.Client do
     end
   end
 
-  # An app that ends takes its endpoint file with it, before it closes its port.
+  # An app that ends in order takes its endpoint file with it before it closes its port, or has noted
+  # in it that it ends (`Hob.Inspector.Server.ending/2`).
   defp in_order?(%{"file" => file} = endpoint) do
     case read(file) do
-      {:ok, current} -> current["token"] != endpoint["token"]
+      {:ok, current} -> current["token"] != endpoint["token"] or current["ending"] == 0
       {:error, _gone} -> true
     end
   end

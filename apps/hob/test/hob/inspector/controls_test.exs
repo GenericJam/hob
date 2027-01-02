@@ -532,6 +532,26 @@ defmodule Hob.Inspector.ControlsTest do
                    end
     end
 
+    test "an action that closes its window isn't checked against what was in it" do
+      closes = fn input, window_id, state ->
+        closes? = input.kind in ~w(up key resize scroll)
+
+        {:ok, if(closes?, do: [%{type: :window_close_request, window_id: window_id}], else: []),
+         state}
+      end
+
+      for action <- [
+            &Inspector.select_option(&1, "plan", "Team"),
+            &Inspector.press(&1, "tab"),
+            &Inspector.resize(&1, {300, 200}),
+            &Inspector.drag(&1, "drag-from", "drag-to", steps: 1)
+          ] do
+        {runtime, _display} = start_controls(on_input: closes)
+        assert %{effect: %{closed: true, verdict: "the window closed"}} = action.(runtime)
+        stop_supervised!(Hob.Runtime)
+      end
+    end
+
     test "aria_snapshot and tree list each tab and radio once under its control, with no loose text" do
       {runtime, _display} = start_controls()
 

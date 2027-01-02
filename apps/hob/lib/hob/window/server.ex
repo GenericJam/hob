@@ -976,7 +976,7 @@ defmodule Hob.Window.Server do
   end
 
   defp perform_one({:ask_for_paths, kind, tag, options}, state) do
-    with false <- {kind, tag} in state.dialogs,
+    with false <- dialog_open?(kind, tag, state),
          :none <- agents_answer(kind, state),
          :ok <- state.native.ask_for_paths(state.window_id, kind, tag, options) do
       %{state | dialogs: MapSet.put(state.dialogs, {kind, tag})}
@@ -1018,11 +1018,19 @@ defmodule Hob.Window.Server do
 
   defp perform_one(request, state), do: ask_coordinator(request, state)
 
+  # Or its answer is there, and the window hasn't heard it yet.
+  defp dialog_open?(kind, tag, state) do
+    {kind, tag} in state.dialogs or
+      Enum.any?(state.agents_answers, &match?({^kind, ^tag, _answer}, &1))
+  end
+
   defp agents_answer(kind, state) do
     answer = DialogAnswers.take(state.coordinator)
 
     if answer == :none and Hob.Inspector.Server.enabled?() do
-      Logger.info("[hob] #{kind}: no file_chooser answer is queued; the system's dialog opens")
+      Logger.info(
+        "[hob] #{kind}: the inspector has no file_chooser answer queued for this dialog"
+      )
     end
 
     answer
