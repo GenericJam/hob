@@ -52,7 +52,8 @@ use super::{
 };
 
 use crate::linux::{
-    DEFAULT_CURSOR_ICON_NAME, capslock_from_xkb, cursor_style_to_icon_names, get_xkb_compose_state,
+    DEFAULT_CURSOR_ICON_NAME, capslock_from_xkb, cursor_style_to_icon_names, file_list,
+    get_xkb_compose_state,
     is_within_click_distance, keystroke_from_xkb, keystroke_underlying_dead_key,
     log_cursor_icon_warning, modifiers_from_xkb, new_xkb_context, open_uri_internal,
     platform::{DOUBLE_CLICK_INTERVAL, SCROLL_LINES},
@@ -1100,7 +1101,7 @@ impl X11Client {
             return;
         };
         let this = state.this.clone();
-        let timer = calloop::timer::Timer::from_duration(xdnd::TIME_LIMIT);
+        let timer = calloop::timer::Timer::from_duration(file_list::TIME_LIMIT);
         let time_limit = state
             .loop_handle
             .insert_source(timer, move |_now, (), _state| {
@@ -1178,7 +1179,7 @@ impl X11Client {
     /// The list is there, or won't come: tells our window, and carries out a drop that waited.
     fn xdnd_end_request(&self, list: Result<Vec<u8>, xdnd::Failure>) {
         let paths = list.and_then(|list| {
-            let (paths, others) = xdnd::uri_list_paths(&list, &xdnd::computer_name())?;
+            let (paths, others) = file_list::uri_list_paths(&list, &file_list::computer_name())?;
             if paths.is_empty() {
                 return Err(xdnd::Failure::NoFiles);
             }

@@ -250,6 +250,94 @@ defmodule Hob.Windows.TransfersE2ETest do
     assert_receive {:told, {:paste, {:pasted, 1}, %{text: ^text, paths: []}}}, 30_000
   end
 
+  for {how, text} <- [
+        {"at-once", "beside them"},
+        {"in-pieces", "beside them"},
+        {"slowly", "beside them"},
+        {"picture", "beside them"},
+        {"no-text", nil}
+      ] do
+    @tag x11()
+    test "files copied in another program are pasted: #{how}", %{windows: windows} do
+      live = live(windows, %{}, &paste/1)
+      paths = [<<"/photos/caf", 233, ".jpg">> | for(n <- 2..5_000, do: "/photos/no #{n}.jpg")]
+      Linux.copy_files!(Enum.map(paths, &Linux.file_uri/1), unquote(how))
+      click(live, "paste")
+      assert_receive {:told, {:paste, :pasted, info}}, 30_000
+      assert info == %{text: unquote(text), paths: paths}
+    end
+  end
+
+  # The address of a web page comes as such a list too.
+  @tag x11()
+  test "a list without a file of this computer is pasted as its text", %{windows: windows} do
+    live = live(windows, %{}, &paste/1)
+    Linux.copy_files!(["https://example.org/", "file://another-computer/a"], "at-once")
+    click(live, "paste")
+    assert_receive {:told, {:paste, :pasted, info}}, 30_000
+    assert info == %{text: "beside them", paths: []}
+  end
+
+  @tag x11()
+  test "a field takes the text beside copied files", %{windows: windows} do
+    view = fn assigns ->
+      ~HOB|<UI.input id="field" label="Field" value={@text} on_change={:text} />|
+    end
+
+    handle = fn {:change, :text, text}, _assigns -> %{text: text} end
+    live = live(windows, %{text: ""}, view, handle)
+    Linux.copy_files!(["file:///a"], "at-once")
+    click(live, "field")
+    Linux.key!(live.window, "ctrl+v")
+    assert_receive {:told, {:change, :text, "beside them"}}, 30_000
+  end
+
+  @tag x11()
+  test "without a text a field takes their names, each on a line", %{windows: windows} do
+    view = fn assigns ->
+      ~HOB|<UI.input id="field" label="Field" multiline={true} submit_policy="newline" value={@text} on_change={:text} />|
+    end
+
+    handle = fn {:change, :text, text}, _assigns -> %{text: text} end
+    live = live(windows, %{text: ""}, view, handle)
+    Linux.copy_files!(["file:///a%20b", "file:///c"], "no-text")
+    click(live, "field")
+    Linux.key!(live.window, "ctrl+v")
+    assert_receive {:told, {:change, :text, "/a b\n/c"}}, 30_000
+  end
+
+  for {how, expected} <- [
+        {"announces-1gb", %{refused: :too_large}},
+        {"endless", %{refused: :too_large}},
+        {"trickles", %{text: "beside them", paths: []}},
+        {"other-type", %{text: "beside them", paths: []}},
+        {"silent", %{text: "beside them", paths: []}}
+      ] do
+    @tag x11()
+    test "a clipboard that means harm, and the next copy: #{how}", %{windows: windows} do
+      live = live(windows, %{}, &paste/1)
+      before = resident_mb()
+      Linux.copy_files!(["file:///a"], unquote(how))
+      click(live, "paste")
+      assert_receive {:told, {:paste, :pasted, info}}, 30_000
+      assert info == unquote(Macro.escape(expected))
+      assert resident_mb() - before < 200
+
+      Linux.copy_files!(["file:///next"], "no-text")
+      click(live, "paste")
+      assert_receive {:told, {:paste, :pasted, info}}, 30_000
+      assert info == %{text: nil, paths: ["/next"]}
+    end
+  end
+
+  defp paste(_assigns) do
+    ~HOB"""
+    <div class="p-4 w-full h-full bg-white">
+      <UI.button id="paste" label="Paste" on_paste={:pasted} />
+    </div>
+    """
+  end
+
   @tag x11()
   test "a line of code is copied with the keyboard", %{windows: windows} do
     view = fn assigns ->

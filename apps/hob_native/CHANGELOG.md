@@ -34,6 +34,12 @@
 
 ### Fixed
 
+- On Linux `on_paste` gives the files that were copied in a file manager, as `paths`, as on macOS and Windows. They came
+  as a text at most. Tried on X11; on Wayland it is written the same way and wasn't tried. (#100)
+- A list of files that is dropped over Wayland has the limits that one over X11 has, and a name in it that isn't
+  UTF-8 needn't be escaped. Written without having been tried there. (#100)
+- Copied files without a text beside them are pasted into a field with each name on a line of its own. They had
+  nothing between them. (#100)
 - The inspector gives the place and size of an element with its border, as `getBoundingClientRect` in a browser. A
   box of 100 by 40 with `border-2` was 96 by 36. (#149)
 - VoiceOver says "expanded" and "collapsed" when a section of an accordion is opened or closed with the

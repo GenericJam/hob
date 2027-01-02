@@ -220,9 +220,7 @@ defmodule Hob.TestSupport.Desktop.Linux do
   # the X server. `how` is one of the driver's words, for a source that behaves or for one that
   # doesn't. Returns what the window told that program: `"taken"` or `"refused"`.
   def drag_files!(window_id, x, y, paths, how \\ "at-once") do
-    path = Path.join(System.tmp_dir!(), "hob-drag-#{System.unique_integer([:positive])}")
-    plain? = &(&1 == ?/ or URI.char_unreserved?(&1))
-    File.write!(path, Enum.map(paths, &["file://", URI.encode(&1, plain?), "\r\n"]))
+    path = uri_list!(Enum.map(paths, &file_uri/1))
 
     try do
       "drag-files"
@@ -231,6 +229,26 @@ defmodule Hob.TestSupport.Desktop.Linux do
     after
       File.rm(path)
     end
+  end
+
+  # Files copied in another program (the driver), which owns the clipboard until the test ends or
+  # something else is copied. `how` is one of the driver's words.
+  def copy_files!(uris, how) do
+    path = uri_list!(uris)
+    ExUnit.Callbacks.on_exit(fn -> File.rm(path) end)
+    port = driver_port!("own-clipboard", [path, how])
+    assert_receive {^port, {:data, {:eol, "ready"}}}, 120_000
+    port
+  end
+
+  def file_uri(path) do
+    "file://" <> URI.encode(path, &(&1 == ?/ or URI.char_unreserved?(&1)))
+  end
+
+  defp uri_list!(uris) do
+    path = Path.join(System.tmp_dir!(), "hob-files-#{System.unique_integer([:positive])}")
+    File.write!(path, Enum.map(uris, &[&1, "\r\n"]))
+    path
   end
 
   def capabilities do

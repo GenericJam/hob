@@ -238,7 +238,7 @@
 - Up to 100,000 files can be dropped at once, and their paths are binaries that needn't be UTF-8. More than
   64, or one such path, was refused without a word. A drop or a paste of more than that, or than 16 MiB,
   isn't given, and `Hob.Transfer.Payload` says so in `refused`; a paste of more than 1 MiB looked like an
-  empty clipboard. Copied files are in `external_paths` of a paste on macOS and Windows. (#63)
+  empty clipboard. Copied files are in `external_paths` of a paste. (#63, #100)
 - The `name` of a file picked with `phx-file-read` is the system's own bytes, and needn't be UTF-8 on
   Linux. What wasn't came as `\uFFFD`, so it wasn't the file's name. (#63)
 - `use Hob.Test` without `native:` no longer imports the helpers that only a native UI has: `press`,

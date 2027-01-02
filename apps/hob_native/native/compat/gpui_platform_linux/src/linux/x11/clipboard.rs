@@ -47,7 +47,8 @@ use x11rb::{
     wrapper::ConnectionExt as _,
 };
 
-use gpui::{ClipboardItem, Image, ImageFormat, hash};
+use crate::linux::file_list::{self, MAX_LIST_BYTES, TooLarge};
+use gpui::{ClipboardItem, ExternalPaths, Image, ImageFormat, hash};
 use gpui_util::collections::FxHashMap;
 use strum::IntoEnumIterator;
 
@@ -79,7 +80,7 @@ x11rb::atom_manager! {
         TEXT_MIME_UNKNOWN: b"text/plain",
 
         // HTML: b"text/html",
-        // URI_LIST: b"text/uri-list",
+        URI_LIST: b"text/uri-list", // HOB PATCH
 
         PNG__MIME: ImageFormat::mime_type(ImageFormat::Png ).as_bytes(),
         JPEG_MIME: ImageFormat::mime_type(ImageFormat::Jpeg).as_bytes(),
@@ -286,7 +287,16 @@ impl Inner {
     /// `formats` must be a slice of atoms, where each atom represents a target format.
     /// The first format from `formats`, which the clipboard owner supports will be the
     /// format of the return value.
-    fn read(&self, formats: &[Atom], selection: ClipboardKind) -> Result<ClipboardData> {
+    ///
+    /// HOB PATCH: with the files that another program copied, if it did. Beside them only one of `texts` is
+    /// read.
+    fn read<'a>(
+        &self,
+        mut formats: &'a [Atom],
+        texts: &'a [Atom],
+        selection: ClipboardKind,
+        files: &mut Option<ExternalPaths>,
+    ) -> Result<ClipboardData> {
         // if we are the current owner, we can get the current clipboard ourselves
         if self.is_owner(selection)? {
             let data = self.selection_of(selection).data.read();
@@ -304,7 +314,7 @@ impl Inner {
         let reader = XContext::new(&self.display)?;
 
         let highest_precedence_format =
-            match self.read_single(&reader, selection, self.atoms.TARGETS) {
+            match self.read_single(&reader, selection, self.atoms.TARGETS, None) {
                 Err(err) => {
                     log::trace!("Clipboard TARGETS query failed with {err:?}");
                     None
@@ -312,6 +322,12 @@ impl Inner {
                 Ok(ClipboardData { bytes, format }) => {
                     if format == self.atoms.ATOM {
                         let available_formats = Self::parse_formats(&bytes);
+                        if available_formats.contains(&self.atoms.URI_LIST) {
+                            *files = self.read_files(selection);
+                        }
+                        if files.is_some() {
+                            formats = texts;
+                        }
                         formats
                             .iter()
                             .find(|format| available_formats.contains(format))
@@ -326,7 +342,7 @@ impl Inner {
             };
 
         if let Some(&format) = highest_precedence_format {
-            let data = self.read_single(&reader, selection, format)?;
+            let data = self.read_single(&reader, selection, format, None)?;
             if !formats.contains(&data.format) {
                 // This shouldn't happen since the format is from the TARGETS list.
                 log::trace!(
@@ -339,9 +355,14 @@ impl Inner {
             return Ok(data);
         }
 
+        // HOB PATCH: it told its formats, and has no text beside the files.
+        if files.is_some() {
+            return Err(Error::ContentNotAvailable);
+        }
+
         log::trace!("Falling back on attempting to convert clipboard to each format.");
         for format in formats {
-            match self.read_single(&reader, selection, *format) {
+            match self.read_single(&reader, selection, *format, None) {
                 Ok(data) => {
                     if formats.contains(&data.format) {
                         return Ok(data);
@@ -374,11 +395,31 @@ impl Inner {
             .collect()
     }
 
+    /// HOB PATCH: the files on the clipboard. On a connection of its own: what comes late of a list
+    /// that was given up isn't taken for the text that is read next.
+    fn read_files(&self, selection: ClipboardKind) -> Option<ExternalPaths> {
+        let read = XContext::new(&self.display).and_then(|reader| {
+            let limit = Some(MAX_LIST_BYTES);
+            self.read_single(&reader, selection, self.atoms.URI_LIST, limit)
+        });
+        match read {
+            Ok(list) => file_list::files(Ok(list.bytes)),
+            Err(Error::TooLarge) => file_list::files(Err(TooLarge)),
+            Err(error) => {
+                log::warn!("the files on the clipboard can't be read: {error}");
+                None
+            }
+        }
+    }
+
+    /// HOB PATCH: with a `limit` no more bytes are taken, and all of them have to be there in
+    /// `file_list::TIME_LIMIT`.
     fn read_single(
         &self,
         reader: &XContext,
         selection: ClipboardKind,
         target_format: Atom,
+        limit: Option<usize>,
     ) -> Result<ClipboardData> {
         // Delete the property so that we can detect (using property notify)
         // when the selection owner receives our request.
@@ -405,9 +446,11 @@ impl Inner {
         let mut incr_data: Vec<u8> = Vec::new();
         let mut using_incr = false;
 
-        let mut timeout_end = Instant::now() + LONG_TIMEOUT_DUR;
+        let start = Instant::now();
+        let mut timeout_end = start + LONG_TIMEOUT_DUR;
+        let in_time = || limit.is_none() || start.elapsed() < file_list::TIME_LIMIT;
 
-        while Instant::now() < timeout_end {
+        while Instant::now() < timeout_end && in_time() {
             let event = reader.conn.poll_for_event().map_err(into_unknown)?;
             let event = match event {
                 Some(e) => e,
@@ -426,6 +469,7 @@ impl Inner {
                         &mut using_incr,
                         &mut incr_data,
                         event,
+                        limit,
                     )?;
                     match result {
                         ReadSelNotifyResult::GotData(data) => return Ok(data),
@@ -434,6 +478,10 @@ impl Inner {
                             // data is going to be sent INCRementally. Let's
                             // reset our timeout.
                             timeout_end += SHORT_TIMEOUT_DUR;
+                            // HOB PATCH: as after each piece of a list.
+                            if limit.is_some() {
+                                timeout_end = Instant::now() + LONG_TIMEOUT_DUR;
+                            }
                         }
                         ReadSelNotifyResult::EventNotRecognized => (),
                     }
@@ -449,6 +497,7 @@ impl Inner {
                         &mut incr_data,
                         &mut timeout_end,
                         event,
+                        limit,
                     )?;
                     if result {
                         return Ok(ClipboardData {
@@ -542,6 +591,7 @@ impl Inner {
         using_incr: &mut bool,
         incr_data: &mut Vec<u8>,
         event: SelectionNotifyEvent,
+        limit: Option<usize>,
     ) -> Result<ReadSelNotifyResult> {
         // The property being set to NONE means that the `convert_selection`
         // failed.
@@ -576,14 +626,19 @@ impl Inner {
                 event.property,
                 property_type,
                 0,
-                u32::MAX / 4,
+                units(limit),
             )
             .map_err(into_unknown)?
             .reply()
             .map_err(into_unknown)?;
+        within(limit, reply.value.len(), reply.bytes_after)?;
 
         // we found something
         if reply.type_ == self.atoms.INCR {
+            // HOB PATCH: at least so much will come. Below upstream looks for it in the answer to a second
+            // question, which has nothing: this one took it.
+            let announced = reply.value32().and_then(|mut values| values.next());
+            within(limit, announced.unwrap_or(0) as usize, 0)?;
             // Note that we call the get_property again because we are
             // indicating that we are ready to receive the data by deleting the
             // property, however deleting only works if the type matches the
@@ -628,6 +683,7 @@ impl Inner {
         incr_data: &mut Vec<u8>,
         timeout_end: &mut Instant,
         event: PropertyNotifyEvent,
+        limit: Option<usize>,
     ) -> Result<bool> {
         if event.atom != self.atoms.ARBOARD_CLIPBOARD || event.state != Property::NEW_VALUE {
             return Ok(false);
@@ -649,11 +705,16 @@ impl Inner {
                     target_format
                 },
                 0,
-                u32::MAX / 4,
+                units(limit),
             )
             .map_err(into_unknown)?
             .reply()
             .map_err(into_unknown)?;
+        // HOB PATCH: of another type than was asked for it tells only how much there is.
+        if limit.is_some() && reply.bytes_after > 0 && reply.type_ != target_format {
+            return Err(Error::ConversionFailure);
+        }
+        within(limit, incr_data.len() + reply.value.len(), reply.bytes_after)?;
 
         // log::trace!("Received segment. value_len {}", reply.value_len,);
         if reply.value_len == 0 {
@@ -663,7 +724,9 @@ impl Inner {
         incr_data.extend(reply.value);
 
         // Let's reset our timeout, since we received a valid chunk.
-        *timeout_end = Instant::now() + SHORT_TIMEOUT_DUR;
+        // HOB PATCH: 10 ms are little for a busy file manager. A list has a limit for all of it.
+        let pause = limit.map_or(SHORT_TIMEOUT_DUR, |_limit| LONG_TIMEOUT_DUR);
+        *timeout_end = Instant::now() + pause;
 
         // Not yet complete
         Ok(false)
@@ -1044,8 +1107,23 @@ impl Clipboard {
         format_atoms.extend(image_entries.iter().map(|(atom, _)| *atom));
         format_atoms.extend_from_slice(text_format_atoms);
 
-        let result = self.inner.read(&format_atoms, selection)?;
+        // HOB PATCH: the files first, with the text beside them.
+        let mut files = None;
+        let other = self
+            .inner
+            .read(&format_atoms, text_format_atoms, selection, &mut files)
+            .and_then(|result| self.item(result, image_entries));
+        match file_list::clipboard_item(files, other.as_ref().ok().cloned()) {
+            Some(item) => Ok(item),
+            None => other,
+        }
+    }
 
+    fn item(
+        &self,
+        result: ClipboardData,
+        image_entries: Vec<(Atom, ImageFormat)>,
+    ) -> Result<ClipboardItem> {
         log::trace!(
             "read clipboard as format {:?}",
             self.inner.atom_name(result.format)
@@ -1166,6 +1244,20 @@ fn shut_down(inner: Arc<Inner>, global_cb: GlobalClipboard) {
     }
 }
 
+/// HOB PATCH: how many units of 4 bytes are asked for: one more than `limit` has, to see that there is
+/// more.
+fn units(limit: Option<usize>) -> u32 {
+    limit.map_or(u32::MAX / 4, |limit| (limit / 4 + 1) as u32)
+}
+
+/// HOB PATCH: fails if `taken` bytes, or those that are `left`, are more than `limit`.
+fn within(limit: Option<usize>, taken: usize, left: u32) -> Result<()> {
+    match limit {
+        Some(limit) if left > 0 || taken > limit => Err(Error::TooLarge),
+        _taken => Ok(()),
+    }
+}
+
 fn into_unknown<E: std::fmt::Display>(error: E) -> Error {
     Error::Unknown {
         description: error.to_string(),
@@ -1237,6 +1329,9 @@ pub enum Error {
     /// converted to the appropriate format.
     ConversionFailure,
 
+    /// HOB PATCH: there is more than was to be taken.
+    TooLarge,
+
     /// Any error that doesn't fit the other error types.
     ///
     /// The `description` field is only meant to help the developer and should not be relied on as a
@@ -1250,6 +1345,7 @@ impl std::fmt::Display for Error {
 			Error::ContentNotAvailable => f.write_str("The clipboard contents were not available in the requested format or the clipboard is empty."),
 			Error::ClipboardOccupied => f.write_str("The native clipboard is not accessible due to being held by an other party."),
 			Error::ConversionFailure => f.write_str("The image or the text that was about the be transferred to/from the clipboard could not be converted to the appropriate format."),
+			Error::TooLarge => f.write_str("There is more on the clipboard than is taken."),
 			Error::Unknown { description } => f.write_fmt(format_args!("Unknown error while interacting with the clipboard: {description}")),
 		}
     }
@@ -1273,6 +1369,7 @@ impl std::fmt::Debug for Error {
             ContentNotAvailable,
             ClipboardOccupied,
             ConversionFailure,
+            TooLarge,
             Unknown { .. }
         );
         f.write_fmt(format_args!("{name} - \"{self}\""))

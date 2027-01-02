@@ -73,16 +73,14 @@ defmodule Hob.Native do
       `{:drag_leave, tag, %{x: x, y: y}}` and `{:drop, tag, %{paths: paths, x: x, y: y}}` - files of
       another program, over a drop target and dropped on it. `x` and `y` count from the top left of
       the window.
-      Paths are binaries and needn't be UTF-8. On X11 they are what the other program gave, byte for
+      Paths are binaries and needn't be UTF-8. On Linux they are what the other program gave, byte for
       byte. macOS and Windows have names that are no text only by mistake: macOS brings those
-      changed, Windows leaves them out. A drag over Wayland isn't taken if the other program wrote such
-      a name without escaping it. A drop of more than 100,000 files, or 16 MiB of paths, has
+      changed, Windows leaves them out. A drop of more than 100,000 files, or 16 MiB of paths, has
       `refused: :too_large` in place of `paths`, and no `:drag_enter` came before it.
     * `{:copy, tag, %{}}` - a text was put on the clipboard.
     * `{:paste, tag, %{text: text, paths: paths}}` - what is on the clipboard, asked for by a button.
-      `text` is `nil` if there is none. `paths` are the files that were copied, on macOS and Windows.
-      macOS may give their names as `text` too. On Linux they aren't asked for: if the file manager
-      offers the names as a text as well, that is what comes. Of more than 16 MiB, or
+      `text` is `nil` if there is none. `paths` are the files that were copied.
+      On macOS and Linux their names may come as `text` too. Of more than 16 MiB, or
       100,000 files, it is `%{refused: :too_large}`.
 
   From a `<text_surface>`, all with the `:revision` of its `Hob.Text.Buffer`:

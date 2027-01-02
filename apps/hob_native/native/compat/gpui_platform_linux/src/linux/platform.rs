@@ -1381,19 +1381,46 @@ pub(super) const PIPE_READ_TIMEOUT: Duration = Duration::from_secs(4);
 
 #[cfg(feature = "wayland")]
 pub(super) fn read_fd_with_timeout(
-    mut fd: filedescriptor::FileDescriptor,
+    fd: filedescriptor::FileDescriptor,
     timeout: Duration,
 ) -> Result<Vec<u8>> {
+    Ok(read_fd_within(fd, timeout, usize::MAX, Duration::MAX)?.unwrap_or_default())
+}
+
+/// HOB PATCH: a list of files, within the limits of `file_list.rs`.
+#[cfg(feature = "wayland")]
+pub(super) fn read_file_list(
+    fd: filedescriptor::FileDescriptor,
+) -> Result<Result<Vec<u8>, crate::linux::file_list::TooLarge>> {
+    use crate::linux::file_list::{MAX_LIST_BYTES, TIME_LIMIT};
+    let list = read_fd_within(fd, PIPE_READ_TIMEOUT, MAX_LIST_BYTES, TIME_LIMIT)?;
+    Ok(list.ok_or(crate::linux::file_list::TooLarge))
+}
+
+/// HOB PATCH: `None` if there is more than `limit`. Fails if nothing comes for `timeout`, or if it
+/// hasn't ended after `total`.
+#[cfg(feature = "wayland")]
+fn read_fd_within(
+    mut fd: filedescriptor::FileDescriptor,
+    timeout: Duration,
+    limit: usize,
+    total: Duration,
+) -> Result<Option<Vec<u8>>> {
+    let start = std::time::Instant::now();
     fd.set_non_blocking(true)?;
     let mut buffer = Vec::new();
     let mut chunk = [0u8; 8192];
     loop {
+        let left = total.saturating_sub(start.elapsed());
+        if left.is_zero() {
+            anyhow::bail!("the data on the pipe hadn't ended after {total:?}");
+        }
         let mut poll_fds = [filedescriptor::pollfd {
             fd: fd.as_raw_fd(),
             events: filedescriptor::POLLIN,
             revents: 0,
         }];
-        let ready = match filedescriptor::poll(&mut poll_fds, Some(timeout)) {
+        let ready = match filedescriptor::poll(&mut poll_fds, Some(timeout.min(left))) {
             Ok(ready) => ready,
             Err(filedescriptor::Error::Poll(err))
                 if err.kind() == std::io::ErrorKind::Interrupted =>
@@ -1402,11 +1429,15 @@ pub(super) fn read_fd_with_timeout(
             }
             Err(err) => return Err(err.into()),
         };
+        if ready == 0 && timeout > left {
+            continue;
+        }
         if ready == 0 {
             anyhow::bail!("timed out waiting for data on pipe after {timeout:?}");
         }
         match fd.read(&mut chunk) {
-            Ok(0) => return Ok(buffer),
+            Ok(0) => return Ok(Some(buffer)),
+            Ok(len) if len > limit - buffer.len() => return Ok(None),
             Ok(len) => buffer.extend_from_slice(&chunk[..len]),
             Err(err)
                 if err.kind() == std::io::ErrorKind::WouldBlock
@@ -1987,6 +2018,42 @@ mod tests {
         use super::super::{PIPE_READ_TIMEOUT, read_fd_with_timeout};
         use std::io::Write as _;
         use std::time::{Duration, Instant};
+
+        // HOB PATCH
+        #[test]
+        fn no_more_is_read_than_the_limit_or_in_the_time() {
+            use super::super::read_fd_within;
+            use std::io::Write as _;
+
+            let read = |bytes: &[u8], limit| {
+                let mut pipe = filedescriptor::Pipe::new().unwrap();
+                pipe.write.write_all(bytes).unwrap();
+                drop(pipe.write);
+                read_fd_within(pipe.read, PIPE_READ_TIMEOUT, limit, PIPE_READ_TIMEOUT).unwrap()
+            };
+            assert_eq!(read(b"12345", 5).as_deref(), Some(&b"12345"[..]));
+            assert_eq!(read(b"123456", 5), None);
+            assert_eq!(read(&[b'x'; 20_000], 8_200), None);
+
+            // It sends a byte now and then, and never ends.
+            let mut pipe = filedescriptor::Pipe::new().unwrap();
+            let (quiet, total) = (Duration::from_millis(200), Duration::from_millis(300));
+            std::thread::spawn(move || {
+                while pipe.write.write_all(b"x").is_ok() {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            });
+            let start = std::time::Instant::now();
+            assert!(read_fd_within(pipe.read, quiet, 1_000, total).is_err());
+            assert!(start.elapsed() >= total && start.elapsed() < total * 5);
+
+            // Silent for longer than there is left.
+            let pipe = filedescriptor::Pipe::new().unwrap();
+            let start = std::time::Instant::now();
+            assert!(read_fd_within(pipe.read, PIPE_READ_TIMEOUT, 1_000, total).is_err());
+            assert!(start.elapsed() >= total && start.elapsed() < total * 5);
+            drop(pipe.write);
+        }
 
         #[test]
         fn reads_data_written_before_close() {
