@@ -258,6 +258,7 @@ pub(crate) fn render(
         context.cx,
     );
 
+    let total_count = items.len();
     let items = Arc::new(items);
     let collection_id = node.id.clone();
     // Items render while the list is laid out, after this render: into its layer.
@@ -270,7 +271,15 @@ pub(crate) fn render(
     let processor = context.cx.processor(move |root, index, window, cx| {
         crate::inspect::in_layer(layer, generation, || {
             let item = &items[index];
-            render_variable_item(root, &collection_id, item, acknowledged_events, window, cx)
+            render_variable_item(
+                root,
+                &collection_id,
+                item,
+                index,
+                acknowledged_events,
+                window,
+                cx,
+            )
         })
     });
 
@@ -285,6 +294,8 @@ pub(crate) fn render(
     let element = apply_generated_render_styles(gpui::div(), node.style).id(node.id.clone());
     crate::element::register_test_target(element, node.id, None, context)
         .role(Role::List)
+        // Not only the items that are drawn. AccessKit takes it from the list, not from an item.
+        .aria_size_of_set(total_count)
         .aria_label(node.label.unwrap_or_else(|| "Items".to_string()))
         .children(observer)
         .on_scroll(crate::element::scroll::keep_list_wheel(list_state.clone()))
@@ -297,6 +308,7 @@ fn render_variable_item(
     root: &mut crate::ElixirRoot,
     collection_id: &str,
     item: &VariableItem,
+    position: usize,
     acknowledged_events: u64,
     window: &mut gpui::Window,
     cx: &mut gpui::Context<'_, crate::ElixirRoot>,
@@ -363,6 +375,8 @@ fn render_variable_item(
             item.id
         ))
         .role(Role::ListItem)
+        // Counted from 0, as AccessKit does.
+        .aria_position_in_set(position)
         .children(observer)
         .children(children);
     if let Some(name) = name {

@@ -72,18 +72,18 @@ defmodule Hob.Windows.ClassesE2ETest do
       id =
         show(windows, @scale, ~HOB"""
         <div class="flex flex-wrap items-start gap-4 w-full h-full p-4 bg-white">
-          <div id="t"><div class="w-[40px] h-[40px] border-t-2 border-[#ff0000]" /></div>
-          <div id="b"><div class="w-[40px] h-[40px] border-b-4 border-[#ff0000]" /></div>
-          <div id="l"><div class="w-[40px] h-[40px] border-l-2 border-[#ff0000]" /></div>
-          <div id="r"><div class="w-[40px] h-[40px] border-r-2 border-[#ff0000]" /></div>
-          <div id="x"><div class="w-[40px] h-[40px] border-x-2 border-[#ff0000]" /></div>
-          <div id="y"><div class="w-[40px] h-[40px] border-y-2 border-[#ff0000]" /></div>
-          <div id="all"><div class="w-[40px] h-[40px] border-t-0 border-2 border-[#ff0000]" /></div>
-          <div id="plain"><div class="w-[40px] h-[40px] border-[#ff0000]" /></div>
+          <div id="t" class="w-[40px] h-[40px] border-t-2 border-[#ff0000]" />
+          <div id="b" class="w-[40px] h-[40px] border-b-4 border-[#ff0000]" />
+          <div id="l" class="w-[40px] h-[40px] border-l-2 border-[#ff0000]" />
+          <div id="r" class="w-[40px] h-[40px] border-r-2 border-[#ff0000]" />
+          <div id="x" class="w-[40px] h-[40px] border-x-2 border-[#ff0000]" />
+          <div id="y" class="w-[40px] h-[40px] border-y-2 border-[#ff0000]" />
+          <div id="all" class="w-[40px] h-[40px] border-t-0 border-2 border-[#ff0000]" />
+          <div id="plain" class="w-[40px] h-[40px] border-[#ff0000]" />
         </div>
         """)
 
-      two = round(2 * @scale)
+      two = round(2 * @scale * pixels_per_point(windows))
 
       wanted = [
         {"t", two, 0, 0, 0},
@@ -166,9 +166,9 @@ defmodule Hob.Windows.ClassesE2ETest do
 
     tree = ~HOB"""
     <div class="flex items-start gap-4 w-full h-full p-4 bg-background">
-      <div id="line"><div class="w-[40px] h-[40px] border-b-4" /></div>
-      <div id="both"><div class="w-[40px] h-[40px] border-b-4 dark:bg-red-500" /></div>
-      <div id="only"><div class="w-[40px] h-[40px] dark:border-b-4" /></div>
+      <div id="line" class="w-[40px] h-[40px] border-b-4" />
+      <div id="both" class="w-[40px] h-[40px] border-b-4 dark:bg-red-500" />
+      <div id="only" class="w-[40px] h-[40px] dark:border-b-4" />
       <div id="named" class="w-[40px] h-[40px] bg-border" />
       <div id="behind" class="w-[40px] h-[40px]" />
     </div>
@@ -208,8 +208,7 @@ defmodule Hob.Windows.ClassesE2ETest do
     {name, white.(hd(first)), white.(List.last(first)), white.(List.last(last)), white.(hd(last))}
   end
 
-  # How many pixels are red from each side to the middle. The ID is on a box around the element: the
-  # place of one with a border is what is inside the border.
+  # How many pixels are red from each side to the middle.
   defp sides(rows, name) do
     row = Enum.at(rows, div(length(rows), 2))
     column = rows |> Enum.zip_with(& &1) |> then(&Enum.at(&1, div(length(&1), 2)))

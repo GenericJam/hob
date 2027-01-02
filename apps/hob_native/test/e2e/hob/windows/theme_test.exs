@@ -358,8 +358,8 @@ defmodule Hob.Windows.ThemeE2ETest do
 
     case where do
       :middle -> middle
-      # Its place is that inside the border, which is 4 wide.
-      :left -> {place.x - 2, elem(middle, 1)}
+      # On its border, which is 4 wide.
+      :left -> {place.x + 2, elem(middle, 1)}
       # A progress bar is under its label.
       :bottom -> {place.x + 40, place.y + place.height - 4}
     end

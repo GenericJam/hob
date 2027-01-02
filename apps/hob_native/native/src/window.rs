@@ -457,6 +457,21 @@ impl WindowState {
             .any(|waiters| waiters.lock().is_ok_and(|waiters| !waiters.is_empty()))
     }
 
+    /// The generation of the first frame prepared after now, for `has_drawn`.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn next_frame(&self) -> u64 {
+        self.scheduled_frame_generation
+            .load(std::sync::atomic::Ordering::Acquire)
+            + 1
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn has_drawn(&self, frame: u64) -> bool {
+        self.completed_frame_generation
+            .load(std::sync::atomic::Ordering::Acquire)
+            >= frame
+    }
+
     /// Takes the view's latest tree, rendered after it handled the events up to
     /// `acknowledged_events`, as the window's next generation: returns it (None when the
     /// tree's lock is poisoned).
@@ -640,6 +655,9 @@ pub(crate) struct ElixirRoot {
     around: Option<gpui::WeakEntity<ElixirRoot>>,
     #[cfg(feature = "components")]
     dialog_focus: Option<gpui::FocusHandle>,
+    /// What screen readers say as the dialog opens and the focus goes to its content.
+    #[cfg(feature = "components")]
+    dialog_title: gpui::SharedString,
     #[cfg(feature = "components")]
     dialog_key_handler: Option<DialogKeyHandler>,
     /// The in-window menu bar (Windows and Linux; macOS uses the system menu bar).
@@ -694,6 +712,8 @@ impl ElixirRoot {
             around: None,
             #[cfg(feature = "components")]
             dialog_focus: None,
+            #[cfg(feature = "components")]
+            dialog_title: gpui::SharedString::default(),
             #[cfg(feature = "components")]
             dialog_key_handler: None,
             #[cfg(feature = "components")]
@@ -895,6 +915,15 @@ impl ElixirRoot {
         root.dialog_focus = Some(focus);
         root.dialog_key_handler = Some(key_handler);
         root
+    }
+
+    /// Names a dialog's content by the dialog's title.
+    #[cfg(feature = "components")]
+    pub(crate) fn set_dialog_title(&mut self, title: &str, cx: &mut gpui::Context<Self>) {
+        if self.dialog_title != title {
+            self.dialog_title = title.to_string().into();
+            cx.notify();
+        }
     }
 
     /// Names the root a dialog is in.
@@ -1544,9 +1573,11 @@ impl gpui::Render for ElixirRoot {
 
             let element = gpui::div()
                 .id("hob-dialog-content")
-                // The dialog around it, with its title, is gpui-base's. The focus is here, and
-                // an element without a role isn't there for a screen reader.
+                // The dialog around it is gpui-base's. The focus is here, and an element without a
+                // role isn't there for a screen reader. It has the title too: VoiceOver says what
+                // gets the focus, and not the dialog it is in.
                 .role(gpui::Role::Group)
+                .aria_label(self.dialog_title.clone())
                 // A Tab stop, so the dialog's focus trap holds even when it has no control
                 // to Tab to; the inspector reads it as the dialog having focus.
                 .track_focus(&focus.tab_stop(true))
@@ -2277,7 +2308,11 @@ pub(crate) fn run_gpui(
         });
 
         let chosen_tx = command_tx.clone();
-        cx.on_action(move |chosen: &crate::menus::ChosenInMenu, _cx| {
+        cx.on_action(move |chosen: &crate::menus::ChosenInMenu, cx| {
+            if !crate::menus::choosable_in_system(chosen, cx) {
+                cx.propagate();
+                return;
+            }
             let _ = chosen_tx.unbounded_send(WindowCommand::ChosenInMenu(chosen.clone()));
         });
 
@@ -2801,7 +2836,15 @@ fn handle_window_command(
             reply,
         } => {
             let result = inject_gpui_input(windows, (runtime_id, window_id), inputs, cx);
-            send_reply(reply, result);
+            match windows.get(&(runtime_id, window_id)) {
+                Some(window) if result.is_ok() => {
+                    let handle = window.handle.into();
+                    crate::covered::draw_after_input(handle, &window.state, cx, || {
+                        send_reply(reply, result)
+                    });
+                }
+                _ => send_reply(reply, result),
+            }
         }
         WindowCommand::Describe {
             runtime_id,

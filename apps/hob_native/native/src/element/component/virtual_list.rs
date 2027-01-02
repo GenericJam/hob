@@ -216,6 +216,8 @@ pub(crate) fn render(
         context,
     )
     .role(Role::ListBox)
+    // Not only the items that are drawn. AccessKit takes it from the list, not from an item.
+    .aria_size_of_set(total_count)
     .a11y_synthetic_children(super::uniform_collection::say_disabled(disabled))
     .aria_label(node.label.unwrap_or_else(|| "Items".to_string()))
     .child(clicks.observer())
@@ -280,7 +282,7 @@ pub(crate) fn render(
         .size_full(),
     )
     .children(covered.as_ref().map(crate::element::scroll::Content::after))
-    .children(scrollbar)
+    .children(scrollbar.into_iter().flatten())
     .child(super::uniform_collection::frame_end(
         super::uniform_collection::CollectionKind::List,
         node.id,
@@ -393,6 +395,8 @@ fn render_visible_items(
             .h(gpui::px(list.item_height))
             .id(item_element_id)
             .role(Role::ListBoxOption)
+            // Counted from 0, as AccessKit does.
+            .aria_position_in_set(index)
             .a11y_synthetic_children(super::uniform_collection::say_disabled(item_disabled))
             .children(observer)
             .children(children);

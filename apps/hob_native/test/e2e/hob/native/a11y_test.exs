@@ -249,6 +249,8 @@ defmodule Hob.Native.A11yE2ETest do
   @tag app: CounterApp, compares_pictures: true
   test "the text between a button's tags is shown, names it, and a click on it arrives",
        %{runtime: runtime} do
+    # macOS: the real pointer may rest on a button. For the window it is beside them now.
+    Inspector.move(runtime, {400, 180})
     assert [%{role: "button", name: "Add 3", width: before}] = Inspector.find(runtime, 1)
 
     assert %{snapshot: ~s(- button "Add 3" #1\n- button "Add 3" #2\n)} =
@@ -259,7 +261,8 @@ defmodule Hob.Native.A11yE2ETest do
       for id <- [1, 2], do: Inspector.screenshot(runtime, nil, target: id)
 
     assert between == written
-    assert between.width < 100
+    [%{scale: scale}] = Inspector.windows(runtime)
+    assert between.width < 100 * scale
 
     Inspector.click(runtime, role: "button", name: "Add 3", nth: 0)
     assert %{pass: true} = Inspector.expect(runtime, nil, assigns: [:count], equals: 3_000)

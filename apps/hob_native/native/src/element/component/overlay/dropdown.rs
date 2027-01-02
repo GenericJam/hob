@@ -194,6 +194,8 @@ pub(crate) fn render(
     let mut element = Popover::new(node.id)
         .appearance(false)
         .overlay_closable(false)
+        // The menu says that it is one.
+        .content_node(None)
         .anchor(anchor(node.anchor.as_deref()))
         .trigger(OverlayTrigger::new(trigger_element.into_any_element()))
         .on_open_change(move |open, _window, _cx| {

@@ -36,7 +36,7 @@ defmodule Hob.Components.Schema.Declarations do
       extension: nil,
       kind: :split_component,
       public_hidden_attrs: [],
-      public_required_attrs: [],
+      public_required_attrs: [:sizes],
       public_slots: [],
       required_events: [:"phx-change"],
       stateful: true,

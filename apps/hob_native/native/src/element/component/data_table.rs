@@ -97,10 +97,7 @@ pub(crate) fn render(
         uniform_list, InteractiveElement, IntoElement, ParentElement, Role,
         StatefulInteractiveElement, Styled,
     };
-    use gpui_component::{
-        scroll::{ScrollableElement, ScrollableMask},
-        ActiveTheme,
-    };
+    use gpui_component::ActiveTheme;
 
     // The rows render when they come into view, numbered from where they stand.
     let positions = crate::element::child_positions(element_id, &node.children);
@@ -230,6 +227,7 @@ pub(crate) fn render(
         })
     });
     let always_scrollbar = node.scrollbar.as_deref() == Some("always");
+    let thumb_x = crate::inspect::SeenThumb::default();
     let observer = crate::element::collection_observer(
         element_id,
         &node.id,
@@ -242,6 +240,7 @@ pub(crate) fn render(
             } else {
                 crate::element::scroll::Scrollbar::Hidden
             },
+            thumb_x: thumb_x.clone(),
         },
         Some(focus_handle.clone()),
         context,
@@ -293,12 +292,13 @@ pub(crate) fn render(
         .relative()
         .overflow_hidden()
         .track_scroll(&horizontal_scroll)
-        .child(content)
-        .child(ScrollableMask::new(
-            gpui::Axis::Horizontal,
-            &horizontal_scroll,
-        ))
-        .horizontal_scrollbar(&horizontal_scroll);
+        .child(content);
+    // hob's own scrollbar stays, and is drawn over everything below.
+    let viewport = super::uniform_collection::scrolls_sideways(
+        viewport,
+        &horizontal_scroll,
+        (!always_scrollbar).then_some(thumb_x),
+    );
 
     let runtime = context.runtime.clone();
     let window_id = context.window_id;
@@ -321,9 +321,9 @@ pub(crate) fn render(
         .min(columns.len().saturating_sub(1));
     let disabled = node.disabled;
 
-    // What the scrollbar covers.
+    // What the scrollbars cover.
     let covered = always_scrollbar.then(crate::element::scroll::Content::default);
-    let scrollbar = covered.clone().map(|content| {
+    let scrollbars = covered.clone().map(|content| {
         crate::element::scroll::collection_scrollbar(
             &table_id,
             vertical_scroll.0.borrow().base_handle.clone(),
@@ -419,7 +419,7 @@ pub(crate) fn render(
         )
         .child(viewport)
         .children(covered.as_ref().map(crate::element::scroll::Content::after))
-        .children(scrollbar)
+        .children(scrollbars.into_iter().flatten())
         .child(super::uniform_collection::frame_end(
             super::uniform_collection::CollectionKind::DataTable,
             node.id,
@@ -496,7 +496,8 @@ fn render_header(
         .flex_none()
         .flex()
         .role(Role::Row)
-        .aria_row_index(1)
+        // Rows and columns are counted from 0, as AccessKit does; the header is the first row.
+        .aria_row_index(0)
         .bg(header.background)
         .border_b_1()
         .border_color(header.border);
@@ -527,7 +528,7 @@ fn render_header(
         let mut cell = cell
             .id(format!("hob-table-header-{window_id}-{}", column.id))
             .role(Role::ColumnHeader)
-            .aria_column_index(index.saturating_add(1))
+            .aria_column_index(index)
             .child(label);
         if let Some(ascending) = arrow {
             cell = cell
@@ -648,7 +649,7 @@ fn render_visible_rows(
             .flex()
             .role(Role::Row)
             .a11y_synthetic_children(super::uniform_collection::say_disabled(row_disabled))
-            .aria_row_index(index.saturating_add(2))
+            .aria_row_index(index.saturating_add(1))
             .aria_selected(selected)
             .border_b_1()
             .border_color(border)
@@ -711,7 +712,7 @@ fn render_visible_rows(
                     table.id, column.id
                 ))
                 .role(Role::GridCell)
-                .aria_column_index(column_index.saturating_add(1))
+                .aria_column_index(column_index)
                 .child(cell_child);
             if !row_disabled {
                 let select_runtime = runtime.clone();

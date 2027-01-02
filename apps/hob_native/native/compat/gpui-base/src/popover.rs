@@ -265,6 +265,8 @@ pub struct Popover {
     mouse_button: MouseButton,
     overlay_closable: bool,
     on_open_change: Option<OpenChangeHandler>,
+    // HOB PATCH: see `content_node`.
+    content_node: Option<(Role, Option<gpui::SharedString>)>,
 }
 
 impl Popover {
@@ -284,7 +286,16 @@ impl Popover {
             mouse_button: MouseButton::Left,
             overlay_closable: true,
             on_open_change: None,
+            content_node: Some((Role::Dialog, None)), // HOB PATCH
         }
+    }
+
+    // HOB PATCH: a dialog without a name says nothing, and a menu is no dialog.
+    /// The role and the name of what opens, for assistive technology: a dialog without a name unless this
+    /// says otherwise. `None` if the content has a role of its own.
+    pub fn content_node(mut self, node: Option<(Role, Option<gpui::SharedString>)>) -> Self {
+        self.content_node = node;
+        self
     }
 
     pub fn anchor(mut self, anchor: impl Into<Anchor>) -> Self {
@@ -444,7 +455,11 @@ impl RenderOnce for Popover {
             // A popover surface is a non-modal dialog: it takes focus and is
             // dismissed with Escape, which is what this role tells assistive
             // technology to expect.
-            .role(Role::Dialog)
+            // HOB PATCH: unless `content_node` says otherwise.
+            .when_some(self.content_node, |this, (role, label)| {
+                this.role(role)
+                    .when_some(label, |this, label| this.aria_label(label))
+            })
             .occlude()
             .tab_group()
             .track_focus(&focus_handle)

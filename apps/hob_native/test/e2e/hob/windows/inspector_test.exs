@@ -137,7 +137,9 @@ defmodule Hob.Windows.InspectorE2ETest do
     assert snapshot =~ ~s(button "Save" #save [disabled])
     assert snapshot =~ ~s(checkbox "On" #on)
 
-    assert %{png: png, width: 400, height: 360} = Inspector.screenshot(app, nil)
+    scale = pixels_per_point(app)
+    assert %{png: png, width: width, height: height} = Inspector.screenshot(app, nil)
+    assert {width, height} == {400 * scale, 360 * scale}
     assert {:ok, _image} = PNG.decode(png)
 
     assert %{layout: true, input: true, screenshot: true, clock: true, environment: true} =

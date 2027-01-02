@@ -16,6 +16,8 @@ defmodule Hob.Native.DesignOptionsE2ETest do
   @green [0x00, 0xAA, 0x00]
   @dark_green [0x00, 0x66, 0x00]
   @white [0xFF, 0xFF, 0xFF]
+  # Of a dialog, all around.
+  @border 1
 
   test "each option changes what it says", %{tmp_dir: tmp} do
     app = start!(tmp, env: [{"HOB_DESIGN_OPTIONS_E2E", "1"}])
@@ -55,9 +57,9 @@ defmodule Hob.Native.DesignOptionsE2ETest do
     image = screenshot(app)
     panel = element(app, "question")
     answer = element(app, "answer")
-    assert answer["x"] == panel["x"] + 24
-    assert answer["x"] + answer["width"] == panel["x"] + panel["width"] - 24
-    assert answer["y"] + answer["height"] == panel["y"] + panel["height"] - 20
+    assert answer["x"] == panel["x"] + @border + 24
+    assert answer["x"] + answer["width"] == panel["x"] + panel["width"] - @border - 24
+    assert answer["y"] + answer["height"] == panel["y"] + panel["height"] - @border - 20
     backdrop = pixel(app, image, {4, 590})
     assert below(app, image, "question") == backdrop
     # Inside the box but outside a 20 point corner.
@@ -93,9 +95,12 @@ defmodule Hob.Native.DesignOptionsE2ETest do
       request!(app.wire, "settle")
       view = element(app, id)
       assert %{"offset" => [_x, max], "max" => [_max_x, max], "thumb" => thumb} = view["scroll"]
-      # At the end it stops 6 short of the bottom.
+
+      # At the end it stops 6 short of the bottom. The table is wider than its view too: it leaves the
+      # corner, 10 high, between the two scrollbars.
       [_x, y, _width, height] = thumb
-      assert_in_delta y + height, view["y"] + view["height"] - 6, 0.1
+      corner = if id == "table", do: 10, else: 0
+      assert_in_delta y + height, view["y"] + view["height"] - corner - 6, 0.1
     end
 
     # The default scrollbar of a `<scroll>` takes a given thumb colour too.
@@ -215,28 +220,37 @@ defmodule Hob.Native.DesignOptionsE2ETest do
     # As high as the window lets it, 16 points free, in the middle.
     panel = element(app, "question")
     answer = element(app, "answer")
-    assert_in_delta panel["y"], 17, 1
-    assert_in_delta panel["y"] + panel["height"], 600 - 17, 1
+    assert_in_delta panel["y"], 16, 1
+    assert_in_delta panel["y"] + panel["height"], 600 - 16, 1
     assert_in_delta panel["x"] + panel["width"] / 2, 330, 1
-    assert answer["x"] == panel["x"] + 24
-    assert answer["x"] + answer["width"] == panel["x"] + panel["width"] - 24
+    assert answer["x"] == panel["x"] + @border + 24
+    assert answer["x"] + answer["width"] == panel["x"] + panel["width"] - @border - 24
 
     # Its title stays 22 points down (a digit starts 3.2 lower), its content under it.
     image = screenshot(app)
-    title = %{"x" => panel["x"] + 24, "y" => panel["y"] + 1, "width" => 20, "height" => 60}
+
+    title = %{
+      "x" => panel["x"] + 24,
+      "y" => panel["y"] + @border + 1,
+      "width" => 20,
+      "height" => 60
+    }
 
     rows =
       for y <- 0..59, ink?(app, image, %{title | "y" => title["y"] + y, "height" => 1}), do: y
 
     assert_in_delta hd(rows), 22 + 1.6, 3
-    assert answer["y"] > panel["y"] + 22 + 16
+    assert answer["y"] > panel["y"] + @border + 22 + 16
 
     # Scrolled to its end, the content ends 20 above the panel's.
     request!(app.wire, "scroll", %{"target" => "question", "dy" => 3000})
     request!(app.wire, "settle")
     assert element(app, "question") == panel
     answer = element(app, "answer")
-    assert_in_delta answer["y"] + answer["height"], panel["y"] + panel["height"] - 20, 0.5
+
+    assert_in_delta answer["y"] + answer["height"],
+                    panel["y"] + panel["height"] - @border - 20,
+                    0.5
   end
 
   test "without the options everything is as it was", %{tmp_dir: tmp} do
@@ -268,8 +282,8 @@ defmodule Hob.Native.DesignOptionsE2ETest do
     image = screenshot(app)
     panel = element(app, "question")
     answer = element(app, "answer")
-    assert answer["x"] == panel["x"] + 16
-    assert answer["y"] + answer["height"] == panel["y"] + panel["height"] - 16
+    assert answer["x"] == panel["x"] + @border + 16
+    assert answer["y"] + answer["height"] == panel["y"] + panel["height"] - @border - 16
     refute below(app, image, "question") == pixel(app, image, {4, 590})
   end
 
@@ -345,8 +359,7 @@ defmodule Hob.Native.DesignOptionsE2ETest do
 
   defp below(app, image, id) do
     box = element(app, id)
-    border = if id == "question", do: 1, else: 0
-    pixel(app, image, {box["x"] + box["width"] / 2, box["y"] + box["height"] + border + 1})
+    pixel(app, image, {box["x"] + box["width"] / 2, box["y"] + box["height"] + 1})
   end
 
   defp element(%{wire: wire}, id) do

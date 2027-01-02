@@ -19,8 +19,11 @@ defmodule Hob.Windows.ReadmeE2ETest do
     windows = Module.concat(["Counter.Windows"])
 
     assert [%{id: id, assigns: %{count: 0}}] = Windows.list(windows)
-    # As the system knows it. A VM has one identity, so no other test here sets one.
-    assert [%{app_id: "com.example.counter"}] = Hob.Inspector.windows(windows)
+
+    # As the system knows it. A VM has one identity, so no other test here sets one. macOS has it from
+    # the app's bundle, and there is none here.
+    app_id = if match?({:unix, :darwin}, :os.type()), do: nil, else: "com.example.counter"
+    assert [%{app_id: ^app_id}] = Hob.Inspector.windows(windows)
 
     click(id, "more")
     assert eventually(fn -> match?([%{assigns: %{count: 1}}], Windows.list(windows)) end)

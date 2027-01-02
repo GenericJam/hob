@@ -4,7 +4,7 @@ defmodule Hob.Native.OSA11yMacOSE2ETest do
   # (`os_a11y`) and compared with aria_snapshot, visible and headless.
   use ExUnit.Case, async: false
 
-  alias Hob.TestSupport.Desktop.HeadlessProcess
+  alias Hob.TestSupport.Desktop.{HeadlessProcess, MacOS}
 
   import HeadlessProcess, only: [request!: 2, request!: 3]
 
@@ -96,6 +96,8 @@ defmodule Hob.Native.OSA11yMacOSE2ETest do
       nodes = os_nodes!(wire)
 
       assert %{"name" => "Rename the note"} = dialog = dialog!(nodes)
+      # What gets the focus says the title too. `differences` below leaves that group out.
+      assert content_name(dialog) == "Rename the note"
       assert focus_in?.(dialog) == not headless
       assert %{"name" => "Name"} = find!(dialog["children"], "rename-name")
       assert %{"name" => "Close", "role" => "button"} = find!(nodes, "rename-close")
@@ -107,8 +109,42 @@ defmodule Hob.Native.OSA11yMacOSE2ETest do
       assert focus_in?.(dialog!(nodes)) == not headless
 
       request!(wire, "click", %{"target" => "retitle"})
-      assert dialog!(os_nodes!(wire))["name"] == "Rename again"
+      dialog = dialog!(os_nodes!(wire))
+      assert {dialog["name"], content_name(dialog)} == {"Rename again", "Rename again"}
     end
+  end
+
+  # VoiceOver's cursor is on the heading around the button. Told of the button, it says nothing
+  # (decisions/2027-01-02-voiceover-and-what-opens.md).
+  test "a section opened with the keyboard has VoiceOver read its heading again", %{tmp_dir: tmp} do
+    wire =
+      HeadlessProcess.start!("Hob Component Gallery", tmp,
+        script: "apps/hob/examples/component_gallery/run.exs",
+        headless: false
+      )
+
+    request!(wire, "click", %{"target" => "story-accordion"})
+    request!(wire, "activate")
+    # The click opens it and gives its button the focus.
+    request!(wire, "click", %{"target" => "security"})
+    request!(wire, "settle")
+
+    assert %{"children" => [button], "native" => %{"ax_role" => "AXHeading"}} =
+             Enum.find(flatten(os_nodes!(wire)), fn node ->
+               node["role"] == "heading" and match?([%{"name" => "Security"}], node["children"])
+             end)
+
+    assert %{"role" => "button", "focused" => true, "expanded" => true} = button
+
+    hearing = MacOS.hear(wire["os_pid"], "AXLayoutChanged", 3)
+    for _press <- 1..2, do: request!(wire, "press", %{"key" => "space"})
+    # With its level, 3 in gpui-component.
+    assert MacOS.heard(hearing) == ["AXHeading 3 Security", "AXHeading 3 Security"]
+  end
+
+  defp content_name(dialog) do
+    assert [%{"name" => name}] = Enum.filter(dialog["children"], &(&1["role"] == "group"))
+    name
   end
 
   defp dialog!(nodes) do

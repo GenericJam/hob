@@ -7,11 +7,12 @@ defmodule Hob.Windows.TextSizeE2ETest do
   alias Hob.Native.{Backend, GPUI}
   alias Hob.TestSupport.Desktop.Shows
 
-  # The character is a filled box, and the line is low, so that the window is inside of it.
+  # The character is a filled box, and the line is lower than it at every scale, so that the window is
+  # inside of it.
   def page(assigns) do
     ~HOB"""
     <div class="w-full h-full bg-white overflow-hidden">
-      <text class={["text-black leading-[300px]", @class]} style={@style}>█</text>
+      <text class={["text-black leading-[200px]", @class]} style={@style}>█</text>
     </div>
     """
   end

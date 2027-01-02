@@ -56,6 +56,14 @@ defmodule Hob.TestSupport.Desktop.WindowCase do
   alias Hob.TestSupport.Desktop.OwnVM
   alias Hob.Windows
 
+  @x11_names %{
+    "down" => "Down",
+    "end" => "End",
+    "home" => "Home",
+    "pagedown" => "Page_Down",
+    "tab" => "Tab"
+  }
+
   using do
     quote do
       import Hob.TestSupport.Desktop.WindowCase
@@ -116,6 +124,10 @@ defmodule Hob.TestSupport.Desktop.WindowCase do
     runtime
   end
 
+  @doc "The pixels of a point on the display of an app's first window: 2 on most Macs."
+  @spec pixels_per_point(GenServer.server()) :: number()
+  def pixels_per_point(app), do: hd(Hob.Inspector.windows(app)).scale
+
   @doc "The red, green and blue at a point of a window, in points."
   def pixel(window_id, {x, y}) do
     runtime = await_drawn(window_id)
@@ -134,6 +146,27 @@ defmodule Hob.TestSupport.Desktop.WindowCase do
       {:ok, _ok} = Backend.inject_input(runtime, window_id, button, numbers, modifiers)
     end
 
+    :ok
+  end
+
+  @doc """
+  Presses keys, by the names shortcuts have. With X11 as a keyboard does, in the window that has the
+  focus; elsewhere the window gets what the system sends for a key.
+  """
+  @spec press_keys(pos_integer(), [String.t()]) :: :ok
+  def press_keys(window_id, keys) do
+    if match?({:unix, :linux}, :os.type()) do
+      Linux.press_fast!(Enum.map(keys, &Map.get(@x11_names, &1, &1)), 20)
+    else
+      runtime = await_drawn(window_id)
+      numbers = List.duplicate(0.0, 5)
+
+      for key <- keys, kind <- ["key_down", "key_up"] do
+        {:ok, _ok} = Backend.inject_input(runtime, window_id, [kind, "", key], numbers, [])
+      end
+    end
+
+    await_drawn(window_id)
     :ok
   end
 

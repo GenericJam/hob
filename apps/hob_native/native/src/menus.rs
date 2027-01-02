@@ -342,24 +342,35 @@ fn keystroke(item: &Item) -> Option<gpui::Keystroke> {
     crate::input::keystroke(&gpui_keystrokes(item.key.as_deref()?)).ok()
 }
 
-/// The shortcuts GPUI knows of the menu bar of macOS.
+/// The menu bar of macOS: the shortcuts GPUI knows of it, which keeps them when their items are gone, and
+/// the items that can be chosen in it now.
 #[derive(Default)]
-struct Bound(HashSet<(String, Option<String>, Option<String>)>);
+struct InSystem {
+    bound: HashSet<(String, Option<String>, Option<String>)>,
+    choosable: Vec<ChosenInMenu>,
+}
 
-impl gpui::Global for Bound {}
+impl gpui::Global for InSystem {}
+
+/// Whether the menu bar of macOS has this item now and it can be chosen. Else its key is for others.
+pub(crate) fn choosable_in_system(chosen: &ChosenInMenu, cx: &gpui::App) -> bool {
+    cx.try_global::<InSystem>()
+        .is_some_and(|system| system.choosable.contains(chosen))
+}
 
 /// Shows `menus` in the system's menu bar.
 pub(crate) fn show_in_system(menus: &[Menu], cx: &mut gpui::App) {
-    let bound = cx.default_global::<Bound>();
+    let system = cx.default_global::<InSystem>();
+    system.choosable = items(menus).map(ChosenInMenu::of).collect();
     // The disabled ones too: the system shows the key of an item only if there is a binding. Pressed, it
-    // does nothing (`ChosenInMenu::find`).
+    // goes on to what else has a use for it (`choosable_in_system`).
     let new = menus
         .iter()
         .flat_map(|menu| all_items(&menu.items))
         .filter(|item| item.key.is_some())
         .filter(|item| {
             let id = (item.tag.clone(), item.key.clone(), item.does.clone());
-            bound.0.insert(id)
+            system.bound.insert(id)
         })
         .cloned()
         .collect::<Vec<_>>();
@@ -706,7 +717,7 @@ mod tests {
         // The shortcut an item had before, which GPUI still knows.
         let old = ChosenInMenu {
             key: Some("primary-x".into()),
-            ..quit
+            ..quit.clone()
         };
         assert_eq!(old.find(&menus()), None);
         let off = ChosenInMenu {
@@ -715,5 +726,13 @@ mod tests {
             does: Some("close_window".into()),
         };
         assert_eq!(off.find(&menus()), None);
+
+        // Only the key of an item that can be chosen now is the menu's. The others go on.
+        cx.update(|cx| {
+            assert!(choosable_in_system(&quit, cx));
+            assert!(!choosable_in_system(&old, cx) && !choosable_in_system(&off, cx));
+            show_in_system(&[], cx);
+            assert!(!choosable_in_system(&quit, cx));
+        });
     }
 }

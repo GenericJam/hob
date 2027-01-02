@@ -122,7 +122,7 @@ defmodule Hob.Test.Native.NavigationTest do
            - button "Settings" [expanded]:
              - button "Open settings" #dialog-trigger
            - dialog "Settings":
-             - group [focused]:
+             - group "Settings" [focused]:
                - button "Apply" #dialog-action
              - button "Close" #settings-dialog-close
            """

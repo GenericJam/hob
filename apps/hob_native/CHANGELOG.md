@@ -34,6 +34,29 @@
 
 ### Fixed
 
+- Screen readers say which item of how many it is, "11 of 60", in `virtual_list`, `virtual_collection`, `code_viewer`
+  and `tree`. VoiceOver counted only the items that were drawn. On Windows and Linux lines and tree items
+  said one number too many, and lists and collections said none. A tree on Windows still says no total (#233). (#230)
+- VoiceOver says the title of a dialog as it opens. It said only what is in it. (#9)
+- What screen readers are told: a `UI.radio_group` is a radio group and no longer just a group, a `UI.slider` is said
+  once and no longer stands in a group with the same name, a popover has its `label`, and a menu that is open isn't in
+  a dialog without a name. (#33)
+- A `UI.data_table` and a `UI.code_viewer` that are wider than their view: (#189)
+  - their scrollbar at the bottom shows how far they are scrolled. It went away to the left with the content;
+  - where the system hides scrollbars until somebody scrolls, it shows then. It never did for the wheel;
+  - scrolled to the right, the wheel scrolls them sideways over their right part too. It did nothing there.
+- The inspector names the scrollbar at the bottom of a `UI.data_table` and a `UI.code_viewer` (`thumb_x`) whenever it
+  shows. With `scrollbar="always"` a table's always does, drawn as the one at the right: it was gone when nothing scrolled. (#189)
+- The inspector gives the place and size of an element with its border, as `getBoundingClientRect` in a browser. A
+  box of 100 by 40 with `border-2` was 96 by 36. (#149)
+- VoiceOver says "expanded" and "collapsed" when a section of an accordion is opened or closed with the
+  keyboard. It was silent, as its cursor is on the heading around the button and hob told it of the button only. (#33)
+- VoiceOver says that a heading is one, and its level. hob gave it a role that macOS doesn't have. (#33)
+- On macOS the inspector scrolls a window that others cover. It said that the list hadn't moved: the window had
+  scrolled, and nothing drew it. So an agent can go on while a person works in another program. (#194)
+- On macOS the key of a menu item that is disabled, or no longer there, does what it does without the menu: an
+  arrow key scrolls, and the window's own shortcut is heard. It did nothing, in every window, until the app was
+  started again. (#194)
 - On macOS a checked item of a menu that hob draws has the mark by which VoiceOver says that it is checked, as the items of
   the system's menus have. The inspector said of it that it wasn't checked. It also
   says which item the keyboard is on (`selected`). (#33)

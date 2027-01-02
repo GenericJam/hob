@@ -89,10 +89,7 @@ pub(crate) fn render(
         uniform_list, InteractiveElement, IntoElement, ParentElement, Role,
         StatefulInteractiveElement, Styled,
     };
-    use gpui_component::{
-        scroll::{ScrollableElement, ScrollableMask},
-        ActiveTheme,
-    };
+    use gpui_component::ActiveTheme;
 
     let tab_width = usize::try_from(node.tab_width).unwrap_or(4).clamp(1, 16);
     // The lines render when they come into view, numbered from where they stand.
@@ -231,6 +228,7 @@ pub(crate) fn render(
             render_visible_lines(root, &visible, range, window, cx)
         })
     });
+    let thumb_x = crate::inspect::SeenThumb::default();
     let observer = crate::element::collection_observer(
         element_id,
         &node.id,
@@ -239,6 +237,7 @@ pub(crate) fn render(
             rows: vertical_scroll.0.borrow().base_handle.clone(),
             columns: horizontal_scroll.clone(),
             scrollbar: crate::element::scroll::Scrollbar::Hidden,
+            thumb_x: thumb_x.clone(),
         },
         Some(focus_handle.clone()),
         context,
@@ -276,18 +275,17 @@ pub(crate) fn render(
         .relative()
         .overflow_hidden()
         .track_scroll(&horizontal_scroll)
-        .child(content)
-        .child(ScrollableMask::new(
-            gpui::Axis::Horizontal,
-            &horizontal_scroll,
-        ))
-        .horizontal_scrollbar(&horizontal_scroll);
+        .child(content);
+    let viewport =
+        super::uniform_collection::scrolls_sideways(viewport, &horizontal_scroll, Some(thumb_x));
 
     let container =
         apply_generated_render_styles(super::uniform_collection::base(disabled), node.style)
             .id(code_id.clone());
     crate::element::register_test_target(container, code_id, Some(focus_handle.clone()), context)
         .role(Role::ListBox)
+        // Not only the lines that are drawn. AccessKit takes it from the list, not from a line.
+        .aria_size_of_set(total_count)
         .a11y_synthetic_children(super::uniform_collection::say_disabled(disabled))
         .aria_label(node.label.unwrap_or_else(|| "Code viewer".to_string()))
         .on_scroll(crate::element::scroll::keep_wheel(&vertical_scroll))
@@ -461,8 +459,8 @@ fn render_loaded_line(
         .role(Role::ListBoxOption)
         .a11y_synthetic_children(super::uniform_collection::say_disabled(line.disabled))
         .aria_label(accessibility_label)
-        .aria_position_in_set(index.saturating_add(1))
-        .aria_size_of_set(code.total_count)
+        // Counted from 0, as AccessKit does.
+        .aria_position_in_set(index)
         .aria_selected(selected)
         .flex()
         .items_center()
