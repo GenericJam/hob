@@ -176,6 +176,10 @@ redraw or the wheel is never answered with scrolling. `Window::last_revealed` sa
 it, and `Window::reveal_debug_selector` is for tests. Tested in
 `hob_native`'s `reveal_test.exs`, natively and E2E.
 
+**An element's place with its border** (`src/window.rs`, `Window::with_border`; `src/elements/div.rs`). The
+inspector measures an element with a child that fills it, and such a child is laid out inside the border.
+Tested in `hob_native`'s `place_with_border_test.exs`.
+
 ## Dropped in the move from Zed `1662f5f` to 0.3.0
 
 - `src/app/entity_map.rs`, leak reports only on request: `test-support` no longer turns on leak

@@ -945,6 +945,7 @@ pub(crate) fn interaction_observer(
     let paint_runtime = runtime.clone();
     gpui::canvas(
         move |bounds, window, _cx| {
+            let bounds = window.with_border(bounds);
             observe(&runtime, layer, &meta, bounds, window, Vec::new());
             // A scroll container's view, not its scrolled content (as `observe` records).
             let bounds = meta
@@ -1068,7 +1069,10 @@ pub(crate) fn layer_observer(
     let scrolls = meta.scroll.clone().map(|scroll| (meta.index, scroll));
     let paint_runtime = runtime.clone();
     gpui::canvas(
-        move |bounds, window, _cx| observe(&runtime, key, &meta, bounds, window, Vec::new()),
+        move |bounds, window, _cx| {
+            let bounds = window.with_border(bounds);
+            observe(&runtime, key, &meta, bounds, window, Vec::new());
+        },
         move |bounds, _prepaint, window, _cx| {
             if let Some((index, scroll)) = &scrolls {
                 let origin = crate::window::content_bounds(window).origin;
@@ -1113,6 +1117,7 @@ pub(crate) fn dialog_panel_observer(
                 (f32::from(size.width) as f64, f32::from(size.height) as f64),
                 content_state.tree_generation(),
             );
+            let bounds = window.with_border(bounds);
             observe(&runtime, key, &meta, bounds, window, Vec::new());
         },
         |_bounds, _prepaint, _window, _cx| {},

@@ -1556,6 +1556,23 @@ impl WindowGlyphCache {
     }
 }
 
+// HOB PATCH: what `Window::with_border` tells.
+pub(crate) struct BorderAround {
+    bounds: Bounds<Pixels>,
+    inside: Bounds<Pixels>,
+}
+
+impl BorderAround {
+    /// `None` without a border.
+    pub(crate) fn of(style: &Style, bounds: Bounds<Pixels>, window: &Window) -> Option<Self> {
+        let border = style.border_widths.to_pixels(window.rem_size());
+        (border != Edges::default()).then(|| Self {
+            bounds,
+            inside: bounds.extend(border.map(|width| -*width)),
+        })
+    }
+}
+
 // HOB PATCH: an observer of real platform input (see `observe_platform_input`).
 static PLATFORM_INPUT_OBSERVER: std::sync::OnceLock<fn(&PlatformInput, &Window)> =
     std::sync::OnceLock::new();
@@ -1610,6 +1627,8 @@ pub struct Window {
     // HOB PATCH: rounded overflow clips around what is being drawn (prepaint
     // and paint); part of a cached view's cache key.
     pub(crate) rounded_clip_stack: Vec<crate::RoundedClip>,
+    // HOB PATCH: see `with_border`.
+    pub(crate) border_around: Option<BorderAround>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
     // HOB PATCH: bringing an element into view (`src/reveal.rs`): what the next frame is asked
     // for, what this one is, and where that element is.
@@ -2836,6 +2855,7 @@ impl Window {
             element_offset_stack: Vec::new(),
             content_mask_stack: Vec::new(),
             rounded_clip_stack: Vec::new(), // HOB PATCH
+            border_around: None,            // HOB PATCH
             element_opacity: 1.0,
             requested_autoscroll: None,
             reveal_next: None, // HOB PATCH
@@ -5290,6 +5310,25 @@ impl Window {
         self.rounded_clip_stack
             .iter()
             .fold(corner_radii, |radii, clip| clip.round(bounds, radii))
+    }
+
+    // HOB PATCH: the element around a child that fills it. Such a child is laid out inside the border.
+    /// Where the element is whose children are being prepainted, border included. `inside` is where a child
+    /// that fills it is (`absolute().inset_0()`), and is the answer if the element has no border, or the
+    /// child doesn't fill it.
+    pub fn with_border(&self, inside: Bounds<Pixels>) -> Bounds<Pixels> {
+        let near = |one: Pixels, other: Pixels| (one - other).abs() <= px(1.);
+        match &self.border_around {
+            Some(around)
+                if near(around.inside.left(), inside.left())
+                    && near(around.inside.top(), inside.top())
+                    && near(around.inside.right(), inside.right())
+                    && near(around.inside.bottom(), inside.bottom()) =>
+            {
+                around.bounds
+            }
+            _ => inside,
+        }
     }
 
     /// Obtain the current content mask. This method should only be called during element drawing.

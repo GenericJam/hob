@@ -34,6 +34,8 @@
 
 ### Fixed
 
+- The inspector gives the place and size of an element with its border, as `getBoundingClientRect` in a browser. A
+  box of 100 by 40 with `border-2` was 96 by 36. (#149)
 - On macOS the inspector scrolls a window that others cover. It said that the list hadn't moved: the window had
   scrolled, and nothing drew it. So an agent can go on while a person works in another program. (#194)
 - On macOS the key of a menu item that is disabled, or no longer there, does what it does without the menu: an
