@@ -175,8 +175,11 @@ defmodule Hob.Umbrella.MixProject do
   defp rust_e2e_fmt(args),
     do: rust_cmd(["fmt", "--manifest-path", e2e_manifest()] ++ args)
 
-  defp rust_e2e_clippy(_args),
-    do: rust_cmd(["clippy", "--manifest-path", e2e_manifest(), "--", "-D", "warnings"])
+  # It hands files over as Unix does, so it doesn't compile on Windows, where nothing uses it.
+  defp rust_e2e_clippy(_args) do
+    unless match?({:win32, _name}, :os.type()),
+      do: rust_cmd(["clippy", "--manifest-path", e2e_manifest(), "--", "-D", "warnings"])
+  end
 
   # Our copy of gpui_platform_linux is no member of the workspace, and reads what strangers send. On
   # Linux its tests run with the workspace's.
