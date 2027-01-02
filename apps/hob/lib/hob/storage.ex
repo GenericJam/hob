@@ -301,9 +301,10 @@ defmodule Hob.Storage do
   end
 
   # A folder for `Path.wildcard/1`, which reads `[`, `{` and the `\` of a Windows path as its own signs
-  # and then finds nothing: the app would open on a database without tables.
+  # and then finds nothing: the app would open on a database without tables. `Path.absname/1` writes
+  # a Windows path with `/`, and leaves `~` and `..` to the file system.
   defp literal(folder),
-    do: folder |> Path.expand() |> String.replace(~r/[\\\[\]{}*?,]/, "\\\\\\0")
+    do: folder |> Path.absname() |> String.replace(~r/[\\\[\]{}*?,]/, "\\\\\\0")
 
   # The options Ecto gives the connections of a repo that is started with `own`.
   defp started_with(repo, own) do
