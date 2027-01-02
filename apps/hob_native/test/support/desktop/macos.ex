@@ -14,6 +14,31 @@ defmodule Hob.TestSupport.Desktop.MacOS do
 
   def window_id!(title), do: driver!("find-window", [title])
 
+  @doc "Listens, for some seconds, for which elements the process `pid` posts `notification`."
+  def hear(pid, notification, seconds) do
+    port =
+      Port.open({:spawn_executable, @driver}, [
+        :binary,
+        :exit_status,
+        :stderr_to_stdout,
+        line: 1_000,
+        args: ["hear", to_string(pid), notification, to_string(seconds)]
+      ])
+
+    assert_receive {^port, {:data, {:eol, "listening"}}}, 15_000
+    port
+  end
+
+  @doc "What a `hear/3` heard, as `ROLE TITLE` (`AXHeading LEVEL TITLE`), once its time is over."
+  def heard(port) do
+    receive do
+      {^port, {:data, {:eol, line}}} -> [line | heard(port)]
+      {^port, {:exit_status, 0}} -> []
+    after
+      15_000 -> flunk("the driver went on listening")
+    end
+  end
+
   def window_presence!(os_pid, title) do
     [presence, activity] = "window-presence" |> driver!([os_pid, title]) |> String.split("\t")
 

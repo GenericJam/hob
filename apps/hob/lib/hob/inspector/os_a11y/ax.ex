@@ -53,8 +53,6 @@ defmodule Hob.Inspector.OSA11y.AX do
     "AXDateField" => "textbox",
     "AXTimeField" => "textbox",
     "AXHeading" => "heading",
-    # AccessKit 0.26 names a heading's role "Heading", without the AX prefix.
-    "Heading" => "heading",
     "AXWindow" => "dialog",
     "AXGroup" => "group"
   }
