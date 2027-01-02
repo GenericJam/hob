@@ -282,7 +282,7 @@ defmodule Hob.Storage do
 
     # Which files count is Ecto's rule, or a migration could wait here for ever unseen.
     files =
-      for file <- Path.wildcard(Path.join([migrations, "**", "*.exs"])),
+      for file <- Path.wildcard(Path.join([literal(migrations), "**", "*.exs"])),
           {version, "_" <> _name} <- [Integer.parse(Path.basename(file))],
           do: {version, file}
 
@@ -299,6 +299,12 @@ defmodule Hob.Storage do
       files: Enum.sort(files)
     }
   end
+
+  # A folder for `Path.wildcard/1`, which reads `[`, `{` and the `\` of a Windows path as its own signs
+  # and then finds nothing: the app would open on a database without tables. `Path.absname/1` writes
+  # a Windows path with `/`, and leaves `~` and `..` to the file system.
+  defp literal(folder),
+    do: folder |> Path.absname() |> String.replace(~r/[\\\[\]{}*?,]/, "\\\\\\0")
 
   # The options Ecto gives the connections of a repo that is started with `own`.
   defp started_with(repo, own) do
