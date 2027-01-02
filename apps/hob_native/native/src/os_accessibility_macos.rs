@@ -57,6 +57,9 @@ pub(crate) struct OsNode {
     live: Option<String>,
     /// `AXMenuItemMarkChar`: the mark of a checked menu item.
     mark: Option<String>,
+    /// `AXARIAPosInSet` and `AXARIASetSize`: which of how many items it is, from 1.
+    position_in_set: Option<i64>,
+    size_of_set: Option<i64>,
     /// `[x, y, width, height]` in window points from the content's top-left corner.
     rect: Option<Vec<f64>>,
 }
@@ -303,6 +306,8 @@ unsafe fn node(
             .and_then(|value| text(value))
             .filter(|live| !live.is_empty()),
         mark: attribute(element, "AXMenuItemMarkChar").and_then(|mark| text(mark)),
+        position_in_set: integer(element, "AXARIAPosInSet"),
+        size_of_set: integer(element, "AXARIASetSize"),
         rect: frame(element, content),
     }
 }
@@ -363,6 +368,20 @@ unsafe fn attribute(element: *mut Object, name: &str) -> Option<*mut Object> {
     let key: *mut Object = msg_send![class!(NSString), stringWithUTF8String: name.as_ptr()];
     let value: *mut Object = msg_send![element, accessibilityAttributeValue: key];
     (!value.is_null()).then_some(value)
+}
+
+/// A number the element also names among its attributes: VoiceOver asks for no other.
+unsafe fn integer(element: *mut Object, name: &str) -> Option<i64> {
+    let value = attribute(element, name)?;
+    let names: *mut Object = msg_send![element, accessibilityAttributeNames];
+    let key = std::ffi::CString::new(name).ok()?;
+    let key: *mut Object = msg_send![class!(NSString), stringWithUTF8String: key.as_ptr()];
+    let named: BOOL = msg_send![names, containsObject: key];
+    if named == NO {
+        return None;
+    }
+    let is_number: BOOL = msg_send![value, isKindOfClass: class!(NSNumber)];
+    (is_number != NO).then(|| msg_send![value, longLongValue])
 }
 
 /// An NSString's or NSAttributedString's text.

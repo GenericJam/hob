@@ -24,6 +24,8 @@ defmodule Hob.Inspector.OSA11y.AXTest do
         expanded: nil,
         live: nil,
         mark: nil,
+        position_in_set: nil,
+        size_of_set: nil,
         rect: nil
       },
       Map.new(fields)

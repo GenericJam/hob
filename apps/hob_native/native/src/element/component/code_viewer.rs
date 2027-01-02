@@ -284,6 +284,8 @@ pub(crate) fn render(
             .id(code_id.clone());
     crate::element::register_test_target(container, code_id, Some(focus_handle.clone()), context)
         .role(Role::ListBox)
+        // Not only the lines that are drawn. AccessKit takes it from the list, not from a line.
+        .aria_size_of_set(total_count)
         .a11y_synthetic_children(super::uniform_collection::say_disabled(disabled))
         .aria_label(node.label.unwrap_or_else(|| "Code viewer".to_string()))
         .on_scroll(crate::element::scroll::keep_wheel(&vertical_scroll))
@@ -457,8 +459,8 @@ fn render_loaded_line(
         .role(Role::ListBoxOption)
         .a11y_synthetic_children(super::uniform_collection::say_disabled(line.disabled))
         .aria_label(accessibility_label)
-        .aria_position_in_set(index.saturating_add(1))
-        .aria_size_of_set(code.total_count)
+        // Counted from 0, as AccessKit does.
+        .aria_position_in_set(index)
         .aria_selected(selected)
         .flex()
         .items_center()
