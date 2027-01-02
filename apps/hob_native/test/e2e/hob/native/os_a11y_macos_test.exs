@@ -96,6 +96,8 @@ defmodule Hob.Native.OSA11yMacOSE2ETest do
       nodes = os_nodes!(wire)
 
       assert %{"name" => "Rename the note"} = dialog = dialog!(nodes)
+      # What gets the focus says the title too. `differences` below leaves that group out.
+      assert content_name(dialog) == "Rename the note"
       assert focus_in?.(dialog) == not headless
       assert %{"name" => "Name"} = find!(dialog["children"], "rename-name")
       assert %{"name" => "Close", "role" => "button"} = find!(nodes, "rename-close")
@@ -107,7 +109,8 @@ defmodule Hob.Native.OSA11yMacOSE2ETest do
       assert focus_in?.(dialog!(nodes)) == not headless
 
       request!(wire, "click", %{"target" => "retitle"})
-      assert dialog!(os_nodes!(wire))["name"] == "Rename again"
+      dialog = dialog!(os_nodes!(wire))
+      assert {dialog["name"], content_name(dialog)} == {"Rename again", "Rename again"}
     end
   end
 
@@ -137,6 +140,11 @@ defmodule Hob.Native.OSA11yMacOSE2ETest do
     for _press <- 1..2, do: request!(wire, "press", %{"key" => "space"})
     # With its level, 3 in gpui-component.
     assert MacOS.heard(hearing) == ["AXHeading 3 Security", "AXHeading 3 Security"]
+  end
+
+  defp content_name(dialog) do
+    assert [%{"name" => name}] = Enum.filter(dialog["children"], &(&1["role"] == "group"))
+    name
   end
 
   defp dialog!(nodes) do

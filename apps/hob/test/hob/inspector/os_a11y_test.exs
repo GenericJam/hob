@@ -456,6 +456,12 @@ defmodule Hob.Inspector.OSA11yTest do
     assert kinds.(in_group, on_dialog) == []
     assert kinds.(in_group, in_group) == []
 
+    # The dialog's title on its content says nothing new. Another name does.
+    titled = [dialog.(%{}, [%{group.(true, [save]) | name: "Rename"}])]
+    assert kinds.(on_dialog, titled) == []
+    other = [dialog.(%{}, [%{group.(true, [save]) | name: "Form"}])]
+    assert Enum.sort(kinds.(on_dialog, other)) == ["extra", "focus"]
+
     # Focus on a node that is kept is that node's alone.
     assert kinds.(on_dialog, on_button) == ["focus"]
     assert kinds.(on_dialog, [dialog.(%{}, [save])]) == ["focus"]

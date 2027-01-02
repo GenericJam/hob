@@ -39,7 +39,8 @@ defmodule Hob.Inspector.OSA11y do
   without an id (`group`, `pane`, `region`, `generic`, `custom`), the platform's grouping, are left
   out on both sides, and so is text a named node already says, as `aria_snapshot/2`
   leaves it out. Focus on such a container counts for the node around it: an open
-  dialog's focus is on the group with its content. Nodes with the same `id` pair first; the rest pair in order by role and
+  dialog's focus is on the group with its content, which is left out with the dialog's title as its
+  name too. Nodes with the same `id` pair first; the rest pair in order by role and
   name, then by name alone. Each difference has a `kind`:
 
     * `missing` - the inspector has the node; the platform doesn't expose it;
@@ -202,7 +203,7 @@ defmodule Hob.Inspector.OSA11y do
   end
 
   defp walk(node, said, inherited_offscreen) do
-    children = node[:children] || []
+    children = children(node)
     offscreen = inherited_offscreen or node[:offscreen] == true
 
     cond do
@@ -224,6 +225,16 @@ defmodule Hob.Inspector.OSA11y do
         ]
     end
   end
+
+  # The content of a dialog has the dialog's title, as it gets the focus and that is what a screen
+  # reader says. It is grouping all the same.
+  defp children(%{role: "dialog", name: title} = dialog) when is_binary(title) do
+    for child <- dialog[:children] || [] do
+      if child.role == "group" and child[:name] == title, do: %{child | name: nil}, else: child
+    end
+  end
+
+  defp children(node), do: node[:children] || []
 
   # Focus on grouping that is left out counts for the node around it, not for one inside:
   # focus around a dialog isn't in the dialog.

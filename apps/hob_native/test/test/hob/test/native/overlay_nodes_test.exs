@@ -45,4 +45,27 @@ defmodule Hob.Test.Native.OverlayNodesTest do
     assert [_before, _after] = String.split(snapshot, ~s("Volume"))
     assert snapshot =~ ~r/- radiogroup "Plan".*:\n +- radio "Free"/
   end
+
+  defmodule Asks do
+    @moduledoc false
+    use Hob.View
+
+    @impl Hob.View
+    def render(assigns) do
+      ~HOB"""
+      <Overlay.dialog id="rename" title={@title} open={true} phx-change="changed">
+        <:content><UI.input id="name" label="New name" value="" phx-change="changed" /></:content>
+      </Overlay.dialog>
+      """
+    end
+  end
+
+  # A screen reader says what gets the focus. That is the dialog's content.
+  test "a dialog's content, which gets the focus, has the dialog's title", %{ui: ui} do
+    render(ui, Asks, title: "Rename the note")
+    assert %{role: "group", name: "Rename the note"} = accessible(ui, :focused)
+
+    render(ui, Asks, title: "Rename again")
+    assert %{role: "group", name: "Rename again"} = accessible(ui, :focused)
+  end
 end

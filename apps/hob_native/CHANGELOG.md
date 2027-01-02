@@ -34,6 +34,7 @@
 
 ### Fixed
 
+- VoiceOver says the title of a dialog as it opens. It said only what is in it. (#9)
 - What screen readers are told: a `UI.radio_group` is a radio group and no longer just a group, a `UI.slider` is said
   once and no longer stands in a group with the same name, a popover has its `label`, and a menu that is open isn't in
   a dialog without a name. (#33)
