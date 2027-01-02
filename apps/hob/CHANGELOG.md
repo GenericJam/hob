@@ -4,6 +4,10 @@
 
 ### Added
 
+- `mix hob.inspect file_chooser` and `Hob.Inspector.file_chooser/3` answer the dialogs for files of a
+  `Hob.Window`. They said that the display has none. (#83)
+- `--window` of `mix hob.inspect` takes a name that is a tuple as `windows` prints it, `'["note", 7]'`, beside
+  `'{:note, 7}'`, and the error for a window that isn't there shows how to write one. (#83)
 - `usage-rules.md`: one page of rules for coding agents, in the package (`deps/hob/usage-rules.md`). (#83)
 - `open_url/3`, `open_file/3` and `show_file/3` in a `Hob.Window` open a link or a file in the program the
   system has for it, and show a file in the file manager. With `tag: :export` the answer comes as
@@ -262,6 +266,9 @@
 
 ### Fixed
 
+- An action of `mix hob.inspect` that closes its window, or the app with its last one, says so. It failed with
+  `no answer from the app: :closed`. (#83)
+- `focus/2` and the inspector find a checkbox by its id. `tab_order` called it unidentified. (#83)
 - A window that crashed and came back hears the answer to a dialog for files it opens at once. The answer was
   lost if it came before the window was drawn again. (#197)
 - `Hob.Storage` on Windows: a database that another program has open can't be replaced there, and the person read

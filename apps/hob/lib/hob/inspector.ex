@@ -2771,10 +2771,11 @@ defmodule Hob.Inspector do
   is on: `answer` is a list of paths to choose or `:cancel`. Queue it before the action
   that opens the dialog; that dialog then doesn't open, and its view's `handle_event`
   receives the paths (or nil when cancelled). In a `Hob.Windows` the next dialog of any of its
-  windows takes it, and the window hears `{:open_files, tag, {:ok, paths}}` or `:cancelled`. A dialog opened with nothing queued is the
-  system's, which only a person can answer. An answer no dialog used stays queued for the
-  next one; `:clear` drops them all. Without an answer it reports the `queued` answers.
-  Returns `%{queued: [...]}`.
+  windows takes it, and the window hears `{:open_files, tag, {:ok, paths}}` or
+  `{:open_files, tag, :cancelled}`. A dialog opened with nothing queued is the system's,
+  which only a person can answer. An answer no dialog used stays queued for the next one;
+  `:clear` drops them all. Without an answer it reports the `queued` answers. Returns
+  `%{queued: [...]}`.
   """
   @spec file_chooser(GenServer.server(), [String.t()] | :cancel | :clear | nil, keyword()) ::
           map()

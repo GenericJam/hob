@@ -1151,12 +1151,14 @@ mix hob.inspect windows
 mix hob.inspect aria_snapshot --window settings
 mix hob.inspect click '{"role": "button", "name": "Save"}' --window settings
 mix hob.inspect assigns --window settings
+mix hob.inspect assigns --window '{:note, 7}'
 ```
 
 What differs:
 
 - **A window has a name**, the one it was opened with. `--window` and `window` take it as text, or the
-  id. Without either, commands use the first window. A window that isn't there yet is waited for, up to
+  id. A tuple is written as in Elixir, `'{:note, 7}'`, or as `windows` prints it, `'["note", 7]'`.
+  Without either, commands use the first window. A window that isn't there yet is waited for, up to
   the timeout: an app opens its windows one after the other.
 - **Events show the tag**: `on_click={{:remove, 3}}` is `{"type": "click", "event": ["remove", 3]}`, and in
   `tree` `"events": {"click": ["remove", 3]}`. An event whose handler raised, or that no clause of
@@ -1170,7 +1172,12 @@ What differs:
 - **`settle` waits for one window**, the one it is given.
 - **`close` asks the window**, which can refuse in `handle_close/1`.
 - **`runtime` in `eval`** is the app's `Hob.Windows`: `Hob.Windows.whereis(runtime, :settings)`.
-- **File dialogs** of these windows can't be answered yet. Their commands fail and say so.
+- **An action may close its window.** Its verdict is then `the window closed`. If the app ends with its last
+  window, the answer is `"ended": true` with the verdict `the app ended`, and the next command finds no app.
+  An app that crashed is an error.
+- **File dialogs** take the answers of `file_chooser` too, whichever window asks next. The window hears
+  `{:open_files, tag, {:ok, paths}}`, as from a person. Several paths for a dialog that gives one are an
+  `{:error, reason}`.
 
 ## Tracing
 
