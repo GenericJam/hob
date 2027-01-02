@@ -24,6 +24,17 @@ defmodule Hob.Inspector.AppTable do
       else: for([key, value] <- :ets.match(table, {{app, :"$1"}, :"$2"}), do: {key, value})
   end
 
+  @doc "The one value of `key`, or `nil`."
+  @spec get(atom(), pid(), key()) :: term()
+  def get(table, app, key) do
+    with true <- :ets.whereis(table) != :undefined,
+         [{_key, value}] <- :ets.lookup(table, {app, key}) do
+      value
+    else
+      _none -> nil
+    end
+  end
+
   @doc "Takes the entry of `key` out. Of several that do so at once, one gets it."
   @spec take(atom(), pid(), key()) :: {:ok, term()} | :none
   def take(table, app, key) do

@@ -15,10 +15,6 @@ defmodule Hob.Inspector.Perf.Marks do
   @spec get(GenServer.server(), String.t()) :: map() | nil
   def get(runtime, name) do
     with runtime when is_pid(runtime) <- GenServer.whereis(runtime),
-         {^name, snapshot} <- List.keyfind(AppTable.entries(__MODULE__, runtime), name, 0) do
-      snapshot
-    else
-      _none -> nil
-    end
+         do: AppTable.get(__MODULE__, runtime, name)
   end
 end

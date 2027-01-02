@@ -568,6 +568,23 @@ defmodule Hob.Inspector.ControlsTest do
       assert %{effect: %{closed: true}} = Inspector.dblclick(runtime, "save-btn")
     end
 
+    test "a drag of files whose first step closes the window says that it closed" do
+      closes = fn
+        %{kind: "file_enter"}, window_id, state ->
+          {:ok, [%{type: :window_close_request, window_id: window_id}], state}
+
+        %{kind: "file_" <> _step}, _window_id, state ->
+          {:error, "no such window", state}
+
+        _input, _window_id, state ->
+          {:ok, [], state}
+      end
+
+      {runtime, _display} = start_controls(on_input: closes)
+      result = Inspector.drop_files(runtime, "drag-to", [__ENV__.file])
+      assert %{effect: %{closed: true}} = result
+    end
+
     test "aria_snapshot and tree list each tab and radio once under its control, with no loose text" do
       {runtime, _display} = start_controls()
 

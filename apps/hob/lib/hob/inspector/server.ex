@@ -65,7 +65,8 @@ defmodule Hob.Inspector.Server do
   alias Hob.Inspector.{Args, Coverage, Diagnostics, Flow, Trace}
   alias Hob.Window.CrashReport
 
-  # The endpoint may itself wait for the runtime that is calling it.
+  # The endpoint may itself wait for the runtime that is calling it, as it starts a trace or a recording. An
+  # app that quits in that moment does so a second later and without a note.
   @ending_ms 1_000
 
   @doc "Starts an endpoint for `runtime` when inspection is turned on; otherwise nothing."

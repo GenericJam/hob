@@ -1007,7 +1007,10 @@ defmodule Hob.Inspector do
         end)
       end)
 
-    drag_result(runtime, window_id, result, hit(model, start), List.to_tuple(result.to))
+    unless_closed(
+      result,
+      &drag_result(runtime, window_id, &1, hit(model, start), List.to_tuple(&1.to))
+    )
   end
 
   # An item a virtual list doesn't draw has no place yet: its position in the tree says.
@@ -1156,8 +1159,10 @@ defmodule Hob.Inspector do
         drag_files(runtime, window_id, {entry, point}, steps, cancel?)
       end)
 
-    {zone, result} = Map.pop(result, :zone)
-    Map.put(result, :outcome, file_drop_outcome(result.events, zone, result.end_hit, cancel?))
+    unless_closed(result, fn result ->
+      {zone, result} = Map.pop(result, :zone)
+      Map.put(result, :outcome, file_drop_outcome(result.events, zone, result.end_hit, cancel?))
+    end)
   end
 
   # Moves the entered drag to `point` and drops it there (or leaves), returning what was
@@ -2456,6 +2461,7 @@ defmodule Hob.Inspector do
   @spec close(GenServer.server(), keyword()) :: map()
   def close(runtime, opts \\ []) do
     window_id = window_id(runtime, opts)
+    runtime = GenServer.whereis(runtime) || runtime
     watch = watch_window(runtime, window_id)
     collector = start_collector(runtime)
 
@@ -2480,9 +2486,13 @@ defmodule Hob.Inspector do
         true
 
       {:open, watch} ->
-        if System.monotonic_time(:millisecond) < deadline,
-          do: Process.sleep(50) && await_closed(runtime, window_id, watch, deadline),
-          else: false
+        if System.monotonic_time(:millisecond) < deadline do
+          Process.sleep(50)
+          await_closed(runtime, window_id, watch, deadline)
+        else
+          unwatch(watch)
+          false
+        end
     end
   end
 
@@ -4602,6 +4612,7 @@ defmodule Hob.Inspector do
   # draw it, and returns `result` (with what the input returned, when a map) with the
   # handled events and the effect. `clipboard: true` also compares the clipboard's text.
   defp act(runtime, window_id, result, fun, opts \\ []) do
+    runtime = GenServer.whereis(runtime) || runtime
     watch = watch_window(runtime, window_id)
     collector = start_collector(runtime)
     clipboard? = Keyword.get(opts, :clipboard, false)
@@ -4657,10 +4668,20 @@ defmodule Hob.Inspector do
 
     settle_frame(runtime, window_id, @settle_ms)
 
-    case {done, watched(runtime, window_id, watch)} do
-      {{:ok, returned}, after_it} -> {returned, after_it != :closed}
-      {{:error, _error, _stacktrace}, :closed} -> {nil, false}
-      {{:error, error, stacktrace}, _open} -> reraise(error, stacktrace)
+    open? =
+      case watched(runtime, window_id, watch) do
+        :closed ->
+          false
+
+        {:open, watch} ->
+          unwatch(watch)
+          true
+      end
+
+    case done do
+      {:ok, returned} -> {returned, open?}
+      {:error, _error, _stacktrace} when not open? -> {nil, false}
+      {:error, error, stacktrace} -> reraise(error, stacktrace)
     end
   catch
     :exit, reason -> if gone_in_order?(watch), do: {nil, false}, else: exit(reason)
@@ -4685,7 +4706,8 @@ defmodule Hob.Inspector do
   defp unwatch(watch),
     do: for({_what, ref} <- watch, ref != nil, do: Process.demonitor(ref, [:flush]))
 
-  # `:closed`, or `{:open, watch}` to go on with. It raises if the window crashed and is gone.
+  # `:closed`, or `{:open, watch}` to go on with, and to `unwatch/1`. It raises if the window crashed and is
+  # gone. `runtime` is a pid: an app that crashed may be there again under its name, without the window.
   defp watched(runtime, window_id, watch) do
     ended = ended_with(watch.window, 0)
     open? = ended != :normal and Enum.any?(snapshot!(runtime).windows, &(&1.id == window_id))

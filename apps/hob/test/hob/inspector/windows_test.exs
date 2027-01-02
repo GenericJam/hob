@@ -470,6 +470,36 @@ defmodule Hob.Inspector.WindowsTest do
       end)
     end
 
+    test "nor is an app that crashed and is there again under its name" do
+      on_exit(fn -> Application.delete_env(:hob, Files) end)
+      name = :crashing_windows
+      windows = start_supervised!({Windows, native: MenuNative, name: name})
+      {:ok, _id, _pid} = Windows.open(windows, :main, Login, %{}, [])
+      {:ok, id, _pid} = Windows.open(windows, :files, Files, %{registered: true}, [])
+      stop = fn -> spawn(fn -> GenServer.stop(windows, :boom) end) end
+      Application.put_env(:hob, Files, {:run, stop})
+
+      capture_log(fn ->
+        assert {_reason, _call} = catch_exit(Inspector.menu(name, ["File", "Shut"], window: id))
+      end)
+    end
+
+    test "leaves no message and no monitor in the process that asked" do
+      on_exit(fn -> Application.delete_env(:hob, Files) end)
+      windows = start_windows(native: MenuNative)
+      {:ok, id, _pid} = Windows.open(windows, :files, Files, %{registered: true}, [])
+      Application.put_env(:hob, Files, {:kill, Windows.whereis(windows, :files)})
+      before = Process.info(self(), [:monitors, :messages])
+
+      capture_log(fn ->
+        Inspector.menu(windows, ["File", "Shut"], window: id)
+        Application.put_env(:hob, Files, {:kill, Windows.whereis(windows, :files)})
+        assert %{closed: false} = Inspector.close(windows, window: id, timeout: 500)
+      end)
+
+      assert Process.info(self(), [:monitors, :messages]) == before
+    end
+
     test "and so does `close`, also if the app ends with it" do
       windows = start_windows(native: MenuNative)
       {:ok, _id, _pid} = Windows.open(windows, :main, Files, %{registered: true}, [])
