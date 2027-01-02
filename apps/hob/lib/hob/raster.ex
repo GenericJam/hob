@@ -55,7 +55,7 @@ defmodule Hob.Raster do
 
     row_bytes = raster.width * 4
     stride = raster.stride || row_bytes
-    validate_size!(raster, row_bytes * raster.height, opts[:max_bytes] || @max_bytes)
+    validate_size!(raster, row_bytes * raster.height, Keyword.get(opts, :max_bytes, @max_bytes))
 
     cond do
       not is_integer(stride) or stride < row_bytes ->
