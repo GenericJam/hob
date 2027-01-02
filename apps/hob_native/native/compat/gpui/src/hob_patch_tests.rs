@@ -335,3 +335,113 @@ fn a_div_scrolls_as_far_as_its_content_is_out_of_view(cx: &mut TestAppContext) {
         assert_eq!(handle.inside(), inside);
     }
 }
+
+/// 100 by 100 with an uneven border (top 10, bottom 4, left 8, right 6) and 5 items of 30px.
+struct BorderedList {
+    handle: crate::ScrollHandle,
+    horizontal: bool,
+}
+
+impl Render for BorderedList {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let mut container = div()
+            .id("bordered-list")
+            .size(px(100.))
+            .border_t(px(10.))
+            .border_b(px(4.))
+            .border_l(px(8.))
+            .border_r(px(6.))
+            .track_scroll(&self.handle);
+        if self.horizontal {
+            container = container
+                .overflow_x_scroll()
+                .flex()
+                .flex_row()
+                .children((0..5).map(|_| div().w(px(30.)).h_full().flex_shrink_0()));
+        } else {
+            container = container
+                .overflow_y_scroll()
+                .children((0..5).map(|_| div().h(px(30.))));
+        }
+        container
+    }
+}
+
+#[gpui::test]
+fn scroll_to_item_stays_inside_the_border(cx: &mut TestAppContext) {
+    // Vertical: inside is y=10..96 (height 86); items are 10..40, 40..70, 70..100, 100..130, 130..160.
+    let handle = crate::ScrollHandle::new();
+    let (_, cx) = cx.add_window_view(|_, _| BorderedList {
+        handle: handle.clone(),
+        horizontal: false,
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+
+    // Item 2 ends at 100, behind the 4px bottom border (96..100), so scrolling to it moves by -4.
+    handle.scroll_to_item(2);
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(handle.offset().y, px(-4.));
+
+    // Item 3 below: flush with inside bottom (96 - 130 = -34).
+    handle.scroll_to_item(3);
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(handle.offset().y, px(-34.));
+
+    // Item 0 above: flush with inside top (10 - 10 = 0).
+    handle.scroll_to_item(0);
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(handle.offset().y, px(0.));
+
+    // Horizontal: inside is x=8..94 (width 86); items are 8..38, 38..68, 68..98, 98..128, 128..158.
+    let h_handle = crate::ScrollHandle::new();
+    let (_, h_cx) = cx.add_window_view(|_, _| BorderedList {
+        handle: h_handle.clone(),
+        horizontal: true,
+    });
+    h_cx.update(|window, cx| window.draw(cx).clear(cx));
+
+    h_handle.scroll_to_item(2);
+    h_cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(h_handle.offset().x, px(-4.));
+
+    h_handle.scroll_to_item(3);
+    h_cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(h_handle.offset().x, px(-34.));
+
+    h_handle.scroll_to_item(0);
+    h_cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(h_handle.offset().x, px(0.));
+}
+
+#[gpui::test]
+fn scroll_to_top_of_item_stays_inside_the_border(cx: &mut TestAppContext) {
+    let handle = crate::ScrollHandle::new();
+    let (_, cx) = cx.add_window_view(|_, _| BorderedList {
+        handle: handle.clone(),
+        horizontal: false,
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+
+    // Item 1 to top of inside (10 - 40 = -30).
+    handle.scroll_to_top_of_item(1);
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(handle.offset().y, px(-30.));
+}
+
+#[gpui::test]
+fn top_and_bottom_item_stay_inside_the_border(cx: &mut TestAppContext) {
+    let handle = crate::ScrollHandle::new();
+    let (_, cx) = cx.add_window_view(|_, _| BorderedList {
+        handle: handle.clone(),
+        horizontal: false,
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+
+    // At -35, inside top is at 45 (item 1); outer top at 35 would be item 0.
+    handle.set_offset(point(px(0.), px(-35.)));
+    assert_eq!(handle.top_item(), 1);
+
+    // At -2, inside bottom is at 98 (item 2); outer bottom at 102 would be item 3.
+    handle.set_offset(point(px(0.), px(-2.)));
+    assert_eq!(handle.bottom_item(), 2);
+}

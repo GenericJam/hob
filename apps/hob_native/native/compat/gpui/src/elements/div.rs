@@ -4562,6 +4562,16 @@ struct ScrollHandleState {
     active_item: Option<ScrollActiveItem>,
 }
 
+impl ScrollHandleState {
+    // HOB PATCH: the bounds inside the border, where the content is seen.
+    fn inside(&self) -> Bounds<Pixels> {
+        Bounds::from_corners(
+            self.bounds.origin + point(self.border.left, self.border.top),
+            self.bounds.bottom_right() - point(self.border.right, self.border.bottom),
+        )
+    }
+}
+
 #[derive(Default, Debug, Clone, Copy)]
 struct ScrollActiveItem {
     index: usize,
@@ -4605,18 +4615,14 @@ impl ScrollHandle {
 
     /// HOB PATCH: the bounds inside the border, where the content is seen.
     pub fn inside(&self) -> Bounds<Pixels> {
-        let state = self.0.borrow();
-        let (bounds, border) = (state.bounds, &state.border);
-        Bounds::from_corners(
-            bounds.origin + point(border.left, border.top),
-            bounds.bottom_right() - point(border.right, border.bottom),
-        )
+        self.0.borrow().inside()
     }
 
     /// Get the top child that's scrolled into view.
     pub fn top_item(&self) -> usize {
         let state = self.0.borrow();
-        let top = state.bounds.top() - state.offset.borrow().y;
+        // HOB PATCH: the border hides what is outside `inside()`.
+        let top = state.inside().top() - state.offset.borrow().y;
 
         match state.child_bounds.binary_search_by(|bounds| {
             if top < bounds.top() {
@@ -4635,7 +4641,8 @@ impl ScrollHandle {
     /// Get the bottom child that's scrolled into view.
     pub fn bottom_item(&self) -> usize {
         let state = self.0.borrow();
-        let bottom = state.bounds.bottom() - state.offset.borrow().y;
+        // HOB PATCH: the border hides what is outside `inside()`.
+        let bottom = state.inside().bottom() - state.offset.borrow().y;
 
         match state.child_bounds.binary_search_by(|bounds| {
             if bottom < bounds.top() {
@@ -4690,6 +4697,8 @@ impl ScrollHandle {
             return;
         };
 
+        // HOB PATCH: scroll into the area inside the border so items are not left behind it.
+        let viewport = state.inside();
         let active_item = match state.child_bounds.get(active_item.index) {
             Some(bounds) => {
                 let mut scroll_offset = state.offset.borrow_mut();
@@ -4698,30 +4707,30 @@ impl ScrollHandle {
                     ScrollStrategy::FirstVisible => {
                         if state.overflow.y == Overflow::Scroll {
                             let child_height = bounds.size.height;
-                            let viewport_height = state.bounds.size.height;
+                            let viewport_height = viewport.size.height;
                             if child_height > viewport_height {
-                                scroll_offset.y = state.bounds.top() - bounds.top();
-                            } else if bounds.top() + scroll_offset.y < state.bounds.top() {
-                                scroll_offset.y = state.bounds.top() - bounds.top();
-                            } else if bounds.bottom() + scroll_offset.y > state.bounds.bottom() {
-                                scroll_offset.y = state.bounds.bottom() - bounds.bottom();
+                                scroll_offset.y = viewport.top() - bounds.top();
+                            } else if bounds.top() + scroll_offset.y < viewport.top() {
+                                scroll_offset.y = viewport.top() - bounds.top();
+                            } else if bounds.bottom() + scroll_offset.y > viewport.bottom() {
+                                scroll_offset.y = viewport.bottom() - bounds.bottom();
                             }
                         }
                     }
                     ScrollStrategy::Top => {
-                        scroll_offset.y = state.bounds.top() - bounds.top();
+                        scroll_offset.y = viewport.top() - bounds.top();
                     }
                 }
 
                 if state.overflow.x == Overflow::Scroll {
                     let child_width = bounds.size.width;
-                    let viewport_width = state.bounds.size.width;
+                    let viewport_width = viewport.size.width;
                     if child_width > viewport_width {
-                        scroll_offset.x = state.bounds.left() - bounds.left();
-                    } else if bounds.left() + scroll_offset.x < state.bounds.left() {
-                        scroll_offset.x = state.bounds.left() - bounds.left();
-                    } else if bounds.right() + scroll_offset.x > state.bounds.right() {
-                        scroll_offset.x = state.bounds.right() - bounds.right();
+                        scroll_offset.x = viewport.left() - bounds.left();
+                    } else if bounds.left() + scroll_offset.x < viewport.left() {
+                        scroll_offset.x = viewport.left() - bounds.left();
+                    } else if bounds.right() + scroll_offset.x > viewport.right() {
+                        scroll_offset.x = viewport.right() - bounds.right();
                     }
                 }
                 None
@@ -4751,9 +4760,10 @@ impl ScrollHandle {
         let state = self.0.borrow();
 
         if let Some(child_bounds) = state.child_bounds.get(ix) {
+            // HOB PATCH: measure from the inside edge to match `top_item()`.
             (
                 ix,
-                child_bounds.top() + state.offset.borrow().y - state.bounds.top(),
+                child_bounds.top() + state.offset.borrow().y - state.inside().top(),
             )
         } else {
             (ix, px(0.))
@@ -4766,9 +4776,10 @@ impl ScrollHandle {
         let state = self.0.borrow();
 
         if let Some(child_bounds) = state.child_bounds.get(ix) {
+            // HOB PATCH: measure from the inside edge to match `bottom_item()`.
             (
                 ix,
-                child_bounds.bottom() + state.offset.borrow().y - state.bounds.bottom(),
+                child_bounds.bottom() + state.offset.borrow().y - state.inside().bottom(),
             )
         } else {
             (ix, px(0.))
