@@ -1647,33 +1647,30 @@ fn open_target(target: impl AsRef<OsStr>) -> Result<()> {
     }
 }
 
+// HOB PATCH: `path` with backslashes. A path from Elixir has slashes, which `ParseDisplayName` refuses.
+fn item_in_explorer(path: &Path) -> Result<*mut Common::ITEMIDLIST> {
+    let path: PathBuf = path.components().collect();
+    let mut item = std::ptr::null_mut();
+    unsafe {
+        SHGetDesktopFolder()?.ParseDisplayName(
+            HWND::default(),
+            None,
+            &HSTRING::from(path.as_path()),
+            None,
+            &mut item,
+            std::ptr::null_mut(),
+        )?;
+    }
+    Ok(item)
+}
+
 fn open_target_in_explorer(target: &Path) -> Result<()> {
-    let dir = target.parent().context("No parent folder found")?;
-    let desktop = unsafe { SHGetDesktopFolder()? };
-
-    let mut dir_item = std::ptr::null_mut();
-    unsafe {
-        desktop.ParseDisplayName(
-            HWND::default(),
-            None,
-            &HSTRING::from(dir),
-            None,
-            &mut dir_item,
-            std::ptr::null_mut(),
-        )?;
-    }
-
-    let mut file_item = std::ptr::null_mut();
-    unsafe {
-        desktop.ParseDisplayName(
-            HWND::default(),
-            None,
-            &HSTRING::from(target),
-            None,
-            &mut file_item,
-            std::ptr::null_mut(),
-        )?;
-    }
+    // HOB PATCH: a drive is in no folder, so it opens itself.
+    let Some(dir) = target.parent() else {
+        return open_target(target);
+    };
+    let dir_item = item_in_explorer(dir)?;
+    let file_item = item_in_explorer(target)?;
 
     let highlight = [file_item as *const _];
     unsafe { SHOpenFolderAndSelectItems(dir_item as _, Some(&highlight), 0) }.or_else(|err| {
@@ -2082,7 +2079,22 @@ mod tests {
     };
     use windows::core::{PCWSTR, PWSTR};
 
-    use super::{encode_restart_arguments, username_and_password};
+    use super::{encode_restart_arguments, item_in_explorer, username_and_password};
+
+    #[test]
+    fn explorer_finds_a_path_with_slashes() {
+        let name = format!("hob a b & ä {}.pdf", std::process::id());
+        let file = std::env::temp_dir().join(name);
+        std::fs::write(&file, "").unwrap();
+
+        let path = file.to_str().unwrap();
+        for path in [path, &path.replace('\\', "/"), "C:/"] {
+            assert!(item_in_explorer(path.as_ref()).is_ok(), "{path}");
+        }
+
+        std::fs::remove_file(&file).unwrap();
+        assert!(item_in_explorer(&file).is_err());
+    }
 
     #[cfg(not(feature = "d3d11"))]
     #[test]
