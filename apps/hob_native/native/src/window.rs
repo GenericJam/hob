@@ -655,6 +655,8 @@ pub(crate) struct ElixirRoot {
     around: Option<gpui::WeakEntity<ElixirRoot>>,
     #[cfg(feature = "components")]
     dialog_focus: Option<gpui::FocusHandle>,
+    /// What screen readers say as the dialog opens and the focus goes to its content.
+    dialog_title: gpui::SharedString,
     #[cfg(feature = "components")]
     dialog_key_handler: Option<DialogKeyHandler>,
     /// The in-window menu bar (Windows and Linux; macOS uses the system menu bar).
@@ -709,6 +711,7 @@ impl ElixirRoot {
             around: None,
             #[cfg(feature = "components")]
             dialog_focus: None,
+            dialog_title: gpui::SharedString::default(),
             #[cfg(feature = "components")]
             dialog_key_handler: None,
             #[cfg(feature = "components")]
@@ -910,6 +913,15 @@ impl ElixirRoot {
         root.dialog_focus = Some(focus);
         root.dialog_key_handler = Some(key_handler);
         root
+    }
+
+    /// Names a dialog's content by the dialog's title.
+    #[cfg(feature = "components")]
+    pub(crate) fn set_dialog_title(&mut self, title: &str, cx: &mut gpui::Context<Self>) {
+        if self.dialog_title != title {
+            self.dialog_title = title.to_string().into();
+            cx.notify();
+        }
     }
 
     /// Names the root a dialog is in.
@@ -1559,9 +1571,11 @@ impl gpui::Render for ElixirRoot {
 
             let element = gpui::div()
                 .id("hob-dialog-content")
-                // The dialog around it, with its title, is gpui-base's. The focus is here, and
-                // an element without a role isn't there for a screen reader.
+                // The dialog around it is gpui-base's. The focus is here, and an element without a
+                // role isn't there for a screen reader. It has the title too: VoiceOver says what
+                // gets the focus, and not the dialog it is in.
                 .role(gpui::Role::Group)
+                .aria_label(self.dialog_title.clone())
                 // A Tab stop, so the dialog's focus trap holds even when it has no control
                 // to Tab to; the inspector reads it as the dialog having focus.
                 .track_focus(&focus.tab_stop(true))

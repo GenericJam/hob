@@ -41,3 +41,11 @@ Turned down:
   library. The forwarder only passes the question on, so it would still work, but bring them together.
 - The inspector still fills in roles and names itself (#33), so it can look right when this breaks.
   The native test and `os_a11y` are what to trust.
+
+## Since then (2 January 2027)
+
+With gpui-component 1.2 the dialog around the content has the role and the title, and the content, which has the
+focus, became a group without a name. The tree had everything, and VoiceOver said nothing of the title: it says
+what gets the focus. Read from its last phrase on macOS 27.2.1, before "New name edit text Rename button group",
+and now "Rename the note group", then "You are currently on a group, inside of a dialogue". So the group has the
+title as well.
