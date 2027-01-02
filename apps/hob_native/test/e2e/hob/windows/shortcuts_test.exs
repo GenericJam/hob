@@ -289,7 +289,6 @@ defmodule Hob.Windows.ShortcutsE2ETest do
     assert heard() == [{:click, :scan, @plain}]
   end
 
-  @tag x11()
   defmodule Scrolls do
     @moduledoc "A box that scrolls, with what is asked for in it, and a dialog with another. As `Keys` otherwise."
     use Hob.Window
@@ -350,20 +349,14 @@ defmodule Hob.Windows.ShortcutsE2ETest do
 
     @scroll_keys ~w(down pagedown end space)
 
-    # By the names shortcuts have; the driver has those of X11.
-    defp press_named(keys) do
-      names = %{"down" => "Down", "pagedown" => "Page_Down", "end" => "End"}
-      press(Enum.map(keys, &Map.get(names, &1, &1)))
-    end
-
     defp top(id), do: element(id, "row-1").y
 
     # How far each key scrolls, from the top.
     defp scrolled(id, keys) do
       for key <- keys do
-        press(["Home"])
+        press_keys(id, ["home"])
         before = top(id)
-        press_named([key])
+        press_keys(id, [key])
         {key, before - top(id)}
       end
     end
@@ -374,28 +367,28 @@ defmodule Hob.Windows.ShortcutsE2ETest do
 
       # Nowhere.
       set(windows, window, %{shortcuts: shortcuts})
-      press_named(@scroll_keys)
+      press_keys(id, @scroll_keys)
       assert clicked(heard()) == @scroll_keys
 
       # On the box itself.
-      press(["Tab"])
+      press_keys(id, ["tab"])
       before = top(id)
-      press_named(@scroll_keys)
+      press_keys(id, @scroll_keys)
       assert clicked(heard()) == @scroll_keys
       assert top(id) == before
 
       # On a button in it, which keeps its Space.
       set(windows, window, %{button: true})
-      press(["Tab"])
+      press_keys(id, ["tab"])
       before = top(id)
-      press_named(@scroll_keys)
+      press_keys(id, @scroll_keys)
       assert clicked(heard()) == ["down", "pagedown", "end", :inside]
       assert top(id) == before
     end
 
     test "without one that counts it scrolls, and a menu item counts too", context do
       %{windows: windows, window: {id, _pid} = window} = context
-      press(["Tab"])
+      press_keys(id, ["tab"])
 
       moved = scrolled(id, @scroll_keys)
       assert Enum.all?(moved, fn {_key, by} -> by > 0 end), inspect(moved)
@@ -411,13 +404,18 @@ defmodule Hob.Windows.ShortcutsE2ETest do
       assert [{"down", by}] = scrolled(id, ["down"])
       assert by > 0
       assert clicked(heard()) == []
+
+      # macOS keeps the key of an item that is gone: the window's own shortcut is heard all the same.
+      set(windows, window, %{menus: [], shortcuts: [{"down", :own}]})
+      assert [{"down", 0.0}] = scrolled(id, ["down"])
+      assert clicked(heard()) == [:own]
     end
 
     test "a text field in it keeps the key from the app, and it scrolls", context do
       %{windows: windows, window: {id, _pid} = window} = context
       set(windows, window, %{field: true, focus: 1, shortcuts: [{"down", :next}]})
       before = top(id)
-      press_named(["down"])
+      press_keys(id, ["down"])
       assert clicked(heard()) == []
       assert before - top(id) == 40.0
     end
@@ -428,28 +426,28 @@ defmodule Hob.Windows.ShortcutsE2ETest do
       term = fn -> element(id, "term-1").y end
       # Until it is open all the way.
       assert eventually(fn -> term.() == (Process.sleep(50) && term.()) end)
-      press(["Tab"])
+      press_keys(id, ["tab"])
 
       before = term.()
-      press_named(["down"])
+      press_keys(id, ["down"])
       assert clicked(heard()) == []
       assert before - term.() == 40.0
 
       set(windows, window, %{shortcuts: [{"down", :next, in_dialog: true}]})
       before = term.()
-      press_named(["down"])
+      press_keys(id, ["down"])
       assert clicked(heard()) == [:next]
       assert term.() == before
     end
   end
 
   test "a focused button keeps Space, unless the window has asked for it", %{windows: windows} do
-    keys = open_keys(windows, %{shortcuts: [{"space", :mark}]})
-    press(~w(Tab space))
+    {id, _pid} = keys = open_keys(windows, %{shortcuts: [{"space", :mark}]})
+    press_keys(id, ~w(tab space))
     assert heard() == [{:click, :button, @plain}]
 
     set(windows, keys, %{shortcuts: [{"space", :mark, priority: :window}]})
-    press(~w(space))
+    press_keys(id, ~w(space))
     assert heard() == [{:click, :mark, @plain}]
   end
 

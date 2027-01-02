@@ -81,10 +81,13 @@ defmodule Hob.Windows.PicturesE2ETest do
   end
 
   test "a picture much larger than its place is drawn from all its pixels", %{windows: windows} do
+    {:ok, id, pid} = open(windows, :stripes, Album, %{page: nil})
     # Of eight columns one is white, and the screen has a pixel for ten.
-    row = :binary.copy(<<255, 255, 255, 255>> <> :binary.copy(<<0, 0, 0, 255>>, 7), 128)
-    {:ok, stripes} = Picture.new(Raster.new(1_024, 1_024, :binary.copy(row, 1_024)))
-    {:ok, id, _pid} = open(windows, :stripes, Album, %{page: stripes})
+    side = round(1_024 * pixels_per_point(windows))
+    row = :binary.copy(<<255, 255, 255, 255>> <> :binary.copy(<<0, 0, 0, 255>>, 7), div(side, 8))
+    {:ok, stripes} = Picture.new(Raster.new(side, side, :binary.copy(row, side)))
+    send(pid, {:page, stripes})
+    assert eventually(fn -> pixel(id, {50.0, 50.0}) != @white end)
 
     for x <- 20..40 do
       assert {grey, grey, grey} = pixel(id, {x + 0.0, 50.0})

@@ -83,7 +83,7 @@ defmodule Hob.Windows.ClassesE2ETest do
         </div>
         """)
 
-      two = round(2 * @scale)
+      two = round(2 * @scale * pixels_per_point(windows))
 
       wanted = [
         {"t", two, 0, 0, 0},
