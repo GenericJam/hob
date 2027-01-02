@@ -178,6 +178,15 @@ redraw or the wheel is never answered with scrolling. `Window::last_revealed` sa
 it, and `Window::reveal_debug_selector` is for tests. Tested in
 `hob_native`'s `reveal_test.exs`, natively and E2E.
 
+**How far a `div` scrolls** (`src/taffy.rs`; `src/window.rs`; `src/elements/div.rs`: `clamp_scroll_position`, `room`, and the
+size of the content). Upstream leaves out the border, so the end of the content stayed behind it. And it
+adds the padding to absolute children too, as hob's are that draw the scrollbar and measure, and begins at
+the first child, even a hidden one in the corner: what has padding scrolled with nothing out of view. Now
+the content is measured from where it begins after the padding, and absolute children end without it, as in a browser.
+`ScrollHandle::inside` says where the content is seen; `ScrollHandle::top_item`, `bottom_item`,
+`scroll_to_item`, `scroll_to_top_of_item`, `logical_scroll_top` and `logical_scroll_bottom` go by it too.
+Tested in `src/hob_patch_tests.rs` and `hob_native`'s `scroll_border_test.exs`.
+
 **An element's place with its border** (`src/window.rs`, `Window::border_around`; `src/elements/div.rs`). The
 inspector measures an element with a child that fills it, and such a child is laid out inside the border.
 Tested in `hob_native`'s `place_with_border_test.exs`.

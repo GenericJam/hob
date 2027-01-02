@@ -34,6 +34,8 @@ before are here now. Seeing the changes: `diff -r` against the published crate.
   around whatever opens, a menu too. Tested in `hob_native`'s `overlay_nodes_test.exs`.
 - **Where the thumb is** (`src/scrollbar.rs`, `Scrollbar::tells_thumb`): for the inspector, which names the scrollbar
   at the bottom of a `data_table` and a `code_viewer`. Tested in `hob_native`'s `table_scrollbars_test.exs`.
+- **What shows inside the border** (`src/scrollbar.rs`, `src/virtual_list.rs`): `ScrollbarHandle` for
+  `ScrollHandle`, `UniformListScrollHandle` and `VirtualListScrollHandle` uses `inside()` for `viewport_bounds` and `content_size`, so they fit `max_offset`.
 - `Cargo.toml`: the test target `hob`.
 
 Not on the clock: hover and tooltip delays, auto-scroll, scroll bounce, and the fade of

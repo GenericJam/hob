@@ -189,7 +189,7 @@ impl Scrolling {
 
     /// Whether `key` moved the content.
     fn by_key(&self, key: &str, shift: bool, line: f32, bars: Bars) -> bool {
-        let size = bars.inner(self.handle.bounds()).size;
+        let size = bars.inner(self.handle.inside()).size;
         let (offset, max) = (self.handle.offset(), self.max());
         let at = (
             (-f32::from(offset.x)).clamp(0.0, max.0),
@@ -507,11 +507,12 @@ pub(crate) fn revealer(state: SharedScroll, id: String) -> gpui::AnyElement {
 
     gpui::canvas(
         move |target, window, cx| {
+            let target = crate::inspect::with_border(target, window);
             let state = state.borrow_mut();
             if state.reveal.as_deref() != Some(id.as_str()) {
                 return;
             }
-            let view = state.shown.inner(state.handle.bounds());
+            let view = state.shown.inner(state.handle.inside());
             let mut offset = state.handle.offset();
             if target.size.height > view.size.height || target.top() < view.top() {
                 offset.y += view.top() - target.top();
@@ -573,10 +574,10 @@ pub(crate) fn view(
     rows: &gpui::ScrollHandle,
     columns: Option<&gpui::ScrollHandle>,
 ) -> gpui::Bounds<gpui::Pixels> {
-    let mut view = rows.bounds();
+    let mut view = rows.inside();
     if let Some(columns) = columns {
-        view.origin.x = columns.bounds().origin.x;
-        view.size.width = columns.bounds().size.width;
+        view.origin.x = columns.inside().origin.x;
+        view.size.width = columns.inside().size.width;
     }
     view
 }

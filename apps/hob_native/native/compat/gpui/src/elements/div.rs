@@ -1966,6 +1966,7 @@ pub struct DivInspectorState {
     /// Inspects the bounds of the element.
     pub bounds: Bounds<Pixels>,
     /// Size of the children of the element, or `bounds.size` if it has no children.
+    /// HOB PATCH: nothing if it scrolls and has none.
     pub content_size: Size<Pixels>,
 }
 
@@ -2085,34 +2086,59 @@ impl Element for Div {
             0
         });
 
+        // HOB PATCH: where the content of a scrolling element ends, past the start of the room for it.
+        // `clamp_scroll_position` adds the padding, which comes after what is in the flow only: an
+        // absolute child, as those hob draws and measures with, may be laid over it. What is before the
+        // start can't be scrolled to, such as a hidden child, which the layout leaves in the corner.
+        let room = self.interactivity.scroll_offset.is_some().then(|| {
+            let style = self
+                .interactivity
+                .compute_style(global_id, None, window, cx);
+            Interactivity::room(&style, bounds, window)
+        });
+        let content_end = |child: LayoutId, bounds: Bounds<Pixels>, window: &Window| {
+            let end = bounds.bottom_right();
+            match room {
+                Some((view, room)) if window.is_absolute(child) => {
+                    end - (view.bottom_right() - room.bottom_right())
+                }
+                _ => end,
+            }
+        };
+        let content_size = |min: Point<Pixels>, max: Point<Pixels>| match room {
+            Some((_view, room)) => (max - room.origin).into(),
+            None => (max - min).into(),
+        };
+
         let mut child_min = point(Pixels::MAX, Pixels::MAX);
-        let mut child_max = Point::default();
+        // HOB PATCH: a scrolling element above the window ends before its corner too.
+        let mut child_max = room.map_or(Point::default(), |(_view, room)| room.origin);
         if let Some(handle) = self.interactivity.scroll_anchor.as_ref() {
             *handle.last_origin.borrow_mut() = bounds.origin - window.element_offset();
         }
         let content_size = if request_layout.child_layout_ids.is_empty() {
-            bounds.size
+            room.map_or(bounds.size, |_room| Size::default()) // HOB PATCH
         } else if let Some(scroll_handle) = self.interactivity.tracked_scroll_handle.as_ref() {
             let mut state = scroll_handle.0.borrow_mut();
             state.child_bounds = Vec::with_capacity(request_layout.child_layout_ids.len());
             for child_layout_id in &request_layout.child_layout_ids {
                 let child_bounds = window.layout_bounds(*child_layout_id);
                 child_min = child_min.min(&child_bounds.origin);
-                child_max = child_max.max(&child_bounds.bottom_right());
+                child_max = child_max.max(&content_end(*child_layout_id, child_bounds, window));
                 state.child_bounds.push(child_bounds);
             }
-            (child_max - child_min).into()
+            content_size(child_min, child_max) // HOB PATCH
         } else {
             for child_layout_id in &request_layout.child_layout_ids {
                 let child_bounds = window.layout_bounds(*child_layout_id);
                 child_min = child_min.min(&child_bounds.origin);
-                child_max = child_max.max(&child_bounds.bottom_right());
+                child_max = child_max.max(&content_end(*child_layout_id, child_bounds, window));
 
                 if has_prepaint_listener {
                     children_bounds.push(child_bounds);
                 }
             }
-            (child_max - child_min).into()
+            content_size(child_min, child_max) // HOB PATCH
         };
 
         self.interactivity.prepaint(
@@ -2551,6 +2577,31 @@ impl Interactivity {
         )
     }
 
+    /// HOB PATCH: what shows of a scrolling element's content, inside its border and beside its
+    /// scrollbars, and the part of that which the padding leaves.
+    fn room(
+        style: &Style,
+        bounds: Bounds<Pixels>,
+        window: &Window,
+    ) -> (Bounds<Pixels>, Bounds<Pixels>) {
+        let border = window.border_of(style);
+        let bars = Self::scrollbar_space(style, window);
+        let padding = style
+            .padding
+            .to_pixels(bounds.size.into(), window.rem_size())
+            .map(|edge| window.pixel_snap(*edge));
+        let less = |bounds: Bounds<Pixels>, edges: crate::Edges<Pixels>| {
+            let room = bounds.size - size(edges.left + edges.right, edges.top + edges.bottom);
+            Bounds::new(
+                bounds.origin + point(edges.left, edges.top),
+                room.max(&Size::default()),
+            )
+        };
+        let mut view = less(bounds, border);
+        view.size = (view.size - bars).max(&Size::default());
+        (view, less(view, padding))
+    }
+
     // HOB PATCH: bringing an element into view (`src/reveal.rs`).
     /// Moves this element's content to show the one inside that is brought into view, or says
     /// that it is this one.
@@ -2568,14 +2619,12 @@ impl Interactivity {
             let Some(mask) = style.overflow_mask(bounds, window.rem_size()) else {
                 return;
             };
-            let bars = Self::scrollbar_space(style, window);
-            let view = Bounds::new(
-                mask.bounds.origin,
-                size(
-                    (mask.bounds.size.width - bars.width).max(px(0.)),
-                    (mask.bounds.size.height - bars.height).max(px(0.)),
-                ),
-            );
+            // The mask has a transparent border in it.
+            let view = if self.scroll_offset.is_some() {
+                mask.bounds.intersect(&Self::room(style, bounds, window).0)
+            } else {
+                mask.bounds
+            };
             if let Some(offset) = &self.scroll_offset
                 && inside.scroll(view, style, &mut offset.borrow_mut())
             {
@@ -2638,15 +2687,17 @@ impl Interactivity {
         }
 
         if let Some(scroll_offset) = self.scroll_offset.as_ref() {
+            let border = window.border_of(style);
             let mut scroll_to_bottom = false;
             if let Some(scroll_handle) = self.tracked_scroll_handle.as_ref() {
                 {
                     let mut scroll_handle_state = scroll_handle.0.borrow_mut();
                     scroll_handle_state.overflow = style.overflow;
-                    // Scrolling to an item needs this frame's bounds and overflow.
-                    // What the handle remembers is from the last frame, and is
+                    // HOB PATCH: scrolling to an item needs this frame's bounds, border, and
+                    // overflow. What the handle remembers is from the last frame, and is
                     // empty the first time the element is drawn.
                     scroll_handle_state.bounds = bounds;
+                    scroll_handle_state.border = border;
                     scroll_to_bottom = mem::take(&mut scroll_handle_state.scroll_to_bottom);
                 }
                 scroll_handle.scroll_to_active_item();
@@ -2666,14 +2717,23 @@ impl Interactivity {
                 .to_pixels(bounds.size.into(), rem_size)
                 .map(|edge| window.pixel_snap(*edge));
             // HOB PATCH: what a scrollbar takes is out of view, as the padding is in the content.
+            // And so is what the border takes: the end of the content stayed behind it.
             let bars = Self::scrollbar_space(style, window);
             let along = |overflow, bar| match overflow {
                 Overflow::Scroll => bar,
                 _ => px(0.),
             };
             let padding_size = size(
-                padding.left + padding.right + along(style.overflow.x, bars.width),
-                padding.top + padding.bottom + along(style.overflow.y, bars.height),
+                padding.left
+                    + padding.right
+                    + border.left
+                    + border.right
+                    + along(style.overflow.x, bars.width),
+                padding.top
+                    + padding.bottom
+                    + border.top
+                    + border.bottom
+                    + along(style.overflow.y, bars.height),
             );
             // The floating point values produced by Taffy and ours often vary
             // slightly after ~5 decimal places. This can lead to cases where after
@@ -4495,10 +4555,21 @@ struct ScrollHandleState {
     ongoing_scroll: Rc<RefCell<OngoingScroll>>,
     bounds: Bounds<Pixels>,
     max_offset: Point<Pixels>,
+    border: crate::Edges<Pixels>, // HOB PATCH
     child_bounds: Vec<Bounds<Pixels>>,
     scroll_to_bottom: bool,
     overflow: Point<Overflow>,
     active_item: Option<ScrollActiveItem>,
+}
+
+impl ScrollHandleState {
+    // HOB PATCH: the bounds inside the border, where the content is seen.
+    fn inside(&self) -> Bounds<Pixels> {
+        Bounds::from_corners(
+            self.bounds.origin + point(self.border.left, self.border.top),
+            self.bounds.bottom_right() - point(self.border.right, self.border.bottom),
+        )
+    }
 }
 
 #[derive(Default, Debug, Clone, Copy)]
@@ -4542,10 +4613,16 @@ impl ScrollHandle {
         self.0.borrow().max_offset
     }
 
+    /// HOB PATCH: the bounds inside the border, where the content is seen.
+    pub fn inside(&self) -> Bounds<Pixels> {
+        self.0.borrow().inside()
+    }
+
     /// Get the top child that's scrolled into view.
     pub fn top_item(&self) -> usize {
         let state = self.0.borrow();
-        let top = state.bounds.top() - state.offset.borrow().y;
+        // HOB PATCH: the border hides what is outside `inside()`.
+        let top = state.inside().top() - state.offset.borrow().y;
 
         match state.child_bounds.binary_search_by(|bounds| {
             if top < bounds.top() {
@@ -4564,7 +4641,8 @@ impl ScrollHandle {
     /// Get the bottom child that's scrolled into view.
     pub fn bottom_item(&self) -> usize {
         let state = self.0.borrow();
-        let bottom = state.bounds.bottom() - state.offset.borrow().y;
+        // HOB PATCH: the border hides what is outside `inside()`.
+        let bottom = state.inside().bottom() - state.offset.borrow().y;
 
         match state.child_bounds.binary_search_by(|bounds| {
             if bottom < bounds.top() {
@@ -4619,6 +4697,8 @@ impl ScrollHandle {
             return;
         };
 
+        // HOB PATCH: scroll into the area inside the border so items are not left behind it.
+        let viewport = state.inside();
         let active_item = match state.child_bounds.get(active_item.index) {
             Some(bounds) => {
                 let mut scroll_offset = state.offset.borrow_mut();
@@ -4627,30 +4707,30 @@ impl ScrollHandle {
                     ScrollStrategy::FirstVisible => {
                         if state.overflow.y == Overflow::Scroll {
                             let child_height = bounds.size.height;
-                            let viewport_height = state.bounds.size.height;
+                            let viewport_height = viewport.size.height;
                             if child_height > viewport_height {
-                                scroll_offset.y = state.bounds.top() - bounds.top();
-                            } else if bounds.top() + scroll_offset.y < state.bounds.top() {
-                                scroll_offset.y = state.bounds.top() - bounds.top();
-                            } else if bounds.bottom() + scroll_offset.y > state.bounds.bottom() {
-                                scroll_offset.y = state.bounds.bottom() - bounds.bottom();
+                                scroll_offset.y = viewport.top() - bounds.top();
+                            } else if bounds.top() + scroll_offset.y < viewport.top() {
+                                scroll_offset.y = viewport.top() - bounds.top();
+                            } else if bounds.bottom() + scroll_offset.y > viewport.bottom() {
+                                scroll_offset.y = viewport.bottom() - bounds.bottom();
                             }
                         }
                     }
                     ScrollStrategy::Top => {
-                        scroll_offset.y = state.bounds.top() - bounds.top();
+                        scroll_offset.y = viewport.top() - bounds.top();
                     }
                 }
 
                 if state.overflow.x == Overflow::Scroll {
                     let child_width = bounds.size.width;
-                    let viewport_width = state.bounds.size.width;
+                    let viewport_width = viewport.size.width;
                     if child_width > viewport_width {
-                        scroll_offset.x = state.bounds.left() - bounds.left();
-                    } else if bounds.left() + scroll_offset.x < state.bounds.left() {
-                        scroll_offset.x = state.bounds.left() - bounds.left();
-                    } else if bounds.right() + scroll_offset.x > state.bounds.right() {
-                        scroll_offset.x = state.bounds.right() - bounds.right();
+                        scroll_offset.x = viewport.left() - bounds.left();
+                    } else if bounds.left() + scroll_offset.x < viewport.left() {
+                        scroll_offset.x = viewport.left() - bounds.left();
+                    } else if bounds.right() + scroll_offset.x > viewport.right() {
+                        scroll_offset.x = viewport.right() - bounds.right();
                     }
                 }
                 None
@@ -4680,9 +4760,10 @@ impl ScrollHandle {
         let state = self.0.borrow();
 
         if let Some(child_bounds) = state.child_bounds.get(ix) {
+            // HOB PATCH: measure from the inside edge to match `top_item()`.
             (
                 ix,
-                child_bounds.top() + state.offset.borrow().y - state.bounds.top(),
+                child_bounds.top() + state.offset.borrow().y - state.inside().top(),
             )
         } else {
             (ix, px(0.))
@@ -4695,9 +4776,10 @@ impl ScrollHandle {
         let state = self.0.borrow();
 
         if let Some(child_bounds) = state.child_bounds.get(ix) {
+            // HOB PATCH: measure from the inside edge to match `bottom_item()`.
             (
                 ix,
-                child_bounds.bottom() + state.offset.borrow().y - state.bounds.bottom(),
+                child_bounds.bottom() + state.offset.borrow().y - state.inside().bottom(),
             )
         } else {
             (ix, px(0.))

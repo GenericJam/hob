@@ -5321,6 +5321,14 @@ impl Window {
             .map(|around| (around.bounds, around.inside))
     }
 
+    /// HOB PATCH: the border of `style` as it is laid out: in whole pixels of the display, at least one.
+    pub(crate) fn border_of(&self, style: &Style) -> Edges<Pixels> {
+        style
+            .border_widths
+            .to_pixels(self.rem_size())
+            .map(|edge| px(self.snap_stroke(*edge).0 / self.scale_factor()))
+    }
+
     /// Obtain the current content mask. This method should only be called during element drawing.
     pub fn content_mask(&self) -> ContentMask<Pixels> {
         self.invalidator.debug_assert_paint_or_prepaint();
@@ -6484,6 +6492,11 @@ impl Window {
         let mut layout_engine = self.layout_engine.take().unwrap();
         layout_engine.compute_layout(layout_id, available_space, self, cx);
         self.layout_engine = Some(layout_engine);
+    }
+
+    /// HOB PATCH: whether the element of `layout_id` is out of the flow of its parent's content.
+    pub(crate) fn is_absolute(&self, layout_id: LayoutId) -> bool {
+        self.layout_engine.as_ref().unwrap().is_absolute(layout_id)
     }
 
     /// Obtain the bounds computed for the given LayoutId relative to the window. This method will usually be invoked by

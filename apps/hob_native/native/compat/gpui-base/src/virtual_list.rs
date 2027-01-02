@@ -68,7 +68,8 @@ impl VirtualListScrollHandle {
 
 impl crate::ScrollbarHandle for VirtualListScrollHandle {
     fn viewport_bounds(&self) -> Bounds<Pixels> {
-        self.base_handle.bounds()
+        // HOB PATCH: fits the content_size() of `ScrollHandle`.
+        self.base_handle.inside()
     }
 
     fn offset(&self) -> Point<Pixels> {

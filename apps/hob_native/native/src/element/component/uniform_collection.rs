@@ -347,8 +347,8 @@ pub(crate) fn scroll_by_key(
     match event.keystroke.key.as_str() {
         "up" => offset.y += row,
         "down" => offset.y -= row,
-        "pageup" => offset.y += handle.bounds().size.height,
-        "pagedown" => offset.y -= handle.bounds().size.height,
+        "pageup" => offset.y += handle.inside().size.height,
+        "pagedown" => offset.y -= handle.inside().size.height,
         "home" => offset.y = gpui::px(0.0),
         "end" => offset.y = -handle.max_offset().y,
         key @ ("left" | "right") => {

@@ -289,3 +289,187 @@ fn a_cached_view_follows_the_rounded_clip_around_it(cx: &mut TestAppContext) {
         });
     }
 }
+
+/// 100 by 100 with a border of 2, and a child laid over it as hob's are.
+struct Framed {
+    handle: crate::ScrollHandle,
+    padding: Pixels,
+    content: Vec<Pixels>,
+}
+
+impl Render for Framed {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let laid_over = (!self.content.is_empty()).then(|| div().absolute().inset_0());
+        div()
+            .id("framed")
+            .size(px(100.))
+            .border_2()
+            .p(self.padding)
+            .overflow_y_scroll()
+            .track_scroll(&self.handle)
+            .children(self.content.iter().map(|height| div().h(*height)))
+            .children(laid_over)
+    }
+}
+
+#[gpui::test]
+fn a_div_scrolls_as_far_as_its_content_is_out_of_view(cx: &mut TestAppContext) {
+    for (padding, content, max) in [
+        (5., vec![], 0.),
+        (5., vec![60.], 0.),
+        (5., vec![86.], 0.),
+        (5., vec![200.], 114.),
+        // As large as the view itself, and content all the same.
+        (0., vec![96., 96., 96.], 192.),
+    ] {
+        let handle = crate::ScrollHandle::new();
+        let framed = Framed {
+            handle: handle.clone(),
+            padding: px(padding),
+            content: content.iter().copied().map(px).collect(),
+        };
+        let (_, cx) = cx.add_window_view(|_, _| framed);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(handle.max_offset().y, px(max), "{padding} {content:?}");
+        let inside = Bounds::new(point(px(2.), px(2.)), size(px(96.), px(96.)));
+        assert_eq!(handle.inside(), inside);
+    }
+}
+
+/// 100 by 100 with an uneven border (top 10, bottom 4, left 8, right 6) and 5 items of 30px.
+struct BorderedList {
+    handle: crate::ScrollHandle,
+    horizontal: bool,
+    border_top: Pixels,
+    border_bottom: Pixels,
+}
+
+impl BorderedList {
+    fn new(handle: crate::ScrollHandle, horizontal: bool) -> Self {
+        Self {
+            handle,
+            horizontal,
+            border_top: px(10.),
+            border_bottom: px(4.),
+        }
+    }
+}
+
+impl Render for BorderedList {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let mut container = div()
+            .id("bordered-list")
+            .size(px(100.))
+            .border_t(self.border_top)
+            .border_b(self.border_bottom)
+            .border_l(px(8.))
+            .border_r(px(6.))
+            .track_scroll(&self.handle);
+        if self.horizontal {
+            container = container
+                .overflow_x_scroll()
+                .flex()
+                .flex_row()
+                .children((0..5).map(|_| div().w(px(30.)).h_full().flex_shrink_0()));
+        } else {
+            container = container
+                .overflow_y_scroll()
+                .children((0..5).map(|_| div().h(px(30.))));
+        }
+        container
+    }
+}
+
+#[gpui::test]
+fn scroll_to_item_stays_inside_the_border(cx: &mut TestAppContext) {
+    // Vertical: inside is y=10..96 (height 86); items are 10..40, 40..70, 70..100, 100..130, 130..160.
+    let handle = crate::ScrollHandle::new();
+    let (_, cx) = cx.add_window_view(|_, _| BorderedList::new(handle.clone(), false));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+
+    // Item 2 ends at 100, behind the 4px bottom border (96..100), so scrolling to it moves by -4.
+    handle.scroll_to_item(2);
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(handle.offset().y, px(-4.));
+
+    // Item 3 below: flush with inside bottom (96 - 130 = -34).
+    handle.scroll_to_item(3);
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(handle.offset().y, px(-34.));
+
+    // Item 0 above: flush with inside top (10 - 10 = 0).
+    handle.scroll_to_item(0);
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(handle.offset().y, px(0.));
+
+    // Horizontal: inside is x=8..94 (width 86); items are 8..38, 38..68, 68..98, 98..128, 128..158.
+    let h_handle = crate::ScrollHandle::new();
+    let (_, h_cx) = cx.add_window_view(|_, _| BorderedList::new(h_handle.clone(), true));
+    h_cx.update(|window, cx| window.draw(cx).clear(cx));
+
+    h_handle.scroll_to_item(2);
+    h_cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(h_handle.offset().x, px(-4.));
+
+    h_handle.scroll_to_item(3);
+    h_cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(h_handle.offset().x, px(-34.));
+
+    h_handle.scroll_to_item(0);
+    h_cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(h_handle.offset().x, px(0.));
+}
+
+#[gpui::test]
+fn scroll_to_top_of_item_stays_inside_the_border(cx: &mut TestAppContext) {
+    let handle = crate::ScrollHandle::new();
+    let (_, cx) = cx.add_window_view(|_, _| BorderedList::new(handle.clone(), false));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+
+    // Item 1 to top of inside (10 - 40 = -30).
+    handle.scroll_to_top_of_item(1);
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(handle.offset().y, px(-30.));
+}
+
+#[gpui::test]
+fn top_and_bottom_item_stay_inside_the_border(cx: &mut TestAppContext) {
+    let handle = crate::ScrollHandle::new();
+    let (_, cx) = cx.add_window_view(|_, _| BorderedList::new(handle.clone(), false));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+
+    // At -35, inside top is at 45 (item 1); outer top at 35 would be item 0.
+    handle.set_offset(point(px(0.), px(-35.)));
+    assert_eq!(handle.top_item(), 1);
+
+    // At -2, inside bottom is at 98 (item 2); outer bottom at 102 would be item 3.
+    handle.set_offset(point(px(0.), px(-2.)));
+    assert_eq!(handle.bottom_item(), 2);
+}
+
+#[gpui::test]
+fn scroll_to_item_before_first_draw_and_on_border_change_uses_current_border(
+    cx: &mut TestAppContext,
+) {
+    let handle = crate::ScrollHandle::new();
+    handle.scroll_to_item(2);
+    let (_, view_cx) = cx.add_window_view(|_, _| BorderedList::new(handle.clone(), false));
+    view_cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(handle.offset().y, px(-4.));
+
+    let top_handle = crate::ScrollHandle::new();
+    top_handle.scroll_to_top_of_item(1);
+    let (view, top_cx) = cx.add_window_view(|_, _| BorderedList::new(top_handle.clone(), false));
+    top_cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(top_handle.offset().y, px(-30.));
+
+    // Growing the bottom border from 4 to 14 leaves inside bottom at 86; item 2 ends at 100.
+    view.update(top_cx, |list, cx| {
+        list.border_bottom = px(14.);
+        cx.notify();
+    });
+    top_handle.set_offset(point(px(0.), px(0.)));
+    top_handle.scroll_to_item(2);
+    top_cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(top_handle.offset().y, px(-14.));
+}

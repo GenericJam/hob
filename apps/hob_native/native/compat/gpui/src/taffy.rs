@@ -671,6 +671,12 @@ impl TaffyLayoutEngine {
         self.absolute_layout_bounds.insert(id, bounds);
         bounds
     }
+
+    /// HOB PATCH: whether it is out of the flow of its parent's content.
+    pub fn is_absolute(&self, id: LayoutId) -> bool {
+        let style = self.taffy.style(id.0).expect(EXPECT_MESSAGE);
+        style.position == taffy::style::Position::Absolute
+    }
 }
 
 impl LayoutCache {

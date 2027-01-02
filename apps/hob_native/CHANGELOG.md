@@ -34,6 +34,9 @@
 
 ### Fixed
 
+- What scrolls and has a border shows its content to the end. As much as the border takes stayed out of reach, for
+  the wheel, the keys, the scrollbar and `scroll_to`. `phx-scroll` reports the height without the border. (#223)
+- What scrolls and has padding no longer scrolls, or shows a scrollbar, when all of its content fits. (#223)
 - On Linux `on_paste` gives the files that were copied in a file manager, as `paths`, as on macOS and Windows. They came
   as a text at most. Tried on X11; on Wayland it is written the same way and wasn't tried. (#100)
 - A list of files that is dropped over Wayland has the limits that one over X11 has, and a name in it that isn't

@@ -83,7 +83,8 @@ pub trait ScrollbarHandle: 'static {
 
 impl ScrollbarHandle for ScrollHandle {
     fn viewport_bounds(&self) -> Bounds<Pixels> {
-        self.bounds()
+        // HOB PATCH: max_offset counts the border, so the viewport is inside it.
+        self.inside()
     }
 
     fn offset(&self) -> Point<Pixels> {
@@ -95,13 +96,15 @@ impl ScrollbarHandle for ScrollHandle {
     }
 
     fn content_size(&self) -> Size<Pixels> {
-        (self.max_offset() + self.bounds().size.into()).into()
+        // HOB PATCH: fits viewport_bounds() and max_offset().
+        (self.max_offset() + self.inside().size.into()).into()
     }
 }
 
 impl ScrollbarHandle for UniformListScrollHandle {
     fn viewport_bounds(&self) -> Bounds<Pixels> {
-        self.0.borrow().base_handle.bounds()
+        // HOB PATCH: base_handle.max_offset() counts the border, so the viewport is inside it.
+        self.0.borrow().base_handle.inside()
     }
 
     fn offset(&self) -> Point<Pixels> {
@@ -114,7 +117,8 @@ impl ScrollbarHandle for UniformListScrollHandle {
 
     fn content_size(&self) -> Size<Pixels> {
         let base_handle = &self.0.borrow().base_handle;
-        (base_handle.max_offset() + base_handle.bounds().size.into()).into()
+        // HOB PATCH: fits viewport_bounds() and max_offset().
+        (base_handle.max_offset() + base_handle.inside().size.into()).into()
     }
 }
 
