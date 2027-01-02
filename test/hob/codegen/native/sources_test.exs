@@ -3,30 +3,31 @@ defmodule Hob.Codegen.Native.SourcesTest do
 
   alias Hob.Maintainer.Paths
 
+  @moduletag :tmp_dir
+  @moduletag timeout: 120_000
+
   # After a change of branch `_build` has the other branch's modules. With one of those the generator dropped a
-  # word of the styles, and said nothing. In a VM of its own, as this one has loaded much more.
-  test "the generator asks no module of hob as it was last compiled" do
-    script = """
+  # word of the styles, and said nothing. Without hob's builds it can only read the sources that `rustq.exs`
+  # names, and in an order in which each has what it needs.
+  test "the generator needs nothing of hob that was compiled before", %{tmp_dir: tmp_dir} do
+    script = Path.join(tmp_dir, "without_hobs_builds.exs")
+
+    File.write!(script, """
+    for app <- Path.wildcard("apps/*") do
+      build = Path.join([Mix.Project.build_path(), "lib", Path.basename(app), "ebin"])
+      true = Code.delete_path(build)
+    end
+
     Mix.Task.run("rustq.gen", ["--check"])
+    """)
 
-    compiled =
-      for {module, file} <- :code.all_loaded(),
-          is_list(file),
-          List.to_string(file) =~ ~r{_build/[^/]+/lib/hob},
-          do: module
-
-    IO.puts("COMPILED " <> inspect(compiled))
-    """
-
-    {output, 0} =
-      System.cmd(
-        System.find_executable("mix"),
-        ["run", "--no-compile", "--no-start", "-e", script],
+    {output, status} =
+      System.cmd(System.find_executable("mix"), ["run", "--no-compile", "--no-start", script],
         cd: Paths.root(),
+        env: [{"MIX_ENV", to_string(Mix.env())}],
         stderr_to_stdout: true
       )
 
-    assert [_all, compiled] = Regex.run(~r/^COMPILED (.*)$/m, output)
-    assert compiled == "[]", "add the files of #{compiled} to rustq.exs"
+    assert status == 0, "is a file of hob missing in rustq.exs, or too late there?\n" <> output
   end
 end
