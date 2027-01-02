@@ -142,6 +142,8 @@ mix ci
 - After changing `Cargo.lock`, a native `Cargo.toml`, a vendored crate or an Elixir package hob
   needs at run time, run `mix hob.notices`; it makes the licence notices apps ship
   (`apps/hob/guides/deployment/native-builds.md`, "Third-party notices").
+- **When you change a control's attributes** or the first sentence of its documentation, run `mix hob.controls`;
+  it makes the guide "All controls".
 - Design reference: the owner also maintains mob (`mob`, `mob_dev`). For design and
   type-system choices (conventions, asset locations, Mix task shape and flags, options,
   structs, output), follow what mob does and say so in the change, noting any

@@ -361,6 +361,20 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
     end)
   end
 
+  defp places(nodes) do
+    Enum.flat_map(nodes, fn node ->
+      inside = places(node["children"] || [])
+
+      case node["native"] do
+        %{"posinset" => position, "setsize" => size} ->
+          [{node["name"], {position, size}} | inside]
+
+        _native ->
+          inside
+      end
+    end)
+  end
+
   # AccessKit's own adapter says it of some roles only: ours is patched (#124).
   @holds_others ~w(group heading text columnheader cell tablist)
 
@@ -378,6 +392,14 @@ defmodule Hob.DevServer.OSA11yATSPIE2ETest do
         enabled = said.("enabled")
         assert length(enabled) >= 24
         assert Enum.reject(enabled, &match?({_control, :enabled}, &1)) == []
+
+        # What is said after an item: "1 of 40". Only what is drawn is in the tree.
+        nodes =
+          request!(endpoint, "os_a11y", %{"window" => "enabled", "format" => "tree"})["nodes"]
+
+        places = Map.new(places(nodes))
+        assert %{"List row" => {"1", "40"}, "Tree row" => {"1", "3"}} = places
+        assert {"1", "500"} in Map.values(places)
 
         # A table's head is a row, and isn't disabled.
         disabled = said.("disabled")

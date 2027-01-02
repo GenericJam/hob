@@ -133,9 +133,18 @@ pub struct Popover {
     appearance: bool,
     overlay_closable: bool,
     on_open_change: Option<Rc<dyn Fn(&bool, &mut Window, &mut App)>>,
+    // HOB PATCH: see `gpui_base::Popover::content_node`.
+    content_node: Option<(gpui::Role, Option<gpui::SharedString>)>,
 }
 
 impl Popover {
+    // HOB PATCH: see `gpui_base::Popover::content_node`.
+    /// The role and the name of what opens, for assistive technology.
+    pub fn content_node(mut self, node: Option<(gpui::Role, Option<gpui::SharedString>)>) -> Self {
+        self.content_node = node;
+        self
+    }
+
     /// Create a new Popover with `view` mode.
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
@@ -156,6 +165,7 @@ impl Popover {
             default_open: false,
             open: None,
             on_open_change: None,
+            content_node: Some((gpui::Role::Dialog, None)), // HOB PATCH
         }
     }
 
@@ -363,6 +373,7 @@ impl RenderOnce for Popover {
             .mouse_button(self.mouse_button)
             .default_open(self.default_open)
             .overlay_closable(self.overlay_closable)
+            .content_node(self.content_node) // HOB PATCH
             .content(move |state, window, cx| {
                 v_flex()
                     .id("content")

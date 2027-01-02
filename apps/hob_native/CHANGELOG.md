@@ -37,6 +37,13 @@
 - What scrolls and has a border shows its content to the end. As much as the border takes stayed out of reach, for
   the wheel, the keys, the scrollbar and `scroll_to`. `phx-scroll` reports the height without the border. (#223)
 - What scrolls and has padding no longer scrolls, or shows a scrollbar, when all of its content fits. (#223)
+- Screen readers say which item of how many it is, "11 of 60", in `virtual_list`, `virtual_collection`, `code_viewer`
+  and `tree`. VoiceOver counted only the items that were drawn. On Windows and Linux lines and tree items
+  said one number too many, and lists and collections said none. A tree on Windows still says no total (#233). (#230)
+- VoiceOver says the title of a dialog as it opens. It said only what is in it. (#9)
+- What screen readers are told: a `UI.radio_group` is a radio group and no longer just a group, a `UI.slider` is said
+  once and no longer stands in a group with the same name, a popover has its `label`, and a menu that is open isn't in
+  a dialog without a name. (#33)
 - A `UI.data_table` and a `UI.code_viewer` that are wider than their view: (#189)
   - their scrollbar at the bottom shows how far they are scrolled. It went away to the left with the content;
   - where the system hides scrollbars until somebody scrolls, it shows then. It never did for the wheel;

@@ -186,7 +186,12 @@ defmodule Hob.Inspector.OSA11y.ATSPI do
         enabled: if("enabled" in states or "sensitive" in states, do: nil, else: false),
         live: live(object.attributes),
         native:
-          %{atspi_role: object.role, localized_role: blank(object.localized_role)}
+          %{
+            atspi_role: object.role,
+            localized_role: blank(object.localized_role),
+            posinset: object.attributes["posinset"],
+            setsize: object.attributes["posinset"] && object.attributes["setsize"]
+          }
           |> Map.reject(fn {_key, value} -> is_nil(value) end),
         rect: object.rect,
         children: children

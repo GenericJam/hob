@@ -129,6 +129,7 @@ pub(crate) fn render(
     let trigger_binding = binding.clone();
     let trigger_effective_open = effective_open.clone();
     let mouse_focus = trigger_focus.clone();
+    let content_label = gpui::SharedString::from(node.label.clone());
     let accessibility = overlay_trigger_accessibility(node.label, open);
     context.enter(trigger_at);
     let trigger_children = context.render_inside_control(&accessibility.label, |context| {
@@ -171,6 +172,7 @@ pub(crate) fn render(
         .appearance(node.appearance)
         .overlay_closable(node.closable)
         .track_focus(&content_focus)
+        .content_node(Some((gpui::Role::Dialog, Some(content_label))))
         .trigger(OverlayTrigger::new(trigger_element.into_any_element()))
         .on_open_change(move |open, _window, _cx| {
             request_open(

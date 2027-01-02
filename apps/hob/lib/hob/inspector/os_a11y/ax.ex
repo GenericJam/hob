@@ -183,7 +183,9 @@ defmodule Hob.Inspector.OSA11y.AX do
             ax_role: element.role,
             ax_subrole: element.subrole,
             ax_role_description: element.role_description,
-            ax_identifier: element.identifier
+            ax_identifier: element.identifier,
+            ax_position_in_set: element.position_in_set,
+            ax_size_of_set: element.size_of_set
           }
           |> Map.reject(fn {_key, value} -> is_nil(value) end),
         rect: element.rect,

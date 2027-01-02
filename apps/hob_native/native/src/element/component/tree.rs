@@ -412,7 +412,8 @@ fn render_visible(
             element = element.aria_label(name);
         }
         if let Some(position) = item.position {
-            element = element.aria_position_in_set(position);
+            // An app counts from 1, AccessKit from 0.
+            element = element.aria_position_in_set(position.saturating_sub(1));
         }
         if let Some(set_size) = item.set_size {
             element = element.aria_size_of_set(set_size);
