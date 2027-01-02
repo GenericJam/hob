@@ -656,6 +656,7 @@ pub(crate) struct ElixirRoot {
     #[cfg(feature = "components")]
     dialog_focus: Option<gpui::FocusHandle>,
     /// What screen readers say as the dialog opens and the focus goes to its content.
+    #[cfg(feature = "components")]
     dialog_title: gpui::SharedString,
     #[cfg(feature = "components")]
     dialog_key_handler: Option<DialogKeyHandler>,
@@ -711,6 +712,7 @@ impl ElixirRoot {
             around: None,
             #[cfg(feature = "components")]
             dialog_focus: None,
+            #[cfg(feature = "components")]
             dialog_title: gpui::SharedString::default(),
             #[cfg(feature = "components")]
             dialog_key_handler: None,
