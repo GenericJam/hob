@@ -99,7 +99,7 @@ Builds one native line for `code_viewer/1`. Nothing stands between its tags.
 
 ### `<.code_viewer>`
 
-Builds a source-backed monospaced code or unified-diff viewer. Only `<.code_line>`s stand between its tags. Without `on_range`, `selected` and `reveal` are ids of rows that are there: take them away with the row, as when a filter hides it. With `on_range` they may be of any row, and each goes with its index, `selected_index` and `reveal_index`, counted from 0 among all rows. `total_count` then has to be given, and is `offset` and the rows that are there, or more.
+Builds a source-backed monospaced code or unified-diff viewer. Only `<.code_line>`s stand between its tags. Without `on_range`, `selected` and `reveal` are ids of rows that are there: take them away with the row, as when a filter hides it. With `on_range` they may be of any row, and each goes with its index, `selected_index` and `reveal_index`, counted from 0 among all rows. `total_count` is the number of all rows, so never less than `offset` and the rows that are there.
 
 | Attribute | Takes | Without it |
 | --- | --- | --- |
@@ -144,7 +144,7 @@ Builds a persistent searchable GPUI Component combobox. Nothing stands between i
 
 ### `<.data_table>`
 
-Builds an accessible source-backed data grid with fixed column definitions. First its `<.table_column>`s, 1 to 64 of them, then its `<.table_row>`s, with an element for each column. Without `on_range`, `selected` and `reveal` are ids of rows that are there: take them away with the row, as when a filter hides it. With `on_range` they may be of any row, and each goes with its index, `selected_index` and `reveal_index`, counted from 0 among all rows. `total_count` then has to be given, and is `offset` and the rows that are there, or more.
+Builds an accessible source-backed data grid with fixed column definitions. First its `<.table_column>`s, 1 to 64 of them, then its `<.table_row>`s, with an element for each column. Without `on_range`, `selected` and `reveal` are ids of rows that are there: take them away with the row, as when a filter hides it. With `on_range` they may be of any row, and each goes with its index, `selected_index` and `reveal_index`, counted from 0 among all rows. `total_count` is the number of all rows, so never less than `offset` and the rows that are there.
 
 | Attribute | Takes | Without it |
 | --- | --- | --- |
@@ -504,7 +504,7 @@ Builds a controlled GPUI Component tab bar. An option takes an icon too: `%{labe
 
 ### `<.tree>`
 
-Builds an accessible source-backed tree. Only `<.tree_item>`s stand between its tags. Without `on_range`, `selected` and `reveal` are ids of rows that are there: take them away with the row, as when a filter hides it. With `on_range` they may be of any row, and each goes with its index, `selected_index` and `reveal_index`, counted from 0 among all rows. `total_count` then has to be given, and is `offset` and the rows that are there, or more.
+Builds an accessible source-backed tree. Only `<.tree_item>`s stand between its tags. Without `on_range`, `selected` and `reveal` are ids of rows that are there: take them away with the row, as when a filter hides it. With `on_range` they may be of any row, and each goes with its index, `selected_index` and `reveal_index`, counted from 0 among all rows. `total_count` is the number of all rows, so never less than `offset` and the rows that are there.
 
 | Attribute | Takes | Without it |
 | --- | --- | --- |
@@ -568,7 +568,7 @@ Builds one stable, variable-height item for `virtual_collection/1`. Shows what s
 
 ### `<.virtual_list>`
 
-Builds a controlled, virtualized list of uniform-height `virtual_list_item/1` children. Without `on_range`, `selected` and `reveal` are ids of rows that are there: take them away with the row, as when a filter hides it. With `on_range` they may be of any row, and each goes with its index, `selected_index` and `reveal_index`, counted from 0 among all rows. `total_count` then has to be given, and is `offset` and the rows that are there, or more.
+Builds a controlled, virtualized list of uniform-height `virtual_list_item/1` children. Without `on_range`, `selected` and `reveal` are ids of rows that are there: take them away with the row, as when a filter hides it. With `on_range` they may be of any row, and each goes with its index, `selected_index` and `reveal_index`, counted from 0 among all rows. `total_count` is the number of all rows, so never less than `offset` and the rows that are there.
 
 | Attribute | Takes | Without it |
 | --- | --- | --- |
