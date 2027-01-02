@@ -83,7 +83,7 @@ defmodule Hob.Inspector do
   """
 
   alias Hob.Inspector.{A11y, Announcements, Drawn, Locator, Model, OSA11y, Perf, PNG, Recorder}
-  alias Hob.Inspector.Screenshot
+  alias Hob.Inspector.{DialogAnswers, Screenshot, Server}
   alias Hob.Runtime
 
   @settle_ms 60
@@ -2770,7 +2770,8 @@ defmodule Hob.Inspector do
   Queues the answer to the application's next file dialog (`prompt_path`) while inspection
   is on: `answer` is a list of paths to choose or `:cancel`. Queue it before the action
   that opens the dialog; that dialog then doesn't open, and its view's `handle_event`
-  receives the paths (or nil when cancelled). A dialog opened with nothing queued is the
+  receives the paths (or nil when cancelled). In a `Hob.Windows` the next dialog of any of its
+  windows takes it, and the window hears `{:open_files, tag, {:ok, paths}}` or `:cancelled`. A dialog opened with nothing queued is the
   system's, which only a person can answer. An answer no dialog used stays queued for the
   next one; `:clear` drops them all. Without an answer it reports the `queued` answers.
   Returns `%{queued: [...]}`.
@@ -2779,16 +2780,34 @@ defmodule Hob.Inspector do
           map()
   def file_chooser(runtime, answer \\ nil, opts \\ [])
 
-  def file_chooser(runtime, nil, _opts), do: Map.take(native_ui!(runtime, :describe), [:queued])
+  def file_chooser(_runtime, [], _opts),
+    do: raise(ArgumentError, "an answer has at least one path; queue :cancel for none")
 
-  def file_chooser(runtime, :clear, _opts),
-    do: Map.take(native_ui!(runtime, :clear_answers), [:queued])
+  def file_chooser(runtime, answer, _opts) do
+    answer = if is_list(answer), do: Enum.map(answer, &Path.expand/1), else: answer
 
-  def file_chooser(runtime, :cancel, _opts),
-    do: Map.take(native_ui!(runtime, {:queue_answer, :cancel}), [:queued])
+    if own_menus?(runtime),
+      do: window_answers(GenServer.whereis(runtime), answer),
+      else: Map.take(native_ui!(runtime, answers_request(answer)), [:queued])
+  end
 
-  def file_chooser(runtime, paths, _opts) when is_list(paths),
-    do: Map.take(native_ui!(runtime, {:queue_answer, Enum.map(paths, &Path.expand/1)}), [:queued])
+  defp answers_request(nil), do: :describe
+  defp answers_request(:clear), do: :clear_answers
+  defp answers_request(answer), do: {:queue_answer, answer}
+
+  defp window_answers(windows, answer) do
+    case answer do
+      nil -> :ok
+      :clear -> DialogAnswers.clear(windows)
+      :cancel -> DialogAnswers.queue(windows, :cancelled)
+      paths -> DialogAnswers.queue(windows, {:ok, paths})
+    end
+
+    %{queued: Enum.map(DialogAnswers.queued(windows), &queued_answer/1)}
+  end
+
+  defp queued_answer({:ok, paths}), do: paths
+  defp queued_answer(:cancelled), do: nil
 
   @doc """
   What the application asked the system to open while inspection is on, oldest first
@@ -4180,17 +4199,28 @@ defmodule Hob.Inspector do
 
   defp find_window(windows, wanted), do: Enum.find(windows, &window?(&1, wanted))
 
-  # A name as it is, or as text: a terminal has only that.
+  # A name as it is, or as text: a terminal has only that. A list may be how JSON shows a tuple,
+  # as `windows` does.
   defp window?(%{name: name}, wanted) do
     name === wanted or inspect(name) === wanted or
-      (is_atom(name) and Atom.to_string(name) === wanted)
+      (is_atom(name) and Atom.to_string(name) === wanted) or
+      (is_list(wanted) and as_json(name) == as_json(wanted))
   end
 
   defp window?(window, wanted), do: window[:key] == wanted
 
+  defp as_json(name), do: name |> Server.jsonable() |> JSON.encode!()
+
   defp no_window!(wanted, windows) do
     names = for %{name: name} <- windows, do: inspect(name)
     there = if names == [], do: "", else: "; there is #{Enum.join(names, ", ")}"
+
+    # Nobody guesses how a tuple is written in a terminal.
+    there =
+      case Enum.find(windows, &(is_map_key(&1, :name) and is_tuple(&1.name))) do
+        nil -> there
+        %{name: name} -> there <> ". Give a name as it stands here: --window '#{inspect(name)}'"
+      end
 
     raise ArgumentError,
           "no window #{if is_integer(wanted), do: wanted, else: inspect(wanted)}" <> there
@@ -4550,7 +4580,7 @@ defmodule Hob.Inspector do
     try do
       before = effect_probe(runtime, window_id, clipboard?)
       returned = fun.()
-      settle_frame(runtime, window_id, @settle_ms)
+      open? = settled_open?(runtime, window_id)
       raw_events = stop_collector(collector)
       masked_event? = Enum.any?(raw_events, &(&1[:masked] == true))
       redact_action? = masked? or (secret_field != nil and masked_event?)
@@ -4569,16 +4599,30 @@ defmodule Hob.Inspector do
       Map.merge(result, %{
         events: events,
         effect:
-          effect(
-            before,
-            effect_probe(runtime, window_id, clipboard?),
-            events,
-            redact_action? or masked_event?
+          if(open?,
+            do:
+              effect(
+                before,
+                effect_probe(runtime, window_id, clipboard?),
+                events,
+                redact_action? or masked_event?
+              ),
+            else: closing_effect(before, events, redact_action? or masked_event?)
           )
       })
     after
       stop_collector(collector)
     end
+  end
+
+  # The action may have closed the window, and the app may end with its last one.
+  defp settled_open?(runtime, window_id) do
+    settle_frame(runtime, window_id, @settle_ms)
+    Enum.any?(snapshot!(runtime).windows, &(&1.id == window_id))
+  catch
+    :exit, reason ->
+      pid = GenServer.whereis(runtime)
+      if is_pid(pid) and Process.alive?(pid), do: exit(reason), else: false
   end
 
   defp redact_secret_field(result, nil), do: result
@@ -4702,6 +4746,19 @@ defmodule Hob.Inspector do
           redrawn -> "no app event; the window redrew (a control's own change or hover)"
           true -> "no effect: nothing handled"
         end
+    }
+  end
+
+  # There is no state to compare any more.
+  defp closing_effect({_assigns, _frame, _clipboard, stub_mark}, events, masked?) do
+    calls = Hob.Stub.calls_since(stub_mark, Hob.Stub.call_mark())
+
+    %{
+      handled: length(events),
+      assigns_changed: [],
+      redrawn: false,
+      stub_calls: redact_stub_calls(calls, masked?),
+      verdict: "the window closed"
     }
   end
 

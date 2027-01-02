@@ -82,6 +82,55 @@ defmodule Hob.Test.Native.KeyboardFocusTest do
   end
 end
 
+defmodule Hob.Test.Native.ControlsByIdFocusTest do
+  use Hob.Test, native: [size: {480, 200}]
+
+  defmodule Controls do
+    use Hob.View
+
+    @impl Hob.View
+    def render(assigns) do
+      ~HOB"""
+      <div class="flex flex-col gap-2">
+        <Hob.UI.button id="save" label="Save" phx-click="save" />
+        <Hob.UI.checkbox id="done" label="Done" checked={@done} phx-change="done" />
+        <Hob.UI.switch id="sound" label="Sound" checked={false} phx-change="sound" />
+      </div>
+      """
+    end
+  end
+
+  # As `Hob.Socket.focus/2` and the inspector do. Where the focus is the inspector knows from the same place.
+  test "a button, a checkbox and a switch get the focus by their id", %{ui: ui} do
+    render(ui, Controls, done: false)
+    settle(ui)
+
+    for {id, role} <- [{"save", "button"}, {"done", "checkbox"}, {"sound", "switch"}] do
+      focus(ui, id)
+      settle(ui)
+      assert %{role: ^role, focused: true} = accessible(ui, :focused)
+    end
+
+    focus(ui, "done")
+    press(ui, :space)
+    assert_receive {:hob, ^ui, {:event, %{type: :change, event: "done", value: true}}}
+  end
+
+  test "a checkbox keeps the focus when it changes, and is one Tab stop", %{ui: ui} do
+    render(ui, Controls, done: false)
+    settle(ui)
+    focus(ui, "done")
+    render(ui, Controls, done: true)
+    settle(ui)
+    assert %{role: "checkbox", focused: true} = accessible(ui, :focused)
+
+    press(ui, :tab)
+    assert %{role: "switch"} = accessible(ui, :focused)
+    press(ui, "shift-tab")
+    assert %{role: "checkbox"} = accessible(ui, :focused)
+  end
+end
+
 defmodule Hob.Test.Native.KeyboardFocusReleaseTest do
   use Hob.Test,
     native: [

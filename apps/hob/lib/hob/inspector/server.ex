@@ -401,8 +401,11 @@ defmodule Hob.Inspector.Server do
   }
 
   @window %{
-    "type" => ["integer", "string"],
-    "description" => "A window's id, or the name `windows` gives (default: the first window)."
+    "type" => ["integer", "string", "array"],
+    "items" => %{},
+    "description" =>
+      "A window's id, or its name as `windows` gives it or as Elixir writes it, " <>
+        "\"{:note, 7}\" (default: the first window)."
   }
   @timeout %{
     "type" => "integer",

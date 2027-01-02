@@ -31,6 +31,52 @@ defmodule Hob.Inspector.WindowsTest do
     end
   end
 
+  defmodule Files do
+    @moduledoc false
+    use Hob.Window
+
+    import Hob.Menu, only: [item: 3]
+
+    @impl Hob.Window
+    def mount(args, socket) do
+      if args[:registered], do: Process.register(self(), __MODULE__)
+      socket = Socket.assign(socket, answers: [])
+      {:ok, if(args[:at_once], do: Socket.open_files(socket, :first), else: socket)}
+    end
+
+    @impl Hob.Window
+    def render(assigns), do: ~HOB|<text id="answers">{inspect(@answers)}</text>|
+
+    @impl Hob.Window
+    def menus(_assigns), do: [{"File", [item("Shut", :shut, [])]}]
+
+    @impl Hob.Window
+    def handle_info({:ask, kind, tag, opts}, socket),
+      do: {:noreply, apply(Socket, kind, [socket, tag, opts])}
+
+    def handle_info({:click, :shut, _info}, socket), do: {:noreply, Socket.close_window(socket)}
+
+    def handle_info({kind, tag, answer}, socket),
+      do: {:noreply, Socket.update(socket, :answers, &(&1 ++ [{kind, tag, answer}]))}
+  end
+
+  # The stand-in for a screen, where a menu item can be chosen too.
+  defmodule MenuNative do
+    @moduledoc false
+    for {name, arity} <- Hob.Test.Native.__info__(:functions),
+        {name, arity} in Hob.Native.behaviour_info(:callbacks) do
+      arguments = Macro.generate_arguments(arity, __MODULE__)
+      defdelegate unquote(name)(unquote_splicing(arguments)), to: Hob.Test.Native
+    end
+
+    def tool(_id, :inject_event, [%{type: :command}]) do
+      send(Hob.Inspector.WindowsTest.Files, {:click, :shut, %{modifiers: []}})
+      {:ok, 1}
+    end
+
+    def tool(_id, _request, _args), do: {:error, :unsupported}
+  end
+
   defmodule Login do
     @moduledoc false
     use Hob.Window
@@ -197,8 +243,6 @@ defmodule Hob.Inspector.WindowsTest do
         Inspector.screenshot(app, nil)
       end
 
-      assert_raise ArgumentError, ~r/no native menus/, fn -> Inspector.file_chooser(app) end
-
       assert %{layout: false, input: false, screenshot: false, clock: false} =
                Diagnostics.capabilities(app)
 
@@ -209,6 +253,117 @@ defmodule Hob.Inspector.WindowsTest do
                windows: 1
              } =
                Diagnostics.health(app)
+    end
+  end
+
+  test "a window named by a tuple is found as Elixir and as JSON write it", %{
+    window: window,
+    app: app
+  } do
+    open_window!(Login, %{name: "Bob"}, in: window, name: {:details, 2})
+
+    for wanted <- [{:details, 2}, "{:details, 2}", ["details", 2]],
+        do: assert(Inspector.assigns(app, window: wanted).name == "Bob")
+
+    for wanted <- ["Task 2", ["details", 3], ["details"]] do
+      message = ~r/there is :main, {:details, 2}. Give a name as .*--window '{:details, 2}'/
+
+      assert_raise ArgumentError, message, fn ->
+        Inspector.assigns(app, window: wanted, timeout: 50)
+      end
+    end
+  end
+
+  describe "file_chooser" do
+    @a Path.expand("/tmp/a.txt")
+    @b Path.expand("/tmp/b.txt")
+
+    setup %{window: window} do
+      %{files: open_window!(Files, %{}, in: window, name: :files)}
+    end
+
+    test "answers the next dialogs in order, and then they are the system's again", %{
+      app: app,
+      files: files
+    } do
+      assert Inspector.file_chooser(app).queued == []
+      assert Inspector.file_chooser(app, ["/tmp/a.txt"]).queued == [[@a]]
+      assert Inspector.file_chooser(app, :cancel).queued == [[@a], nil]
+
+      send_view(files, {:ask, :save_file, {:copy, 1}, [name: "a.txt"]})
+      send_view(files, {:ask, :open_files, :more, [multiple: true]})
+      answers = [{:save_file, {:copy, 1}, {:ok, [@a]}}, {:open_files, :more, :cancelled}]
+      assert assigns(files).answers == answers
+      assert Inspector.file_chooser(app).queued == []
+
+      assert [%{type: :save_file, event: {:copy, 1}, value: {:ok, [@a]}}, %{type: :open_files}] =
+               Inspector.events(app)
+
+      send_view(files, {:ask, :open_folders, :folder, []})
+      assert assigns(files).answers == answers
+      answer_dialog(files, :folder, {:ok, [@b]})
+      assert List.last(assigns(files).answers) == {:open_folders, :folder, {:ok, [@b]}}
+    end
+
+    test "answers a dialog asked for as the window opens", %{app: app, files: files} do
+      Inspector.file_chooser(app, ["/tmp/a.txt"])
+      first = open_window!(Files, %{at_once: true}, in: files, name: :first)
+      assert assigns(first).answers == [{:open_files, :first, {:ok, [@a]}}]
+    end
+
+    test "gives no answer that the dialog can't", %{app: app, files: files} do
+      Inspector.file_chooser(app, ["/tmp/a.txt", "/tmp/b.txt"])
+      send_view(files, {:ask, :open_files, :one, []})
+      assert [{:open_files, :one, {:error, reason}}] = assigns(files).answers
+      assert reason =~ "2 paths, and this dialog gives one"
+
+      Inspector.file_chooser(app, ["/tmp/a.txt", "/tmp/b.txt"])
+      send_view(files, {:ask, :open_files, :many, [multiple: true]})
+      assert List.last(assigns(files).answers) == {:open_files, :many, {:ok, [@a, @b]}}
+
+      assert_raise ArgumentError, ~r/at least one path/, fn -> Inspector.file_chooser(app, []) end
+    end
+
+    test "clear drops them, and another app has its own", %{app: app, files: files} do
+      other = open_window!(Files, %{})
+      Inspector.file_chooser(app, ["/tmp/a.txt"])
+      assert Inspector.file_chooser(other.windows).queued == []
+      send_view(other, {:ask, :open_files, :mine, []})
+      assert assigns(other).answers == []
+
+      assert Inspector.file_chooser(app, :clear).queued == []
+      send_view(files, {:ask, :open_files, :late, []})
+      assert assigns(files).answers == []
+    end
+  end
+
+  describe "an action that closes its window says so" do
+    test "and the app goes on" do
+      windows = start_supervised!({Windows, native: MenuNative})
+      {:ok, _id, _pid} = Windows.open(windows, :main, Login, %{}, [])
+      {:ok, id, _pid} = Windows.open(windows, {:files, 1}, Files, %{registered: true}, [])
+
+      assert %{menu: ["File", "Shut"], effect: %{verdict: "the window closed"}} =
+               Inspector.menu(windows, ["File", "Shut"], window: id)
+
+      assert [%{name: :main}] = Inspector.windows(windows)
+    end
+
+    test "also if the app ends with it" do
+      {:ok, windows} = GenServer.start(Windows, native: MenuNative)
+      {:ok, _id, _pid} = Windows.open(windows, :main, Files, %{registered: true}, [])
+      window = Windows.whereis(windows, :main)
+      monitor = Process.monitor(window)
+
+      spawn(fn ->
+        monitor = Process.monitor(window)
+        receive do: ({:DOWN, ^monitor, :process, _pid, _reason} -> GenServer.stop(windows))
+      end)
+
+      assert %{effect: %{verdict: "the window closed"}} =
+               Inspector.menu(windows, ["File", "Shut"])
+
+      assert_receive {:DOWN, ^monitor, :process, ^window, :normal}
     end
   end
 

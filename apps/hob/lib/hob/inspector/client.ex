@@ -13,7 +13,11 @@ defmodule Hob.Inspector.Client do
   exited (as an app that allows one instance does after handing off to its running copy).
   """
 
+  alias Hob.Inspector.Flow
   alias Hob.Inspector.Server
+
+  # An app that ends keeps its port for a moment after its last answer.
+  @ending_ms 5_000
 
   @type endpoint :: %{optional(String.t()) => term()}
 
@@ -237,7 +241,13 @@ defmodule Hob.Inspector.Client do
 
   @doc """
   Sends `cmd` with `args` (a map; `nil` values are dropped) and returns the result, or the
-  application's error message. `timeout` bounds the whole reply in ms. Options:
+  application's error message. `timeout` bounds the whole reply in ms.
+
+  An action can end the app, as a click that closes the last window does, and then nobody is left to
+  answer. If the app ended in order, that is the result: `%{"ended" => true, "effect" => ...}`. If it
+  crashed or was killed, or if the request only looked, it is an error.
+
+  Options:
   `trace: false` keeps the request out of a trace the application is recording (for
   tools that poll it).
   """
@@ -265,6 +275,7 @@ defmodule Hob.Inspector.Client do
               _ -> {:error, "unreadable answer from the app"}
             end
           else
+            {:error, reason} when reason in [:closed, :econnreset] -> cut_off(endpoint, cmd)
             {:error, reason} -> {:error, "no answer from the app: #{inspect(reason)}"}
           end
         after
@@ -275,6 +286,40 @@ defmodule Hob.Inspector.Client do
         {:error, "can't reach the app on port #{endpoint["port"]}: #{inspect(reason)}"}
     end
   end
+
+  defp cut_off(endpoint, cmd) do
+    cond do
+      not ended?(endpoint, deadline(@ending_ms)) ->
+        {:error, "no answer from the app: it closed the connection, and still runs"}
+
+      not in_order?(endpoint) ->
+        {:error, "the app is gone before it answered: it crashed, or something killed it"}
+
+      Flow.acting?(cmd) ->
+        {:ok, %{"ended" => true, "effect" => %{"verdict" => "the app ended"}}}
+
+      true ->
+        {:error, "the app ended before it answered"}
+    end
+  end
+
+  defp ended?(endpoint, deadline) do
+    cond do
+      status(endpoint) == :exited -> true
+      remaining(deadline) == 0 -> false
+      true -> Process.sleep(50) && ended?(endpoint, deadline)
+    end
+  end
+
+  # An app that ends takes its endpoint file with it, before it closes its port.
+  defp in_order?(%{"file" => file} = endpoint) do
+    case read(file) do
+      {:ok, current} -> current["token"] != endpoint["token"]
+      {:error, _gone} -> true
+    end
+  end
+
+  defp in_order?(_endpoint), do: false
 
   defp deadline(:infinity), do: :infinity
   defp deadline(ms), do: System.monotonic_time(:millisecond) + ms
