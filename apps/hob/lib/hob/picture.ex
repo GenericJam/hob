@@ -33,6 +33,8 @@ defmodule Hob.Picture do
       however small its file is: that photo is 130 MB. The most is 256 MiB, about 50 megapixels, and
       a larger one is `{:error, :too_large}`. With `:fit` only what comes out counts, and the file's own
       pixels may take 256 MiB besides, so give it for every file you didn't make.
+    * **A larger one needs `:max_bytes`,** as a scan does: a page of A3 at 600 dpi has 70 megapixels.
+      A small file can claim to be huge, so give it for files you know, and for no others.
     * **A large one is a little soft at first.** The graphics card gets it in tiles, a few each
       frame, and only those that are seen. So no window waits for it, but for the first frames after
       it appears, or is moved or zoomed, parts of it are drawn from a smaller size.
@@ -64,18 +66,30 @@ defmodule Hob.Picture do
 
   # As large as a texture can be.
   @largest 16_384
+  # Of the native side (`image_decode.rs`), for every image.
+  @max_bytes 256 * 1_024 * 1_024
 
   @doc """
   Makes a picture of an image file's bytes: PNG, JPEG, WebP, GIF (its first frame), TIFF, BMP or ICO.
 
   A photo comes out upright, as its file says it was taken (EXIF). `fit: {width, height}` shrinks it
   to fit in that box, in pixels, keeping its shape; it never enlarges. A file may have 100 MiB.
+
+  `max_bytes:` lets a picture take more than 256 MiB, or less. It counts for what comes out, with its
+  smaller sizes 5.3 bytes a pixel, and for the file's own pixels on the way. Above 256 MiB the file may
+  have as many bytes too. A page of A3 at 600 dpi needs 355 MiB:
+
+      Hob.Picture.decode(scan, max_bytes: 400 * 1024 * 1024)
+
+  While it is made it takes up to three times as much.
   """
-  @spec decode(binary(), fit: {pos_integer(), pos_integer()}) ::
+  @spec decode(binary(), fit: {pos_integer(), pos_integer()}, max_bytes: pos_integer()) ::
           {:ok, t()} | {:error, :invalid_image | :too_large | :native_backend_unavailable}
   def decode(bytes, opts \\ []) when is_binary(bytes) do
-    {width, height} = opts |> Keyword.validate!(fit: nil) |> Keyword.fetch!(:fit) |> box!()
-    made(Backend.picture_decode(bytes, min(width, @largest), min(height, @largest)))
+    opts = Keyword.validate!(opts, fit: nil, max_bytes: @max_bytes)
+    {width, height} = box!(opts[:fit])
+    max = max_bytes!(opts[:max_bytes])
+    made(Backend.picture_decode(bytes, min(width, @largest), min(height, @largest), max))
   end
 
   defp box!(nil), do: {@largest, @largest}
@@ -89,13 +103,26 @@ defmodule Hob.Picture do
           "fit: must be {width, height} in whole pixels above 0, or nil, got: #{inspect(other)}"
   end
 
-  @doc "Makes a picture of pixels. Neither side may be longer than #{@largest}."
-  @spec new(Raster.t()) :: {:ok, t()} | {:error, :too_large | :native_backend_unavailable}
-  def new(%Raster{} = raster) do
-    %Raster{width: width, height: height} = Raster.validate!(raster)
+  defp max_bytes!(bytes) when is_integer(bytes) and bytes in 1..0xFFFF_FFFF_FFFF_FFFF//1,
+    do: bytes
+
+  defp max_bytes!(other) do
+    raise ArgumentError, "max_bytes: must be a number of bytes above 0, got: #{inspect(other)}"
+  end
+
+  @doc """
+  Makes a picture of pixels. Neither side may be longer than #{@largest}. `max_bytes:` as for `decode/2`;
+  give it to `Hob.Raster.new/4` too, whose pixels may take 256 MiB otherwise.
+  """
+  @spec new(Raster.t(), max_bytes: pos_integer()) ::
+          {:ok, t()} | {:error, :too_large | :native_backend_unavailable}
+  def new(%Raster{} = raster, opts \\ []) do
+    max = opts |> Keyword.validate!(max_bytes: @max_bytes) |> Keyword.fetch!(:max_bytes)
+    max = max_bytes!(max)
+    %Raster{width: width, height: height} = Raster.validate!(raster, max_bytes: max)
     format = if raster.format == :bgra8, do: "bgra", else: "rgba"
 
-    made(Backend.picture_new(raster.data, format, width, height, raster.stride || 0))
+    made(Backend.picture_new(raster.data, format, width, height, raster.stride || 0, max))
   end
 
   defp made({:ok, {width, height, handle}}),

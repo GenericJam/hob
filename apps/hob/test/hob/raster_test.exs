@@ -11,6 +11,25 @@ defmodule Hob.RasterTest do
     end
   end
 
+  test "one for a picture may be larger, and nothing else takes it then" do
+    data = :binary.copy(<<0>>, 64)
+    assert %Hob.Raster{} = raster = Hob.Raster.new(4, 4, data, max_bytes: 64)
+    assert raster == Hob.Raster.new(4, 4, data)
+
+    assert_raise ArgumentError, ~r/4x4 pixels takes 1 MiB/, fn ->
+      Hob.Raster.new(4, 4, data, max_bytes: 63)
+    end
+
+    large = %Hob.Raster{width: 8_193, height: 8_192, data: <<>>}
+
+    # Large enough now; the pixels are missing.
+    assert_raise ArgumentError, ~r/data is too short/, fn ->
+      Hob.Raster.validate!(large, max_bytes: 8_193 * 8_192 * 4)
+    end
+
+    assert_raise ArgumentError, ~r/the most is 256 MiB/, fn -> Hob.Raster.to_payload(large) end
+  end
+
   test "constructs generic raster payloads" do
     raster = Hob.Raster.new(1, 1, <<255, 0, 0, 255>>)
 

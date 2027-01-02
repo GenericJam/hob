@@ -86,7 +86,12 @@ impl FrameLayout {
             FrameFormat::Jpeg => jpeg_size(data).unwrap_or_default(),
             _ => (self.width, self.height),
         };
-        image_decode::check(width, height, image_decode::pixel_bytes(width, height))
+        image_decode::check(
+            width,
+            height,
+            image_decode::pixel_bytes(width, height),
+            image_decode::MAX_DECODED_BYTES,
+        )
     }
 
     /// Checks a frame's bytes against the layout, before the frame is kept.
@@ -223,8 +228,13 @@ fn decode_jpeg(data: &[u8]) -> Result<(u32, u32, Vec<u8>), &'static str> {
     decoder.decode_headers().map_err(|_error| "invalid_jpeg")?;
     let info = decoder.info().ok_or("invalid_jpeg")?;
     let (width, height) = (u32::from(info.width), u32::from(info.height));
-    image_decode::check(width, height, image_decode::pixel_bytes(width, height))
-        .map_err(|_size| "frame_too_large")?;
+    image_decode::check(
+        width,
+        height,
+        image_decode::pixel_bytes(width, height),
+        image_decode::MAX_DECODED_BYTES,
+    )
+    .map_err(|_size| "frame_too_large")?;
     let pixels = decoder.decode().map_err(|_error| "invalid_jpeg")?;
     Ok((width, height, pixels))
 }

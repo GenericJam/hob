@@ -47,16 +47,17 @@ defmodule Hob.Codegen.Native.ResourceBoundary do
   # Makes a picture (`Hob.Picture`) of pixels: `format` is "rgba" or "bgra", `stride` the bytes
   # from one row to the next (0: unpadded). Returns `{width, height, handle}`.
   @nif schedule: :dirty_cpu
-  @spec picture_new(binary(), String.t(), R.u32(), R.u32(), R.u32()) :: R.nif_result(term())
-  defnif picture_new(data, format, width, height, stride) do
-    picture_new_impl(nif_env(), data, format, width, height, stride)
+  @spec picture_new(binary(), String.t(), R.u32(), R.u32(), R.u32(), R.u64()) ::
+          R.nif_result(term())
+  defnif picture_new(data, format, width, height, stride, max_bytes) do
+    picture_new_impl(nif_env(), data, format, width, height, stride, max_bytes)
   end
 
   # The same of an image file's bytes, shrunk to fit `max_width` by `max_height`.
   @nif schedule: :dirty_cpu
-  @spec picture_decode(binary(), R.u32(), R.u32()) :: R.nif_result(term())
-  defnif picture_decode(bytes, max_width, max_height) do
-    picture_decode_impl(nif_env(), bytes, max_width, max_height)
+  @spec picture_decode(binary(), R.u32(), R.u32(), R.u64()) :: R.nif_result(term())
+  defnif picture_decode(bytes, max_width, max_height, max_bytes) do
+    picture_decode_impl(nif_env(), bytes, max_width, max_height, max_bytes)
   end
 
   # How many pictures there are, held by a process or shown by a window, and their bytes.

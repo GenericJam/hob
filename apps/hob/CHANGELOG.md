@@ -4,6 +4,8 @@
 
 ### Added
 
+- `Hob.Picture.decode/2` and `new/2` take `max_bytes:`, for a picture of more than 256 MiB: a scan of an A3 page at 600
+  dpi can be shown at its full size. Its file may be over 100 MiB then too. (#144)
 - `usage-rules.md`: one page of rules for coding agents, in the package (`deps/hob/usage-rules.md`). (#83)
 - `open_url/3`, `open_file/3` and `show_file/3` in a `Hob.Window` open a link or a file in the program the
   system has for it, and show a file in the file manager. With `tag: :export` the answer comes as

@@ -48,8 +48,9 @@ fn picture_new<'a>(
     width: u32,
     height: u32,
     stride: u32,
+    max_bytes: u64,
 ) -> NifResult<Term<'a>> {
-    picture_new_impl(env, data, format, width, height, stride)
+    picture_new_impl(env, data, format, width, height, stride, max_bytes)
 }
 #[rustler::nif(schedule = "DirtyCpu")]
 #[allow(unused_variables)]
@@ -58,8 +59,9 @@ fn picture_decode<'a>(
     bytes: Binary<'a>,
     max_width: u32,
     max_height: u32,
+    max_bytes: u64,
 ) -> NifResult<Term<'a>> {
-    picture_decode_impl(env, bytes, max_width, max_height)
+    picture_decode_impl(env, bytes, max_width, max_height, max_bytes)
 }
 #[rustler::nif]
 #[allow(unused_variables)]

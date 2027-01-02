@@ -221,6 +221,7 @@ pub(crate) fn picture_new_impl<'a>(
     width: u32,
     height: u32,
     stride: u32,
+    max_bytes: u64,
 ) -> NifResult<Term<'a>> {
     let layout = FrameLayout {
         format: FrameFormat::parse(&format)
@@ -230,7 +231,9 @@ pub(crate) fn picture_new_impl<'a>(
         height,
         stride,
     };
-    if let Err(size) = image_decode::check(width, height, bytes_with_smaller(width, height)) {
+    if let Err(size) =
+        image_decode::check(width, height, bytes_with_smaller(width, height), max_bytes)
+    {
         return Ok(image_error(env, size.into()));
     }
     match to_bgra(&layout, data.as_slice()) {
@@ -244,9 +247,16 @@ pub(crate) fn picture_decode_impl<'a>(
     bytes: Binary<'a>,
     max_width: u32,
     max_height: u32,
+    max_bytes: u64,
 ) -> NifResult<Term<'a>> {
     let bytes = bytes.as_slice();
-    match image_decode::decode_thumbnail(bytes, max_width, max_height, bytes_with_smaller) {
+    match image_decode::decode_thumbnail(
+        bytes,
+        max_width,
+        max_height,
+        max_bytes,
+        bytes_with_smaller,
+    ) {
         Ok((width, height, mut pixels)) => {
             for pixel in pixels.as_chunks_mut::<4>().0 {
                 pixel.swap(0, 2);

@@ -277,14 +277,14 @@ defmodule Hob.Native.Backend do
 
   @doc """
   Makes a picture (`Hob.Picture`) of pixels: `format` is `"rgba"` or `"bgra"`, `stride` the bytes
-  from one row to the next (`0`: unpadded).
+  from one row to the next (`0`: unpadded). It may take `max_bytes`, with its smaller sizes.
   """
-  def picture_new(data, format, width, height, stride),
-    do: call(:picture_new, [data, format, width, height, stride])
+  def picture_new(data, format, width, height, stride, max_bytes),
+    do: call(:picture_new, [data, format, width, height, stride, max_bytes])
 
-  @doc "Makes a picture of an image file's bytes, shrunk to fit a box."
-  def picture_decode(bytes, max_width, max_height),
-    do: call(:picture_decode, [bytes, max_width, max_height])
+  @doc "Makes a picture of an image file's bytes, shrunk to fit a box, that may take `max_bytes`."
+  def picture_decode(bytes, max_width, max_height, max_bytes),
+    do: call(:picture_decode, [bytes, max_width, max_height, max_bytes])
 
   @doc "How many pictures there are, held by a process or shown by a window, and their bytes."
   def picture_memory, do: call(:picture_memory, [])
