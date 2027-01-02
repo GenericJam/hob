@@ -34,6 +34,12 @@
 
 ### Fixed
 
+- On Linux `on_paste` gives the files that were copied in a file manager, as `paths`, as on macOS and Windows. They came
+  as a text at most. Tried on X11; on Wayland it is written the same way and wasn't tried. (#100)
+- A list of files that is dropped over Wayland has the limits that one over X11 has, and a name in it that isn't
+  UTF-8 needn't be escaped. Written without having been tried there. (#100)
+- Copied files without a text beside them are pasted into a field with each name on a line of its own. They had
+  nothing between them. (#100)
 - Screen readers say which item of how many it is, "11 of 60", in `virtual_list`, `virtual_collection`, `code_viewer`
   and `tree`. VoiceOver counted only the items that were drawn. On Windows and Linux lines and tree items
   said one number too many, and lists and collections said none. A tree on Windows still says no total (#233). (#230)

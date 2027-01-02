@@ -69,9 +69,16 @@ The published crate `gpui_platform_linux` 0.3.0 from crates.io, substituted thro
   one drag over one window: idle, requested, receiving, done. It says what counts as an answer and stops
   at 16 MiB and 100,000 files; the `xdnd_` functions of the client do what it says, with a window for each request and a
   timer of 10 seconds while one runs. A refused or failed drop is told to the source (`XdndFinished`),
-  and a source that dies ends its drag. `uri_list_paths` keeps bytes that aren't UTF-8. Tested in the file,
+  and a source that dies ends its drag. Tested in the file,
   by `file_drop_test.exs` and by `windows/transfers_test.exs`, whose driver plays well-behaved and
   hostile sources through the X server.
+- **Lists of files** (`src/linux/file_list.rs`, which is wholly ours; `x11/clipboard.rs`, `wayland/clipboard.rs`,
+  `wayland/client.rs`, `read_fd_within` in `platform.rs`): upstream never asks the clipboard for files, and
+  reads a list dropped over Wayland without a limit. Now what was copied in a file manager is read as files,
+  with the text beside them as on macOS, and every list has the limits of a drag over X11: 16 MiB, 100,000
+  files, 10 seconds. `uri_list_paths` keeps bytes that aren't UTF-8. X11 is tested by
+  `windows/transfers_test.exs`, whose driver owns the clipboard. Of Wayland only the reading from the pipe and
+  the list are tested, in `platform.rs` and the file: nothing here runs a Wayland compositor.
 - **Window geometry follows the client inset** (`src/linux/wayland/window.rs`,
   `set_client_inset`): a toplevel's geometry is set again when the inset changes. Upstream
   sets it only at the next configure; until then the shadow counts as part of the window, and

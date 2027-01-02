@@ -124,9 +124,8 @@ def handle_info({:paste, :pasted, %{refused: :too_large}}, socket),
 ```
 
 Clipboard text is valid UTF-8. A non-text or empty clipboard produces `text: nil`; arbitrary MIME
-bytes are not exposed. Files that were copied are in `paths` on macOS and Windows; macOS may give
-their names as `text` too. On Linux they come only as a text, if the file manager offers one. A text of more
-than 16 MiB isn't given: `refused` comes in its place, and the log says so.
+bytes are not exposed. Files that were copied are in `paths`; on macOS and Linux their names may come as
+`text` too. An app isn't told whether they were copied or cut. More than 16 MiB, or 100,000 files, isn't given: `refused` comes in its place, and the log says so.
 When `on_click` is also present, the clipboard event is emitted first.
 
 Write bounded text by pairing `clipboard_text` with
@@ -197,9 +196,8 @@ The bounds are:
 | Stable target ID | 128 bytes |
 
 Duplicate paths are removed in first-seen order. A path is a binary and needn't be UTF-8: a text shows it
-all the same, with `\uFFFD` for what isn't. On X11 it is byte for byte what the other program gave. macOS
-brings a name that is no valid text changed, Windows leaves it out, and a drag over Wayland isn't
-taken if the other program wrote one without escaping it. A drop of more than that brings no paths but
+all the same, with `\uFFFD` for what isn't. On Linux it is byte for byte what the other program gave. macOS
+brings a name that is no valid text changed, and Windows leaves it out. A drop of more than that brings no paths but
 `refused: :too_large`, no `:drag_enter` came before it, and the log names the target.
 
 ## Dragging items within a window

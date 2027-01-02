@@ -3569,9 +3569,15 @@ impl ClipboardItem {
 
         if answer.is_empty() {
             for entry in self.entries.iter() {
-                if let ClipboardEntry::ExternalPaths(paths) = entry {
+                // HOB PATCH: each on a line of its own, and what stands for too many isn't a name.
+                if let ClipboardEntry::ExternalPaths(paths) = entry
+                    && !paths.is_too_large()
+                {
                     for path in &paths.0 {
                         use std::fmt::Write as _;
+                        if !answer.is_empty() {
+                            answer.push('\n');
+                        }
                         _ = write!(answer, "{}", path.display());
                     }
                 }
