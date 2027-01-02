@@ -53,7 +53,7 @@ defmodule Hob.Inspector.OSA11y.AXTest do
     assert AX.role("AXTextField", "AXSecureTextField") == "textbox"
     assert AX.role("AXGroup", "AXApplicationStatus") == "status"
     assert AX.role("AXRow", "AXOutlineRow") == "treeitem"
-    assert AX.role("Heading", "AXUnknown") == "heading"
+    assert AX.role("AXHeading", "AXUnknown") == "heading"
     assert AX.role("AXUnknown", "AXUnknown") == nil
   end
 

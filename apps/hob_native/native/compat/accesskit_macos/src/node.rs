@@ -122,7 +122,8 @@ fn ns_role(node: &Node) -> &'static NSAccessibilityRole {
             Role::Grid => NSAccessibilityTableRole,
             Role::Group => NSAccessibilityGroupRole,
             Role::Header => NSAccessibilityGroupRole,
-            Role::Heading => ns_string!("Heading"),
+            // HOB PATCH: was "Heading", which is no role of macOS.
+            Role::Heading => ns_string!("AXHeading"),
             Role::Iframe => NSAccessibilityGroupRole,
             Role::IframePresentational => NSAccessibilityGroupRole,
             Role::ImeCandidate => NSAccessibilityUnknownRole,
@@ -321,6 +322,12 @@ impl NodeWrapper<'_> {
     }
 
     pub(crate) fn value(&self) -> Option<Value> {
+        // HOB PATCH: as WebKit does, whatever else it has. VoiceOver says it: "heading level 3".
+        if self.0.role() == Role::Heading {
+            if let Some(level) = self.0.level() {
+                return Some(Value::Number(level as f64));
+            }
+        }
         if let Some(toggled) = self.0.toggled() {
             return Some(Value::Bool(toggled != Toggled::False));
         }

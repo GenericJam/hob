@@ -34,6 +34,9 @@
 
 ### Fixed
 
+- VoiceOver says "expanded" and "collapsed" when a section of an accordion is opened or closed with the
+  keyboard. It was silent, as its cursor is on the heading around the button and hob told it of the button only. (#33)
+- VoiceOver says that a heading is one, and its level. hob gave it a role that macOS doesn't have. (#33)
 - On macOS the inspector scrolls a window that others cover. It said that the list hadn't moved: the window had
   scrolled, and nothing drew it. So an agent can go on while a person works in another program. (#194)
 - On macOS the key of a menu item that is disabled, or no longer there, does what it does without the menu: an
