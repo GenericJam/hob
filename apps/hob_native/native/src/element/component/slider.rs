@@ -9,12 +9,9 @@ pub(crate) fn render(
     node: SliderComponentNode,
     context: &mut ElementRenderContext<'_, '_>,
 ) -> gpui::AnyElement {
-    use gpui::{
-        InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
-    };
+    use gpui::{InteractiveElement, IntoElement, ParentElement, Styled};
 
     let owner = crate::slider_to_owner(node);
-    let vertical = owner.orientation.as_deref() == Some("vertical");
     let config = hob_components::slider::config(&owner);
     if !config.accepts(owner.value as f32) {
         return hob_core::style::apply(gpui::div(), owner.style).into_any_element();
@@ -34,9 +31,8 @@ pub(crate) fn render(
         );
         context.components.insert_slider(&owner.id, slider);
     }
-    let accessibility_id = owner.id.clone();
+    let id = owner.id.clone();
     let ui_scale = context.runtime.ui_scale();
-    let label = owner.label.clone();
     let height = hob_components::slider::height(&owner, ui_scale);
     let slider = context
         .components
@@ -50,16 +46,10 @@ pub(crate) fn render(
         context.window,
         context.cx,
     );
+    // No node of its own for screen readers: the slider has the name.
     gpui::div()
-        .id(format!("slider-accessibility-{accessibility_id}"))
-        .debug_selector(|| accessibility_id)
-        .role(gpui::Role::Group)
-        .aria_label(label)
-        .aria_orientation(if vertical {
-            gpui::Orientation::Vertical
-        } else {
-            gpui::Orientation::Horizontal
-        })
+        .id(format!("slider-{id}"))
+        .debug_selector(|| id)
         .w_full()
         .h(gpui::px(height))
         .child(element)

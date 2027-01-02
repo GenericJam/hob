@@ -12,13 +12,12 @@ dialog, open | order | text Dialog -: read at another place
 dialog, open | order | text Elixir event N -: read at another place
 dialog, open | order | text N components -: read at another place
 dialog, open | order | text dialog:open -: read at another place
+popover, open | extra | dialog "Runtime process": NSAccessibility exposes it; the inspector has no such node
 popover, open | order | text Authoritative state: Elixir process -: read at another place
 popover, open | order | text Examples.ComponentGallery.View -: read at another place
-radio | role | radiogroup "Plan" #gallery-plan: NSAccessibility presents it as a group
 several pages | extra | button "Runtime process": NSAccessibility exposes it; the inspector has no such node
 several pages | extra | button "Workspace actions": NSAccessibility exposes it; the inspector has no such node
 several pages | extra | cell: NSAccessibility exposes it; the inspector has no such node
-several pages | extra | dialog: NSAccessibility exposes it; the inspector has no such node
 several pages | extra | group "Collections": NSAccessibility exposes it; the inspector has no such node
 several pages | extra | group "Components": NSAccessibility exposes it; the inspector has no such node
 several pages | extra | group "Getting started": NSAccessibility exposes it; the inspector has no such node
@@ -26,4 +25,3 @@ several pages | extra | group "Navigation": NSAccessibility exposes it; the insp
 several pages | extra | group "Overlays": NSAccessibility exposes it; the inspector has no such node
 several pages | extra | heading: NSAccessibility exposes it; the inspector has no such node
 several pages | extra | text "Healthy": NSAccessibility exposes it; the inspector has no such node
-slider | extra | group "Notification volume": NSAccessibility exposes it; the inspector has no such node
