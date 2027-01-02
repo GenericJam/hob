@@ -449,6 +449,7 @@ fn record_menu(_: u64, part: MenuPart, _: &mut Window, _: &mut App) -> Option<An
             label,
             disabled,
             checked,
+            selected: _,
             submenu,
         } => (
             format!("{row} {label} disabled={disabled} checked={checked} submenu={submenu}"),

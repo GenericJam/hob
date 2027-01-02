@@ -41,6 +41,7 @@ defmodule Hob.Maintainer.Snippet do
       import Hob.Template, only: [sigil_HOB: 2]
       import Hob.Test, only: [file_select: 4, file_cancel: 2]
       alias Hob.UI
+      alias Hob.UI.Overlay
     #{body(snippet, Enum.concat(variables))}
     #{Enum.map_join(functions, "\n", &stub/1)}
     end

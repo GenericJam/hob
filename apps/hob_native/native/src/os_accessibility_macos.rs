@@ -55,6 +55,8 @@ pub(crate) struct OsNode {
     expanded: Option<bool>,
     /// `AXARIALive`, where the element exposes it.
     live: Option<String>,
+    /// `AXMenuItemMarkChar`: the mark of a checked menu item.
+    mark: Option<String>,
     /// `[x, y, width, height]` in window points from the content's top-left corner.
     rect: Option<Vec<f64>>,
 }
@@ -300,6 +302,7 @@ unsafe fn node(
         live: attribute(element, "AXARIALive")
             .and_then(|value| text(value))
             .filter(|live| !live.is_empty()),
+        mark: attribute(element, "AXMenuItemMarkChar").and_then(|mark| text(mark)),
         rect: frame(element, content),
     }
 }

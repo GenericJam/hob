@@ -23,6 +23,7 @@ defmodule Hob.Inspector.OSA11y.AXTest do
         selected: nil,
         expanded: nil,
         live: nil,
+        mark: nil,
         rect: nil
       },
       Map.new(fields)
@@ -32,6 +33,16 @@ defmodule Hob.Inspector.OSA11y.AXTest do
   defp read(elements, foreground \\ true) do
     window = element(nil, role: "AXWindow", title: "Profile")
     %{platform: "macos", api: "ax", foreground: foreground, nodes: [window | elements]}
+  end
+
+  test "a menu item is checked if it has the mark" do
+    items = [
+      element(0, role: "AXMenuItem", title: "Pinned", value: true, mark: "\u2713"),
+      element(0, role: "AXMenuItem", title: "Muted", value: false)
+    ]
+
+    assert [%{nodes: [%{name: "Pinned", checked: true}, muted]}] = [OSA11y.read(read(items))]
+    refute muted[:checked]
   end
 
   test "names roles as VoiceOver presents them, subroles first" do

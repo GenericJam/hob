@@ -585,14 +585,23 @@ defmodule Hob.Inspector.Model do
 
         %{tag: "popup_menu_item", owner: owner} = item, {nodes, index}
         when is_map_key(menus, owner) ->
-          attrs = %{disabled: "click" not in item.features}
+          {selected, features} = Enum.split_with(item.features, &(&1 == "selected"))
+
+          # Only a checked item is recorded as a `menuitemcheckbox`.
+          attrs =
+            %{disabled: "click" not in features}
+            |> put_if(:checked, item[:role] == "menuitemcheckbox")
+            |> put_if(:selected, selected != [])
+
           node = tree_node(:popup_menu_item, attrs, [menus[owner] | root], item.label)
-          {%{item | index: index, owner: nil}, {Map.put(nodes, index, node), index + 1}}
+          item = %{item | index: index, owner: nil, features: features}
+          {item, {Map.put(nodes, index, node), index + 1}}
 
         %{tag: "popup_menu_item"} = item, {nodes, index} ->
           # Its menu wasn't recorded (cut off): an item of no menu.
           node = tree_node(:popup_menu_item, %{}, root, item.label)
-          {%{item | index: index, owner: nil}, {Map.put(nodes, index, node), index + 1}}
+          item = %{item | index: index, owner: nil, features: item.features -- ["selected"]}
+          {item, {Map.put(nodes, index, node), index + 1}}
 
         # A dialog's close button, which the dialog draws itself: a part of the dialog.
         %{tag: "dialog_close", owner: owner} = close, {nodes, index}
@@ -619,6 +628,8 @@ defmodule Hob.Inspector.Model do
 
     {elements, nodes}
   end
+
+  defp put_if(attrs, key, holds?), do: if(holds?, do: Map.put(attrs, key, true), else: attrs)
 
   defp part_type(%{tag: "ui_radio_option"}, _parent_type), do: :ui_radio_option
   defp part_type(%{tag: "ui_tab"}, _parent_type), do: :ui_tab

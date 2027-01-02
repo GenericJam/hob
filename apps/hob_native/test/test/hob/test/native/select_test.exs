@@ -67,6 +67,36 @@ defmodule Hob.Test.Native.SelectTest do
     assert %{role: "combobox", value: "Phone"} = accessible(ui, "scan-with")
   end
 
+  defmodule Choices do
+    @moduledoc false
+    use Hob.View
+
+    @impl Hob.View
+    def render(assigns) do
+      ~HOB"""
+      <div class="flex flex-col gap-2 w-full">
+        <Hob.UI.select id="select" label="Framework" value={@value} placeholder="Choose" options={[{"Phoenix", "a"}, {"Rails", "b"}]} phx-change="c" />
+        <Hob.UI.combobox id="combobox" label="Framework" value={@value} placeholder="Choose" options={[{"Phoenix", "a"}, {"Rails", "b"}]} phx-change="c" />
+      </div>
+      """
+    end
+  end
+
+  for id <- ["select", "combobox"] do
+    test "a screen reader on a #{id} hears its name and what is chosen", %{ui: ui} do
+      render(ui, Choices, value: "a")
+      focus(ui, unquote(id))
+      settle(ui)
+
+      assert %{role: "combobox", name: "Framework", value: "Phoenix", focused: true} =
+               accessible(ui, unquote(id))
+
+      render(ui, Choices, value: nil)
+      settle(ui)
+      assert %{name: "Framework", value: "Choose"} = accessible(ui, unquote(id))
+    end
+  end
+
   test "the arrow keys pass over a disabled option and a click doesn't choose it", %{ui: ui} do
     render(ui, ScanView, value: "phone")
     settle(ui)

@@ -200,28 +200,6 @@ impl InputEvents {
 }
 
 #[cfg(feature = "components")]
-#[derive(Debug, PartialEq)]
-struct ChoiceAccessibility {
-    label: String,
-    value: Option<String>,
-    placeholder: Option<String>,
-}
-
-#[cfg(feature = "components")]
-fn choice_accessibility(
-    label: String,
-    value: Option<&str>,
-    placeholder: Option<String>,
-    options: &[NativeSelectOption],
-) -> ChoiceAccessibility {
-    ChoiceAccessibility {
-        label,
-        value: selected_choice_label(value, options),
-        placeholder,
-    }
-}
-
-#[cfg(feature = "components")]
 fn selected_choice_label(value: Option<&str>, options: &[NativeSelectOption]) -> Option<String> {
     value.and_then(|value| {
         options
@@ -769,10 +747,7 @@ pub(crate) fn render_combobox_component(
     context: &mut ElementRenderContext<'_, '_>,
 ) -> gpui::AnyElement {
     use crate::{push_event_sequenced, EventValue, InputKind, NativeEvent};
-    use gpui::{
-        AppContext, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
-        Styled,
-    };
+    use gpui::{AppContext, Focusable, InteractiveElement, IntoElement, ParentElement, Styled};
 
     use gpui_component::{
         combobox::{Combobox, ComboboxEvent, ComboboxState},
@@ -781,12 +756,6 @@ pub(crate) fn render_combobox_component(
 
     let component_height = component_input_height(node.size.as_deref(), node.style.height, context);
     let options = native_select_options(&node.options);
-    let mut accessibility = choice_accessibility(
-        node.label.clone(),
-        node.value.as_deref(),
-        node.placeholder.clone(),
-        &options,
-    );
 
     if context.components.combobox_mut(&node.id).is_none() {
         let selected_indices = node
@@ -927,22 +896,28 @@ pub(crate) fn render_combobox_component(
         });
     }
 
-    let current_accessibility_value = combobox
-        .state
-        .read(context.cx)
-        .selected_value()
-        .map(|value| value.to_string());
-    accessibility.value =
-        selected_choice_label(current_accessibility_value.as_deref(), &combobox.options);
+    // The pinned upstream locale uses ComboBox, but its default lookup uses Combobox.
+    let placeholder = node
+        .placeholder
+        .unwrap_or_else(|| "Please select".to_string());
+    let state = combobox.state.read(context.cx);
+    let chosen = state.selected_value().map(|value| value.to_string());
+    let chosen = selected_choice_label(chosen.as_deref(), &combobox.options);
+    // Registered under its id, so the inspector can focus it and report whether it is.
+    if let Ok(mut handles) = context.runtime.focus_handles.lock() {
+        handles.insert(
+            (context.window_id, node.id.clone()),
+            state.focus_handle(context.cx),
+        );
+    }
     let mut element = Combobox::new(&combobox.state)
+        .accessibility_id(node.id.clone())
+        .accessibility_label(node.label)
+        .accessibility_value(chosen.unwrap_or_else(|| placeholder.clone()))
         .disabled(node.disabled || node.loading)
         .cleanable(node.cleanable)
-        // The pinned upstream locale uses ComboBox, but its default lookup uses Combobox.
-        .placeholder("Please select")
+        .placeholder(placeholder)
         .search_placeholder("Search...");
-    if let Some(placeholder) = node.placeholder {
-        element = element.placeholder(placeholder);
-    }
     if let Some(search_placeholder) = node.search_placeholder {
         element = element.search_placeholder(search_placeholder);
     }
@@ -954,23 +929,13 @@ pub(crate) fn render_combobox_component(
     };
 
     let selector = node.id.clone();
-    let mut accessible_element = gpui::div()
-        .id(format!("combobox-accessibility-{}", node.id))
+    let field = gpui::div()
         .key_context(crate::element::ACTIVATABLE_CONTEXT)
         .debug_selector(move || selector)
-        .role(gpui::Role::Group)
-        .aria_label(accessibility.label)
         .w_full();
-    if let Some(value) = accessibility.value {
-        accessible_element = accessible_element.aria_value(value);
-    }
-    if let Some(placeholder) = accessibility.placeholder {
-        accessible_element = accessible_element.aria_placeholder(placeholder);
-    }
     let mut style = node.style;
-    let accessible_element = forward_component_width(accessible_element, &mut style);
 
-    accessible_element
+    forward_component_width(field, &mut style)
         .child(constrain_full_size_component(
             apply_component_styles(element, style),
             component_height,
@@ -1035,8 +1000,7 @@ pub(crate) fn render_input_component(
 
 #[cfg(all(test, feature = "components"))]
 mod tests {
-    use super::{choice_accessibility, native_select_options, ChoiceAccessibility};
-    use crate::{gpui, SelectOptionNode};
+    use crate::gpui;
 
     #[gpui::test]
     fn a_controlled_update_while_composing_replaces_the_whole_edit(cx: &mut gpui::TestAppContext) {
@@ -1421,28 +1385,6 @@ mod tests {
         assert_eq!(field.label(), Some("Password"));
         assert_eq!(field.value(), None);
         assert!(text_runs(cx).is_empty());
-    }
-
-    #[test]
-    fn choice_accessibility_uses_the_selected_visible_label() {
-        let options = native_select_options(&[SelectOptionNode {
-            label: "Elixir".to_string(),
-            value: "ex".to_string(),
-        }]);
-
-        assert_eq!(
-            choice_accessibility(
-                "Language".to_string(),
-                Some("ex"),
-                Some("Choose a language".to_string()),
-                &options,
-            ),
-            ChoiceAccessibility {
-                label: "Language".to_string(),
-                value: Some("Elixir".to_string()),
-                placeholder: Some("Choose a language".to_string()),
-            }
-        );
     }
 }
 

@@ -12,13 +12,9 @@ dialog, open | order | text Dialog -: read at another place
 dialog, open | order | text Elixir event N -: read at another place
 dialog, open | order | text N components -: read at another place
 dialog, open | order | text dialog:open -: read at another place
-menu, open | state | menuitemcheckbox "Pinned": NSAccessibility gives its state as selected true, checked nil
 popover, open | order | text Authoritative state: Elixir process -: read at another place
 popover, open | order | text Examples.ComponentGallery.View -: read at another place
 radio | role | radiogroup "Plan" #gallery-plan: NSAccessibility presents it as a group
-select | extra | combobox: NSAccessibility exposes it; the inspector has no such node
-select | role | combobox "Framework" #gallery-framework: NSAccessibility presents it as a group
-select | value | combobox "Framework" #gallery-framework: NSAccessibility gives its value as nil
 several pages | extra | button "Runtime process": NSAccessibility exposes it; the inspector has no such node
 several pages | extra | button "Workspace actions": NSAccessibility exposes it; the inspector has no such node
 several pages | extra | cell: NSAccessibility exposes it; the inspector has no such node

@@ -495,11 +495,12 @@ defmodule Hob.Storage.StartTest do
     end
 
     test "stays for a moment, so that it doesn't flash by", context do
+      # From before the start: on a slow machine the window is there long before the step that is held.
+      started = System.monotonic_time(:millisecond)
       start_slow!(context)
-      shown = System.monotonic_time(:millisecond)
       Gate.open_all(context.gate)
       main()
-      assert System.monotonic_time(:millisecond) - shown >= 400
+      assert System.monotonic_time(:millisecond) - started >= 500
     end
 
     test "isn't shown without a screen, and the start waits for it", context do

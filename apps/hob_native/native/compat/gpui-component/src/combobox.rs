@@ -842,6 +842,10 @@ where
     >,
     footer: Option<Box<dyn Fn(&mut Window, &mut App) -> AnyElement + 'static>>,
     empty: Option<Box<dyn Fn(&mut Window, &App) -> AnyElement + 'static>>,
+    // HOB PATCH: what the trigger is for assistive technology, as `Select` has it.
+    accessibility_label: Option<SharedString>,
+    accessibility_id: Option<SharedString>,
+    accessibility_value: Option<SharedString>,
 }
 
 impl<D> Combobox<D>
@@ -857,7 +861,29 @@ where
             render_trigger: None,
             footer: None,
             empty: None,
+            accessibility_label: None,
+            accessibility_id: None,
+            accessibility_value: None,
         }
+    }
+
+    // HOB PATCH: these three. Upstream's trigger has the focus and no name.
+    /// Set the accessible name of the trigger.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
+        self
+    }
+
+    /// Set the identifier that accessibility clients find the trigger by.
+    pub fn accessibility_id(mut self, id: impl Into<SharedString>) -> Self {
+        self.accessibility_id = Some(id.into());
+        self
+    }
+
+    /// Set the value that assistive technology reads: what is chosen, or the placeholder.
+    pub fn accessibility_value(mut self, value: impl Into<SharedString>) -> Self {
+        self.accessibility_value = Some(value.into());
+        self
     }
 
     /// Set the width of the dropdown menu.
@@ -1044,6 +1070,14 @@ where
         let confirm_state = self.state.clone();
 
         BaseCombobox::new(self.id)
+            // HOB PATCH: see `Combobox::accessibility_label`.
+            .when_some(self.accessibility_label, |this, label| {
+                this.accessibility_label(label)
+            })
+            .when_some(self.accessibility_id, |this, id| this.accessibility_id(id))
+            .when_some(self.accessibility_value, |this, value| {
+                this.accessibility_value(value)
+            })
             .open(is_open)
             .disabled(disabled)
             .focus_handle(&focus_handle)
