@@ -95,6 +95,8 @@ end
   and `<.icon>` needs an `id` that is unique in the window, and nearly all a `label`, which screen readers
   read out. That of an input or a select isn't drawn: put `<.field label="Name">` around it. That of a button,
   a checkbox or a switch is. See `ui/forms-and-controls.md`.
+- `ui/all-controls.md` has every control with its attributes, which it needs, and their values, such as the
+  `variant`s of a button. Look there and not into hob's source.
 - Elements are `<div>`, `<text>`, `<button>`, `<img>`, `<scroll>` and a few more, not HTML. A `<text>` takes no
   `on_click`: put a `<div>` around it. A `<button>` has padding and round corners of its own; `p-0` takes the
   padding away. See `ui/templates-and-elements.md`.
