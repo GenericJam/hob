@@ -94,7 +94,9 @@ that hangs at its end (`ListAlignment::Bottom`). Used by and tested in `hob_nif`
 **`ExternalPaths::too_large`** (`src/interactive.rs`). Stands for files whose list was longer than the
 platform takes, so that a drop target can say so. It is one path with a zero in it, which no real one has:
 the crates for macOS and Windows build the struct, so it can't have another field. Used by
-`gpui_platform_linux` and `hob_nif`'s `drop_target.rs`.
+`gpui_platform_linux` and `hob_nif`'s `drop_target.rs` and `display.rs`. `ClipboardItem::text`
+(`src/platform.rs`), which gives the names of copied files if there is no text, leaves it out, and puts each
+name on a line of its own: upstream has nothing between them. Tested in `windows/transfers_test.exs`.
 
 **`App::end_external_paths_drag`** (`src/app.rs`). Ends a drag of files from outside whose
 window closed under it and so never hears `FileDropEvent::Exited`; the next drag kept its paths

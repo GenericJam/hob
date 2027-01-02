@@ -1,7 +1,8 @@
 # Dropped paths are binaries, up to 100,000 of them
 
 - Date: 2026-12-31
-- Status: accepted; built, for a `Hob.Window` and a `Hob.View` (GenericJam/hob#63)
+- Status: accepted; built, for a `Hob.Window` and a `Hob.View` (GenericJam/hob#63). What it says of copied files
+  on Linux and of Wayland is superseded by `2027-01-02-linux-gives-copied-files-too.md`
 - Follows: `2026-12-31-one-drop-and-one-copy.md`, and closes what it left open
 
 ## Context

@@ -4,6 +4,24 @@ use super::apply_component_styles;
 use super::render_component_fallback;
 use crate::{gpui, ButtonComponentNode, CheckboxComponentNode, ElementRenderContext};
 
+/// A control's focus handle, registered under its id as a focus contract's is: the app and the
+/// inspector focus it, and the inspector identifies it as a Tab stop.
+#[cfg(feature = "components")]
+fn focus_handle(id: &str, context: &mut ElementRenderContext<'_, '_>) -> gpui::FocusHandle {
+    context
+        .runtime
+        .focus_handles
+        .lock()
+        .ok()
+        .map(|mut handles| {
+            handles
+                .entry((context.window_id, id.to_string()))
+                .or_insert_with(|| context.cx.focus_handle())
+                .clone()
+        })
+        .unwrap_or_else(|| context.cx.focus_handle())
+}
+
 #[cfg(feature = "components")]
 pub(crate) fn render_button_component(
     node: ButtonComponentNode,
@@ -28,20 +46,7 @@ pub(crate) fn render_button_component(
         .filter(|prompt| !prompt.is_empty())
         .unwrap_or_else(|| "Choose a file".to_string());
     let file_max_bytes = node.file_max_bytes.min(25 * 1_024 * 1_024) as usize;
-    // Its focus handle is registered under its id, as a focus contract's is: the inspector
-    // focuses it and identifies it as a Tab stop.
-    let focus_handle = context
-        .runtime
-        .focus_handles
-        .lock()
-        .ok()
-        .map(|mut handles| {
-            handles
-                .entry((window_id, node.id.clone()))
-                .or_insert_with(|| context.cx.focus_handle())
-                .clone()
-        })
-        .unwrap_or_else(|| context.cx.focus_handle());
+    let focus_handle = focus_handle(&node.id, context);
     // The id names the button for the native test harness too (`Hob.Test` targets).
     let mut button = Button::new(node.id.clone())
         .track_focus(&focus_handle)
@@ -165,7 +170,9 @@ pub(crate) fn render_checkbox_component(
 
     let runtime = context.runtime.clone();
     let window_id = context.window_id;
+    let focus_handle = focus_handle(&node.id, context);
     let mut checkbox = Checkbox::new(node.id.clone())
+        .track_focus(&focus_handle)
         .key_context(crate::element::ACTIVATABLE_CONTEXT)
         .debug_selector(|| node.id)
         .checked(node.checked)

@@ -43,6 +43,8 @@ pub struct Checkbox {
     tooltip: ComponentTooltip,
     role: RoleOverride,
     focus_ring_enabled: bool,
+    // HOB PATCH
+    focus_handle: Option<gpui::FocusHandle>,
 }
 
 impl Checkbox {
@@ -66,7 +68,16 @@ impl Checkbox {
             tooltip: ComponentTooltip::default(),
             role: RoleOverride::default(),
             focus_ring_enabled: true,
+            focus_handle: None,
         }
+    }
+
+    // HOB PATCH: as `Button::track_focus`.
+    /// Focuses the checkbox through `focus_handle`, which the caller keeps, instead of one of
+    /// its own.
+    pub fn track_focus(mut self, focus_handle: &gpui::FocusHandle) -> Self {
+        self.focus_handle = Some(focus_handle.clone());
+        self
     }
 
     pub fn role(mut self, role: impl Into<RoleOverride>) -> Self {
@@ -298,10 +309,12 @@ impl RenderOnce for Checkbox {
             .accessibility_label
             .or_else(|| self.label.as_ref().map(|label| label.get_text(cx)));
         let on_click = self.on_click.clone();
-        let focus_handle = window
-            .use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle())
-            .read(cx)
-            .clone();
+        let focus_handle = self.focus_handle.clone().unwrap_or_else(|| {
+            window
+                .use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle())
+                .read(cx)
+                .clone()
+        });
         let focus_visible = is_focus_visible(&focus_handle, window);
 
         let unchecked_border = unchecked_border_color(cx.theme());

@@ -4,6 +4,10 @@
 
 ### Added
 
+- `mix hob.inspect file_chooser` and `Hob.Inspector.file_chooser/3` answer the dialogs for files of a
+  `Hob.Window`. They said that the display has none. (#83)
+- `--window` of `mix hob.inspect` takes a name that is a tuple as `windows` prints it, `'["note", 7]'`, beside
+  `'{:note, 7}'`, and the error for a window that isn't there shows how to write one. (#83)
 - The guide [All controls](https://hob.hexdocs.pm/all-controls.html) has every control of `Hob.UI` and
   `Hob.UI.Overlay` with its attributes, which of them it needs, their values, and how its events arrive. It is
   in the package too, as `deps/hob/guides/ui/all-controls.md`. (#83)
@@ -241,7 +245,7 @@
 - Up to 100,000 files can be dropped at once, and their paths are binaries that needn't be UTF-8. More than
   64, or one such path, was refused without a word. A drop or a paste of more than that, or than 16 MiB,
   isn't given, and `Hob.Transfer.Payload` says so in `refused`; a paste of more than 1 MiB looked like an
-  empty clipboard. Copied files are in `external_paths` of a paste on macOS and Windows. (#63)
+  empty clipboard. Copied files are in `external_paths` of a paste. (#63, #100)
 - The `name` of a file picked with `phx-file-read` is the system's own bytes, and needn't be UTF-8 on
   Linux. What wasn't came as `\uFFFD`, so it wasn't the file's name. (#63)
 - `use Hob.Test` without `native:` no longer imports the helpers that only a native UI has: `press`,
@@ -265,6 +269,11 @@
 
 ### Fixed
 
+- An action of `mix hob.inspect` that closes its window, or the app with its last one, says so. It failed with
+  `no answer from the app: :closed`. A crash is still an error, and now says that it was one. (#83)
+- `mix hob.inspect reload` names the modules it loaded. It said `"reloaded": []` although the change was there,
+  unless somebody had run `mix compile` before. (#83)
+- `focus/2` and the inspector find a checkbox by its id. `tab_order` called it unidentified. (#83)
 - `<.split>` without `sizes` is a compile error. It compiled, and failed in `render/1` with a `KeyError`. (#83)
 - A window that crashed and came back hears the answer to a dialog for files it opens at once. The answer was
   lost if it came before the window was drawn again. (#197)

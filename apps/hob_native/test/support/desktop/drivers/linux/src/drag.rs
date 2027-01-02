@@ -23,7 +23,7 @@ use x11rb::{
 };
 
 /// What a toolkit sends at once of a long list.
-const PIECE: usize = 65_536;
+pub const PIECE: usize = 65_536;
 
 /// Drags files onto `window` and drops them at a point of it. `list` is the `text/uri-list` that is
 /// offered. `how`:
@@ -159,18 +159,19 @@ pub fn files(window: u32, at: (i16, i16), list: &[u8], how: &str) -> Result<(), 
 }
 
 /// The other program.
-struct Source {
-    connection: RustConnection,
-    window: u32,
+pub struct Source {
+    pub connection: RustConnection,
+    pub window: u32,
     target: u32,
     /// Where the pointer is on the screen, as XdndPosition has it.
     place: u32,
-    uri_list: u32,
-    text: u32,
+    pub uri_list: u32,
+    pub text: u32,
 }
 
 impl Source {
-    fn new(target: u32, (x, y): (i16, i16)) -> Result<Self, Box<dyn Error>> {
+    /// One that drags nothing.
+    pub fn idle() -> Result<Self, Box<dyn Error>> {
         let (connection, screen) = x11rb::connect(None)?;
         let root = connection.setup().roots[screen].root;
         let window = connection.generate_id()?;
@@ -179,6 +180,23 @@ impl Source {
         connection
             .create_window(0, window, root, 0, 0, 1, 1, 0, class, 0, &aux)?
             .check()?;
+        Ok(Self {
+            uri_list: atom(&connection, b"text/uri-list")?,
+            text: atom(&connection, b"text/plain;charset=utf-8")?,
+            place: 0,
+            target: root,
+            connection,
+            window,
+        })
+    }
+
+    fn new(target: u32, (x, y): (i16, i16)) -> Result<Self, Box<dyn Error>> {
+        let Self {
+            connection,
+            window,
+            target: root,
+            ..
+        } = Self::idle()?;
         let selection = atom(&connection, b"XdndSelection")?;
         connection
             .set_selection_owner(window, selection, CURRENT_TIME)?
@@ -253,7 +271,7 @@ impl Source {
         Ok(request)
     }
 
-    fn give(
+    pub fn give(
         &self,
         request: &SelectionRequestEvent,
         kind: u32,
@@ -267,7 +285,7 @@ impl Source {
     }
 
     /// Says that what was asked for is there.
-    fn answer(&self, request: &SelectionRequestEvent, time: u32) -> Result<(), Box<dyn Error>> {
+    pub fn answer(&self, request: &SelectionRequestEvent, time: u32) -> Result<(), Box<dyn Error>> {
         let notice = SelectionNotifyEvent {
             response_type: SELECTION_NOTIFY_EVENT,
             sequence: 0,
@@ -284,7 +302,11 @@ impl Source {
     }
 
     /// Says that the list will come in pieces, `size` bytes or more.
-    fn announce(&self, request: &SelectionRequestEvent, size: usize) -> Result<(), Box<dyn Error>> {
+    pub fn announce(
+        &self,
+        request: &SelectionRequestEvent,
+        size: usize,
+    ) -> Result<(), Box<dyn Error>> {
         let incr = atom(&self.connection, b"INCR")?;
         let (to, property) = (request.requestor, request.property);
         let size = [u32::try_from(size)?];
@@ -326,7 +348,7 @@ impl Source {
     }
 }
 
-fn took(event: &Event, request: &SelectionRequestEvent) -> bool {
+pub fn took(event: &Event, request: &SelectionRequestEvent) -> bool {
     matches!(event, Event::PropertyNotify(notice)
         if notice.window == request.requestor
             && notice.atom == request.property

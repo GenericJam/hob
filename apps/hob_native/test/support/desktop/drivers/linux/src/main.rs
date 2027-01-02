@@ -1,3 +1,4 @@
+mod clipboard;
 mod drag;
 
 use std::{
@@ -59,6 +60,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             &std::fs::read(list)?,
             how.first().map_or("at-once", String::as_str),
         ),
+        [command, list, how] if command == "own-clipboard" => {
+            clipboard::own(&std::fs::read(list)?, how)
+        }
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "usage: hob-e2e-driver close-window WINDOW_ID | minimum-size WINDOW_ID | \
@@ -66,7 +70,7 @@ fn main() -> Result<(), Box<dyn Error>> {
              clear-window-manager | keys (down|up KEY)... | watch-keys WINDOW_ID | \
              tap-keys DELAY_MS KEY... | dark-portal DELAY_MS | late-portal DELAY_MS | turning-portal DELAY_MS | window-colors | \
               file-portal [file-manager] | screen-reader | \
-             drag-files WINDOW_ID X Y LIST_PATH [HOW]",
+             drag-files WINDOW_ID X Y LIST_PATH [HOW] | own-clipboard LIST_PATH HOW",
         )
         .into()),
     }

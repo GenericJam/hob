@@ -128,7 +128,7 @@ pub(crate) fn start_file_read(
 }
 
 /// The text on the clipboard, and the files that were copied to it. `ClipboardItem::text` would
-/// give the files' names as a text, one after the other with nothing between them.
+/// give the files' names as a text if there is none.
 #[cfg(feature = "components")]
 pub(crate) fn clipboard_payload(item: Option<gpui::ClipboardItem>) -> crate::TransferPayload {
     let entries = || item.iter().flat_map(|item| item.entries());
@@ -138,8 +138,11 @@ pub(crate) fn clipboard_payload(item: Option<gpui::ClipboardItem>) -> crate::Tra
             _other => None,
         })
     };
+    let too_many = |entry: &gpui::ClipboardEntry| matches!(entry, gpui::ClipboardEntry::ExternalPaths(paths) if paths.is_too_large());
     // Before anything is copied.
-    if texts().map(str::len).sum::<usize>() > hob_core::transfer::MAX_TRANSFER_BYTES {
+    if entries().any(too_many)
+        || texts().map(str::len).sum::<usize>() > hob_core::transfer::MAX_TRANSFER_BYTES
+    {
         return crate::TransferPayload::of(Err(hob_core::transfer::TooLarge));
     }
     let files = entries().filter_map(|entry| match entry {
@@ -208,6 +211,14 @@ mod tests {
         let long = "x".repeat(hob_core::transfer::MAX_TRANSFER_BYTES + 1);
         let refused = clipboard_payload(Some(ClipboardItem::new_string(long)));
         assert_eq!(refused.text, None);
+        assert_eq!(
+            refused.refused,
+            Some(crate::event::TransferRefusal::TooLarge)
+        );
+        let refused = clipboard_payload(Some(ClipboardItem {
+            entries: vec![ClipboardEntry::ExternalPaths(ExternalPaths::too_large())],
+        }));
+        assert!(refused.external_paths.is_empty());
         assert_eq!(
             refused.refused,
             Some(crate::event::TransferRefusal::TooLarge)

@@ -5,13 +5,14 @@ use std::{
 };
 
 use calloop::{LoopHandle, PostAction};
-use filedescriptor::Pipe;
+use filedescriptor::{FileDescriptor, Pipe};
 use strum::IntoEnumIterator;
 use wayland_client::{Connection, protocol::wl_data_offer::WlDataOffer};
 use wayland_protocols::wp::primary_selection::zv1::client::zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1;
 
-use crate::linux::platform::{PIPE_READ_TIMEOUT, read_fd_with_timeout};
-use gpui::{ClipboardEntry, ClipboardItem, Image, ImageFormat, hash};
+use crate::linux::file_list;
+use crate::linux::platform::{PIPE_READ_TIMEOUT, read_fd_with_timeout, read_file_list};
+use gpui::{ClipboardEntry, ClipboardItem, ExternalPaths, Image, ImageFormat, hash};
 
 /// Text mime types that we'll offer to other programs.
 pub(crate) const TEXT_MIME_TYPES: [&str; 3] =
@@ -77,15 +78,7 @@ impl<T: ReceiveData> DataOffer<T> {
     }
 
     fn read_bytes(&self, connection: &Connection, mime_type: &str) -> Option<Vec<u8>> {
-        let pipe = Pipe::new().unwrap();
-        self.inner.receive_data(mime_type.to_string(), unsafe {
-            BorrowedFd::borrow_raw(pipe.write.as_raw_fd())
-        });
-        let fd = pipe.read;
-        drop(pipe.write);
-
-        connection.flush().unwrap();
-
+        let fd = self.receive(connection, mime_type);
         match read_fd_with_timeout(fd, PIPE_READ_TIMEOUT) {
             Ok(bytes) => Some(bytes),
             Err(err) => {
@@ -93,6 +86,47 @@ impl<T: ReceiveData> DataOffer<T> {
                 None
             }
         }
+    }
+
+    /// HOB PATCH: what was copied: files with the text beside them, a text or a picture. And whether that
+    /// is all: files or a text that couldn't be read may come the next time.
+    fn read(&self, connection: &Connection) -> Option<(ClipboardItem, bool)> {
+        let files = self.read_files(connection);
+        let text = self.read_text(connection);
+        let whole = files.is_ok() && (text.is_some() || !self.offers_text());
+        let other = match &files {
+            Ok(Some(_)) => text,
+            _no_files => text.or_else(|| self.read_image(connection)),
+        };
+        file_list::clipboard_item(files.unwrap_or_default(), other).map(|item| (item, whole))
+    }
+
+    /// HOB PATCH
+    fn offers_text(&self) -> bool {
+        ALLOWED_TEXT_MIME_TYPES
+            .iter()
+            .any(|mime_type| self.has_mime_type(mime_type))
+    }
+
+    /// HOB PATCH
+    fn read_files(&self, connection: &Connection) -> anyhow::Result<Option<ExternalPaths>> {
+        if !self.has_mime_type(FILE_LIST_MIME_TYPE) {
+            return Ok(None);
+        }
+        read_file_list(self.receive(connection, FILE_LIST_MIME_TYPE))
+            .map(file_list::files)
+            .inspect_err(|err| log::error!("error reading the files on the clipboard: {err:?}"))
+    }
+
+    /// Asks for it as `mime_type`, and gives where it is read from.
+    fn receive(&self, connection: &Connection, mime_type: &str) -> FileDescriptor {
+        let pipe = Pipe::new().unwrap();
+        self.inner.receive_data(mime_type.to_string(), unsafe {
+            BorrowedFd::borrow_raw(pipe.write.as_raw_fd())
+        });
+        drop(pipe.write);
+        connection.flush().unwrap();
+        pipe.read
     }
 
     fn read_text(&self, connection: &Connection) -> Option<ClipboardItem> {
@@ -200,11 +234,9 @@ impl Clipboard {
             return self.contents.clone();
         }
 
-        let item = offer
-            .read_text(&self.connection)
-            .or_else(|| offer.read_image(&self.connection))?;
+        let (item, whole) = offer.read(&self.connection)?;
 
-        self.cached_read = Some(item.clone());
+        self.cached_read = whole.then(|| item.clone());
         Some(item)
     }
 
@@ -218,11 +250,9 @@ impl Clipboard {
             return self.primary_contents.clone();
         }
 
-        let item = offer
-            .read_text(&self.connection)
-            .or_else(|| offer.read_image(&self.connection))?;
+        let (item, whole) = offer.read(&self.connection)?;
 
-        self.cached_primary_read = Some(item.clone());
+        self.cached_primary_read = whole.then(|| item.clone());
         Some(item)
     }
 

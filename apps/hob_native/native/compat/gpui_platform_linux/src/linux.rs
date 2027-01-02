@@ -1,5 +1,8 @@
 mod dispatcher;
 mod display_connection;
+// HOB PATCH
+#[cfg(any(feature = "wayland", feature = "x11"))]
+mod file_list;
 mod headless;
 mod keyboard;
 // HOB PATCH

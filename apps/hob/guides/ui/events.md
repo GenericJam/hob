@@ -275,9 +275,8 @@ def handle_info({:drop, :add, %{refused: :too_large}}, socket), do: {:noreply, S
 
 `on_drag_over` comes with each move, `x` and `y` counted from the top left of the window.
 
-Buttons for the clipboard. `text` is `nil` if there is none. `paths` are files that were copied, on macOS
-and Windows; macOS may give their names as `text` too. On Linux `paths` is empty, and the names come as
-`text` if the file manager offers them so. Of more than 16 MiB, or 100,000 files, there is only `refused: :too_large`:
+Buttons for the clipboard. `text` is `nil` if there is none. `paths` are files that were copied; on macOS
+and Linux their names may come as `text` too. Of more than 16 MiB, or 100,000 files, there is only `refused: :too_large`:
 
 ```elixir
 <Hob.UI.button id="copy" label="Copy" clipboard_text={@path} on_copy={:copied} />

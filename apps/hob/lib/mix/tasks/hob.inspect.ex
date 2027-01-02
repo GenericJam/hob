@@ -34,6 +34,8 @@ defmodule Mix.Tasks.Hob.Inspect do
       mix hob.inspect at X Y                    # what a press / drag / drop at a point reaches
       mix hob.inspect windows | displays | dialogs | assigns | events [N]
       mix hob.inspect screenshot PATH [--target TARGET]  # PNG of the window or an element
+      mix hob.inspect assigns --window '{:note, 7}'  # of another window than the first, in any
+                                                 # command: its name or id, as `windows` has it
 
   Acting (each waits until TARGET is actionable, then returns the handled events and an
   `effect` verdict):
@@ -717,12 +719,12 @@ defmodule Mix.Tasks.Hob.Inspect do
     end
   end
 
-  # An id, or else a name.
+  # An id, or else a name. One that is a tuple is a list in what `windows` prints.
   defp window(nil), do: nil
 
   defp window(text) do
-    case Integer.parse(text) do
-      {id, ""} -> id
+    case JSON.decode(text) do
+      {:ok, id_or_list} when is_integer(id_or_list) or is_list(id_or_list) -> id_or_list
       _name -> text
     end
   end
