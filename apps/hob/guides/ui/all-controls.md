@@ -13,7 +13,7 @@ compiler refuses a name that isn't here. What the controls are for is in the gui
   said here.
 - An **id** is text or a whole number, which comes back in an event as its text, `"3"`. It is unique in
   the window, those of columns and rows included: two tables can't both have a column `"name"`.
-- **Text** that is needed can't be empty.
+- A **label** or a **title** that is needed can't be empty.
 - A list of **options** has `"Small"`, `{"Small", "s"}` or `%{label: "Small", value: "s"}`. In a select and
   a radio group the map takes `disabled: true` as well. Tabs and a combobox ignore that. A label and a value
   are texts and never empty, so "All" is `{"All", "all"}`, and no two options have the same value.
@@ -231,7 +231,7 @@ An icon by its name, or from the app's own file: see `Hob.Icon`. Nothing stands 
 
 ### `<.input>`
 
-Builds a persistent labeled controlled string input using `value` and required `on_change`. `multiline` goes with neither `masked` nor, if `newlines={false}`, `submit_policy="newline"`. With `submit_policy="newline"` it takes no `on_submit`, as Enter makes a new line.
+Builds a persistent labeled controlled string input using `value` and required `on_change`. Nothing stands between its tags. `multiline` goes with neither `masked` nor, if `newlines={false}`, `submit_policy="newline"`. With both `multiline` and `submit_policy="newline"` it takes no `on_submit`, as Enter makes a new line.
 
 | Attribute | Takes | Without it |
 | --- | --- | --- |
@@ -403,7 +403,7 @@ Builds a sidebar menu containing sidebar items. Shows what stands between its ta
 
 ### `<.slider>`
 
-Builds a persistent controlled GPUI Component slider. `scale="logarithmic"` needs a `min` above 0. With a `min` above 0 give a `value` too.
+Builds a persistent controlled GPUI Component slider. Nothing stands between its tags. `scale="logarithmic"` needs a `min` above 0. Give a `value` if 0 isn't between `min` and `max`.
 
 | Attribute | Takes | Without it |
 | --- | --- | --- |
@@ -489,7 +489,7 @@ Builds one stable, uniform-height row for `data_table/1`. Shows what stands betw
 
 ### `<.tabs>`
 
-Builds a controlled GPUI Component tab bar. An option takes an icon too: `%{label: "List", value: "list", icon: "list"}`.
+Builds a controlled GPUI Component tab bar. Nothing stands between its tags. An option takes an icon too: `%{label: "List", value: "list", icon: "list"}`.
 
 | Attribute | Takes | Without it |
 | --- | --- | --- |

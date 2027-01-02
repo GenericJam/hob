@@ -159,6 +159,7 @@ defmodule Hob.Maintainer.ControlsPageTest do
              {:select, :value, {[value: nil], [value: "y"]}},
              {:slider, :all, {[scale: "logarithmic", min: 1, value: 1], [scale: "logarithmic"]}},
              {:slider, :all, {[min: 10, value: 10], [min: 10]}},
+             {:slider, :all, {[min: -10, max: -1, value: -5], [min: -10, max: -1]}},
              {:slider, :max, {[max: 1], [max: 0]}},
              {:slider, :step, {[step: 0.1], [step: 0]}},
              {:slider, :value, {[value: 100], [value: 101]}},
@@ -225,7 +226,9 @@ defmodule Hob.Maintainer.ControlsPageTest do
   end
 
   test "ids and options are as the page says" do
-    assert %Element{} = UI.input(%{id: 3, label: "L", on_change: :a})
+    assert Hob.Window.Tree.encode(UI.input(%{id: 3, label: "L", on_change: :a})) ==
+             Hob.Window.Tree.encode(UI.input(%{id: "3", label: "L", on_change: :a}))
+
     option = %{label: "X", value: "x", disabled: true}
 
     for {name, kept?} <- [select: true, radio_group: true, tabs: false, combobox: false] do
@@ -244,6 +247,16 @@ defmodule Hob.Maintainer.ControlsPageTest do
 
   defp draw_tabs(options),
     do: Map.new(UI.tabs(%{id: "i", value: "x", options: options, on_change: :a}).attrs)
+
+  test "a label or a title that is needed can't be empty, and another text can" do
+    for {name, draw} <- drawn(), name != :icon, text <- [:label, :title], text in needed(name) do
+      needed = Map.new(needed(name), &{&1, value(to_string(&1))})
+      assert draw.(Map.put(needed, text, "")) != :drawn, "#{name} draws with an empty #{text}"
+    end
+
+    assert %Element{} = UI.code_line(%{id: "l", text: ""})
+    assert %Element{} = UI.rich_text(%{id: "r", label: "R", text: "", runs: []})
+  end
 
   test "without `total_count` a list has as many rows as stand between its tags" do
     rows = for id <- ["a", "b", "c"], do: UI.virtual_list_item(%{id: id})

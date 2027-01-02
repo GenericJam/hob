@@ -156,11 +156,11 @@ defmodule Hob.Maintainer.ControlsPage do
       "The text between the tags of an `<:item>` is its label, and needed. No two items have the same `value`.",
     field: "Exactly one element stands between its tags.",
     input:
-      "`multiline` goes with neither `masked` nor, if `newlines={false}`, `submit_policy=\"newline\"`. With " <>
-        "`submit_policy=\"newline\"` it takes no `on_submit`, as Enter makes a new line.",
+      "`multiline` goes with neither `masked` nor, if `newlines={false}`, `submit_policy=\"newline\"`. With both " <>
+        "`multiline` and `submit_policy=\"newline\"` it takes no `on_submit`, as Enter makes a new line.",
     pan_zoom: "Exactly one element stands between its tags.",
     slider:
-      "`scale=\"logarithmic\"` needs a `min` above 0. With a `min` above 0 give a `value` too.",
+      "`scale=\"logarithmic\"` needs a `min` above 0. Give a `value` if 0 isn't between `min` and `max`.",
     split: "Exactly two elements stand between its tags.",
     tabs: "An option takes an icon too: `%{label: \"List\", value: \"list\", icon: \"list\"}`.",
     tooltip: "Its `<:content>` is text only.",
@@ -221,7 +221,7 @@ defmodule Hob.Maintainer.ControlsPage do
       said here.
     - An **id** is text or a whole number, which comes back in an event as its text, `"3"`. It is unique in
       the window, those of columns and rows included: two tables can't both have a column `"name"`.
-    - **Text** that is needed can't be empty.
+    - A **label** or a **title** that is needed can't be empty.
     - A list of **options** has `"Small"`, `{"Small", "s"}` or `%{label: "Small", value: "s"}`. In a select and
       a radio group the map takes `disabled: true` as well. Tabs and a combobox ignore that. A label and a value
       are texts and never empty, so "All" is `{"All", "all"}`, and no two options have the same value.
@@ -248,10 +248,13 @@ defmodule Hob.Maintainer.ControlsPage do
         ["\n", slot(slot, its, slot in control.required_slots), table(its, types, %{})]
       end
 
-    remark =
-      if remark = @remarks[name],
-        do: " " <> remark,
-        else: if(slots == [], do: inside(control), else: "")
+    # A remark says itself what stands between the tags, if anything does.
+    said =
+      if slots == [] and (control.inside == :none or @remarks[name] == nil),
+        do: inside(control),
+        else: ""
+
+    remark = if remark = @remarks[name], do: " " <> remark, else: ""
 
     label = if control.label_between_tags, do: " Text between its tags is its `label`.", else: ""
 
@@ -259,6 +262,7 @@ defmodule Hob.Maintainer.ControlsPage do
       "\n### `<#{tag}#{name}>`\n\n",
       summary,
       label,
+      said,
       remark,
       "\n",
       table(control, types, @more[name] || %{})
