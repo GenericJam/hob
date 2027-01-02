@@ -35,6 +35,8 @@ defmodule Hob.Test.Native.OverlayNodesTest do
     render(ui, Overlays, open: :menu)
     assert aria_snapshot(ui) =~ ~s(menuitem "Duplicate")
     refute aria_snapshot(ui) =~ "dialog"
+    # The focus is on something that screen readers have.
+    assert %{role: "menu"} = accessible(ui, :focused)
   end
 
   test "a slider is said once, and radios are in a radio group", %{ui: ui} do
