@@ -34,6 +34,9 @@
 
 ### Fixed
 
+- What screen readers are told: a `UI.radio_group` is a radio group and no longer just a group, a `UI.slider` is said
+  once and no longer stands in a group with the same name, a popover has its `label`, and a menu that is open isn't in
+  a dialog without a name. (#33)
 - A `UI.data_table` and a `UI.code_viewer` that are wider than their view: (#189)
   - their scrollbar at the bottom shows how far they are scrolled. It went away to the left with the content;
   - where the system hides scrollbars until somebody scrolls, it shows then. It never did for the wheel;

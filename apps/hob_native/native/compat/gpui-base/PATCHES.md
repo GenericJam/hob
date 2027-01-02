@@ -30,6 +30,8 @@ before are here now. Seeing the changes: `diff -r` against the published crate.
 - **A scrollbar that hides shows for the wheel over a `ScrollableMask`** (`src/scrollbar.rs`). The mask ends the
   event in the capture phase, and the scrollbar waited for it in the bubble phase. gpui-component's own table
   has the same fault; it paints the mask first, so it would need that changed too.
+- **What a popover says it is** (`src/popover.rs`, `Popover::content_node`): upstream has a dialog without a name
+  around whatever opens, a menu too. Tested in `hob_native`'s `overlay_nodes_test.exs`.
 - **Where the thumb is** (`src/scrollbar.rs`, `Scrollbar::tells_thumb`): for the inspector, which names the scrollbar
   at the bottom of a `data_table` and a `code_viewer`. Tested in `hob_native`'s `table_scrollbars_test.exs`.
 - `Cargo.toml`: the test target `hob`.

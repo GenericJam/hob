@@ -148,7 +148,7 @@ pub fn render(node: RadioGroupNode, context: &mut RadioContext<'_>) -> RenderedC
         primary_focus: tab_index
             .and_then(|index| focus_handles.get(index).cloned())
             .map(|handle| handle.tab_stop(true).tab_index(0)),
-        accessibility: Accessibility::group(
+        accessibility: Accessibility::radio_group(
             node.label,
             if horizontal {
                 gpui::Orientation::Horizontal

@@ -76,6 +76,8 @@ in `../gpui-base`. Seeing the changes: `diff -r` against the published crate.
   padding of fields, lists and table cells, a dialog's padding, the default widths of a sidebar, a
   vertical slider's height, the gap between a dropdown and its field, and where the tick of a checkbox is.
   One-pixel borders and the corner radii of the theme stay.
+- `Popover::content_node` (`src/popover.rs`): hands on that of gpui-base, and `DropdownMenu` (`src/menu/dropdown_menu.rs`) has no dialog
+  around its menu.
 - `Cargo.toml`: the test target `hob`.
 
 Not on the clock: hover and tooltip delays, the clipboard button's feedback, type-to-select,

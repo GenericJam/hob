@@ -19,9 +19,9 @@ pub struct Accessibility {
 }
 
 impl Accessibility {
-    pub fn group(label: String, orientation: gpui::Orientation, disabled: bool) -> Self {
+    pub fn radio_group(label: String, orientation: gpui::Orientation, disabled: bool) -> Self {
         Self {
-            role: gpui::Role::Group,
+            role: gpui::Role::RadioGroup,
             label: Some(label),
             orientation: Some(orientation),
             toggled: None,
