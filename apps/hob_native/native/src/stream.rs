@@ -146,6 +146,15 @@ pub(crate) fn to_bgra(
     }
     layout.validate(data)?;
     layout.check_size(data).map_err(|_size| "frame_too_large")?;
+    pixels_to_bgra(layout, data)
+}
+
+/// The same for pixels (not a JPEG), however many: for who has checked that.
+pub(crate) fn pixels_to_bgra(
+    layout: &FrameLayout,
+    data: &[u8],
+) -> Result<(u32, u32, Vec<u8>), &'static str> {
+    layout.validate(data)?;
     let (width, height, stride) = (
         layout.width as usize,
         layout.height as usize,

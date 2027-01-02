@@ -11,7 +11,7 @@
 
 use crate::element::points;
 use crate::picture_tiles::{self, Level};
-use crate::stream::{to_bgra, FrameFormat, FrameLayout};
+use crate::stream::{pixels_to_bgra, FrameFormat, FrameLayout};
 use crate::{atoms, gpui, image_error};
 use hob_core::image_decode;
 use rustler::{Binary, Encoder, Env, NifResult, ResourceArc, Term};
@@ -236,7 +236,7 @@ pub(crate) fn picture_new_impl<'a>(
     {
         return Ok(image_error(env, size.into()));
     }
-    match to_bgra(&layout, data.as_slice()) {
+    match pixels_to_bgra(&layout, data.as_slice()) {
         Ok((width, height, bgra)) => Ok(answer(env, width, height, bgra)),
         Err(reason) => Ok((atoms::error(), reason).encode(env)),
     }

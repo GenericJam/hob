@@ -113,6 +113,17 @@ defmodule Hob.Windows.PicturesE2ETest do
     assert {:error, :too_large} = Picture.decode(png, fit: {100, 100}, max_bytes: 4 * 100 * 100)
   end
 
+  # For a moment it takes a gigabyte. Each limit on the way has to let it through.
+  test "pixels of more than 256 MiB are drawn, if they may be", %{windows: windows} do
+    {side, limit} = {8_200, 400 * 1_024 * 1_024}
+    pixels = :binary.copy(<<255, 0, 0, 255>>, side * side)
+    raster = Raster.new(side, side, pixels, max_bytes: limit)
+    assert {:ok, %Picture{width: ^side} = picture} = Picture.new(raster, max_bytes: limit)
+
+    {:ok, id, _pid} = open(windows, :large, Album, %{page: picture})
+    assert eventually(fn -> pixel(id, {50.0, 50.0}) == @red end)
+  end
+
   test "a picture lives as long as somebody holds or shows it", %{windows: windows} do
     # Not in the arguments: those are kept for a restart.
     {:ok, id, pid} = open(windows, :memory, Album, %{page: nil})

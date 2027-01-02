@@ -81,7 +81,8 @@ defmodule Hob.Picture do
 
       Hob.Picture.decode(scan, max_bytes: 400 * 1024 * 1024)
 
-  While it is made it takes up to three times as much.
+  In memory it takes a few percent more than that, as it is kept in tiles, and while it is made up to
+  three times as much.
   """
   @spec decode(binary(), fit: {pos_integer(), pos_integer()}, max_bytes: pos_integer()) ::
           {:ok, t()} | {:error, :invalid_image | :too_large | :native_backend_unavailable}
