@@ -2475,7 +2475,10 @@ impl Interactivity {
                     }
                 }
 
-                window.with_text_style(style.text_style().cloned(), |window| {
+                // HOB PATCH: see `Window::border_around`.
+                let border = crate::BorderAround::of(&style, bounds, window);
+                let border_outside = std::mem::replace(&mut window.border_around, border);
+                let prepainted = window.with_text_style(style.text_style().cloned(), |window| {
                     // HOB PATCH: the rounded overflow clip during prepaint too, so
                     // cached views inside it see it change.
                     window.with_overflow_clip(
@@ -2524,7 +2527,9 @@ impl Interactivity {
                             (result, element_state)
                         },
                     )
-                })
+                });
+                window.border_around = border_outside;
+                prepainted
             },
         )
     }

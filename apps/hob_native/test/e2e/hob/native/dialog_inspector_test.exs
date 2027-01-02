@@ -388,8 +388,7 @@ defmodule Hob.Native.DialogInspectorE2ETest do
     [panel] = Inspector.find(runtime, test_id: "placed")
     # The clock is the application's, which the next test shares.
     Inspector.clock(runtime, :resume)
-    # Its box is what the panel's 1 point border leaves.
-    %{x: panel.x - 1, y: panel.y - 1, width: panel.width + 2, height: panel.height + 2}
+    panel
   end
 
   defp assert_centered(panel, {width, height}) do

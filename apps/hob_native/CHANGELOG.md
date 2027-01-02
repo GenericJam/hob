@@ -34,6 +34,8 @@
 
 ### Fixed
 
+- The inspector gives the place and size of an element with its border, as `getBoundingClientRect` in a browser. A
+  box of 100 by 40 with `border-2` was 96 by 36. (#149)
 - VoiceOver says "expanded" and "collapsed" when a section of an accordion is opened or closed with the
   keyboard. It was silent, as its cursor is on the heading around the button and hob told it of the button only. (#33)
 - VoiceOver says that a heading is one, and its level. hob gave it a role that macOS doesn't have. (#33)
