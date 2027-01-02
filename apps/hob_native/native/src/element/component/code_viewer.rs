@@ -89,10 +89,7 @@ pub(crate) fn render(
         uniform_list, InteractiveElement, IntoElement, ParentElement, Role,
         StatefulInteractiveElement, Styled,
     };
-    use gpui_component::{
-        scroll::{ScrollableElement, ScrollableMask},
-        ActiveTheme,
-    };
+    use gpui_component::ActiveTheme;
 
     let tab_width = usize::try_from(node.tab_width).unwrap_or(4).clamp(1, 16);
     // The lines render when they come into view, numbered from where they stand.
@@ -231,6 +228,7 @@ pub(crate) fn render(
             render_visible_lines(root, &visible, range, window, cx)
         })
     });
+    let thumb_x = crate::inspect::SeenThumb::default();
     let observer = crate::element::collection_observer(
         element_id,
         &node.id,
@@ -239,6 +237,7 @@ pub(crate) fn render(
             rows: vertical_scroll.0.borrow().base_handle.clone(),
             columns: horizontal_scroll.clone(),
             scrollbar: crate::element::scroll::Scrollbar::Hidden,
+            thumb_x: thumb_x.clone(),
         },
         Some(focus_handle.clone()),
         context,
@@ -276,12 +275,9 @@ pub(crate) fn render(
         .relative()
         .overflow_hidden()
         .track_scroll(&horizontal_scroll)
-        .child(content)
-        .child(ScrollableMask::new(
-            gpui::Axis::Horizontal,
-            &horizontal_scroll,
-        ))
-        .horizontal_scrollbar(&horizontal_scroll);
+        .child(content);
+    let viewport =
+        super::uniform_collection::scrolls_sideways(viewport, &horizontal_scroll, Some(thumb_x));
 
     let container =
         apply_generated_render_styles(super::uniform_collection::base(disabled), node.style)
