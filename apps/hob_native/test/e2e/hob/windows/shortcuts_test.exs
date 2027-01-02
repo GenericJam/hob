@@ -404,6 +404,13 @@ defmodule Hob.Windows.ShortcutsE2ETest do
       assert [{"down", by}] = scrolled(id, ["down"])
       assert by > 0
       assert clicked(heard()) == []
+
+      # macOS keeps the key of an item it has had: the window's own shortcut is heard all the same.
+      for menus <- [[{"Mail", [item]}], []] do
+        set(windows, window, %{menus: menus, shortcuts: [{"down", :own}]})
+        assert [{"down", 0.0}] = scrolled(id, ["down"])
+        assert clicked(heard()) == [:own]
+      end
     end
 
     test "a text field in it keeps the key from the app, and it scrolls", context do
