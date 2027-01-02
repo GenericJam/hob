@@ -34,6 +34,9 @@
 
 ### Fixed
 
+- What scrolls and has a border shows its content to the end. As much as the border takes stayed out of reach, for
+  the wheel, the keys, the scrollbar and `scroll_to`. `phx-scroll` reports the height without the border. (#223)
+- What scrolls and has padding no longer scrolls, or shows a scrollbar, when all of its content fits. (#223)
 - The inspector gives the place and size of an element with its border, as `getBoundingClientRect` in a browser. A
   box of 100 by 40 with `border-2` was 96 by 36. (#149)
 - VoiceOver says "expanded" and "collapsed" when a section of an accordion is opened or closed with the

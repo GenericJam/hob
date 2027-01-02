@@ -289,3 +289,49 @@ fn a_cached_view_follows_the_rounded_clip_around_it(cx: &mut TestAppContext) {
         });
     }
 }
+
+/// 100 by 100 with a border of 2, and a child laid over it as hob's are.
+struct Framed {
+    handle: crate::ScrollHandle,
+    padding: Pixels,
+    content: Vec<Pixels>,
+}
+
+impl Render for Framed {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let laid_over = (!self.content.is_empty()).then(|| div().absolute().inset_0());
+        div()
+            .id("framed")
+            .size(px(100.))
+            .border_2()
+            .p(self.padding)
+            .overflow_y_scroll()
+            .track_scroll(&self.handle)
+            .children(self.content.iter().map(|height| div().h(*height)))
+            .children(laid_over)
+    }
+}
+
+#[gpui::test]
+fn a_div_scrolls_as_far_as_its_content_is_out_of_view(cx: &mut TestAppContext) {
+    for (padding, content, max) in [
+        (5., vec![], 0.),
+        (5., vec![60.], 0.),
+        (5., vec![86.], 0.),
+        (5., vec![200.], 114.),
+        // As large as the view itself, and content all the same.
+        (0., vec![96., 96., 96.], 192.),
+    ] {
+        let handle = crate::ScrollHandle::new();
+        let framed = Framed {
+            handle: handle.clone(),
+            padding: px(padding),
+            content: content.iter().copied().map(px).collect(),
+        };
+        let (_, cx) = cx.add_window_view(|_, _| framed);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(handle.max_offset().y, px(max), "{padding} {content:?}");
+        let inside = Bounds::new(point(px(2.), px(2.)), size(px(96.), px(96.)));
+        assert_eq!(handle.inside(), inside);
+    }
+}

@@ -879,6 +879,14 @@ impl Place {
     }
 }
 
+/// The bounds of the element that a child at `inside` fills, its border included (`Place::around`).
+pub(crate) fn with_border(
+    inside: gpui::Bounds<gpui::Pixels>,
+    window: &gpui::Window,
+) -> gpui::Bounds<gpui::Pixels> {
+    Place::around(inside, window).element
+}
+
 /// Whether the two are in one place, but for rounding.
 fn same(one: gpui::Bounds<gpui::Pixels>, other: gpui::Bounds<gpui::Pixels>) -> bool {
     let near = |one: gpui::Pixels, other: gpui::Pixels| (one - other).abs() < gpui::px(1.0);

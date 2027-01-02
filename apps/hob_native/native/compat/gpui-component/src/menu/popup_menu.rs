@@ -2265,9 +2265,10 @@ impl Render for PopupMenu {
                     ),
             )
             // Measure on this element, not on the scrolling `items` container:
-            // the probe is a full-size absolute child, which would count as
+            // the probe is a full-size absolute child, which counted as
             // scrollable content there and, with the container's padding added
-            // on top, leave a menu that fits scrollable by that padding.
+            // on top, left a menu that fits scrollable by that padding. Our GPUI
+            // no longer adds it (its PATCHES.md).
             .on_prepaint(move |bounds, window, cx| {
                 let room = extends_beyond_window(cx).then(|| popup_room_height(window));
                 let resizes = view.update(cx, |menu, cx| {
