@@ -413,8 +413,8 @@ launches. `mix hob.dev` is unrelated: it runs the bundled examples with source r
 
 Each `Hob.Runtime` or `Hob.Windows` then records its windows' layout every frame and opens a local endpoint
 (127.0.0.1, a random port and token, written owner-only to
-`<user cache>/hob/inspect/<os pid>-<n>.json` and removed when the app stops). Without
-the variable nothing is recorded or opened. `HOB_INSPECT_FILE=<path>` writes the endpoint file there instead,
+`<user cache>/hob/inspect/<os pid>-<n>.json` and removed when the app stops; after a crash it stays until the
+next `mix hob.inspect`, which says so). Without the variable nothing is recorded or opened. `HOB_INSPECT_FILE=<path>` writes the endpoint file there instead,
 for a test harness that started the app and needs to find it. Inside the app's node, `Hob.Inspector`
 works either way: the first layout request turns recording on.
 
@@ -1174,8 +1174,8 @@ What differs:
 - **`runtime` in `eval`** is the app's `Hob.Windows`: `Hob.Windows.whereis(runtime, :settings)`.
 - **An action may close its window.** Its effect then has `"closed": true` and the verdict `the window
   closed`. An app that ends with its last window may be gone before it can answer: then it is
-  `"ended": true` and `the app ended`. Either way the next command finds no app. A window that crashed and
-  isn't opened again, or an app that crashed, is an error.
+  `"ended": true` and `the app ended`, also if it ended itself with another exit status than 0. A window that
+  crashed and isn't opened again, or an app that crashed, is an error.
 - **File dialogs** take the answers of `file_chooser` too, whichever window asks next. The window hears
   `{:open_files, tag, {:ok, paths}}`, as from a person. Several paths for a dialog that gives one are an
   `{:error, reason}`.

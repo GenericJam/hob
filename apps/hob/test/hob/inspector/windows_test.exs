@@ -40,6 +40,7 @@ defmodule Hob.Inspector.WindowsTest do
     @impl Hob.Window
     def mount(args, socket) do
       if args[:registered], do: Process.register(self(), __MODULE__)
+      if fun = Application.get_env(:hob, :files_mount), do: fun.()
       socket = Socket.assign(socket, answers: [])
       {:ok, if(args[:at_once], do: Socket.open_files(socket, :first), else: socket)}
     end
@@ -69,8 +70,16 @@ defmodule Hob.Inspector.WindowsTest do
         {:kill, pid} ->
           Process.exit(pid, :kill)
           {:noreply, socket}
+
+        {:run, fun} ->
+          fun.()
+          {:noreply, socket}
       end
     end
+
+    @impl Hob.Window
+    def terminate(_reason, _socket),
+      do: Process.sleep(Application.get_env(:hob, :files_end_after, 0))
 
     def handle_info({kind, tag, answer}, socket),
       do: {:noreply, Socket.update(socket, :answers, &(&1 ++ [{kind, tag, answer}]))}
@@ -403,7 +412,7 @@ defmodule Hob.Inspector.WindowsTest do
       capture_log(fn ->
         Application.put_env(:hob, Files, :crash)
 
-        assert_raise ArgumentError, ~r/the window crashed/, fn ->
+        assert_raise ArgumentError, ~r/the window is gone, but it didn't close/, fn ->
           Inspector.menu(windows, ["File", "Shut"], window: id)
         end
 
@@ -412,6 +421,52 @@ defmodule Hob.Inspector.WindowsTest do
 
         assert {_reason, _call} =
                  catch_exit(Inspector.menu(windows, ["File", "Shut"], window: id))
+      end)
+    end
+
+    test "nor is an app that quits, or a window closed by force, called a crash" do
+      on_exit(fn ->
+        Application.delete_env(:hob, Files)
+        Application.delete_env(:hob, :files_end_after)
+      end)
+
+      {:ok, windows} = GenServer.start(Windows, native: MenuNative)
+      {:ok, _id, _pid} = Windows.open(windows, :slow, Files, %{}, [])
+      {:ok, id, _pid} = Windows.open(windows, :files, Files, %{registered: true}, [])
+      closes = fn -> Windows.close(windows, :files, force: true) end
+      Application.put_env(:hob, Files, {:run, fn -> spawn(closes) end})
+
+      assert %{effect: %{verdict: "the window closed"}} =
+               Inspector.menu(windows, ["File", "Shut"], window: id)
+
+      {:ok, id, _pid} = Windows.open(windows, :files, Files, %{registered: true}, [])
+      Application.put_env(:hob, :files_end_after, 500)
+      Application.put_env(:hob, Files, {:run, fn -> spawn(fn -> Windows.quit(windows) end) end})
+
+      capture_log(fn ->
+        assert %{effect: %{verdict: "the window closed"}} =
+                 Inspector.menu(windows, ["File", "Shut"], window: id)
+      end)
+    end
+
+    test "`close` doesn't call a window closed that crashed, came back, and crashed for good" do
+      on_exit(fn -> for key <- [Files, :files_mount], do: Application.delete_env(:hob, key) end)
+      {:ok, windows} = GenServer.start(Windows, native: MenuNative, max_restarts: 1)
+      {:ok, _id, _pid} = Windows.open(windows, :main, Login, %{}, [])
+      {:ok, id, _pid} = Windows.open(windows, :files, Files, %{registered: true}, [])
+
+      # It dies as it is opened again, when there is no process to watch.
+      Application.put_env(:hob, :files_mount, fn ->
+        Process.sleep(80)
+        Process.exit(self(), :kill)
+      end)
+
+      Application.put_env(:hob, Files, {:kill, Windows.whereis(windows, :files)})
+
+      capture_log(fn ->
+        assert_raise ArgumentError, ~r/the window is gone, but it didn't close/, fn ->
+          Inspector.close(windows, window: id, timeout: 4_000)
+        end
       end)
     end
 
@@ -460,6 +515,18 @@ defmodule Hob.Inspector.WindowsTest do
         assert File.exists?(file) == left?
         if left?, do: assert(JSON.decode!(File.read!(file))["ending"] == status)
       end
+    end
+
+    test "is left alone if another app has written its own there", %{endpoint_file: file} do
+      runtime =
+        self_ending(:normal, fn ->
+          File.write!(file, ~s({"token": "another"}))
+          Hob.Inspector.Server.ending(self(), 0)
+        end)
+
+      server = endpoint(runtime, file)
+      assert_receive {:DOWN, ^server, :process, _pid, :normal}, 2_000
+      assert JSON.decode!(File.read!(file)) == %{"token" => "another"}
     end
 
     test "has it while `:on_quit` runs, which may end the VM, and not after", %{

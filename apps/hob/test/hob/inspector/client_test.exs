@@ -116,6 +116,16 @@ defmodule Hob.Inspector.ClientTest do
       end
     end
 
+    test "was started again if its file is another app's", %{app: app} do
+      endpoint =
+        ending_endpoint(app, fn file, _listener ->
+          File.write!(file, JSON.encode!(%{port: 1, token: "another", ending: 0}))
+        end)
+
+      assert {:error, message} = Client.request(endpoint, "click", %{})
+      assert message =~ "was started again"
+    end
+
     test "is taken for running while its port is open", %{app: app} do
       test = self()
 

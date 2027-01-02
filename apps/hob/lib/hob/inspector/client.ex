@@ -292,8 +292,11 @@ defmodule Hob.Inspector.Client do
       not ended?(endpoint, deadline(@ending_ms)) ->
         {:error, "no answer from the app: it closed the connection, and still runs"}
 
-      not in_order?(endpoint) ->
+      how_ended(endpoint) == :crashed ->
         {:error, "the app is gone before it answered: it crashed, or something killed it"}
+
+      how_ended(endpoint) == :replaced ->
+        {:error, "the app is gone before it answered, and was started again"}
 
       Flow.acting?(cmd) ->
         {:ok, %{"ended" => true, "effect" => %{"verdict" => "the app ended"}}}
@@ -312,15 +315,18 @@ defmodule Hob.Inspector.Client do
   end
 
   # An app that ends in order takes its endpoint file with it before it closes its port, or has noted
-  # in it that it ends (`Hob.Inspector.Server.ending/2`).
-  defp in_order?(%{"file" => file} = endpoint) do
+  # in it that it ends (`Hob.Inspector.Server.ending/2`). One with another token is of an app started since,
+  # which says nothing of this one.
+  defp how_ended(%{"file" => file, "token" => token}) do
     case read(file) do
-      {:ok, current} -> current["token"] != endpoint["token"] or current["ending"] == 0
-      {:error, _gone} -> true
+      {:ok, %{"token" => ^token, "ending" => 0}} -> :in_order
+      {:ok, %{"token" => ^token}} -> :crashed
+      {:ok, _of_another} -> :replaced
+      {:error, _gone} -> :in_order
     end
   end
 
-  defp in_order?(_endpoint), do: false
+  defp how_ended(_without_a_file), do: :crashed
 
   defp deadline(:infinity), do: :infinity
   defp deadline(ms), do: System.monotonic_time(:millisecond) + ms

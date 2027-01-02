@@ -63,6 +63,10 @@ defmodule Hob.Inspector.Server do
 
   alias Hob.Inspector
   alias Hob.Inspector.{Args, Coverage, Diagnostics, Flow, Trace}
+  alias Hob.Window.CrashReport
+
+  # The endpoint may itself wait for the runtime that is calling it.
+  @ending_ms 1_000
 
   @doc "Starts an endpoint for `runtime` when inspection is turned on; otherwise nothing."
   @spec maybe_start(pid(), module()) :: :ok
@@ -78,23 +82,19 @@ defmodule Hob.Inspector.Server do
   end
 
   @doc """
-  Notes in the endpoint file of `runtime`, if it has one, that its app is ending with `exit_status`, or,
-  with `nil`, that it goes on. `Hob.Inspector.Client` reads there whether an app that is gone meant to
-  end: `System.halt/1` leaves nobody to ask.
+  Has the endpoint of `runtime`, if there is one, note in its file that the app is ending with
+  `exit_status`, or, with `nil`, that it goes on. `Hob.Inspector.Client` reads there whether an app that is
+  gone meant to end: `System.halt/1` leaves nobody to ask.
   """
   @spec ending(pid(), non_neg_integer() | nil) :: :ok
   def ending(runtime, exit_status) do
-    with file when is_binary(file) <- :persistent_term.get({__MODULE__, runtime}, nil),
-         {:ok, body} <- File.read(file),
-         {:ok, %{} = endpoint} <- JSON.decode(body) do
-      # Written beside it and moved, so nobody reads half a file.
-      half = file <> ".new"
-      File.write!(half, JSON.encode!(Map.put(endpoint, "ending", exit_status)))
-      File.chmod(half, 0o600)
-      File.rename!(half, file)
-    end
+    if server = :persistent_term.get({__MODULE__, runtime}, nil),
+      do: GenServer.call(server, {:ending, exit_status}, @ending_ms)
 
     :ok
+  catch
+    # It is busy, or gone. The app ends all the same.
+    :exit, _reason -> :ok
   end
 
   @doc "Whether `HOB_INSPECT=1` or `config :hob, inspect: true` turns inspection on."
@@ -128,7 +128,7 @@ defmodule Hob.Inspector.Server do
     token = :crypto.strong_rand_bytes(24) |> Base.url_encode64(padding: false)
     app = Keyword.fetch!(opts, :app)
     file = write_endpoint(port, token, app)
-    :persistent_term.put({__MODULE__, runtime}, file)
+    :persistent_term.put({__MODULE__, runtime}, self())
     server = self()
     acceptor = spawn_link(fn -> accept(socket, runtime, token, server) end)
     Hob.Inspector.Log.install()
@@ -139,6 +139,9 @@ defmodule Hob.Inspector.Server do
      %{
        socket: socket,
        file: file,
+       token: token,
+       # The exit status the app is ending with, once it is.
+       ending: nil,
        acceptor: acceptor,
        runtime: runtime,
        runtime_ref: runtime_ref,
@@ -149,6 +152,11 @@ defmodule Hob.Inspector.Server do
   end
 
   @impl GenServer
+  def handle_call({:ending, exit_status}, _from, state) do
+    note(state, exit_status)
+    {:reply, :ok, %{state | ending: exit_status}}
+  end
+
   def handle_call(:trace, _from, state), do: {:reply, state.trace && elem(state.trace, 0), state}
 
   def handle_call({:trace_start, _args}, _from, %{trace: {trace, _ref}} = state) do
@@ -263,28 +271,49 @@ defmodule Hob.Inspector.Server do
 
   @impl GenServer
   def terminate(_reason, state) do
-    if state.file, do: File.rm(state.file)
+    if state.file && own_file(state), do: File.rm(state.file)
     :persistent_term.erase({__MODULE__, state.runtime})
     :gen_tcp.close(state.socket)
     :ok
   end
 
   # A supervisor that gives up shuts the runtime down with the reason `System.stop/1` has, but only
-  # `System.stop/1` has the VM stopping by then.
+  # `System.stop/1` has the VM stopping by then. One that is told to stop it in a VM that goes on looks the
+  # same as one that gives up.
   defp in_order?(:normal, _state), do: true
 
   defp in_order?(reason, state) do
-    shutdown? = reason == :shutdown or match?({:shutdown, _}, reason)
+    stopping? = match?({:stopping, _}, :init.get_status())
 
-    case File.read(state.file) do
-      {:ok, body} ->
-        ending = body |> JSON.decode!() |> Map.get("ending")
+    CrashReport.stopped?(reason) and
+      (state.ending == 0 or (state.ending == nil and stopping?))
+  end
 
-        shutdown? and
-          (ending == 0 or (ending == nil and match?({:stopping, _}, :init.get_status())))
+  # Another app may have been started with the same `HOB_INSPECT_FILE` since.
+  defp own_file(%{file: file, token: token}) do
+    with {:ok, body} <- File.read(file),
+         {:ok, %{"token" => ^token} = endpoint} <- JSON.decode(body),
+         do: endpoint,
+         else: (_other -> nil)
+  end
 
-      {:error, _gone} ->
-        shutdown?
+  defp note(state, exit_status) do
+    if endpoint = own_file(state) do
+      # Written beside it and moved, so nobody reads half a file.
+      half = state.file <> ".new"
+
+      with :ok <- File.write(half, JSON.encode!(Map.put(endpoint, "ending", exit_status))),
+           :ok <- File.chmod(half, 0o600),
+           :ok <- File.rename(half, state.file) do
+        :ok
+      else
+        {:error, reason} ->
+          File.rm(half)
+
+          Logger.warning(
+            "Hob inspector couldn't write #{state.file}: #{:file.format_error(reason)}"
+          )
+      end
     end
   end
 

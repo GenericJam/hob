@@ -552,6 +552,22 @@ defmodule Hob.Inspector.ControlsTest do
       end
     end
 
+    test "a double click whose first click closes the window says that it closed" do
+      closes = fn
+        %{kind: "down", clicks: 2}, _window_id, state ->
+          {:error, "no such window", state}
+
+        %{kind: "up"}, window_id, state ->
+          {:ok, [%{type: :window_close_request, window_id: window_id}], state}
+
+        _input, _window_id, state ->
+          {:ok, [], state}
+      end
+
+      {runtime, _display} = start_controls(on_input: closes)
+      assert %{effect: %{closed: true}} = Inspector.dblclick(runtime, "save-btn")
+    end
+
     test "aria_snapshot and tree list each tab and radio once under its control, with no loose text" do
       {runtime, _display} = start_controls()
 

@@ -85,6 +85,7 @@ defmodule Hob.Inspector do
   alias Hob.Inspector.{A11y, Announcements, Drawn, Locator, Model, OSA11y, Perf, PNG, Recorder}
   alias Hob.Inspector.{DialogAnswers, Screenshot, Server}
   alias Hob.Runtime
+  alias Hob.Window.CrashReport
 
   @settle_ms 60
   # A window is off the list a moment before its process has ended.
@@ -2455,8 +2456,8 @@ defmodule Hob.Inspector do
   @spec close(GenServer.server(), keyword()) :: map()
   def close(runtime, opts \\ []) do
     window_id = window_id(runtime, opts)
-    collector = start_collector(runtime)
     watch = watch_window(runtime, window_id)
+    collector = start_collector(runtime)
 
     try do
       case Runtime.inject_event(runtime, %{type: :window_close_request, window_id: window_id}) do
@@ -2474,10 +2475,14 @@ defmodule Hob.Inspector do
   end
 
   defp await_closed(runtime, window_id, watch, deadline) do
-    cond do
-      not still_open?(runtime, window_id, watch) -> true
-      System.monotonic_time(:millisecond) >= deadline -> false
-      true -> Process.sleep(50) && await_closed(runtime, window_id, watch, deadline)
+    case watched(runtime, window_id, watch) do
+      :closed ->
+        true
+
+      {:open, watch} ->
+        if System.monotonic_time(:millisecond) < deadline,
+          do: Process.sleep(50) && await_closed(runtime, window_id, watch, deadline),
+          else: false
     end
   end
 
@@ -4597,17 +4602,15 @@ defmodule Hob.Inspector do
   # draw it, and returns `result` (with what the input returned, when a map) with the
   # handled events and the effect. `clipboard: true` also compares the clipboard's text.
   defp act(runtime, window_id, result, fun, opts \\ []) do
+    watch = watch_window(runtime, window_id)
     collector = start_collector(runtime)
     clipboard? = Keyword.get(opts, :clipboard, false)
     masked? = Keyword.get(opts, :masked, false)
     secret_field = Keyword.get(opts, :secret_field)
 
-    watch = watch_window(runtime, window_id)
-
     try do
       before = effect_probe(runtime, window_id, clipboard?)
-      returned = fun.()
-      open? = still_open?(runtime, window_id, watch, @settle_ms)
+      {returned, open?} = acted(runtime, window_id, watch, fun)
       raw_events = stop_collector(collector)
       masked_event? = Enum.any?(raw_events, &(&1[:masked] == true))
       redact_action? = masked? or (secret_field != nil and masked_event?)
@@ -4643,44 +4646,82 @@ defmodule Hob.Inspector do
     end
   end
 
-  # An action may close its window, and the app may end with its last one. That either is gone doesn't
-  # say so: they are after a crash too. Only the window's process knows, and it ends with `:normal`.
-  defp watch_window(runtime, window_id) do
-    window =
-      with %{name: name} <- window(runtime, window: window_id),
-           pid when is_pid(pid) <- Hob.Windows.whereis(runtime, name),
-           do: Process.monitor(pid),
-           else: (_none -> nil)
+  # The first click of two may close the window, and then there is none for the second.
+  defp acted(runtime, window_id, watch, fun) do
+    done =
+      try do
+        {:ok, fun.()}
+      rescue
+        error in ArgumentError -> {:error, error, __STACKTRACE__}
+      end
 
-    %{app: Process.monitor(GenServer.whereis(runtime)), window: window}
+    settle_frame(runtime, window_id, @settle_ms)
+
+    case {done, watched(runtime, window_id, watch)} do
+      {{:ok, returned}, after_it} -> {returned, after_it != :closed}
+      {{:error, _error, _stacktrace}, :closed} -> {nil, false}
+      {{:error, error, stacktrace}, _open} -> reraise(error, stacktrace)
+    end
+  catch
+    :exit, reason -> if gone_in_order?(watch), do: {nil, false}, else: exit(reason)
+  end
+
+  # An action may close its window, and the app may end with its last one. That either is gone doesn't
+  # say so: they are after a crash too. The reason that the window's process ended with does.
+  defp watch_window(runtime, window_id) do
+    %{
+      app: Process.monitor(GenServer.whereis(runtime)),
+      window: monitor_window(runtime, window_id)
+    }
+  end
+
+  defp monitor_window(runtime, window_id) do
+    with %{name: name} <- window(runtime, window: window_id),
+         pid when is_pid(pid) <- Hob.Windows.whereis(runtime, name),
+         do: Process.monitor(pid),
+         else: (_none -> nil)
   end
 
   defp unwatch(watch),
     do: for({_what, ref} <- watch, ref != nil, do: Process.demonitor(ref, [:flush]))
 
-  defp still_open?(runtime, window_id, watch, settle_ms \\ nil) do
-    if settle_ms, do: settle_frame(runtime, window_id, settle_ms)
+  # `:closed`, or `{:open, watch}` to go on with. It raises if the window crashed and is gone.
+  defp watched(runtime, window_id, watch) do
     ended = ended_with(watch.window, 0)
+    open? = ended != :normal and Enum.any?(snapshot!(runtime).windows, &(&1.id == window_id))
 
     cond do
-      ended == :normal -> false
-      # Also one that crashed and was opened again.
-      Enum.any?(snapshot!(runtime).windows, &(&1.id == window_id)) -> true
-      closed_in_order?(ended || ended_with(watch.window, @window_end_ms)) -> false
-      true -> raise ArgumentError, "the window crashed and isn't opened again; the log says why"
+      open? and ended == nil ->
+        {:open, watch}
+
+      # It crashed and was opened again, in another process.
+      open? ->
+        {:open, %{watch | window: monitor_window(runtime, window_id)}}
+
+      in_order?(ended || ended_with(watch.window, @window_end_ms)) ->
+        :closed
+
+      true ->
+        raise ArgumentError,
+              "the window is gone, but it didn't close: it crashed, or was killed as it took too " <>
+                "long to end. The log says which"
     end
   catch
-    :exit, reason ->
-      app = ended_with(watch.app, 100)
-
-      if app == :normal or
-           (app != nil and ended_with(watch.window, @window_end_ms) == :normal),
-         do: false,
-         else: exit(reason)
+    :exit, reason -> if gone_in_order?(watch), do: :closed, else: exit(reason)
   end
 
-  # One of a `Hob.Runtime` has no process, and one that is still ending has no reason yet.
-  defp closed_in_order?(reason), do: reason in [nil, :normal]
+  # A window of a `Hob.Runtime` has no process, and one that is still ending has no reason yet. The app
+  # ends its windows with `:shutdown`, when it quits or closes one by force.
+  defp in_order?(reason), do: reason == nil or CrashReport.stopped?(reason)
+
+  # The app is gone. A window that it shut down says nothing then: so does a supervisor that gives up.
+  defp gone_in_order?(watch) do
+    case ended_with(watch.app, 100) do
+      nil -> false
+      :normal -> true
+      _reason -> ended_with(watch.window, @window_end_ms) == :normal
+    end
+  end
 
   defp ended_with(nil, _timeout), do: nil
 

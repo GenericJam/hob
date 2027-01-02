@@ -1688,8 +1688,10 @@ defmodule Hob.Windows do
       try do
         fun.()
       after
-        # It may have asked the VM to stop, or not. That is seen without it.
-        Hob.Inspector.Server.ending(windows, nil)
+        # Unless it asked the VM to stop, the app goes on.
+        if not match?({:stopping, _}, :init.get_status()),
+          do: Hob.Inspector.Server.ending(windows, nil)
+
         answer.()
       end
     end)
