@@ -4,6 +4,9 @@
 
 ### Added
 
+- The guide [All controls](https://hob.hexdocs.pm/all-controls.html) has every control of `Hob.UI` and
+  `Hob.UI.Overlay` with its attributes, which of them it needs, their values, and how its events arrive. It is
+  in the package too, as `deps/hob/guides/ui/all-controls.md`. (#83)
 - `usage-rules.md`: one page of rules for coding agents, in the package (`deps/hob/usage-rules.md`). (#83)
 - `open_url/3`, `open_file/3` and `show_file/3` in a `Hob.Window` open a link or a file in the program the
   system has for it, and show a file in the file manager. With `tag: :export` the answer comes as
@@ -262,6 +265,7 @@
 
 ### Fixed
 
+- `<.split>` without `sizes` is a compile error. It compiled, and failed in `render/1` with a `KeyError`. (#83)
 - A window that crashed and came back hears the answer to a dialog for files it opens at once. The answer was
   lost if it came before the window was drawn again. (#197)
 - `Hob.Storage` on Windows: a database that another program has open can't be replaced there, and the person read
