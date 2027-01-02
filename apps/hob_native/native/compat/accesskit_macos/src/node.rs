@@ -322,6 +322,12 @@ impl NodeWrapper<'_> {
     }
 
     pub(crate) fn value(&self) -> Option<Value> {
+        // HOB PATCH: as WebKit does, whatever else it has. VoiceOver says it: "heading level 3".
+        if self.0.role() == Role::Heading {
+            if let Some(level) = self.0.level() {
+                return Some(Value::Number(level as f64));
+            }
+        }
         if let Some(toggled) = self.0.toggled() {
             return Some(Value::Bool(toggled != Toggled::False));
         }
@@ -335,10 +341,6 @@ impl NodeWrapper<'_> {
         }
         if let Some(value) = self.0.numeric_value() {
             return Some(Value::Number(value));
-        }
-        // HOB PATCH: as WebKit does. VoiceOver says it: "heading level 3".
-        if self.0.role() == Role::Heading {
-            return self.0.level().map(|level| Value::Number(level as f64));
         }
         None
     }

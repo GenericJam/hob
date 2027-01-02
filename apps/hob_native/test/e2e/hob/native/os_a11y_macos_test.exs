@@ -135,7 +135,8 @@ defmodule Hob.Native.OSA11yMacOSE2ETest do
 
     hearing = MacOS.hear(wire["os_pid"], "AXLayoutChanged", 3)
     for _press <- 1..2, do: request!(wire, "press", %{"key" => "space"})
-    assert MacOS.heard(hearing) == ["AXHeading Security", "AXHeading Security"]
+    # With its level, 3 in gpui-component.
+    assert MacOS.heard(hearing) == ["AXHeading 3 Security", "AXHeading 3 Security"]
   end
 
   defp dialog!(nodes) do

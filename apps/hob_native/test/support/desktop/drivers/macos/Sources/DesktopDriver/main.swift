@@ -626,7 +626,7 @@ func quit(pid: String, reason: String?) throws {
 }
 
 /// Prints `listening`, then each element that the program is heard to post `notification` for, as
-/// `ROLE TITLE` (without a title, that of the first in it), until `seconds` have passed. It reads the program's tree first, as a screen reader
+/// `ROLE TITLE` (without a title, that of the first in it; a heading with its level), until `seconds` have passed. It reads the program's tree first, as a screen reader
 /// does: AccessKit tells nothing before.
 func hear(pid: String, notification: String, seconds: String) throws {
     guard let pid = pid_t(pid), let seconds = Double(seconds) else {
@@ -650,7 +650,8 @@ func hear(pid: String, notification: String, seconds: String) throws {
         let first = (axAttribute(element, kAXChildrenAttribute) as? [AXUIElement])?.first
         let title = axString(element, kAXTitleAttribute)
             ?? first.flatMap { axString($0, kAXTitleAttribute) }
-        print("\(role) \(title ?? "")")
+        let level = role == "AXHeading" ? axAttribute(element, kAXValueAttribute) as? NSNumber : nil
+        print("\(role) \(level.map { "\($0) " } ?? "")\(title ?? "")")
     }
     guard AXObserverCreate(pid, heard, &observer) == .success, let observer,
         AXObserverAddNotification(observer, app, notification as CFString, nil) == .success

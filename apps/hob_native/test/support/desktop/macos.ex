@@ -29,7 +29,7 @@ defmodule Hob.TestSupport.Desktop.MacOS do
     port
   end
 
-  @doc "What a `hear/3` heard, as `ROLE TITLE`, once its time is over."
+  @doc "What a `hear/3` heard, as `ROLE TITLE` (`AXHeading LEVEL TITLE`), once its time is over."
   def heard(port) do
     receive do
       {^port, {:data, {:eol, line}}} -> [line | heard(port)]
