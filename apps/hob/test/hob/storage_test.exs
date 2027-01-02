@@ -472,6 +472,22 @@ defmodule Hob.StorageTest do
       assert contents(context.database)["notes"] == before["notes"]
     end
 
+    test "with the signs of a wildcard in its name hides no migration", %{tmp_dir: tmp_dir} do
+      context = home(Path.join(tmp_dir, "Notes [beta] {1,2}"))
+      migration(context.migrations, 1, "create table(:notes)")
+      assert {:ok, %{migrated: [1]}} = migrate(context.migrations)
+      assert Map.has_key?(contents(context.database), "notes")
+    end
+
+    if match?({:win32, _}, :os.type()) do
+      test "written with backslashes hides no migration", context do
+        migration(context.migrations, 1, "create table(:notes)")
+        folder = String.replace(context.migrations, "/", "\\")
+        assert {:ok, %{migrated: [1]}} = migrate(folder)
+        assert Map.has_key?(contents(context.database), "notes")
+      end
+    end
+
     # The name of a copy is longer than that of the database and of the lock file.
     test "where only the path of a copy is too long is no fault of the update", context do
       longest = if match?({:win32, _}, :os.type()), do: 260, else: 512

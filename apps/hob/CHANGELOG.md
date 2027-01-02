@@ -264,6 +264,8 @@
 
 - A window that crashed and came back hears the answer to a dialog for files it opens at once. The answer was
   lost if it came before the window was drawn again. (#197)
+- `Hob.Storage` found no migrations if the path of their folder has a `[` or `{` in it, or is written with
+  backslashes on Windows. It said that all was up to date, and the app opened on a database without tables. (#162)
 - `Hob.Storage` on Windows: a database that another program has open can't be replaced there, and the person read
   that the app may not write to the folder. Now hob tries for two seconds, for a virus scanner that holds it for a
   moment, and then says that the data is in use. (#162)
