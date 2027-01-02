@@ -46,6 +46,7 @@ in `../gpui-base`. Seeing the changes: `diff -r` against the published crate.
 - **Switch** (`src/switch.rs`): `Switch::track_focus` tracks a handle the app keeps, as
   `Button::track_focus` does, so `hob_nif` needs no focusable element of its own around it (a
   second Tab stop).
+- **Checkbox** (`src/checkbox.rs`): `Checkbox::track_focus`, the same.
 - **Sidebar** (`src/sidebar/mod.rs`): `Sidebar::list_state` takes the state of the list of groups
   from the caller, to scroll it and read its position; `Sidebar::underlay` draws an element first
   inside the sidebar, where `hob_nif` records it.

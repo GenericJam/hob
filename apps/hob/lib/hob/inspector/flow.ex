@@ -65,6 +65,10 @@ defmodule Hob.Inspector.Flow do
   @asserting ~w(expect wait_for)
   @endpoint_only ~w(trace_start trace_stop record_start record_stop run_flow)
 
+  @doc "Whether the step does something in a window, as a person would."
+  @spec acting?(String.t()) :: boolean()
+  def acting?(cmd), do: cmd in @acting
+
   @doc """
   Whether a trace captures screenshots and the accessibility outline around this step:
   actions, assertions, `stub` emits and changes of the UI scale, text size or appearance.

@@ -1637,6 +1637,10 @@ defmodule Hob.Windows do
     end
 
     how = how_to_stop(state)
+
+    if how not in [:log, :stay_running],
+      do: Hob.Inspector.Server.ending(self(), state.exit_status)
+
     on_quit(how, answer, state)
     state = %{state | system_waits_until: nil}
 
@@ -1678,10 +1682,16 @@ defmodule Hob.Windows do
 
   # Not in this process, which the function may want to stop.
   defp on_quit(fun, answer, _state) do
+    windows = self()
+
     spawn(fn ->
       try do
         fun.()
       after
+        # Unless it asked the VM to stop, the app goes on.
+        if not match?({:stopping, _}, :init.get_status()),
+          do: Hob.Inspector.Server.ending(windows, nil)
+
         answer.()
       end
     end)

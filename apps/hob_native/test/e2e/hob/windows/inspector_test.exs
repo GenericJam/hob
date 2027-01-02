@@ -293,8 +293,33 @@ defmodule Hob.Windows.InspectorE2ETest do
     assert %{name: "Ada", saved: 1} = Inspector.assigns(app)
   end
 
-  test "what these windows don't have yet is refused by name", %{windows: app} do
-    assert_raise ArgumentError, ~r/no native menus/, fn -> Inspector.file_chooser(app) end
+  defmodule Picker do
+    @moduledoc false
+    use Hob.Window
+
+    @impl Hob.Window
+    def mount(_args, socket), do: {:ok, Socket.assign(socket, got: nil)}
+
+    @impl Hob.Window
+    def render(assigns), do: ~HOB|<Hob.UI.button id="pick" label="Pick" on_click={:pick} />|
+
+    @impl Hob.Window
+    def handle_info({:click, :pick, _info}, socket),
+      do: {:noreply, Socket.open_files(socket, :it)}
+
+    def handle_info({:open_files, :it, answer}, socket),
+      do: {:noreply, Socket.assign(socket, got: answer)}
+  end
+
+  # The system's dialog would leave `got` at nil.
+  test "a queued answer is heard in place of the system's dialog for files", %{windows: app} do
+    {:ok, _id, _pid} =
+      Windows.open(app, {:picker, 1}, Picker, %{}, title: "Picker", size: {300, 200})
+
+    assert %{queued: [["/tmp/a.txt"]]} = Inspector.file_chooser(app, ["/tmp/a.txt"])
+    Inspector.click(app, "pick", window: ["picker", 1])
+    assert Inspector.assigns(app, window: {:picker, 1}).got == {:ok, ["/tmp/a.txt"]}
+    assert %{queued: []} = Inspector.file_chooser(app)
   end
 
   defmodule Bar do

@@ -211,12 +211,10 @@ defmodule Hob.Inspector.Diagnostics do
       :code.load_file(module)
     end
 
-    # Modules the compiler itself loaded along the way aren't the app's changes.
+    # Modules the compiler itself loaded along the way aren't the app's changes. Those it rebuilt
+    # are unloaded until somebody calls them, as `md5/1` does.
     reloaded =
-      for {module, _} <- :code.all_loaded(),
-          Map.has_key?(before, module),
-          before[module] != md5(module),
-          do: inspect(module)
+      for {module, was} <- before, now = md5(module), now != was, do: inspect(module)
 
     _ = Runtime.refresh(runtime)
 
